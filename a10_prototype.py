@@ -1,0 +1,1212 @@
+# a10_prototype.py
+# EDI Validator — Prototype
+# Usage : streamlit run a10_prototype.py
+
+import time
+import os
+import tempfile
+import streamlit as st
+from pipeline.validator import validate_invoice
+
+# ------------------------------------------------------------------ #
+#  Session state
+# ------------------------------------------------------------------ #
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
+if "rapport" not in st.session_state:
+    st.session_state.rapport = None
+
+# ------------------------------------------------------------------ #
+#  Configuration page
+# ------------------------------------------------------------------ #
+st.set_page_config(
+    page_title="EDI Validator — Prototype",
+    page_icon=None,
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+# ------------------------------------------------------------------ #
+#  CSS
+# ------------------------------------------------------------------ #
+st.markdown("""
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* ====== BASE ====== */
+html, body,
+[data-testid="stAppViewContainer"],
+[class*="css"] {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont,
+                 'Segoe UI', sans-serif !important;
+}
+
+[data-testid="stAppViewContainer"] {
+    background: linear-gradient(
+        160deg,
+        #E8EFF8 0%, #EEF2F9 30%,
+        #F0F4FA 65%, #E9EFF7 100%
+    );
+    min-height: 100vh;
+}
+[data-testid="stHeader"]  { background: transparent !important; }
+[data-testid="stToolbar"] { display: none !important; }
+
+/* Pleine largeur dashboard */
+[data-testid="stMainBlockContainer"] {
+    max-width: 100% !important;
+    padding: 1.8rem 3rem 3rem 3rem !important;
+}
+@media (min-width: 1600px) {
+    [data-testid="stMainBlockContainer"] {
+        max-width: 1600px !important;
+        margin: 0 auto !important;
+        padding: 1.8rem 3.5rem 3rem 3.5rem !important;
+    }
+}
+
+.stMarkdown p,
+.stMarkdown span,
+.stMarkdown li {
+    font-size: 14px !important;
+    line-height: 1.72 !important;
+    color: #1E293B !important;
+}
+
+/* ====== HEADER ====== */
+.app-header {
+    background: linear-gradient(
+        135deg,
+        #08213A 0%, #0D2F4A 30%,
+        #123B6E 72%, #1749A0 100%
+    );
+    padding: 36px 48px 32px 48px;
+    border-radius: 14px;
+    margin-bottom: 32px;
+    box-shadow:
+        0 2px 4px  rgba(8,33,58,.14),
+        0 8px 24px rgba(8,33,58,.22),
+        0 22px 52px rgba(8,33,58,.16),
+        inset 0 1px 0 rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.07);
+    position: relative;
+    overflow: hidden;
+}
+.app-header::after {
+    content: '';
+    position: absolute;
+    top: -50%; right: -8%;
+    width: 360px; height: 360px;
+    background: radial-gradient(
+        circle, rgba(99,152,255,.11) 0%, transparent 65%
+    );
+    pointer-events: none;
+}
+.app-header h1 {
+    color: #FFFFFF;
+    font-size: 30px;
+    font-weight: 800;
+    margin: 0 0 8px 0;
+    letter-spacing: -.6px;
+    line-height: 1.15;
+    position: relative;
+}
+.app-header p {
+    color: #93C5FD;
+    font-size: 13px;
+    margin: 0 0 16px 0;
+    line-height: 1.72;
+    font-weight: 400;
+    opacity: .88;
+    position: relative;
+}
+.pipeline-pill {
+    display: inline-block;
+    background: rgba(255,255,255,.09);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 24px;
+    padding: 6px 18px;
+    font-size: 11px;
+    color: #BAD7FF;
+    font-weight: 500;
+    letter-spacing: .35px;
+    position: relative;
+}
+
+/* ====== SECTION BLOCK ====== */
+.section-block {
+    background: rgba(255,255,255,.60);
+    border: 1px solid rgba(210,222,236,.75);
+    border-radius: 13px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    box-shadow:
+        0 1px 3px rgba(0,0,0,.04),
+        0 4px 12px rgba(0,0,0,.05);
+}
+
+/* ====== UPLOAD ZONE ====== */
+[data-testid="stFileUploader"] {
+    background: #FFFFFF !important;
+    border: 2px dashed #C2D4E8 !important;
+    border-radius: 12px !important;
+    padding: 14px 22px !important;
+    transition:
+        border-color 0.22s ease,
+        background   0.22s ease,
+        box-shadow   0.22s ease !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.06) !important;
+}
+[data-testid="stFileUploader"]:hover {
+    border-color: #1D4ED8 !important;
+    background: #F4F8FF !important;
+    box-shadow: 0 3px 14px rgba(29,78,216,.11) !important;
+}
+[data-testid="stFileUploader"] label {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+}
+
+/* ====== SECTION LABEL ====== */
+.section-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #5E7A94;
+    text-transform: uppercase;
+    letter-spacing: 1.3px;
+    margin-bottom: 14px;
+}
+
+/* ====== STATUS BANNER ====== */
+.status-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 12px;
+    padding: 20px 28px;
+    margin-bottom: 6px;
+    gap: 16px;
+}
+.status-banner.ok {
+    background: linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%);
+    border: 1.5px solid #86EFAC;
+    box-shadow: 0 2px 12px rgba(22,163,74,.10);
+}
+.status-banner.ko {
+    background: linear-gradient(135deg, #FFF1F2 0%, #FFE4E6 100%);
+    border: 1.5px solid #FCA5A5;
+    box-shadow: 0 2px 12px rgba(220,38,38,.10);
+}
+.status-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.status-dot {
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.status-banner.ok .status-dot {
+    background: #16A34A;
+    box-shadow: 0 0 0 4px rgba(22,163,74,.18);
+}
+.status-banner.ko .status-dot {
+    background: #DC2626;
+    box-shadow: 0 0 0 4px rgba(220,38,38,.18);
+}
+.status-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.1px;
+    opacity: .6;
+    margin-bottom: 3px;
+}
+.status-banner.ok .status-label { color: #166534; }
+.status-banner.ko .status-label { color: #9F1239; }
+.status-value {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -.4px;
+    line-height: 1.1;
+}
+.status-banner.ok .status-value { color: #166534; }
+.status-banner.ko .status-value { color: #DC2626; }
+.status-center {
+    font-size: 14px;
+    font-weight: 500;
+    opacity: .72;
+    text-align: center;
+    flex: 1;
+    line-height: 1.5;
+}
+.status-banner.ok .status-center { color: #166534; }
+.status-banner.ko .status-center { color: #9F1239; }
+.status-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+.status-code {
+    font-size: 14px;
+    font-weight: 800;
+    opacity: .88;
+    letter-spacing: -.2px;
+}
+.status-banner.ok .status-code { color: #166534; }
+.status-banner.ko .status-code { color: #9F1239; }
+.status-errors {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: .62;
+}
+.status-banner.ok .status-errors { color: #166534; }
+.status-banner.ko .status-errors { color: #9F1239; }
+
+/* ====== KPI CARDS ====== */
+.kpi-row {
+    display: flex;
+    gap: 16px;
+    margin: 22px 0 32px 0;
+}
+.kpi {
+    flex: 1;
+    background: #FFFFFF;
+    border: 1px solid #D8E4EF;
+    border-radius: 13px;
+    padding: 22px 18px 20px 18px;
+    text-align: center;
+    box-shadow:
+        0 1px 3px rgba(0,0,0,.04),
+        0 4px 12px rgba(0,0,0,.07);
+    transition: all 0.22s ease;
+    position: relative;
+    overflow: hidden;
+}
+.kpi::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #1D4ED8, #3B82F6);
+    border-radius: 13px 13px 0 0;
+}
+.kpi.red::before    { background: linear-gradient(90deg,#DC2626,#EF4444); }
+.kpi.green::before  { background: linear-gradient(90deg,#16A34A,#22C55E); }
+.kpi.indigo::before { background: linear-gradient(90deg,#4F46E5,#818CF8); }
+.kpi.cyan::before   { background: linear-gradient(90deg,#0891B2,#22D3EE); }
+.kpi::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 36px;
+    background: linear-gradient(to top,rgba(245,249,255,.5),transparent);
+    pointer-events: none;
+}
+.kpi:hover {
+    box-shadow:
+        0 4px 10px rgba(0,0,0,.08),
+        0 14px 30px rgba(29,78,216,.12);
+    transform: translateY(-3px);
+    border-color: #B8CDE4;
+}
+.kpi-icon {
+    margin-bottom: 8px;
+    opacity: .38;
+    display: block;
+    line-height: 1;
+}
+.kpi-label {
+    font-size: 10px;
+    color: #5E7A94;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    margin-bottom: 8px;
+    font-weight: 700;
+}
+.kpi-val {
+    font-size: 19px;
+    font-weight: 800;
+    color: #0C1A2E;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: -.4px;
+}
+
+/* ====== TITRES COLONNES ====== */
+.col-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #5E7A94;
+    text-transform: uppercase;
+    letter-spacing: 1.3px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid #DDE8F0;
+    margin-bottom: 22px;
+}
+
+/* ====== BADGES ====== */
+.badge {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .65px;
+    text-transform: uppercase;
+    margin-right: 10px;
+    vertical-align: middle;
+}
+.badge-xsd    { background:#FEE2E2; color:#7F1D1D; border:1px solid #FECACA; }
+.badge-metier { background:#FFF3E0; color:#9A3412; border:1px solid #FED7AA; }
+.badge-ia     { background:#F3E8FF; color:#581C87; border:1px solid #E9D5FF; }
+.badge-input  { background:#F1F5F9; color:#475569; border:1px solid #E2E8F0; }
+
+/* ====== ERROR CARD ====== */
+.err-card {
+    background: #FFFFFF;
+    border: 1px solid #D8E4EF;
+    border-left: none;
+    border-radius: 11px 11px 0 0;
+    padding: 20px 24px 16px 24px;
+    box-shadow:
+        -5px 0 18px rgba(234,88,12,.10),
+        0 2px 4px rgba(0,0,0,.04),
+        0 6px 18px rgba(0,0,0,.07);
+    transition: all 0.20s ease;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    position: relative;
+}
+.err-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, #F97316, #EA580C);
+    border-radius: 11px 0 0 0;
+}
+.err-card.xsd {
+    box-shadow:
+        -5px 0 18px rgba(220,38,38,.11),
+        0 2px 4px rgba(0,0,0,.04),
+        0 6px 18px rgba(0,0,0,.07);
+}
+.err-card.xsd::before {
+    background: linear-gradient(180deg, #EF4444, #DC2626);
+}
+.err-card.ia {
+    box-shadow:
+        -5px 0 18px rgba(168,85,247,.11),
+        0 2px 4px rgba(0,0,0,.04),
+        0 6px 18px rgba(0,0,0,.07);
+}
+.err-card.ia::before {
+    background: linear-gradient(180deg, #C084FC, #A855F7);
+}
+.err-card.input::before {
+    background: linear-gradient(180deg, #94A3B8, #64748B);
+}
+.err-card:hover {
+    transform: translateY(-2px);
+    box-shadow:
+        -6px 0 24px rgba(234,88,12,.17),
+        0 4px 10px rgba(0,0,0,.08),
+        0 16px 32px rgba(0,0,0,.10);
+}
+.err-card.xsd:hover {
+    box-shadow:
+        -6px 0 24px rgba(220,38,38,.18),
+        0 4px 10px rgba(0,0,0,.08),
+        0 16px 32px rgba(0,0,0,.10);
+}
+.err-card.ia:hover {
+    box-shadow:
+        -6px 0 24px rgba(168,85,247,.18),
+        0 4px 10px rgba(0,0,0,.08),
+        0 16px 32px rgba(0,0,0,.10);
+}
+.err-counter {
+    font-size: 10px;
+    color: #7A93AE;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .9px;
+    margin-bottom: 8px;
+}
+.err-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #0C1A2E;
+    margin-bottom: 14px;
+    word-break: break-word;
+    letter-spacing: -.3px;
+    line-height: 1.3;
+}
+
+/* ====== CHIPS ====== */
+.field-grid {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.field-chip {
+    background: #F2F7FC;
+    border: 1px solid #D8E4EF;
+    border-radius: 6px;
+    padding: 5px 13px;
+    font-size: 12px;
+    color: #374151;
+    font-weight: 500;
+    word-break: break-word;
+}
+.field-chip b { color: #0C1A2E; font-weight: 700; }
+
+/* ====== VALEURS ====== */
+.val-row {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+.val-item {
+    font-size: 13px;
+    color: #374151;
+    word-break: break-word;
+    font-weight: 500;
+}
+.val-item code {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    border-radius: 4px;
+    padding: 2px 9px;
+    color: #DC2626;
+    font-family: 'JetBrains Mono','Fira Code','Courier New',monospace;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+/* ====== SECTION DESC ====== */
+.section-desc {
+    background: #FAFBFD;
+    border: 1px solid #D8E4EF;
+    border-left: none;
+    border-top: 1px solid #EDF2F8;
+    padding: 14px 24px 16px 28px;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    position: relative;
+}
+.section-desc::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: 5px;
+    background: #EA580C;
+    opacity: .22;
+}
+.section-desc.xsd::before   { background: #DC2626; }
+.section-desc.ia::before    { background: #A855F7; }
+.section-desc.input::before { background: #64748B; }
+
+.desc-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #5E7A94;
+    text-transform: uppercase;
+    letter-spacing: 1.1px;
+    margin-bottom: 7px;
+}
+.desc-block {
+    font-size: 14px;
+    color: #2D3E50;
+    line-height: 1.72;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 400;
+}
+
+/* ====== ACTION CORRECTIVE ====== */
+.section-action {
+    background: linear-gradient(135deg, #EFF6FF 0%, #ECF3FF 100%);
+    border: 1px solid #BFDBFE;
+    border-left: none;
+    border-top: none;
+    border-radius: 0 0 11px 11px;
+    padding: 14px 24px 22px 28px;
+    margin-bottom: 4px;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    position: relative;
+    box-shadow: inset 0 1px 0 rgba(29,78,216,.04);
+}
+.section-action::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, #2563EB, #1D4ED8);
+    border-radius: 0 0 0 11px;
+}
+.action-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #1D4ED8;
+    text-transform: uppercase;
+    letter-spacing: 1.1px;
+    margin-bottom: 7px;
+}
+.action-block {
+    font-size: 14px;
+    color: #1E40AF;
+    line-height: 1.72;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+}
+
+/* ====== NO ERROR ====== */
+.no-error {
+    background: linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%);
+    border: 1.5px solid #86EFAC;
+    border-radius: 11px;
+    padding: 32px 24px;
+    color: #166534;
+    font-size: 15px;
+    text-align: center;
+    font-weight: 600;
+    box-shadow: 0 2px 12px rgba(22,163,74,.08);
+}
+
+/* ====== JSON PANEL — developer console ====== */
+.json-wrapper {
+    background: #0D1F35;
+    border: 1px solid #1A3554;
+    border-radius: 13px;
+    overflow: hidden;
+    box-shadow:
+        0 4px 8px  rgba(0,0,0,.25),
+        0 18px 44px rgba(0,0,0,.35),
+        inset 0 1px 0 rgba(255,255,255,.04);
+    display: flex;
+    flex-direction: column;
+    max-height: 720px;
+}
+.json-header {
+    background: #0A1829;
+    border-bottom: 1px solid #1A3554;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+}
+.json-dot {
+    width: 11px; height: 11px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.json-dot-r { background: #FF5F57; }
+.json-dot-y { background: #FEBC2E; }
+.json-dot-g { background: #28C840; }
+.json-filename {
+    font-size: 11px;
+    color: #3D6080;
+    font-weight: 600;
+    letter-spacing: .5px;
+    margin-left: 6px;
+    font-family: 'JetBrains Mono','Fira Code','Courier New',monospace !important;
+}
+.json-toolbar {
+    background: #0F2238;
+    border-bottom: 1px solid #162E4A;
+    padding: 7px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+.json-toolbar-left {
+    font-size: 10px;
+    color: #2A5278;
+    font-family: 'JetBrains Mono',monospace !important;
+    font-weight: 600;
+    letter-spacing: .6px;
+    text-transform: uppercase;
+}
+.json-toolbar-right {
+    font-size: 10px;
+    color: #1D4268;
+    font-family: 'JetBrains Mono',monospace !important;
+}
+.json-body {
+    background: #F8FAFB;
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 22px 22px 22px;
+    border-top: 3px solid #1A3554;
+}
+.json-body::-webkit-scrollbar { width: 5px; }
+.json-body::-webkit-scrollbar-track {
+    background: #EEF2F7;
+    border-radius: 3px;
+}
+.json-body::-webkit-scrollbar-thumb {
+    background: #B8CDE4;
+    border-radius: 3px;
+}
+.json-body::-webkit-scrollbar-thumb:hover {
+    background: #1D4ED8;
+}
+.json-body [data-testid="stJson"] {
+    font-family: 'JetBrains Mono','Fira Code','Courier New',
+                 monospace !important;
+    font-size: 12.5px !important;
+    line-height: 1.7 !important;
+    background: transparent !important;
+}
+.json-body [data-testid="stJson"] * {
+    font-family: 'JetBrains Mono','Fira Code','Courier New',
+                 monospace !important;
+    font-size: 12.5px !important;
+    background: transparent !important;
+    background-color: transparent !important;
+}
+.json-body .element-container,
+.json-body .stJson {
+    background: transparent !important;
+    background-color: transparent !important;
+}
+
+/* ====== SAVE BLOCK ====== */
+.save-block {
+    background: #FFFFFF;
+    border: 1px solid #D8E4EF;
+    border-radius: 9px;
+    padding: 14px 20px;
+    font-family: 'JetBrains Mono','Fira Code','Courier New',monospace;
+    font-size: 12px;
+    color: #4A6A88;
+    word-break: break-all;
+    box-shadow: 0 1px 4px rgba(0,0,0,.05);
+}
+.save-caption {
+    font-size: 12px;
+    color: #7A93AE;
+    margin-top: 8px;
+}
+
+/* ====== BOUTONS ====== */
+div[data-testid="stButton"] > button[kind="primary"] {
+    background: linear-gradient(
+        135deg, #1D4ED8 0%, #2563EB 100%) !important;
+    color: #FFFFFF !important;
+    border: none !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    padding: 11px 24px !important;
+    box-shadow:
+        0 1px 3px rgba(29,78,216,.2),
+        0 4px 14px rgba(29,78,216,.26) !important;
+    transition: all 0.20s ease !important;
+    letter-spacing: .2px !important;
+    font-family: 'Inter', sans-serif !important;
+}
+div[data-testid="stButton"] > button[kind="primary"]:hover {
+    background: linear-gradient(
+        135deg, #1A44C4 0%, #1D4ED8 100%) !important;
+    box-shadow:
+        0 4px 8px  rgba(29,78,216,.26),
+        0 10px 26px rgba(29,78,216,.32) !important;
+    transform: translateY(-1px) !important;
+}
+div[data-testid="stButton"] > button[kind="secondary"] {
+    background: #FFFFFF !important;
+    color: #334155 !important;
+    border: 1px solid #C2D0DE !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    padding: 11px 24px !important;
+    transition: all 0.20s ease !important;
+    font-family: 'Inter', sans-serif !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,.05) !important;
+}
+div[data-testid="stButton"] > button[kind="secondary"]:hover {
+    background: #F6F9FC !important;
+    border-color: #8EA5BC !important;
+    color: #1E293B !important;
+    box-shadow:
+        0 2px 6px rgba(0,0,0,.08),
+        0 1px 2px rgba(0,0,0,.04) !important;
+}
+
+/* ====== PROGRESS ====== */
+.progress-msg {
+    background: linear-gradient(135deg, #EFF6FF 0%, #ECF3FF 100%);
+    border: 1px solid #BFDBFE;
+    border-left: 4px solid #2563EB;
+    border-radius: 9px;
+    padding: 13px 20px;
+    font-size: 14px;
+    color: #1E40AF;
+    margin-bottom: 10px;
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgba(29,78,216,.07);
+}
+
+/* ====== DIVIDER ====== */
+hr {
+    margin: 26px 0 !important;
+    border: none !important;
+    border-top: 1px solid #D8E4EF !important;
+    opacity: 1 !important;
+}
+
+/* ====== FOOTER ====== */
+.app-footer {
+    margin-top: 40px;
+    padding-top: 18px;
+    border-top: 1px solid #D8E4EF;
+    text-align: center;
+    font-size: 12px;
+    color: #7A93AE;
+    letter-spacing: .4px;
+    font-weight: 500;
+}
+
+/* ====== EMPTY STATE ====== */
+.empty-state {
+    background: #FFFFFF;
+    border: 2px dashed #C2D4E8;
+    border-radius: 14px;
+    padding: 56px 32px;
+    text-align: center;
+    color: #7A93AE;
+    font-size: 14px;
+    line-height: 2.6;
+    box-shadow: 0 1px 5px rgba(0,0,0,.05);
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.empty-state:hover {
+    border-color: #93C5FD;
+    box-shadow: 0 4px 18px rgba(29,78,216,.07);
+}
+.empty-state strong {
+    color: #4A6A88;
+    font-weight: 700;
+    font-size: 15px;
+}
+.empty-state code {
+    background: #EEF4FB;
+    border: 1px solid #D8E4EF;
+    border-radius: 4px;
+    padding: 2px 9px;
+    color: #4A6A88;
+    font-size: 12px;
+    font-family: monospace;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------ #
+#  Helpers
+# ------------------------------------------------------------------ #
+
+def get_badge_info(niveau: str) -> tuple[str, str]:
+    n = (niveau or "").upper()
+    if "XSD" in n or "SYNTAXIQUE" in n:
+        return '<span class="badge badge-xsd">XSD</span>', "xsd"
+    if "METIER" in n or "REGLE" in n:
+        return '<span class="badge badge-metier">Règle métier</span>', "metier"
+    if "ANOMALIE" in n or "IA" in n:
+        return '<span class="badge badge-ia">Anomalie IA</span>', "ia"
+    return '<span class="badge badge-input">Contrôle entrée</span>', "input"
+
+
+def render_error_card(err: dict, index: int, total: int) -> None:
+    niveau     = err.get("niveau", "")
+    regle      = err.get("regle", "")
+    code_err   = err.get("code", "")
+    message    = err.get("message", "")
+    reco       = err.get("recommandation", "")
+    champ_bt   = err.get("champ_bt", "")
+    nom_champ  = err.get("nom_champ", "")
+    balise_xml = err.get("balise_xml", "")
+    val_recue  = err.get("valeur_recue")
+    val_att    = err.get("valeur_attendue")
+
+    badge_html, css_class = get_badge_info(niveau)
+
+    chips = ""
+    if champ_bt:
+        label = f"{champ_bt} — {nom_champ}" if nom_champ else champ_bt
+        chips += f'<span class="field-chip"><b>Champ :</b> {label}</span>'
+    if balise_xml:
+        chips += (f'<span class="field-chip">'
+                  f'<b>Balise XML :</b> {balise_xml}</span>')
+    field_grid = f'<div class="field-grid">{chips}</div>' if chips else ""
+
+    val_html = ""
+    if val_recue is not None or val_att is not None:
+        val_html = '<div class="val-row">'
+        if val_recue is not None:
+            val_html += (f'<span class="val-item">Valeur reçue : '
+                         f'<code>{val_recue}</code></span>')
+        if val_att is not None:
+            val_html += (f'<span class="val-item">Valeur attendue : '
+                         f'<code>{val_att}</code></span>')
+        val_html += "</div>"
+
+    st.markdown(f"""
+    <div class="err-card {css_class}">
+        <div class="err-counter">Erreur {index}&nbsp;/&nbsp;{total}</div>
+        <div class="err-title">{badge_html}{code_err} — {regle}</div>
+        {field_grid}
+        {val_html}
+    </div>
+    """, unsafe_allow_html=True)
+
+    if message:
+        st.markdown(f"""
+        <div class="section-desc {css_class}">
+            <div class="desc-label">Description</div>
+            <div class="desc-block">{message}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    if reco:
+        st.markdown(f"""
+        <div class="section-action">
+            <div class="action-label">Action corrective</div>
+            <div class="action-block">{reco}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown('<div style="margin-bottom:26px;"></div>',
+                unsafe_allow_html=True)
+
+
+def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
+    placeholder = st.empty()
+    steps = [
+        "Analyse du fichier XML...",
+        "Validation de la structure XSD...",
+        "Vérification des règles métier...",
+        "Génération du rapport...",
+    ]
+    for step in steps:
+        placeholder.markdown(
+            f'<div class="progress-msg">{step}</div>',
+            unsafe_allow_html=True
+        )
+        time.sleep(0.30)
+    rapport = validate_invoice(tmp_path, output_dir=output_dir)
+    placeholder.empty()
+    return rapport
+
+
+# ------------------------------------------------------------------ #
+#  Icônes SVG inline
+# ------------------------------------------------------------------ #
+SVG = {
+    "file": (
+        '<svg width="15" height="15" fill="none" stroke="currentColor" '
+        'stroke-width="2" viewBox="0 0 24 24">'
+        '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>'
+        '<polyline points="14 2 14 8 20 8"/></svg>'),
+    "layers": (
+        '<svg width="15" height="15" fill="none" stroke="currentColor" '
+        'stroke-width="2" viewBox="0 0 24 24">'
+        '<polygon points="12 2 2 7 12 12 22 7 12 2"/>'
+        '<polyline points="2 17 12 22 22 17"/>'
+        '<polyline points="2 12 12 17 22 12"/></svg>'),
+    "tag": (
+        '<svg width="15" height="15" fill="none" stroke="currentColor" '
+        'stroke-width="2" viewBox="0 0 24 24">'
+        '<path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10'
+        'l8.59 8.59a2 2 0 010 2.82z"/>'
+        '<line x1="7" y1="7" x2="7.01" y2="7"/></svg>'),
+    "alert": (
+        '<svg width="15" height="15" fill="none" stroke="currentColor" '
+        'stroke-width="2" viewBox="0 0 24 24">'
+        '<circle cx="12" cy="12" r="10"/>'
+        '<line x1="12" y1="8" x2="12" y2="12"/>'
+        '<line x1="12" y1="16" x2="12.01" y2="16"/></svg>'),
+    "check": (
+        '<svg width="15" height="15" fill="none" stroke="currentColor" '
+        'stroke-width="2" viewBox="0 0 24 24">'
+        '<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>'
+        '<polyline points="22 4 12 14.01 9 11.01"/></svg>'),
+}
+
+# ------------------------------------------------------------------ #
+#  Header
+# ------------------------------------------------------------------ #
+st.markdown("""
+<div class="app-header">
+  <h1>EDI Validator &#8212; Prototype</h1>
+  <p>Validation UBL 2.1 &nbsp;&bull;&nbsp;
+     Spécifications AIFE v3.1 &nbsp;&bull;&nbsp;
+     EN16931 (CEN, 2017)</p>
+  <div class="pipeline-pill">
+    Input Handler &nbsp;&rarr;&nbsp;
+    Format Detector &nbsp;&rarr;&nbsp;
+    Parser UBL &nbsp;&rarr;&nbsp;
+    Validation XSD &nbsp;&rarr;&nbsp;
+    Règles métier (19) &nbsp;&rarr;&nbsp;
+    Rapport JSON
+  </div>
+</div>
+""", unsafe_allow_html=True)
+
+# ------------------------------------------------------------------ #
+#  Upload
+# ------------------------------------------------------------------ #
+st.markdown('<div class="section-block">', unsafe_allow_html=True)
+st.markdown('<div class="section-label">Sélection du fichier</div>',
+            unsafe_allow_html=True)
+uploaded_file = st.file_uploader(
+    label="Fichier XML UBL 2.1",
+    type=["xml"],
+    key=f"uploader_{st.session_state.uploader_key}",
+    help="data/a10_tests/valid/ | data/a10_tests/invalid/ | data/a10_tests/external/"
+)
+st.markdown('</div>', unsafe_allow_html=True)
+
+# ------------------------------------------------------------------ #
+#  Actions
+# ------------------------------------------------------------------ #
+if uploaded_file is not None:
+    st.markdown('<div style="margin-top:14px;"></div>',
+                unsafe_allow_html=True)
+    col_name, col_btn, col_reset = st.columns([4, 1, 1])
+    with col_name:
+        st.markdown(
+            f"<span style='font-size:14px;color:#334155;font-weight:500;'>"
+            f"Fichier sélectionné : "
+            f"<b style='color:#0C1A2E;'>{uploaded_file.name}</b></span>",
+            unsafe_allow_html=True
+        )
+    with col_btn:
+        lancer = st.button("Lancer la validation", type="primary",
+                           use_container_width=True)
+    with col_reset:
+        if st.button("Réinitialiser", use_container_width=True):
+            st.session_state.uploader_key += 1
+            st.session_state.rapport = None
+            st.rerun()
+
+    if lancer:
+        with tempfile.NamedTemporaryFile(
+            delete=False, suffix=".xml", mode="wb"
+        ) as tmp:
+            tmp.write(uploaded_file.read())
+            tmp_path = tmp.name
+        output_dir = "reports/json/a10_tests"
+        os.makedirs(output_dir, exist_ok=True)
+        rapport = run_validation_with_progress(tmp_path, output_dir)
+        os.unlink(tmp_path)
+        st.session_state.rapport = rapport
+
+# ------------------------------------------------------------------ #
+#  Affichage rapport
+# ------------------------------------------------------------------ #
+if st.session_state.rapport is not None:
+    rapport = st.session_state.rapport
+    code   = rapport["code_statut"]
+    statut = rapport["statut"]
+    nb_err = rapport["nb_erreurs"]
+
+    st.markdown("<div style='margin-top:14px;'></div>",
+                unsafe_allow_html=True)
+
+    # Status banner
+    if code == 250:
+        st.markdown(f"""
+        <div class="status-banner ok">
+          <div class="status-left">
+            <span class="status-dot"></span>
+            <div>
+              <div class="status-label">Résultat</div>
+              <div class="status-value">ACCEPTÉE</div>
+            </div>
+          </div>
+          <div class="status-center">
+            Facture conforme aux spécifications AIFE v3.1
+          </div>
+          <div class="status-right">
+            <div class="status-code">Code {code}</div>
+            <div class="status-errors">0 erreur détectée</div>
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.markdown(f"""
+        <div class="status-banner ko">
+          <div class="status-left">
+            <span class="status-dot"></span>
+            <div>
+              <div class="status-label">Résultat</div>
+              <div class="status-value">REJETÉE</div>
+            </div>
+          </div>
+          <div class="status-center">
+            Facture non conforme — corrections requises
+          </div>
+          <div class="status-right">
+            <div class="status-code">Code {code}</div>
+            <div class="status-errors">{nb_err} erreur(s) détectée(s)</div>
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # KPI
+    facture_id   = rapport.get("facture_id", "—")
+    format_det   = rapport.get("format_detecte", "—")
+    profil       = rapport.get("profil", "—")
+    kpi_err_cls  = "red"   if nb_err > 0 else "green"
+    kpi_code_cls = "red"   if code == 251 else "green"
+    err_icon     = SVG["alert"] if nb_err > 0 else SVG["check"]
+    code_icon    = SVG["alert"] if code == 251 else SVG["check"]
+
+    st.markdown(f"""
+    <div class="section-block" style="padding:20px 24px 18px 24px;">
+      <div class="kpi-row" style="margin:0;">
+        <div class="kpi">
+          <span class="kpi-icon">{SVG["file"]}</span>
+          <div class="kpi-label">Facture ID</div>
+          <div class="kpi-val">{facture_id}</div>
+        </div>
+        <div class="kpi indigo">
+          <span class="kpi-icon">{SVG["layers"]}</span>
+          <div class="kpi-label">Format</div>
+          <div class="kpi-val">{format_det}</div>
+        </div>
+        <div class="kpi cyan">
+          <span class="kpi-icon">{SVG["tag"]}</span>
+          <div class="kpi-label">Profil</div>
+          <div class="kpi-val">{profil}</div>
+        </div>
+        <div class="kpi {kpi_err_cls}">
+          <span class="kpi-icon">{err_icon}</span>
+          <div class="kpi-label">Nb erreurs</div>
+          <div class="kpi-val">{nb_err}</div>
+        </div>
+        <div class="kpi {kpi_code_cls}">
+          <span class="kpi-icon">{code_icon}</span>
+          <div class="kpi-label">Code statut</div>
+          <div class="kpi-val">{code}</div>
+        </div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.divider()
+
+    col_left, col_right = st.columns([1, 1], gap="large")
+
+    with col_left:
+        st.markdown(
+            '<div class="col-title">Erreurs et recommandations</div>',
+            unsafe_allow_html=True
+        )
+        erreurs = rapport["erreurs"]
+        if not erreurs:
+            st.markdown(
+                '<div class="no-error">'
+                'Aucune erreur détectée.<br>'
+                '<span style="font-size:13px;font-weight:400;opacity:.75;">'
+                'La facture est conforme aux spécifications AIFE v3.1.'
+                '</span></div>',
+                unsafe_allow_html=True
+            )
+        else:
+            total = len(erreurs)
+            for i, err in enumerate(erreurs, 1):
+                render_error_card(err, i, total)
+
+    with col_right:
+        st.markdown(
+            '<div class="col-title">Rapport JSON complet</div>',
+            unsafe_allow_html=True
+        )
+        rapport_aff = {k: v for k, v in rapport.items()
+                       if k != "_filepath"}
+        nb_champs      = len(rapport_aff)
+        nb_erreurs_json = len(rapport_aff.get("erreurs", []))
+
+        st.markdown(f"""
+        <div class="json-wrapper">
+          <div class="json-header">
+            <span class="json-dot json-dot-r"></span>
+            <span class="json-dot json-dot-y"></span>
+            <span class="json-dot json-dot-g"></span>
+            <span class="json-filename">rapport_validation.json</span>
+          </div>
+          <div class="json-toolbar">
+            <span class="json-toolbar-left">JSON &nbsp;·&nbsp; UTF-8</span>
+            <span class="json-toolbar-right">
+              {nb_champs} champs &nbsp;·&nbsp; {nb_erreurs_json} erreur(s)
+            </span>
+          </div>
+          <div class="json-body">
+        """, unsafe_allow_html=True)
+        st.json(rapport_aff, expanded=True)
+        st.markdown("</div></div>", unsafe_allow_html=True)
+
+    st.divider()
+    st.markdown('<div class="section-block">', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-label">Rapport sauvegardé</div>',
+        unsafe_allow_html=True
+    )
+    if "_filepath" in rapport:
+        st.markdown(
+            f'<div class="save-block">{rapport["_filepath"]}</div>'
+            f'<div class="save-caption">'
+            f'Le rapport JSON a été sauvegardé automatiquement.</div>',
+            unsafe_allow_html=True
+        )
+    st.markdown('</div>', unsafe_allow_html=True)
+
+elif uploaded_file is None:
+    st.markdown('<div style="margin-top:8px;"></div>',
+                unsafe_allow_html=True)
+    st.markdown("""
+    <div class="empty-state">
+        <strong>Sélectionnez un fichier XML UBL pour lancer la validation.</strong><br>
+        Factures de test disponibles dans :<br>
+        <code>data/a10_tests/valid/</code>
+        &nbsp;&nbsp;|&nbsp;&nbsp;
+        <code>data/a10_tests/invalid/</code>
+        &nbsp;&nbsp;|&nbsp;&nbsp;
+        <code>data/a10_tests/external/</code>
+    </div>
+    """, unsafe_allow_html=True)
+
+# ------------------------------------------------------------------ #
+#  Footer
+# ------------------------------------------------------------------ #
+st.markdown("""
+<div class="app-footer">
+  EDI Validator &nbsp;&bull;&nbsp;
+  Validation UBL 2.1 &nbsp;&bull;&nbsp;
+  Spécifications AIFE v3.1 &nbsp;&bull;&nbsp;
+  EN16931 (CEN, 2017)
+</div>
+""", unsafe_allow_html=True)
