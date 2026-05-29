@@ -1,7 +1,5 @@
 # rules/business_rules.py
 # Les 19 règles métier — source : Annexe 7 AIFE v3.1 + EN16931
-# Chaque règle est une fonction indépendante.
-# Elle reçoit un objet Invoice et retourne une liste d'erreurs (vide si OK).
 
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -20,49 +18,53 @@ class RuleError:
     """
     Représente une violation d'une règle métier.
     Contient tous les champs du rapport JSON final.
+    line : numéro de ligne XML si disponible via lxml sourceline.
     """
-    code: str = "REJ_SEMAN"
-    rule_id: str = ""
-    bt: str = ""
-    field_name: str = ""
-    xml_tag: str = ""
-    received_value: Optional[str] = None
-    expected_value: Optional[str] = None
-    message: str = ""
-    recommendation: str = ""
+    code:           str            = "REJ_SEMAN"
+    rule_id:        str            = ""
+    bt:             str            = ""
+    field_name:     str            = ""
+    xml_tag:        str            = ""
+    received_value: Optional[str]  = None
+    expected_value: Optional[str]  = None
+    message:        str            = ""
+    recommendation: str            = ""
+    line:           Optional[int]  = None   # numéro de ligne XML source
 
 
 # ============================================================
 # Listes de référence officielles (Annexe 7 AIFE)
 # ============================================================
 
-# G1.01 — types de factures autorisés
 ALLOWED_INVOICE_TYPES = {
     "380", "381", "384", "386", "389",
     "393", "471", "472", "473", "500",
     "501", "502", "503", "261", "396"
 }
 
-# G1.24 — taux de TVA autorisés en France (métropole + DOM)
 ALLOWED_TAX_RATES = {
     0, 2.1, 5.5, 7, 8.5, 10, 13,
     19.6, 20, 20.6, 1.05, 0.9, 1.75, 9.2, 9.6
 }
 
-# G2.31 — catégories de TVA autorisées
 ALLOWED_TAX_CATEGORIES = {"S", "E", "AE", "K", "G", "O", "Z"}
 
 
 # ============================================================
+# Helper — lit la ligne XML depuis invoice.xml_lines
+# ============================================================
+
+def _line(invoice: Invoice, key: str) -> Optional[int]:
+    """Retourne le numéro de ligne XML pour un champ donné, ou None."""
+    return invoice.xml_lines.get(key)
+
+
+# ============================================================
 # RÈGLES DE PRÉSENCE OBLIGATOIRE (BR-1, BR-2, BR-3, BR-5)
-# Source : EN16931
 # ============================================================
 
 def check_br1(invoice: Invoice) -> List[RuleError]:
-    """
-    BR-1 — BT-24 (CustomizationID) doit être présent.
-    Identifie la norme appliquée (EN16931).
-    """
+    """BR-1 — BT-24 (CustomizationID) doit être présent."""
     errors = []
     if not invoice.customization_id:
         errors.append(RuleError(
@@ -72,16 +74,17 @@ def check_br1(invoice: Invoice) -> List[RuleError]:
             xml_tag="cbc:CustomizationID",
             received_value=None,
             message="Le champ BT-24 (CustomizationID) est obligatoire et absent.",
-            recommendation="Ajouter la balise cbc:CustomizationID avec la valeur "
-                           "'urn:cen.eu:en16931:2017'."
+            recommendation=(
+                "Ajouter la balise cbc:CustomizationID avec la valeur "
+                "'urn:cen.eu:en16931:2017'."
+            ),
+            line=_line(invoice, "customization_id"),
         ))
     return errors
 
 
 def check_br2(invoice: Invoice) -> List[RuleError]:
-    """
-    BR-2 — BT-1 (numéro de facture) doit être présent.
-    """
+    """BR-2 — BT-1 (numéro de facture) doit être présent."""
     errors = []
     if not invoice.invoice_id:
         errors.append(RuleError(
@@ -91,16 +94,17 @@ def check_br2(invoice: Invoice) -> List[RuleError]:
             xml_tag="cbc:ID",
             received_value=None,
             message="Le champ BT-1 (numéro de facture) est obligatoire et absent.",
-            recommendation="Ajouter la balise cbc:ID avec un identifiant unique "
-                           "de 35 caractères maximum."
+            recommendation=(
+                "Ajouter la balise cbc:ID avec un identifiant unique "
+                "de 35 caractères maximum."
+            ),
+            line=_line(invoice, "invoice_id"),
         ))
     return errors
 
 
 def check_br3(invoice: Invoice) -> List[RuleError]:
-    """
-    BR-3 — BT-2 (date d'émission) doit être présente.
-    """
+    """BR-3 — BT-2 (date d'émission) doit être présente."""
     errors = []
     if not invoice.issue_date:
         errors.append(RuleError(
@@ -110,15 +114,14 @@ def check_br3(invoice: Invoice) -> List[RuleError]:
             xml_tag="cbc:IssueDate",
             received_value=None,
             message="Le champ BT-2 (date d'émission) est obligatoire et absent.",
-            recommendation="Ajouter la balise cbc:IssueDate au format YYYY-MM-DD."
+            recommendation="Ajouter la balise cbc:IssueDate au format YYYY-MM-DD.",
+            line=_line(invoice, "issue_date"),
         ))
     return errors
 
 
 def check_br5(invoice: Invoice) -> List[RuleError]:
-    """
-    BR-5 — BT-5 (code devise) doit être présent.
-    """
+    """BR-5 — BT-5 (code devise) doit être présent."""
     errors = []
     if not invoice.currency_code:
         errors.append(RuleError(
@@ -128,42 +131,38 @@ def check_br5(invoice: Invoice) -> List[RuleError]:
             xml_tag="cbc:DocumentCurrencyCode",
             received_value=None,
             message="Le champ BT-5 (code devise) est obligatoire et absent.",
-            recommendation="Ajouter la balise cbc:DocumentCurrencyCode "
-                           "avec un code ISO 4217 valide (ex: EUR)."
+            recommendation=(
+                "Ajouter la balise cbc:DocumentCurrencyCode "
+                "avec un code ISO 4217 valide (ex: EUR)."
+            ),
+            line=_line(invoice, "currency_code"),
         ))
     return errors
 
 
 # ============================================================
 # RÈGLE DE CALCUL TVA (BR-S-9)
-# Source : EN16931 + Extension AIFE EXTCTCFR-BR-S-9
-# Formule exacte Annexe 7 :
-# |BT-117 - (BT-116 × BT-119 / 100)| ≤ 0,01
 # ============================================================
 
 def check_br_s9(invoice: Invoice) -> List[RuleError]:
     """
-    BR-S-9 — Le montant de TVA (BT-117) dans chaque ventilation doit
-    être égal à la base d'imposition (BT-116) × taux (BT-119) / 100,
-    avec une tolérance d'arrondi de 0,01 €.
+    BR-S-9 — |BT-117 - (BT-116 × BT-119 / 100)| ≤ 0,01
     """
     errors = []
+    line_tva = _line(invoice, "total_tva")
 
     for i, ts in enumerate(invoice.tax_subtotals):
-        # Ignorer les ventilations incomplètes
         if ts.taxable_amount is None or ts.tax_amount is None \
                 or ts.tax_rate is None:
             continue
-
-        # Vérifier que les valeurs sont bien des nombres
         try:
             base = float(ts.taxable_amount)
-            tva = float(ts.tax_amount)
+            tva  = float(ts.tax_amount)
             taux = float(ts.tax_rate)
         except (TypeError, ValueError):
             continue
 
-        expected = round(base * taux / 100, 2)
+        expected   = round(base * taux / 100, 2)
         difference = abs(tva - expected)
 
         if difference > 0.01:
@@ -182,25 +181,21 @@ def check_br_s9(invoice: Invoice) -> List[RuleError]:
                 recommendation=(
                     f"Recalculer le montant de TVA : "
                     f"{base} × {taux} / 100 = {expected} €."
-                )
+                ),
+                line=line_tva,
             ))
-
     return errors
+
+
 # ============================================================
 # G1.01 — Type de facture autorisé
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_01(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.01 — Le type de facture (BT-3) doit appartenir
-    à la liste officielle des types autorisés par l'AIFE.
-    Liste complète extraite de l'Annexe 7 réelle.
-    """
+    """G1.01 — BT-3 doit appartenir à la liste AIFE."""
     errors = []
     if invoice.invoice_type_code is None:
-        return errors  # BR-3 gère l'absence
-
+        return errors
     if invoice.invoice_type_code not in ALLOWED_INVOICE_TYPES:
         errors.append(RuleError(
             rule_id="G1.01",
@@ -215,97 +210,80 @@ def check_g1_01(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Utiliser un code autorisé : 380 (facture), 381 (avoir), "
                 "384 (rectificative), 386 (acompte), 389 (auto-facturée)."
-            )
+            ),
+            line=_line(invoice, "invoice_type_code"),
         ))
     return errors
 
 
 # ============================================================
 # G1.05 — Format du numéro de facture
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_05(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.05 — Le numéro de facture (BT-1) :
-    - max 35 caractères alphanumériques
-    - caractères spéciaux autorisés : espace, -, +, _, /
-    - ne peut pas commencer ou finir par un espace
-    - ne peut pas contenir deux espaces consécutifs
-    - ne peut pas être composé uniquement d'espaces
-    """
+    """G1.05 — BT-1 : max 35 caractères, pas d'espaces multiples."""
     errors = []
     if invoice.invoice_id is None:
-        return errors  # BR-2 gère l'absence
+        return errors
 
-    val = invoice.invoice_id
+    val  = invoice.invoice_id
+    line = _line(invoice, "invoice_id")
 
-    # Longueur maximale
     if len(val) > 35:
         errors.append(RuleError(
-            rule_id="G1.05",
-            bt="BT-1",
-            field_name="Numéro de facture",
-            xml_tag="cbc:ID",
+            rule_id="G1.05", bt="BT-1",
+            field_name="Numéro de facture", xml_tag="cbc:ID",
             received_value=val,
             message=(
                 f"Le numéro de facture dépasse 35 caractères "
                 f"({len(val)} caractères reçus)."
             ),
-            recommendation="Réduire le numéro de facture à 35 caractères maximum."
+            recommendation="Réduire le numéro de facture à 35 caractères maximum.",
+            line=line,
         ))
 
-    # Uniquement des espaces
     if val.strip() == "":
         errors.append(RuleError(
-            rule_id="G1.05",
-            bt="BT-1",
-            field_name="Numéro de facture",
-            xml_tag="cbc:ID",
+            rule_id="G1.05", bt="BT-1",
+            field_name="Numéro de facture", xml_tag="cbc:ID",
             received_value=repr(val),
             message="Le numéro de facture ne peut pas être composé uniquement d'espaces.",
-            recommendation="Fournir un identifiant de facture non vide."
+            recommendation="Fournir un identifiant de facture non vide.",
+            line=line,
         ))
-        return errors  # inutile de continuer
+        return errors
 
-    # Commence ou finit par un espace
     if val != val.strip():
         errors.append(RuleError(
-            rule_id="G1.05",
-            bt="BT-1",
-            field_name="Numéro de facture",
-            xml_tag="cbc:ID",
+            rule_id="G1.05", bt="BT-1",
+            field_name="Numéro de facture", xml_tag="cbc:ID",
             received_value=repr(val),
             message="Le numéro de facture ne peut pas commencer ou finir par un espace.",
-            recommendation="Supprimer les espaces en début et fin du numéro."
+            recommendation="Supprimer les espaces en début et fin du numéro.",
+            line=line,
         ))
 
-    # Espaces consécutifs
     if "  " in val:
         errors.append(RuleError(
-            rule_id="G1.05",
-            bt="BT-1",
-            field_name="Numéro de facture",
-            xml_tag="cbc:ID",
+            rule_id="G1.05", bt="BT-1",
+            field_name="Numéro de facture", xml_tag="cbc:ID",
             received_value=val,
             message="Le numéro de facture ne peut pas contenir deux espaces consécutifs.",
-            recommendation="Remplacer les doubles espaces par un seul espace."
+            recommendation="Remplacer les doubles espaces par un seul espace.",
+            line=line,
         ))
 
-    # Caractères non autorisés
-    allowed_pattern = re.compile(r'^[a-zA-Z0-9 \-\+\_\/]+$')
-    if not allowed_pattern.match(val):
+    if not re.compile(r'^[a-zA-Z0-9 \-\+\_\/]+$').match(val):
         errors.append(RuleError(
-            rule_id="G1.05",
-            bt="BT-1",
-            field_name="Numéro de facture",
-            xml_tag="cbc:ID",
+            rule_id="G1.05", bt="BT-1",
+            field_name="Numéro de facture", xml_tag="cbc:ID",
             received_value=val,
             message=(
                 "Le numéro de facture contient des caractères non autorisés. "
                 "Seuls les caractères alphanumériques et -, +, _, /, espace sont acceptés."
             ),
-            recommendation="Supprimer les caractères spéciaux non autorisés."
+            recommendation="Supprimer les caractères spéciaux non autorisés.",
+            line=line,
         ))
 
     return errors
@@ -313,30 +291,23 @@ def check_g1_05(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G1.07 — Date d'émission antérieure ou égale à aujourd'hui
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_07(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.07 — La date d'émission (BT-2) doit être antérieure
-    ou égale à la date de contrôle (aujourd'hui).
-    """
+    """G1.07 — BT-2 doit être ≤ date du jour."""
     errors = []
     if invoice.issue_date is None:
-        return errors  # BR-3 gère l'absence
-
+        return errors
     try:
         issue = date.fromisoformat(invoice.issue_date)
     except ValueError:
-        return errors  # G1.09 gère le mauvais format
+        return errors
 
     today = date.today()
     if issue > today:
         errors.append(RuleError(
-            rule_id="G1.07",
-            bt="BT-2",
-            field_name="Date d'émission",
-            xml_tag="cbc:IssueDate",
+            rule_id="G1.07", bt="BT-2",
+            field_name="Date d'émission", xml_tag="cbc:IssueDate",
             received_value=invoice.issue_date,
             message=(
                 f"La date d'émission '{invoice.issue_date}' est postérieure "
@@ -345,34 +316,26 @@ def check_g1_07(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Corriger la date au format YYYY-MM-DD, "
                 "antérieure ou égale à la date du jour."
-            )
+            ),
+            line=_line(invoice, "issue_date"),
         ))
     return errors
 
 
 # ============================================================
-# G1.09 — Format de date YYYY-MM-DD en UBL
-# Source : Annexe 7 AIFE
+# G1.09 — Format de date YYYY-MM-DD
 # ============================================================
 
 def check_g1_09(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.09 — En UBL, toutes les dates doivent être au format
-    YYYY-MM-DD (ISO 8601). Le format CII YYYYMMDD est invalide en UBL.
-    On vérifie ici uniquement la date d'émission (BT-2).
-    """
+    """G1.09 — BT-2 doit être au format YYYY-MM-DD."""
     errors = []
     if invoice.issue_date is None:
-        return errors  # BR-3 gère l'absence
+        return errors
 
-    # Pattern strict YYYY-MM-DD
-    pattern = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-    if not pattern.match(invoice.issue_date):
+    if not re.compile(r'^\d{4}-\d{2}-\d{2}$').match(invoice.issue_date):
         errors.append(RuleError(
-            rule_id="G1.09",
-            bt="BT-2",
-            field_name="Date d'émission",
-            xml_tag="cbc:IssueDate",
+            rule_id="G1.09", bt="BT-2",
+            field_name="Date d'émission", xml_tag="cbc:IssueDate",
             received_value=invoice.issue_date,
             expected_value="YYYY-MM-DD",
             message=(
@@ -382,18 +345,16 @@ def check_g1_09(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Corriger la date au format YYYY-MM-DD. "
                 "Exemple : 2024-01-15. Le format CII (20240115) est invalide en UBL."
-            )
+            ),
+            line=_line(invoice, "issue_date"),
         ))
     return errors
 
 
 # ============================================================
 # G1.10 — Code devise conforme ISO 4217
-# Source : Annexe 7 AIFE
 # ============================================================
 
-# Liste des codes ISO 4217 les plus courants
-# (liste complète trop longue — on vérifie la forme et les plus fréquents)
 ISO_4217_COMMON = {
     "EUR", "USD", "GBP", "CHF", "JPY", "CAD", "AUD", "CNY",
     "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN",
@@ -404,25 +365,18 @@ ISO_4217_COMMON = {
 
 
 def check_g1_10(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.10 — Le code devise (BT-5) doit être conforme au référentiel ISO 4217.
-    Les valeurs comme 'EURO', '€', 'euro' sont invalides.
-    Seul 'EUR' est correct pour l'euro.
-    """
+    """G1.10 — BT-5 doit être un code ISO 4217 valide."""
     errors = []
     if invoice.currency_code is None:
-        return errors  # BR-5 gère l'absence
+        return errors
 
-    val = invoice.currency_code.strip()
+    val  = invoice.currency_code.strip()
+    line = _line(invoice, "currency_code")
 
-    # Un code ISO 4217 est exactement 3 lettres majuscules
-    pattern = re.compile(r'^[A-Z]{3}$')
-    if not pattern.match(val):
+    if not re.compile(r'^[A-Z]{3}$').match(val):
         errors.append(RuleError(
-            rule_id="G1.10",
-            bt="BT-5",
-            field_name="Code devise",
-            xml_tag="cbc:DocumentCurrencyCode",
+            rule_id="G1.10", bt="BT-5",
+            field_name="Code devise", xml_tag="cbc:DocumentCurrencyCode",
             received_value=val,
             message=(
                 f"Le code devise '{val}' n'est pas au format ISO 4217. "
@@ -431,62 +385,51 @@ def check_g1_10(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Utiliser un code ISO 4217 valide. "
                 "Exemple : EUR pour l'euro, USD pour le dollar américain."
-            )
+            ),
+            line=line,
         ))
         return errors
 
-    # Vérifier dans la liste des codes connus
     if val not in ISO_4217_COMMON:
         errors.append(RuleError(
-            rule_id="G1.10",
-            bt="BT-5",
-            field_name="Code devise",
-            xml_tag="cbc:DocumentCurrencyCode",
+            rule_id="G1.10", bt="BT-5",
+            field_name="Code devise", xml_tag="cbc:DocumentCurrencyCode",
             received_value=val,
-            message=(
-                f"Le code devise '{val}' n'est pas reconnu dans le référentiel ISO 4217."
-            ),
+            message=f"Le code devise '{val}' n'est pas reconnu dans le référentiel ISO 4217.",
             recommendation=(
                 "Vérifier le code devise utilisé. "
                 "Pour l'euro : EUR. Pour le dollar : USD."
-            )
+            ),
+            line=line,
         ))
     return errors
 
 
 # ============================================================
 # G1.14 — Format des montants
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_14(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.14 — Les montants doivent :
-    - utiliser le point comme séparateur décimal
-    - avoir maximum 2 décimales
-    - ne pas dépasser 19 chiffres au total
-    On vérifie BT-109 (total HT) et BT-110 (total TVA).
-    """
+    """G1.14 — Montants avec max 2 décimales, point comme séparateur."""
     errors = []
 
     fields_to_check = [
-        (invoice.total_ht,  "BT-109", "Montant total HT",  "cbc:TaxExclusiveAmount"),
-        (invoice.total_tva, "BT-110", "Montant total TVA", "cbc:TaxAmount"),
+        (invoice.total_ht,  "BT-109", "Montant total HT",
+         "cbc:TaxExclusiveAmount", "total_ht"),
+        (invoice.total_tva, "BT-110", "Montant total TVA",
+         "cbc:TaxAmount", "total_tva"),
     ]
 
-    for value, bt, field_name, xml_tag in fields_to_check:
+    for value, bt, field_name, xml_tag, line_key in fields_to_check:
         if value is None:
             continue
+        line = _line(invoice, line_key)
 
-        # Si la valeur est une chaîne (erreur de conversion dans le parser)
         if isinstance(value, str):
-            # Détecter virgule comme séparateur décimal
             if "," in value:
                 errors.append(RuleError(
-                    rule_id="G1.14",
-                    bt=bt,
-                    field_name=field_name,
-                    xml_tag=xml_tag,
+                    rule_id="G1.14", bt=bt,
+                    field_name=field_name, xml_tag=xml_tag,
                     received_value=value,
                     message=(
                         f"Le montant '{value}' utilise une virgule comme séparateur "
@@ -495,26 +438,25 @@ def check_g1_14(invoice: Invoice) -> List[RuleError]:
                     recommendation=(
                         f"Remplacer la virgule par un point : "
                         f"'{value.replace(',', '.')}'"
-                    )
+                    ),
+                    line=line,
                 ))
             continue
 
-        # Vérifier le nombre de décimales
         str_val = str(value)
         if "." in str_val:
             decimals = len(str_val.split(".")[1])
             if decimals > 2:
                 errors.append(RuleError(
-                    rule_id="G1.14",
-                    bt=bt,
-                    field_name=field_name,
-                    xml_tag=xml_tag,
+                    rule_id="G1.14", bt=bt,
+                    field_name=field_name, xml_tag=xml_tag,
                     received_value=str_val,
                     message=(
                         f"Le montant '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 2 décimales."
                     ),
-                    recommendation="Arrondir le montant à 2 décimales maximum."
+                    recommendation="Arrondir le montant à 2 décimales maximum.",
+                    line=line,
                 ))
 
     return errors
@@ -522,28 +464,21 @@ def check_g1_14(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G1.24 — Taux de TVA autorisé en France
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_24(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.24 — Le taux de TVA (BT-119) doit figurer dans la liste
-    officielle des taux autorisés en France (métropole + DOM).
-    Liste exacte extraite de l'Annexe 7 réelle.
-    """
+    """G1.24 — BT-119 doit figurer dans la liste AIFE."""
     errors = []
+    line_tva = _line(invoice, "total_tva")
 
     for i, ts in enumerate(invoice.tax_subtotals):
         if ts.tax_rate is None:
             continue
-
         try:
             taux = float(ts.tax_rate)
         except (TypeError, ValueError):
             continue
 
-        # Comparer avec tolérance flottante
-        # (20 et 20.0 et 20.00 sont équivalents selon l'Annexe 7)
         is_allowed = any(
             abs(taux - allowed) < 0.0001
             for allowed in ALLOWED_TAX_RATES
@@ -551,10 +486,8 @@ def check_g1_24(invoice: Invoice) -> List[RuleError]:
 
         if not is_allowed:
             errors.append(RuleError(
-                rule_id="G1.24",
-                bt="BT-119",
-                field_name="Taux de TVA",
-                xml_tag="cbc:Percent",
+                rule_id="G1.24", bt="BT-119",
+                field_name="Taux de TVA", xml_tag="cbc:Percent",
                 received_value=str(taux),
                 message=(
                     f"Le taux de TVA '{taux}' n'existe pas dans le barème "
@@ -563,31 +496,26 @@ def check_g1_24(invoice: Invoice) -> List[RuleError]:
                 recommendation=(
                     "Utiliser un taux autorisé : 0, 2.1, 5.5, 7, 8.5, 10, "
                     "13, 19.6, 20, 20.6 (et taux DOM : 1.05, 0.9, 1.75, 9.2, 9.6)."
-                )
+                ),
+                line=line_tva,
             ))
 
     return errors
+
+
 # ============================================================
 # G1.36 — Année de date entre 2000 et 2099
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g1_36(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.36 — Dans une date, l'année ne peut pas être
-    inférieure à 2000 ni supérieure à 2099.
-    Protège contre les bugs de troncature d'année sur 2 chiffres.
-    On vérifie la date d'émission (BT-2).
-    """
+    """G1.36 — Année dans BT-2 entre 2000 et 2099."""
     errors = []
     if invoice.issue_date is None:
         return errors
 
-    # Extraire l'année — fonctionne même si le format est invalide
     parts = invoice.issue_date.split("-")
     if not parts:
         return errors
-
     try:
         year = int(parts[0])
     except ValueError:
@@ -595,10 +523,8 @@ def check_g1_36(invoice: Invoice) -> List[RuleError]:
 
     if year < 2000 or year > 2099:
         errors.append(RuleError(
-            rule_id="G1.36",
-            bt="BT-2",
-            field_name="Date d'émission",
-            xml_tag="cbc:IssueDate",
+            rule_id="G1.36", bt="BT-2",
+            field_name="Date d'émission", xml_tag="cbc:IssueDate",
             received_value=invoice.issue_date,
             message=(
                 f"L'année '{year}' est hors de la plage autorisée. "
@@ -607,17 +533,16 @@ def check_g1_36(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Corriger l'année dans la date d'émission. "
                 "Exemple valide : 2024-01-15."
-            )
+            ),
+            line=_line(invoice, "issue_date"),
         ))
     return errors
 
 
 # ============================================================
 # G2.01 — Code pays ISO 3166 alpha-2
-# Source : Annexe 7 AIFE
 # ============================================================
 
-# Codes pays ISO 3166 alpha-2 reconnus
 ISO_3166_ALPHA2 = {
     "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AR", "AT",
     "AU", "AW", "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH",
@@ -643,28 +568,28 @@ ISO_3166_ALPHA2 = {
 
 
 def check_g2_01(invoice: Invoice) -> List[RuleError]:
-    """
-    G2.01 — Les codes pays (BT-40 vendeur, BT-55 acheteur)
-    doivent être au format ISO 3166 alpha-2 (2 lettres majuscules).
-    Les valeurs comme 'FRA', 'France', 'fr' sont invalides.
-    """
+    """G2.01 — Codes pays BT-40 et BT-55 en ISO 3166 alpha-2."""
     errors = []
 
     parties = []
     if invoice.seller and invoice.seller.country_code is not None:
-        parties.append((invoice.seller.country_code, "BT-40", "Code pays vendeur"))
+        parties.append((
+            invoice.seller.country_code, "BT-40",
+            "Code pays vendeur", "seller_country"
+        ))
     if invoice.buyer and invoice.buyer.country_code is not None:
-        parties.append((invoice.buyer.country_code, "BT-55", "Code pays acheteur"))
+        parties.append((
+            invoice.buyer.country_code, "BT-55",
+            "Code pays acheteur", "buyer_country"
+        ))
 
-    for country_code, bt, field_name in parties:
-        val = country_code.strip()
+    for country_code, bt, field_name, line_key in parties:
+        val  = country_code.strip()
+        line = _line(invoice, line_key)
 
-        # Doit être exactement 2 lettres majuscules
-        pattern = re.compile(r'^[A-Z]{2}$')
-        if not pattern.match(val):
+        if not re.compile(r'^[A-Z]{2}$').match(val):
             errors.append(RuleError(
-                rule_id="G2.01",
-                bt=bt,
+                rule_id="G2.01", bt=bt,
                 field_name=field_name,
                 xml_tag="cbc:IdentificationCode",
                 received_value=val,
@@ -675,14 +600,14 @@ def check_g2_01(invoice: Invoice) -> List[RuleError]:
                 recommendation=(
                     "Utiliser le code ISO 3166 alpha-2. "
                     "Exemple : FR pour la France, DE pour l'Allemagne."
-                )
+                ),
+                line=line,
             ))
             continue
 
         if val not in ISO_3166_ALPHA2:
             errors.append(RuleError(
-                rule_id="G2.01",
-                bt=bt,
+                rule_id="G2.01", bt=bt,
                 field_name=field_name,
                 xml_tag="cbc:IdentificationCode",
                 received_value=val,
@@ -693,7 +618,8 @@ def check_g2_01(invoice: Invoice) -> List[RuleError]:
                 recommendation=(
                     "Vérifier le code pays. "
                     "France : FR, Allemagne : DE, Espagne : ES."
-                )
+                ),
+                line=line,
             ))
 
     return errors
@@ -701,39 +627,30 @@ def check_g2_01(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G2.31 — Catégorie de TVA valide
-# Source : Annexe 7 AIFE
 # ============================================================
 
 def check_g2_31(invoice: Invoice) -> List[RuleError]:
-    """
-    G2.31 — Le code de catégorie de TVA (BT-118) doit appartenir
-    à l'ensemble autorisé en France :
-    S, E, AE, K, G, O, Z
-    Les codes L et M (îles Canaries, Ceuta) ne sont pas acceptés.
-    """
+    """G2.31 — BT-118 doit être dans {S, E, AE, K, G, O, Z}."""
     errors = []
+    line_tva = _line(invoice, "total_tva")
 
     for i, ts in enumerate(invoice.tax_subtotals):
         if ts.tax_category is None:
             continue
-
         val = ts.tax_category.strip()
-
         if val not in ALLOWED_TAX_CATEGORIES:
             errors.append(RuleError(
-                rule_id="G2.31",
-                bt="BT-118",
+                rule_id="G2.31", bt="BT-118",
                 field_name="Catégorie de TVA",
                 xml_tag="cbc:ID (TaxCategory)",
                 received_value=val,
-                message=(
-                    f"La catégorie de TVA '{val}' n'est pas autorisée en France."
-                ),
+                message=f"La catégorie de TVA '{val}' n'est pas autorisée en France.",
                 recommendation=(
                     "Utiliser une catégorie autorisée : "
                     "S (taux standard), E (exonéré), AE (autoliquidation), "
                     "K (intracommunautaire), G (export), O (hors champ), Z (taux zéro)."
-                )
+                ),
+                line=line_tva,
             ))
 
     return errors
@@ -741,23 +658,17 @@ def check_g2_31(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G1.12 — Devise hors EUR → BT-111 obligatoire
-# Source : Annexe 7 AIFE — priorité MOYENNE
 # ============================================================
 
 def check_g1_12(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.12 — Si BT-5 (code devise) est différent de EUR,
-    alors BT-111 (montant total TVA en EUR) devient obligatoire.
-    """
+    """G1.12 — Si devise != EUR, BT-111 est obligatoire."""
     errors = []
-
     if not invoice.is_foreign_currency():
-        return errors  # devise EUR → règle non applicable
+        return errors
 
     if invoice.total_tva_eur is None:
         errors.append(RuleError(
-            rule_id="G1.12",
-            bt="BT-111",
+            rule_id="G1.12", bt="BT-111",
             field_name="Montant total TVA en EUR",
             xml_tag="cbc:TaxAmount[@currencyID='EUR']",
             received_value=None,
@@ -769,54 +680,48 @@ def check_g1_12(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Ajouter le montant total de TVA exprimé en euros (BT-111) "
                 "dans la balise TaxAmount avec l'attribut currencyID='EUR'."
-            )
+            ),
+            line=_line(invoice, "total_tva"),
         ))
     return errors
 
 
 # ============================================================
 # G1.15 — Format des quantités
-# Source : Annexe 7 AIFE — priorité MOYENNE
 # ============================================================
 
 def check_g1_15(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.15 — Les quantités (dans les lignes de facture) doivent :
-    - utiliser le point comme séparateur décimal
-    - avoir maximum 4 décimales
-    """
+    """G1.15 — Quantités avec max 4 décimales, point comme séparateur."""
     errors = []
 
-    for i, line in enumerate(invoice.invoice_lines):
-        if line.quantity is None:
+    for i, line_obj in enumerate(invoice.invoice_lines):
+        if line_obj.quantity is None:
             continue
 
-        if isinstance(line.quantity, str):
-            if "," in line.quantity:
+        if isinstance(line_obj.quantity, str):
+            if "," in line_obj.quantity:
                 errors.append(RuleError(
-                    rule_id="G1.15",
-                    bt="BT-129",
+                    rule_id="G1.15", bt="BT-129",
                     field_name=f"Quantité (ligne {i+1})",
                     xml_tag="cbc:InvoicedQuantity",
-                    received_value=line.quantity,
+                    received_value=line_obj.quantity,
                     message=(
-                        f"La quantité '{line.quantity}' utilise une virgule "
+                        f"La quantité '{line_obj.quantity}' utilise une virgule "
                         f"comme séparateur décimal."
                     ),
                     recommendation=(
                         f"Remplacer la virgule par un point : "
-                        f"'{line.quantity.replace(',', '.')}'"
-                    )
+                        f"'{line_obj.quantity.replace(',', '.')}'"
+                    ),
                 ))
             continue
 
-        str_val = str(line.quantity)
+        str_val = str(line_obj.quantity)
         if "." in str_val:
             decimals = len(str_val.split(".")[1])
             if decimals > 4:
                 errors.append(RuleError(
-                    rule_id="G1.15",
-                    bt="BT-129",
+                    rule_id="G1.15", bt="BT-129",
                     field_name=f"Quantité (ligne {i+1})",
                     xml_tag="cbc:InvoicedQuantity",
                     received_value=str_val,
@@ -824,7 +729,7 @@ def check_g1_15(invoice: Invoice) -> List[RuleError]:
                         f"La quantité '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 4 décimales."
                     ),
-                    recommendation="Arrondir la quantité à 4 décimales maximum."
+                    recommendation="Arrondir la quantité à 4 décimales maximum.",
                 ))
 
     return errors
@@ -832,67 +737,56 @@ def check_g1_15(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G1.16 — Format des prix unitaires
-# Source : Annexe 7 AIFE — priorité MOYENNE
 # ============================================================
 
 def check_g1_16(invoice: Invoice) -> List[RuleError]:
-    """
-    G1.16 — Les prix unitaires (dans les lignes de facture) doivent :
-    - utiliser le point comme séparateur décimal
-    - avoir maximum 6 décimales
-    - ne pas être négatifs
-    """
+    """G1.16 — Prix unitaires avec max 6 décimales, non négatifs."""
     errors = []
 
-    for i, line in enumerate(invoice.invoice_lines):
-        if line.unit_price is None:
+    for i, line_obj in enumerate(invoice.invoice_lines):
+        if line_obj.unit_price is None:
             continue
 
-        if isinstance(line.unit_price, str):
-            if "," in line.unit_price:
+        if isinstance(line_obj.unit_price, str):
+            if "," in line_obj.unit_price:
                 errors.append(RuleError(
-                    rule_id="G1.16",
-                    bt="BT-146",
+                    rule_id="G1.16", bt="BT-146",
                     field_name=f"Prix unitaire (ligne {i+1})",
                     xml_tag="cbc:PriceAmount",
-                    received_value=line.unit_price,
+                    received_value=line_obj.unit_price,
                     message=(
-                        f"Le prix '{line.unit_price}' utilise une virgule "
+                        f"Le prix '{line_obj.unit_price}' utilise une virgule "
                         f"comme séparateur décimal."
                     ),
                     recommendation=(
                         f"Remplacer la virgule par un point : "
-                        f"'{line.unit_price.replace(',', '.')}'"
-                    )
+                        f"'{line_obj.unit_price.replace(',', '.')}'"
+                    ),
                 ))
             continue
 
-        # Prix négatif interdit
-        if line.unit_price < 0:
+        if line_obj.unit_price < 0:
             errors.append(RuleError(
-                rule_id="G1.16",
-                bt="BT-146",
+                rule_id="G1.16", bt="BT-146",
                 field_name=f"Prix unitaire (ligne {i+1})",
                 xml_tag="cbc:PriceAmount",
-                received_value=str(line.unit_price),
+                received_value=str(line_obj.unit_price),
                 message=(
-                    f"Le prix unitaire '{line.unit_price}' est négatif. "
+                    f"Le prix unitaire '{line_obj.unit_price}' est négatif. "
                     f"Les prix unitaires ne peuvent pas être négatifs."
                 ),
                 recommendation=(
                     "Utiliser un prix unitaire positif. "
                     "Pour les avoirs, utiliser un type de document 381."
-                )
+                ),
             ))
 
-        # Trop de décimales
-        str_val = str(line.unit_price)
+        str_val = str(line_obj.unit_price)
         if "." in str_val:
             decimals = len(str_val.split(".")[1])
             if decimals > 6:
                 errors.append(RuleError(
-                    rule_id="G1.16",
-                    bt="BT-146",
+                    rule_id="G1.16", bt="BT-146",
                     field_name=f"Prix unitaire (ligne {i+1})",
                     xml_tag="cbc:PriceAmount",
                     received_value=str_val,
@@ -900,7 +794,7 @@ def check_g1_16(invoice: Invoice) -> List[RuleError]:
                         f"Le prix unitaire '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 6 décimales."
                     ),
-                    recommendation="Arrondir le prix unitaire à 6 décimales maximum."
+                    recommendation="Arrondir le prix unitaire à 6 décimales maximum.",
                 ))
 
     return errors
@@ -908,38 +802,30 @@ def check_g1_16(invoice: Invoice) -> List[RuleError]:
 
 # ============================================================
 # G6.25 — Date de fin de période > date de début
-# Source : Annexe 7 AIFE — priorité MOYENNE
 # ============================================================
 
 def check_g6_25(invoice: Invoice) -> List[RuleError]:
-    """
-    G6.25 — La date de fin d'une période de facturation
-    ne peut pas être antérieure ou égale à la date de début.
-    Date fin doit être STRICTEMENT supérieure à date début.
-    """
+    """G6.25 — Date de fin de période > date de début."""
     errors = []
-
     if invoice.invoice_period is None:
         return errors
 
     start = invoice.invoice_period.start_date
-    end = invoice.invoice_period.end_date
+    end   = invoice.invoice_period.end_date
 
     if start is None or end is None:
         return errors
 
     try:
         start_date = date.fromisoformat(start)
-        end_date = date.fromisoformat(end)
+        end_date   = date.fromisoformat(end)
     except ValueError:
-        return errors  # G1.09 gère les mauvais formats
+        return errors
 
     if end_date <= start_date:
         errors.append(RuleError(
-            rule_id="G6.25",
-            bt="BT-74",
-            field_name="Date de fin de période",
-            xml_tag="cbc:EndDate",
+            rule_id="G6.25", bt="BT-74",
+            field_name="Date de fin de période", xml_tag="cbc:EndDate",
             received_value=end,
             message=(
                 f"La date de fin '{end}' est antérieure ou égale "
@@ -949,7 +835,8 @@ def check_g6_25(invoice: Invoice) -> List[RuleError]:
             recommendation=(
                 "Corriger la date de fin de période pour qu'elle soit "
                 "strictement postérieure à la date de début."
-            )
+            ),
+            line=_line(invoice, "period_end_date"),
         ))
 
     return errors

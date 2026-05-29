@@ -64,11 +64,16 @@ def _detect_document_type(filepath: str) -> tuple[str, Optional[str]]:
     """
     Lit l'élément racine et retourne (document_type, xsd_path_or_None).
 
-    Retours possibles :
+    Phase 1 :
       ('Invoice',    'schemas/F1BASE_UBL-invoice-2.1.xsd')
-      ('CreditNote', 'schemas/F1BASE_UBL-CreditNote-2.1.xsd')  si XSD dispo
-      ('CreditNote', None)                                       si XSD absent
-      ('Unknown',    None)
+      ('CreditNote', None)  — non supporté, UNSUPPORTED_DOCUMENT_TYPE
+      ('Unknown',    None)  — non supporté, UNSUPPORTED_DOCUMENT_TYPE
+
+    Phase 2 (à activer plus tard) :
+      Remplacer "return 'CreditNote', None" par :
+      if os.path.exists(XSD_UBL_CREDITNOTE_PATH):
+          return 'CreditNote', XSD_UBL_CREDITNOTE_PATH
+      return 'CreditNote', None
     """
     parser = etree.XMLParser(resolve_entities=False, no_network=True)
     try:
@@ -77,14 +82,15 @@ def _detect_document_type(filepath: str) -> tuple[str, Optional[str]]:
         return "Unknown", None
 
     root = tree.getroot()
-    tag  = root.tag  # '{namespace}LocalName'
+    tag  = root.tag
 
     if tag == f"{{{NS_UBL_INVOICE}}}Invoice":
         return "Invoice", XSD_UBL_INVOICE_PATH
 
     if tag == f"{{{NS_UBL_CREDITNOTE}}}CreditNote":
-        if os.path.exists(XSD_UBL_CREDITNOTE_PATH):
-            return "CreditNote", XSD_UBL_CREDITNOTE_PATH
+        # Phase 1 — CreditNote détecté mais non supporté.
+        # Le XSD existe peut-être dans schemas/ mais on ne l'utilise pas encore.
+        # En Phase 2 : activer la logique commentée dans la docstring.
         return "CreditNote", None
 
     return "Unknown", None

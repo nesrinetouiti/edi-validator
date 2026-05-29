@@ -2,6 +2,9 @@
 # EDI Validator — Prototype
 # Usage : streamlit run a10_prototype.py
 
+import re
+import html
+import json as _json
 import time
 import os
 import tempfile
@@ -53,7 +56,6 @@ html, body,
 [data-testid="stHeader"]  { background: transparent !important; }
 [data-testid="stToolbar"] { display: none !important; }
 
-/* Pleine largeur dashboard */
 [data-testid="stMainBlockContainer"] {
     max-width: 100% !important;
     padding: 1.8rem 3rem 3rem 3rem !important;
@@ -67,8 +69,15 @@ html, body,
 }
 
 .stMarkdown p,
-.stMarkdown span,
 .stMarkdown li {
+    font-size: 14px !important;
+    line-height: 1.72 !important;
+    color: #1E293B !important;
+}
+/* Spans hors viewer JSON uniquement — exclut les classes de
+   coloration syntaxique .jk/.jstr/.jnum/.jbool/.jnull/.jp
+   que Streamlit écrasait avec color:#1E293B !important       */
+.stMarkdown span:not(.jk):not(.jstr):not(.jnum):not(.jbool):not(.jnull):not(.jp) {
     font-size: 14px !important;
     line-height: 1.72 !important;
     color: #1E293B !important;
@@ -518,11 +527,11 @@ html, body,
 .section-desc.input::before { background: #64748B; }
 
 .desc-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    color: #5E7A94;
+    color: #4A6A84;
     text-transform: uppercase;
-    letter-spacing: 1.1px;
+    letter-spacing: .7px;
     margin-bottom: 7px;
 }
 .desc-block {
@@ -559,11 +568,11 @@ html, body,
     border-radius: 0 0 0 11px;
 }
 .action-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: #1D4ED8;
     text-transform: uppercase;
-    letter-spacing: 1.1px;
+    letter-spacing: .7px;
     margin-bottom: 7px;
 }
 .action-block {
@@ -589,105 +598,115 @@ html, body,
     box-shadow: 0 2px 12px rgba(22,163,74,.08);
 }
 
-/* ====== JSON PANEL — developer console ====== */
-.json-wrapper {
-    background: #0D1F35;
-    border: 1px solid #1A3554;
+/* ====== JSON PANEL — developer console dark theme ====== */
+.jv {
+    background: #0A1929;
+    border: 1.5px solid #16324F;
     border-radius: 13px;
-    overflow: hidden;
-    box-shadow:
-        0 4px 8px  rgba(0,0,0,.25),
-        0 18px 44px rgba(0,0,0,.35),
-        inset 0 1px 0 rgba(255,255,255,.04);
+    overflow: visible;       /* pas de coupure verticale du contenu  */
     display: flex;
     flex-direction: column;
-    max-height: 720px;
+    /* max-height retiré — le viewer s'étend avec le contenu          */
+    box-shadow:
+        0 4px 10px rgba(0,0,0,.28),
+        0 20px 50px rgba(0,0,0,.38),
+        inset 0 1px 0 rgba(255,255,255,.04);
 }
-.json-header {
-    background: #0A1829;
-    border-bottom: 1px solid #1A3554;
+.jv-hdr {
+    background: #071420;
+    border-bottom: 1px solid #122030;
     padding: 12px 20px;
     display: flex;
     align-items: center;
     gap: 7px;
     flex-shrink: 0;
 }
-.json-dot {
-    width: 11px; height: 11px;
-    border-radius: 50%;
-    display: inline-block;
+.jdot { width:11px; height:11px; border-radius:50%; display:inline-block; }
+.jdot-r { background:#FF5F57; }
+.jdot-y { background:#FEBC2E; }
+.jdot-g { background:#28C840; }
+.jfname {
+    font-size: 11px; color: #2E5070; font-weight: 600;
+    letter-spacing: .5px; margin-left: 6px;
+    font-family: 'JetBrains Mono', monospace;
 }
-.json-dot-r { background: #FF5F57; }
-.json-dot-y { background: #FEBC2E; }
-.json-dot-g { background: #28C840; }
-.json-filename {
-    font-size: 11px;
-    color: #3D6080;
-    font-weight: 600;
-    letter-spacing: .5px;
-    margin-left: 6px;
-    font-family: 'JetBrains Mono','Fira Code','Courier New',monospace !important;
-}
-.json-toolbar {
-    background: #0F2238;
-    border-bottom: 1px solid #162E4A;
+.jv-tb {
+    background: #0C1F33;
+    border-bottom: 1px solid #122030;
     padding: 7px 20px;
     display: flex;
-    align-items: center;
     justify-content: space-between;
+    align-items: center;
     flex-shrink: 0;
 }
-.json-toolbar-left {
-    font-size: 10px;
-    color: #2A5278;
-    font-family: 'JetBrains Mono',monospace !important;
-    font-weight: 600;
-    letter-spacing: .6px;
-    text-transform: uppercase;
+.jtl {
+    font-size: 10px; color: #1E3F5A;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600; letter-spacing: .6px; text-transform: uppercase;
 }
-.json-toolbar-right {
-    font-size: 10px;
-    color: #1D4268;
-    font-family: 'JetBrains Mono',monospace !important;
+.jtr {
+    font-size: 10px; color: #1A3650;
+    font-family: 'JetBrains Mono', monospace;
 }
-.json-body {
-    background: #F8FAFB;
+.jsep {
+    height: 3px; flex-shrink: 0;
+    background: linear-gradient(
+        90deg, #0A1929 0%, #1D4ED8 35%, #2563EB 65%, #0A1929 100%
+    );
+}
+.jv-body {
+    background: #07111F !important;
     flex: 1;
-    overflow-y: auto;
-    padding: 20px 22px 22px 22px;
-    border-top: 3px solid #1A3554;
+    overflow-y: visible !important;  /* plus de scroll interne vertical  */
+    overflow-x: auto !important;
+    padding: 20px 24px;
+    max-height: none !important;     /* s'étend avec le contenu          */
+    height: auto !important;
+    opacity: 1 !important;
 }
-.json-body::-webkit-scrollbar { width: 5px; }
-.json-body::-webkit-scrollbar-track {
-    background: #EEF2F7;
-    border-radius: 3px;
+.jv-body::-webkit-scrollbar { width: 5px; height: 5px; }
+.jv-body::-webkit-scrollbar-track { background: #071420; }
+.jv-body::-webkit-scrollbar-thumb {
+    background: #1E3F5A; border-radius: 3px;
 }
-.json-body::-webkit-scrollbar-thumb {
-    background: #B8CDE4;
-    border-radius: 3px;
-}
-.json-body::-webkit-scrollbar-thumb:hover {
-    background: #1D4ED8;
-}
-.json-body [data-testid="stJson"] {
-    font-family: 'JetBrains Mono','Fira Code','Courier New',
-                 monospace !important;
-    font-size: 12.5px !important;
-    line-height: 1.7 !important;
+.jv-body::-webkit-scrollbar-thumb:hover { background: #2563EB; }
+
+/* =====================================================================
+   JSON viewer — coloration syntaxique, contraste maximum
+   Spécificité renforcée : .jv-body .jk > [class*="css"] span
+   filter:none + text-shadow:none neutralisent tout override Streamlit
+   ===================================================================== */
+.jv-body pre,
+.jv-body code {
+    margin: 0 !important;
+    font-family: 'JetBrains Mono','Fira Code','Courier New',monospace !important;
+    font-size: 13px !important;
+    line-height: 1.85 !important;
+    color: #E5E7EB !important;
+    white-space: pre-wrap !important;
+    word-break: normal !important;
+    overflow-x: auto !important;
     background: transparent !important;
+    opacity: 1 !important;
+    filter: none !important;
+    text-shadow: none !important;
+    max-height: none !important;
+    height: auto !important;
 }
-.json-body [data-testid="stJson"] * {
-    font-family: 'JetBrains Mono','Fira Code','Courier New',
-                 monospace !important;
-    font-size: 12.5px !important;
-    background: transparent !important;
-    background-color: transparent !important;
+.jv-body pre,
+.jv-body code,
+.jv-body span {
+    opacity: 1 !important;
+    filter: none !important;
+    text-shadow: none !important;
 }
-.json-body .element-container,
-.json-body .stJson {
-    background: transparent !important;
-    background-color: transparent !important;
-}
+/* Spécificité .jv-body .jXX — gagne contre [class*="css"] span  */
+.jv-body .jk    { color: #38BDF8 !important; font-weight: 600 !important; opacity: 1 !important; }
+.jv-body .jstr  { color: #FCD34D !important; opacity: 1 !important; }
+.jv-body .jnum  { color: #6EE7B7 !important; font-weight: 500 !important; opacity: 1 !important; }
+.jv-body .jbool { color: #F472B6 !important; font-weight: 600 !important; opacity: 1 !important; }
+.jv-body .jnull { color: #C084FC !important; font-style: italic !important; opacity: 1 !important; }
+.jv-body .jp    { color: #E5E7EB !important; opacity: 1 !important; }
 
 /* ====== SAVE BLOCK ====== */
 .save-block {
@@ -819,8 +838,280 @@ hr {
     font-family: monospace;
 }
 
+/* ====== JSON REPORT VIEWER — light SaaS enterprise ===============
+   .json-card         card englobante, border-left statut
+   .json-card-header  header light terminal (dots + filename + dl)
+   .json-card-toolbar badges pills + breathing space
+   [data-testid="stCode"] viewer natif Streamlit connecté
+   =============================================================== */
+
+/* ── st.code() : typo + wrap ───────────────────────────────────── */
+[data-testid="stCode"] pre,
+[data-testid="stCode"] code {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Courier New',
+                 monospace !important;
+    font-size: 13.5px !important;
+    line-height: 1.8 !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-x: hidden !important;
+}
+[data-testid="stCode"] {
+    border-radius: 0 0 14px 14px !important;
+    border: 1px solid #E5E7EB !important;
+    border-top: none !important;
+    box-shadow: none !important;
+    margin-top: 0 !important;
+    background: #FCFCFD !important;
+}
+
+/* ── Card englobante ───────────────────────────────────────────── */
+.json-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    border-left: 3px solid #E5E7EB;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow:
+        0 1px 3px rgba(0,0,0,.04),
+        0 6px 18px rgba(0,0,0,.06);
+    margin-top: 4px;
+}
+.json-card.status-ko { border-left-color: #F87171; }
+.json-card.status-ok { border-left-color: #4ADE80; }
+
+/* ── Header : gradient subtil light terminal ───────────────────── */
+.json-card-header {
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+    border-bottom: 1px solid #EEF0F4;
+    padding: 13px 18px 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.json-header-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.json-dots {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    opacity: .70;
+    flex-shrink: 0;
+}
+.json-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.json-dot-r { background: #FCA5A5; }
+.json-dot-y { background: #FDE68A; }
+.json-dot-g { background: #86EFAC; }
+
+.json-fname {
+    font-size: 13px;
+    font-weight: 600;
+    color: #111827;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    letter-spacing: -.2px;
+    line-height: 1;
+}
+
+/* ── Bouton download — pill gradient bleu/cyan premium ─────────── */
+.json-dl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 18px;
+    background: linear-gradient(135deg, #1D4ED8 0%, #0EA5E9 100%);
+    border: none;
+    border-radius: 100px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #FFFFFF !important;
+    text-decoration: none !important;
+    letter-spacing: .3px;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow:
+        0 2px 6px rgba(14,165,233,.30),
+        0 1px 2px rgba(0,0,0,.08);
+    transition:
+        opacity .16s ease,
+        box-shadow .16s ease,
+        transform .12s ease;
+}
+.json-dl-btn:hover {
+    opacity: .90;
+    box-shadow:
+        0 4px 14px rgba(14,165,233,.40),
+        0 2px 4px rgba(0,0,0,.10);
+    transform: translateY(-1px);
+    text-decoration: none !important;
+    color: #FFFFFF !important;
+}
+
+/* ── Toolbar : badges + breathing space ────────────────────────── */
+.json-card-toolbar {
+    background: #F9FAFB;
+    border-bottom: 1px solid #EEF0F4;
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+/* ── Badges pills pastel — discrets / utiles légèrement visibles── */
+.jbadge {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 100px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .15px;
+    line-height: 1.85;
+    white-space: nowrap;
+}
+/* Discrets — JSON, UTF-8, champs */
+.jbadge-json   { background:#F0F9FF; color:#0369A1; border:1px solid #BAE6FD; }
+.jbadge-utf    { background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; }
+.jbadge-fields { background:#F8FAFC; color:#475569; border:1px solid #E2E8F0; }
+/* Plus visibles — erreurs + statut */
+.jbadge-err {
+    background: #FFF7ED;
+    color: #C2410C;
+    border: 1px solid #FDBA74;
+    font-weight: 600;
+}
+.jbadge-ok {
+    background: #F0FDF4;
+    color: #15803D;
+    border: 1px solid #86EFAC;
+    font-weight: 600;
+}
+.jbadge-ko {
+    background: #FFF1F2;
+    color: #BE123C;
+    border: 1px solid #FCA5A5;
+    font-weight: 600;
+}
+
 </style>
 """, unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------ #
+#  JSON coloration syntaxique — dark theme
+#
+#  FIX : les lignes sont rejointes avec <br> au lieu de \n.
+#  Raison : Streamlit injecte le HTML via innerHTML — dans ce contexte,
+#  les \n Python dans une string ne sont PAS interprétés comme sauts de
+#  ligne HTML par le navigateur, même à l'intérieur d'un <pre>.
+#  Utiliser <br> garantit un saut de ligne explicite et visible,
+#  indépendamment du mode de rendu Streamlit.
+#  html.escape() est appliqué en premier sur chaque ligne brute —
+#  les espaces d'indentation sont donc préservés comme &nbsp; implicites
+#  grâce à white-space: pre-wrap dans le CSS.
+# ------------------------------------------------------------------ #
+
+def colorize_json(s: str) -> str:
+    """
+    Coloration syntaxique JSON ligne par ligne — styles inline.
+    ORDRE CRITIQUE :
+      1. Regex sur la ligne brute (guillemets natifs, pas encore échappés)
+      2. html.escape() appliqué uniquement sur le texte des captures,
+         pas sur la ligne entière, pour ne pas casser les patterns.
+    Styles inline : aucun CSS Streamlit ne peut les overrider.
+    Lignes rejointes par <br> — saut de ligne explicite HTML.
+    """
+    C_KEY  = "color:#38BDF8;font-weight:600"
+    C_STR  = "color:#FCD34D"
+    C_NUM  = "color:#6EE7B7;font-weight:500"
+    C_BOOL = "color:#F472B6;font-weight:600"
+    C_NULL = "color:#C084FC;font-style:italic"
+    C_PUNC = "color:#94A3B8"
+    C_TXT  = "color:#E2E8F0"
+
+    def sp(style, text):
+        return f'<span style="{style}">{html.escape(text)}</span>'
+
+    result = []
+    for line in s.split('\n'):
+        # Extraire indentation (espaces) — on l'échappe séparément
+        stripped = line.lstrip(' ')
+        indent = line[:len(line) - len(stripped)]
+        indent_html = html.escape(indent)
+
+        # ── Ligne : clé + valeur  "key": VALUE ──────────────────────
+        m = re.match(
+            r'^(\s*)"((?:[^"\\]|\\.)*)"\s*:\s*(.*?)\s*$',
+            line
+        )
+        if m:
+            key    = m.group(2)
+            raw_val = m.group(3).rstrip(',')
+            comma  = ',' if m.group(3).endswith(',') else ''
+
+            key_html = sp(C_KEY, f'"{key}"') + sp(C_PUNC, ': ')
+
+            # Déterminer le type de valeur
+            if raw_val.startswith('"') and raw_val.endswith('"'):
+                inner = raw_val[1:-1]
+                val_html = sp(C_STR, f'"{inner}"')
+            elif raw_val == 'null':
+                val_html = sp(C_NULL, 'null')
+            elif raw_val in ('true', 'false'):
+                val_html = sp(C_BOOL, raw_val)
+            elif re.match(r'^-?\d+(\.\d+)?$', raw_val):
+                val_html = sp(C_NUM, raw_val)
+            elif raw_val in ('', '[', '{'):
+                val_html = sp(C_PUNC, raw_val) if raw_val else ''
+            else:
+                val_html = sp(C_TXT, raw_val)
+
+            comma_html = sp(C_PUNC, comma) if comma else ''
+            result.append(indent_html + key_html + val_html + comma_html)
+            continue
+
+        # ── Ligne : ponctuation seule  { } [ ] }, ], ────────────────
+        m2 = re.match(r'^(\s*)([{\[\]},]+)\s*$', line)
+        if m2:
+            result.append(
+                html.escape(m2.group(1)) + sp(C_PUNC, m2.group(2))
+            )
+            continue
+
+        # ── Autre ligne (fallback) ───────────────────────────────────
+        result.append(sp(C_TXT, line))
+
+    return '<br>'.join(result)
+
+
+# ------------------------------------------------------------------ #
+#  Nettoyage du rapport pour l'affichage uniquement
+#  Ne modifie PAS le rapport original en mémoire
+#  Ne modifie PAS le fichier JSON sauvegardé sur disque
+# ------------------------------------------------------------------ #
+
+def clean_rapport_for_display(rapport: dict) -> dict:
+    """
+    Copie profonde du rapport pour l'affichage JSON uniquement.
+    Supprime 'colonne' si None dans chaque erreur — champ optionnel
+    qui pollue visuellement quand non disponible.
+    Tous les autres champs sont préservés intégralement.
+    """
+    import copy
+    r = copy.deepcopy(rapport)
+    for err in r.get("erreurs", []):
+        if err.get("colonne") is None:
+            err.pop("colonne", None)
+    return r
 
 
 # ------------------------------------------------------------------ #
@@ -829,7 +1120,7 @@ hr {
 
 def get_badge_info(niveau: str) -> tuple[str, str]:
     n = (niveau or "").upper()
-    if "XSD" in n or "SYNTAXIQUE" in n:
+    if "XSD" in n or "SYNTAXIQUE" in n or "DETECTION" in n:
         return '<span class="badge badge-xsd">XSD</span>', "xsd"
     if "METIER" in n or "REGLE" in n:
         return '<span class="badge badge-metier">Règle métier</span>', "metier"
@@ -839,16 +1130,19 @@ def get_badge_info(niveau: str) -> tuple[str, str]:
 
 
 def render_error_card(err: dict, index: int, total: int) -> None:
-    niveau     = err.get("niveau", "")
-    regle      = err.get("regle", "")
-    code_err   = err.get("code", "")
-    message    = err.get("message", "")
-    reco       = err.get("recommandation", "")
-    champ_bt   = err.get("champ_bt", "")
-    nom_champ  = err.get("nom_champ", "")
-    balise_xml = err.get("balise_xml", "")
-    val_recue  = err.get("valeur_recue")
-    val_att    = err.get("valeur_attendue")
+    niveau      = err.get("niveau", "")
+    regle       = err.get("regle", "")
+    code_err    = err.get("code", "")
+    message     = err.get("message", "")
+    reco        = err.get("recommandation", "")
+    champ_bt    = err.get("champ_bt", "")
+    nom_champ   = err.get("nom_champ", "")
+    balise_xml  = err.get("balise_xml", "")
+    val_recue   = err.get("valeur_recue")
+    val_att     = err.get("valeur_attendue")
+    occurrences = err.get("occurrences", 1)
+    ligne       = err.get("ligne")
+    colonne     = err.get("colonne")
 
     badge_html, css_class = get_badge_info(niveau)
 
@@ -859,6 +1153,13 @@ def render_error_card(err: dict, index: int, total: int) -> None:
     if balise_xml:
         chips += (f'<span class="field-chip">'
                   f'<b>Balise XML :</b> {balise_xml}</span>')
+    if ligne is not None:
+        chips += f'<span class="field-chip"><b>Ligne :</b> {ligne}</span>'
+    if colonne is not None:
+        chips += f'<span class="field-chip"><b>Colonne :</b> {colonne}</span>'
+    if occurrences > 1:
+        chips += (f'<span class="field-chip">'
+                  f'<b>Occurrences :</b> {occurrences}</span>')
     field_grid = f'<div class="field-grid">{chips}</div>' if chips else ""
 
     val_html = ""
@@ -1028,9 +1329,9 @@ if uploaded_file is not None:
 # ------------------------------------------------------------------ #
 if st.session_state.rapport is not None:
     rapport = st.session_state.rapport
-    code   = rapport["code_statut"]
-    statut = rapport["statut"]
-    nb_err = rapport["nb_erreurs"]
+    code    = rapport["code_statut"]
+    statut  = rapport["statut"]
+    nb_err  = rapport["nb_erreurs"]
 
     st.markdown("<div style='margin-top:14px;'></div>",
                 unsafe_allow_html=True)
@@ -1118,7 +1419,7 @@ if st.session_state.rapport is not None:
 
     st.divider()
 
-    col_left, col_right = st.columns([1, 1], gap="large")
+    col_left, col_right = st.columns([11, 10], gap="large")
 
     with col_left:
         st.markdown(
@@ -1141,34 +1442,80 @@ if st.session_state.rapport is not None:
                 render_error_card(err, i, total)
 
     with col_right:
+
+        # Nettoyer pour l'affichage uniquement — rapport original intact
+        rapport_display = clean_rapport_for_display(
+            {k: v for k, v in rapport.items() if k != "_filepath"}
+        )
+        nb_champs       = len(rapport_display)
+        nb_erreurs_json = len(rapport_display.get("erreurs", []))
+        json_pretty     = _json.dumps(
+            rapport_display, ensure_ascii=False, indent=2
+        )
+
+        # ── Titre + subtitle ───────────────────────────────────────────
         st.markdown(
-            '<div class="col-title">Rapport JSON complet</div>',
+            '<div class="col-title">Rapport JSON complet</div>'
+            '<div style="font-size:12px;color:#94A3B8;font-weight:400;'
+            'margin-top:-11px;margin-bottom:16px;letter-spacing:.15px;">'
+            'Rapport structuré généré après validation</div>',
             unsafe_allow_html=True
         )
-        rapport_aff = {k: v for k, v in rapport.items()
-                       if k != "_filepath"}
-        nb_champs      = len(rapport_aff)
-        nb_erreurs_json = len(rapport_aff.get("erreurs", []))
 
-        st.markdown(f"""
-        <div class="json-wrapper">
-          <div class="json-header">
-            <span class="json-dot json-dot-r"></span>
-            <span class="json-dot json-dot-y"></span>
-            <span class="json-dot json-dot-g"></span>
-            <span class="json-filename">rapport_validation.json</span>
-          </div>
-          <div class="json-toolbar">
-            <span class="json-toolbar-left">JSON &nbsp;·&nbsp; UTF-8</span>
-            <span class="json-toolbar-right">
-              {nb_champs} champs &nbsp;·&nbsp; {nb_erreurs_json} erreur(s)
-            </span>
-          </div>
-          <div class="json-body">
-        """, unsafe_allow_html=True)
-        st.json(rapport_aff, expanded=True)
-        st.markdown("</div></div>", unsafe_allow_html=True)
+        # ── Données dynamiques ─────────────────────────────────────────
+        statut_val   = rapport_display.get("statut", "")
+        is_ok        = (statut_val == "ACCEPTEE")
+        card_cls     = "status-ok" if is_ok else "status-ko"
+        badge_statut = (
+            '<span class="jbadge jbadge-ok">✓ Conforme</span>'
+            if is_ok else
+            '<span class="jbadge jbadge-ko">✕ Non conforme</span>'
+        )
+        err_cls  = "jbadge-ok" if nb_erreurs_json == 0 else "jbadge-err"
+        err_icon = "" if nb_erreurs_json == 0 else "⚠️ "
+        err_lbl  = (f"{err_icon}{nb_erreurs_json} erreur(s)"
+                    if nb_erreurs_json > 0 else "0 erreur")
 
+        import base64 as _b64
+        dl_href = (
+            "data:application/json;base64,"
+            + _b64.b64encode(json_pretty.encode("utf-8")).decode()
+        )
+
+        card_html = (
+            f'<div class="json-card {card_cls}">'
+
+            # Header : dots + filename + bouton pill gradient
+            '  <div class="json-card-header">'
+            '    <div class="json-header-left">'
+            '      <div class="json-dots">'
+            '        <span class="json-dot json-dot-r"></span>'
+            '        <span class="json-dot json-dot-y"></span>'
+            '        <span class="json-dot json-dot-g"></span>'
+            '      </div>'
+            '      <span class="json-fname">rapport_validation.json</span>'
+            '    </div>'
+            f'   <a class="json-dl-btn" href="{dl_href}"'
+            '       download="rapport_validation.json">'
+            '       ⬇ Télécharger JSON'
+            '    </a>'
+            '  </div>'
+
+            # Toolbar : badges pills
+            '  <div class="json-card-toolbar">'
+            '    <span class="jbadge jbadge-json">JSON</span>'
+            '    <span class="jbadge jbadge-utf">UTF-8</span>'
+            f'   <span class="jbadge jbadge-fields">{nb_champs} champs</span>'
+            f'   <span class="jbadge {err_cls}">{err_lbl}</span>'
+            f'   {badge_statut}'
+            '  </div>'
+
+            '</div>'
+        )
+        st.markdown(card_html, unsafe_allow_html=True)
+
+        # ── Viewer — st.code() natif Streamlit ────────────────────────
+        st.code(json_pretty, language="json")
     st.divider()
     st.markdown('<div class="section-block">', unsafe_allow_html=True)
     st.markdown(

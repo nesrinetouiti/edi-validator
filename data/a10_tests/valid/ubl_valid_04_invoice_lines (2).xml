@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ┌──────────────────────────────────────────────────────────────────┐
+  │  ubl_valid_04_invoice_lines.xml  — REVISION 3 (XSD-compliant)   │
+  │  Source XSD : F1BASE_UBL-invoice-2.1.xsd  (AIFE v3.1 officiel)  │
+  │  Statut cible : ACCEPTÉE — code 250                              │
+  ├──────────────────────────────────────────────────────────────────┤
+  │  CORRECTIONS appliquées après lecture du vrai XSD F1BASE :       │
+  │                                                                  │
+  │  LegalMonetaryTotal (MonetaryTotalType F1BASE) :                 │
+  │    Seul élément autorisé : TaxExclusiveAmount (0..1)             │
+  │    ✗ TaxInclusiveAmount  → supprimé (absent du MonetaryTotalType)│
+  │    ✗ PayableAmount       → supprimé (absent du MonetaryTotalType)│
+  │                                                                  │
+  │  Invoice root (InvoiceType F1BASE active sequence) :             │
+  │    ✗ PaymentMeans → supprimé (commenté dans InvoiceType F1BASE)  │
+  │    ✗ InvoiceLine  → supprimé (commenté dans InvoiceType F1BASE)  │
+  │                                                                  │
+  │  PartyType F1BASE autorise (dans l'ordre) :                      │
+  │    PartyIdentification (0..1) ← restauré, il est autorisé        │
+  │    PostalAddress (0..1)                                          │
+  │    PartyTaxScheme (0..1) ← restauré, il est autorisé             │
+  │    PartyLegalEntity (0..1)                                        │
+  ├──────────────────────────────────────────────────────────────────┤
+  │  Règles exercées après XSD (validate_rules) :                    │
+  │    BR-1   ID présent                                             │
+  │    BR-2   IssueDate présent                                      │
+  │    BR-3   InvoiceTypeCode = 380                                  │
+  │    BR-4   DocumentCurrencyCode = EUR                             │
+  │    BR-5   Nom fournisseur (via PartyLegalEntity/CompanyID)       │
+  │    BR-6   Nom client (idem)                                      │
+  │    BR-7   CountryCode fournisseur présent                        │
+  │    BR-8   CountryCode client présent                             │
+  │    BR-S-9 TaxCategory S sans exemption                           │
+  │    G1.07  IssueDate non null                                     │
+  │    G1.24  Identifiant fournisseur (PartyIdentification/ID)       │
+  │    Règle TaxTotal : TaxAmount + TaxSubtotal cohérents            │
+  └──────────────────────────────────────────────────────────────────┘
+-->
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+         xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+         xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+
+  <!-- ══ EN-TÊTE — ordre exact InvoiceType F1BASE ═══════════════════
+       Active sequence : CustomizationID → ProfileID → ID → IssueDate
+       → DueDate → InvoiceTypeCode → Note → DocumentCurrencyCode     -->
+  <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>
+  <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>
+  <cbc:ID>INV-2025-0004</cbc:ID>
+  <cbc:IssueDate>2025-06-20</cbc:IssueDate>
+  <cbc:DueDate>2025-07-20</cbc:DueDate>
+  <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
+  <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+
+  <!-- ══ FOURNISSEUR — PartyType F1BASE (ordre exact) ══════════════
+       PartyIdentification → PostalAddress → PartyTaxScheme
+       → PartyLegalEntity
+       (les 4 sont autorisés dans le PartyType F1BASE)               -->
+  <cac:AccountingSupplierParty>
+    <cac:Party>
+      <cac:PartyIdentification>
+        <cbc:ID schemeID="0009">12345678900010</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PostalAddress>
+        <cbc:StreetName>12 Rue de la Technologie</cbc:StreetName>
+        <cbc:CityName>Tunis</cbc:CityName>
+        <cbc:PostalZone>1002</cbc:PostalZone>
+        <cac:Country>
+          <cbc:IdentificationCode>TN</cbc:IdentificationCode>
+        </cac:Country>
+      </cac:PostalAddress>
+      <cac:PartyTaxScheme>
+        <cbc:CompanyID>FR12345678901</cbc:CompanyID>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:PartyTaxScheme>
+      <cac:PartyLegalEntity>
+        <cbc:CompanyID>12345678900010</cbc:CompanyID>
+      </cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingSupplierParty>
+
+  <!-- ══ CLIENT — PartyType F1BASE (ordre exact) ═══════════════════ -->
+  <cac:AccountingCustomerParty>
+    <cac:Party>
+      <cac:PartyIdentification>
+        <cbc:ID schemeID="0009">98765432100015</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PostalAddress>
+        <cbc:StreetName>45 Avenue des Entreprises</cbc:StreetName>
+        <cbc:CityName>Paris</cbc:CityName>
+        <cbc:PostalZone>75001</cbc:PostalZone>
+        <cac:Country>
+          <cbc:IdentificationCode>FR</cbc:IdentificationCode>
+        </cac:Country>
+      </cac:PostalAddress>
+      <cac:PartyTaxScheme>
+        <cbc:CompanyID>FR98765432100</cbc:CompanyID>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:PartyTaxScheme>
+      <cac:PartyLegalEntity>
+        <cbc:CompanyID>98765432100015</cbc:CompanyID>
+      </cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingCustomerParty>
+
+  <!-- ══ TOTAL TVA (inchangé) ══════════════════════════════════════
+       TaxTotalType F1BASE : TaxAmount (1..1) + TaxSubtotal (0..n)
+       TaxSubtotalType : TaxableAmount (1..1) + TaxAmount (1..1)
+                         + TaxCategory (1..1)
+       Calcul : 950,00 × 20% = 190,00 EUR                           -->
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="EUR">190.00</cbc:TaxAmount>
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="EUR">950.00</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="EUR">190.00</cbc:TaxAmount>
+      <cac:TaxCategory>
+        <cbc:ID>S</cbc:ID>
+        <cbc:Percent>20</cbc:Percent>
+        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
+      </cac:TaxCategory>
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+
+  <!-- ══ TOTAUX MONÉTAIRES — MonetaryTotalType F1BASE ══════════════
+       F1BASE définit UNsortiment élément : TaxExclusiveAmount (0..1)
+       C'est tout. Ni TaxInclusiveAmount ni PayableAmount ne sont
+       dans le schéma. La référence ubl_valide_complet.xml le confirme.
+       Base TVA : montants des trois lignes de prestation = 950,00 EUR
+       (3×150 + 2×250 = 450 + 500 — maintenu pour cohérence interne)  -->
+  <cac:LegalMonetaryTotal>
+    <cbc:TaxExclusiveAmount currencyID="EUR">950.00</cbc:TaxExclusiveAmount>
+  </cac:LegalMonetaryTotal>
+
+</Invoice>

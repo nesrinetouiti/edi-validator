@@ -1,9 +1,14 @@
 # tests/test_xsd_validator.py
 # Tests unitaires de la validation XSD
+# Version finale — sans doublons
 
 import os
 import pytest
-from pipeline.xsd_validator import validate_xsd, XsdValidationResult
+from pipeline.xsd_validator import (
+    validate_xsd,
+    XsdValidationResult,
+    _detect_document_type,
+)
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -11,6 +16,10 @@ FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 def get_fixture(filename):
     return os.path.join(FIXTURES_DIR, filename)
 
+
+# ============================================================
+# TESTS ORIGINAUX — inchangés, doivent rester verts
+# ============================================================
 
 def test_facture_valide_passe_xsd():
     """Une facture UBL valide doit passer le XSD sans erreur."""
@@ -51,3 +60,174 @@ def test_has_errors_faux_si_valide():
     """has_errors() doit retourner False si la facture est valide."""
     result = validate_xsd(get_fixture("valid_ubl.xml"))
     assert result.has_errors() is False
+
+
+# ============================================================
+# NOUVEAUX TESTS — détection du type de document
+# ============================================================
+
+def test_invoice_detecte_type_correct():
+    """Une Invoice UBL doit être détectée comme 'Invoice'."""
+    doc_type, xsd_path = _detect_document_type(get_fixture("valid_ubl.xml"))
+    assert doc_type == "Invoice"
+    assert xsd_path is not None
+    assert "invoice" in xsd_path.lower()
+
+
+def test_cii_detecte_type_inconnu():
+    """Un fichier CII doit être détecté comme 'Unknown'."""
+    doc_type, xsd_path = _detect_document_type(get_fixture("valid_cii.xml"))
+    assert doc_type == "Unknown"
+    assert xsd_path is None
+
+
+def test_creditnote_detecte_type_correct():
+    """Un CreditNote doit être détecté comme 'CreditNote'."""
+    doc_type, xsd_path = _detect_document_type(
+        get_fixture("creditnote_ubl.xml")
+    )
+    assert doc_type == "CreditNote"
+
+
+def test_creditnote_retourne_unsupported_document_type():
+    """
+    Un CreditNote sans XSD disponible doit retourner
+    UNSUPPORTED_DOCUMENT_TYPE et non IRR_SYNTAX.
+    """
+    result = validate_xsd(get_fixture("creditnote_ubl.xml"))
+    assert result.is_valid is False
+    assert result.document_type == "CreditNote"
+    assert result.xsd_used is None
+    codes = [e.code for e in result.errors]
+    assert "UNSUPPORTED_DOCUMENT_TYPE" in codes
+    assert "IRR_SYNTAX" not in codes
+
+
+def test_creditnote_message_explicatif():
+    """L'erreur UNSUPPORTED_DOCUMENT_TYPE doit avoir un message clair."""
+    result = validate_xsd(get_fixture("creditnote_ubl.xml"))
+    assert result.has_errors()
+    err = result.errors[0]
+    assert "CreditNote" in err.message
+    assert err.message != ""
+
+
+# ============================================================
+# NOUVEAUX TESTS — champs xsd_used et document_type
+# ============================================================
+
+def test_invoice_valide_xsd_used_renseigne():
+    """Une Invoice valide doit avoir xsd_used renseigné."""
+    result = validate_xsd(get_fixture("valid_ubl.xml"))
+    assert result.xsd_used is not None
+    assert result.xsd_used == "F1BASE_UBL-invoice-2.1.xsd"
+    assert result.document_type == "Invoice"
+
+
+def test_invoice_valide_document_type_renseigne():
+    """Une Invoice valide doit avoir document_type = 'Invoice'."""
+    result = validate_xsd(get_fixture("valid_ubl.xml"))
+    assert result.document_type == "Invoice"
+
+
+def test_invoice_invalide_xsd_used_renseigne():
+    """Une Invoice invalide doit quand même avoir xsd_used renseigné."""
+    result = validate_xsd(get_fixture("invalid_syntax.xml"))
+    assert result.xsd_used is not None
+    assert result.xsd_used == "F1BASE_UBL-invoice-2.1.xsd"
+    assert result.has_errors()
+
+
+# ============================================================
+# NOUVEAUX TESTS — déduplication des erreurs
+# ============================================================
+
+def test_erreurs_xsd_dedupliquees():
+    """
+    Les erreurs XSD répétées doivent être dédupliquées.
+    Pas deux entrées avec exactement le même code + path + message.
+    """
+    result = validate_xsd(get_fixture("invalid_syntax.xml"))
+    assert result.has_errors()
+    seen = set()
+    for err in result.errors:
+        key = f"{err.code}|{err.path}|{err.message[:80]}"
+        assert key not in seen, f"Erreur dupliquée : {key}"
+        seen.add(key)
+
+
+def test_erreurs_xsd_ont_champ_occurrences():
+    """Chaque erreur XSD doit avoir le champ occurrences >= 1."""
+    result = validate_xsd(get_fixture("invalid_syntax.xml"))
+    assert result.has_errors()
+    for err in result.errors:
+        assert hasattr(err, "occurrences")
+        assert isinstance(err.occurrences, int)
+        assert err.occurrences >= 1
+
+
+def test_erreurs_xsd_ont_champ_ligne():
+    """Chaque erreur XSD doit avoir le champ line (int ou None)."""
+    result = validate_xsd(get_fixture("invalid_syntax.xml"))
+    assert result.has_errors()
+    for err in result.errors:
+        assert hasattr(err, "line")
+        assert err.line is None or isinstance(err.line, int)
+
+
+def test_erreurs_xsd_ont_champ_colonne():
+    """Chaque erreur XSD doit avoir le champ column (int ou None)."""
+    result = validate_xsd(get_fixture("invalid_syntax.xml"))
+    assert result.has_errors()
+    for err in result.errors:
+        assert hasattr(err, "column")
+        assert err.column is None or isinstance(err.column, int)
+
+
+# ============================================================
+# NOUVEAUX TESTS — pipeline complet
+# ============================================================
+
+def test_pipeline_creditnote_retourne_unsupported():
+    """
+    Via le pipeline complet, un CreditNote doit retourner
+    UNSUPPORTED_DOCUMENT_TYPE et non IRR_TYPE ni IRR_SYNTAX.
+    """
+    from pipeline.validator import validate_invoice
+    rapport = validate_invoice(
+        get_fixture("creditnote_ubl.xml"),
+        output_dir="reports/json/test"
+    )
+    assert rapport["code_statut"] == 251
+    codes = [e["code"] for e in rapport["erreurs"]]
+    assert "UNSUPPORTED_DOCUMENT_TYPE" in codes
+    assert "IRR_SYNTAX" not in codes
+    assert "IRR_TYPE"   not in codes
+
+
+def test_pipeline_invoice_valide_passe():
+    """Via le pipeline complet, une Invoice valide doit retourner 250."""
+    from pipeline.validator import validate_invoice
+    rapport = validate_invoice(
+        get_fixture("valid_ubl.xml"),
+        output_dir="reports/json/test"
+    )
+    assert rapport["code_statut"] == 250
+    assert rapport["document_type"] == "Invoice"
+    assert rapport["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+
+
+def test_pipeline_invoice_invalide_xsd_retourne_irr_syntax():
+    """
+    Via le pipeline complet, une Invoice XSD invalide
+    doit retourner IRR_SYNTAX avec xsd_used renseigné.
+    """
+    from pipeline.validator import validate_invoice
+    rapport = validate_invoice(
+        get_fixture("invalid_syntax.xml"),
+        output_dir="reports/json/test"
+    )
+    assert rapport["code_statut"] == 251
+    codes = [e["code"] for e in rapport["erreurs"]]
+    assert "IRR_SYNTAX" in codes
+    assert rapport["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"

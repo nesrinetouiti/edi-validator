@@ -1,6 +1,6 @@
 # pipeline/validator.py
 # Orchestrateur du pipeline complet de validation
-# Coordonne les 6 étapes dans l'ordre correct
+# Correction : XSD validé AVANT parse_ubl pour gérer CreditNote proprement
 
 from typing import Optional
 
@@ -17,24 +17,21 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
     Pipeline complet de validation d'une facture électronique.
 
     Étapes :
-      1. Input Handler  — vérification préliminaire du fichier
+      1. Input Handler   — vérification préliminaire du fichier
       2. Format Detector — détection UBL / CII / Factur-X
-      3. Parser         — extraction des Business Terms
-      4. Validation XSD — niveau 1 syntaxique (arrêt si erreur)
-      5. Règles métier  — niveau 2 sémantique (collecte exhaustive)
-      6. Rapport JSON   — génération du rapport final
-
-    Paramètres :
-      filepath   : chemin vers le fichier à valider
-      output_dir : dossier de sortie pour le rapport JSON
-
-    Retourne :
-      Le rapport JSON sous forme de dictionnaire Python.
-      Le fichier rapport est aussi sauvegardé dans output_dir.
+      3. Validation XSD  — niveau 1 syntaxique (AVANT le parsing)
+                           détecte CreditNote → UNSUPPORTED_DOCUMENT_TYPE
+                           arrête le pipeline si erreur
+      4. Parser UBL      — extraction des Business Terms
+                           uniquement si XSD valide ET document_type == Invoice
+      5. Règles métier   — niveau 2 sémantique (collecte exhaustive)
+      6. Rapport JSON    — génération du rapport final
     """
 
-    invoice_id = None
-    format_detected = None
+    invoice_id    = None
+    format_det    = None
+    document_type = None
+    xsd_used      = None
 
     # ============================================================
     # ÉTAPE 1 — Input Handler
@@ -53,10 +50,9 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
     # ÉTAPE 2 — Détection du format
     # ============================================================
     try:
-        format_detected = detect_format(filepath)
+        format_det = detect_format(filepath)
     except FormatDetectionError as e:
-        from pipeline.input_handler import InputError as IE
-        err = IE(code="IRR_TYPE", message=str(e.message))
+        err = InputError(code="IRR_TYPE", message=str(e.message))
         return generate_report(
             invoice_id=None,
             format_detected=None,
@@ -64,56 +60,82 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
             output_dir=output_dir
         )
 
-    # ============================================================
-    # ÉTAPE 3 — Parsing
-    # ============================================================
-    invoice = None
-    if format_detected == FORMAT_UBL:
-        try:
-            invoice = parse_ubl(filepath)
-            invoice_id = invoice.invoice_id
-        except Exception as e:
-            from pipeline.input_handler import InputError as IE
-            err = IE(
-                code="IRR_TYPE",
-                message=f"Erreur de parsing UBL : {str(e)}"
-            )
-            return generate_report(
-                invoice_id=None,
-                format_detected=format_detected,
-                input_error=err,
-                output_dir=output_dir
-            )
-    else:
-        # CII et Factur-X seront ajoutés en Phase B
-        from pipeline.input_handler import InputError as IE
-        err = IE(
+    # Format non supporté (CII, Factur-X, etc.)
+    if format_det != FORMAT_UBL:
+        err = InputError(
             code="IRR_TYPE",
             message=(
-                f"Format '{format_detected}' détecté. "
-                f"Seul UBL 2.1 est supporté en Phase 1. "
-                f"CII D22B et Factur-X seront ajoutés en Phase 2."
+                f"Format '{format_det}' détecté. "
+                "Seul UBL 2.1 est supporté en Phase 1. "
+                "CII D22B et Factur-X seront ajoutés en Phase 2."
             )
         )
         return generate_report(
             invoice_id=None,
-            format_detected=format_detected,
+            format_detected=format_det,
             input_error=err,
             output_dir=output_dir
         )
 
     # ============================================================
-    # ÉTAPE 4 — Validation XSD
+    # ÉTAPE 3 — Validation XSD AVANT le parsing
+    # Raison : CreditNote doit retourner UNSUPPORTED_DOCUMENT_TYPE
+    # et non IRR_TYPE depuis le parser UBL.
     # ============================================================
-    xsd_result = validate_xsd(filepath)
+    xsd_result    = validate_xsd(filepath)
+    document_type = xsd_result.document_type
+    xsd_used      = xsd_result.xsd_used
 
     if xsd_result.has_errors():
-        # ARRÊT DU PIPELINE — données structurellement invalides
+        # Arrêt du pipeline — CreditNote, Unknown, ou Invoice mal formée
         return generate_report(
-            invoice_id=invoice_id,
-            format_detected=format_detected,
+            invoice_id=None,
+            format_detected=format_det,
+            input_error=None,
             xsd_result=xsd_result,
-            output_dir=output_dir
+            output_dir=output_dir,
+            document_type=document_type,
+            xsd_used=xsd_used,
+        )
+
+    # ============================================================
+    # ÉTAPE 4 — Parsing UBL
+    # Uniquement si XSD valide ET document_type == "Invoice"
+    # Un CreditNote valide XSD (si XSD dispo) ne serait pas parsé ici
+    # ============================================================
+    if document_type != "Invoice":
+        err = InputError(
+            code="IRR_TYPE",
+            message=(
+                f"Type de document '{document_type}' non supporté "
+                "pour la validation métier. "
+                "Seul le type Invoice est pris en charge."
+            )
+        )
+        return generate_report(
+            invoice_id=None,
+            format_detected=format_det,
+            input_error=err,
+            output_dir=output_dir,
+            document_type=document_type,
+            xsd_used=xsd_used,
+        )
+
+    try:
+        invoice    = parse_ubl(filepath)
+        invoice_id = invoice.invoice_id
+    except Exception as e:
+        err = InputError(
+            code="IRR_TYPE",
+            message=f"Erreur de parsing UBL : {str(e)}"
+        )
+        return generate_report(
+            invoice_id=None,
+            format_detected=format_det,
+            input_error=err,
+            output_dir=output_dir,
+            document_type=document_type,
+            xsd_used=xsd_used,
         )
 
     # ============================================================
@@ -122,14 +144,16 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
     rules_result = validate_rules(invoice)
 
     # ============================================================
-    # ÉTAPE 6 — Rapport JSON
-    # anomaly_score=None jusqu'à l'implémentation de B1
+    # ÉTAPE 6 — Rapport JSON final
     # ============================================================
     return generate_report(
         invoice_id=invoice_id,
-        format_detected=format_detected,
+        format_detected=format_det,
+        input_error=None,
         xsd_result=xsd_result,
         rules_result=rules_result,
         anomaly_score=None,
-        output_dir=output_dir
+        output_dir=output_dir,
+        document_type=document_type,
+        xsd_used=xsd_used,
     )
