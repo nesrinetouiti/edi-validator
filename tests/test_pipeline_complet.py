@@ -95,18 +95,18 @@ def test_pipeline_erreur_date():
 
 
 # ============================================================
-# CAS 5 : Fichier inexistant → IRR_VIDE
+# CAS 5 : Fichier inexistant → IRR_EMPTY_FILE
 # ============================================================
 
 def test_pipeline_fichier_inexistant():
-    """Un fichier inexistant doit retourner IRR_VIDE."""
+    """Un fichier inexistant doit retourner IRR_EMPTY_FILE."""
     rapport = validate_invoice(
         "fichier_qui_nexiste_pas.xml",
         output_dir=OUTPUT_DIR
     )
     assert rapport["code_statut"] == 251
     codes = [e["code"] for e in rapport["erreurs"]]
-    assert "IRR_VIDE" in codes
+    assert "IRR_EMPTY_FILE" in codes
 
 
 # ============================================================

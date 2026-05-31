@@ -3,6 +3,7 @@
 # Correction : XSD validé AVANT parse_ubl pour gérer CreditNote proprement
 
 from typing import Optional
+from lxml import etree
 
 from pipeline.input_handler import check_file, InputError
 from pipeline.format_detector import detect_format, FormatDetectionError, FORMAT_UBL
@@ -88,8 +89,11 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
 
     if xsd_result.has_errors():
         # Arrêt du pipeline — CreditNote, Unknown, ou Invoice mal formée
+        # Tentative d'extraction légère de cbc:ID pour enrichir le rapport.
+        # Ne lance pas parse_ubl(), ne lance pas validate_rules().
+        invoice_id = _extract_id_light(filepath)
         return generate_report(
-            invoice_id=None,
+            invoice_id=invoice_id,
             format_detected=format_det,
             input_error=None,
             xsd_result=xsd_result,
@@ -157,3 +161,46 @@ def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
         document_type=document_type,
         xsd_used=xsd_used,
     )
+
+# ------------------------------------------------------------------ #
+#  Helper privé — extraction légère de cbc:ID
+# ------------------------------------------------------------------ #
+
+def _extract_id_light(filepath: str) -> Optional[str]:
+    """
+    Extraction légère du numéro de facture (cbc:ID) depuis un fichier XML.
+
+    Utilisée uniquement après un échec XSD pour enrichir le rapport JSON
+    avec l'identifiant du document, même quand la validation a échoué.
+
+    Conditions strictes — cette fonction :
+      - ne lance PAS parse_ubl()
+      - ne lance PAS validate_rules()
+      - ne considère PAS le document comme valide
+      - extrait UNIQUEMENT cbc:ID (premier enfant direct de la racine)
+      - retourne None silencieusement si toute erreur survient
+
+    Cas où elle retourne None (attendu et correct) :
+      - XML mal formé (lxml ne peut pas parser)
+      - cbc:ID absent du document
+      - toute autre exception
+    """
+    try:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        tree   = etree.parse(filepath, parser)
+        root   = tree.getroot()
+        NS_CBC = (
+            "urn:oasis:names:specification:ubl:"
+            "schema:xsd:CommonBasicComponents-2"
+        )
+        # Chercher cbc:ID enfant direct de la racine en priorité
+        # (c'est l'identifiant de la facture, pas un ID imbriqué)
+        el = root.find(f"{{{NS_CBC}}}ID")
+        if el is None:
+            # Fallback : premier cbc:ID dans le document
+            el = root.find(f".//{{{NS_CBC}}}ID")
+        if el is not None and el.text and el.text.strip():
+            return el.text.strip()
+    except Exception:
+        pass
+    return None

@@ -27,22 +27,22 @@ def test_fichier_valide():
 
 
 # ============================================================
-# TESTS : IRR_VIDE
+# TESTS : IRR_EMPTY_FILE
 # ============================================================
 
 def test_fichier_inexistant():
-    """Un fichier qui n'existe pas doit lever IRR_VIDE."""
+    """Un fichier qui n'existe pas doit lever IRR_EMPTY_FILE."""
     with pytest.raises(InputError) as exc_info:
         check_file("fichier_qui_nexiste_pas.xml")
-    assert exc_info.value.code == "IRR_VIDE"
+    assert exc_info.value.code == "IRR_EMPTY_FILE"
 
 
 def test_fichier_vide():
-    """Un fichier vide doit lever IRR_VIDE."""
+    """Un fichier vide doit lever IRR_EMPTY_FILE."""
     chemin = get_fixture("empty.xml")
     with pytest.raises(InputError) as exc_info:
         check_file(chemin)
-    assert exc_info.value.code == "IRR_VIDE"
+    assert exc_info.value.code == "IRR_EMPTY_FILE"
 
 
 # ============================================================
@@ -57,12 +57,40 @@ def test_extension_invalide():
     assert exc_info.value.code == "IRR_TYPE"
 
 
-def test_xml_mal_forme():
-    """Un XML mal formé doit lever IRR_TYPE."""
-    chemin = get_fixture("malformed.xml")
+# ============================================================
+# TESTS : IRR_NOT_XML
+# ============================================================
+
+def test_not_xml_content():
+    """Un fichier .xml contenant du texte brut (non XML) doit lever IRR_NOT_XML."""
+    chemin = get_fixture("not_xml_content.xml")
     with pytest.raises(InputError) as exc_info:
         check_file(chemin)
-    assert exc_info.value.code == "IRR_TYPE"
+    assert exc_info.value.code == "IRR_NOT_XML"
+
+
+# ============================================================
+# TESTS : IRR_XML_MALFORMED
+# ============================================================
+
+def test_xml_malformed_syntax():
+    """Un XML avec balise non fermée doit lever IRR_XML_MALFORMED."""
+    chemin = get_fixture("malformed_syntax.xml")
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+# ============================================================
+# TESTS : IRR_XML_INVALID_CHAR
+# ============================================================
+
+def test_xml_invalid_char():
+    """Un XML avec caractère interdit (null byte) doit lever IRR_XML_INVALID_CHAR."""
+    chemin = get_fixture("forbidden_char.xml")
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_INVALID_CHAR"
 
 
 # ============================================================

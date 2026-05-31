@@ -1348,7 +1348,7 @@ if st.session_state.rapport is not None:
             </div>
           </div>
           <div class="status-center">
-            Facture conforme aux spécifications AIFE v3.1
+            Facture acceptée — aucune non-conformité détectée
           </div>
           <div class="status-right">
             <div class="status-code">Code {code}</div>
@@ -1432,7 +1432,7 @@ if st.session_state.rapport is not None:
                 '<div class="no-error">'
                 'Aucune erreur détectée.<br>'
                 '<span style="font-size:13px;font-weight:400;opacity:.75;">'
-                'La facture est conforme aux spécifications AIFE v3.1.'
+                'Facture acceptée : aucune non-conformité détectée selon les contrôles AIFE v3.1 appliqués.'
                 '</span></div>',
                 unsafe_allow_html=True
             )

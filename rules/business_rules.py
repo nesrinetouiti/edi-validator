@@ -174,13 +174,15 @@ def check_br_s9(invoice: Invoice) -> List[RuleError]:
                 received_value=str(tva),
                 expected_value=str(expected),
                 message=(
-                    f"TVA incohérente dans la ventilation {i+1}. "
-                    f"Base = {base}, taux = {taux}% "
-                    f"→ attendu = {expected}, reçu = {tva}."
+                    f"Montant de TVA (BT-117) incorrect dans la ventilation {i+1} (BG-23). "
+                    f"Valeur déclarée : {tva:.2f} €. "
+                    f"Valeur calculée : {expected:.2f} €. "
+                    f"Base taxable (BT-116) : {base:.2f} €. "
+                    f"Taux de TVA (BT-119) : {taux:g} %."
                 ),
                 recommendation=(
-                    f"Recalculer le montant de TVA : "
-                    f"{base} × {taux} / 100 = {expected} €."
+                    "Corriger le montant de TVA en appliquant la formule : "
+                    "BT-117 = BT-116 × BT-119 / 100."
                 ),
                 line=line_tva,
             ))
@@ -208,8 +210,11 @@ def check_g1_01(invoice: Invoice) -> List[RuleError]:
                 f"n'est pas dans la liste officielle autorisée par l'AIFE."
             ),
             recommendation=(
-                "Utiliser un code autorisé : 380 (facture), 381 (avoir), "
-                "384 (rectificative), 386 (acompte), 389 (auto-facturée)."
+                "Utiliser un code de type de document autorisé par l'AIFE v3.1, "
+                "Annexe 7, règle G1.01. "
+                "Codes courants : 380 (facture commerciale), 381 (avoir), "
+                "384 (facture rectificative), 386 (acompte). "
+                "La liste complète est disponible dans les spécifications AIFE v3.1."
             ),
             line=_line(invoice, "invoice_type_code"),
         ))
@@ -310,12 +315,13 @@ def check_g1_07(invoice: Invoice) -> List[RuleError]:
             field_name="Date d'émission", xml_tag="cbc:IssueDate",
             received_value=invoice.issue_date,
             message=(
-                f"La date d'émission '{invoice.issue_date}' est postérieure "
-                f"à la date de contrôle ({today.isoformat()})."
+                f"La date d'émission (BT-2) '{invoice.issue_date}' est postérieure "
+                f"à la date de validation ({today.isoformat()}). "
+                f"Une facture ne peut pas avoir une date future."
             ),
             recommendation=(
-                "Corriger la date au format YYYY-MM-DD, "
-                "antérieure ou égale à la date du jour."
+                "Corriger la date d'émission (BT-2) au format YYYY-MM-DD "
+                "avec une valeur antérieure ou égale à la date du jour."
             ),
             line=_line(invoice, "issue_date"),
         ))
@@ -374,17 +380,25 @@ def check_g1_10(invoice: Invoice) -> List[RuleError]:
     line = _line(invoice, "currency_code")
 
     if not re.compile(r'^[A-Z]{3}$').match(val):
+        # Cas spécifique : EURO ou EUROS au lieu de EUR
+        if val.upper() in {"EURO", "EUROS"}:
+            _msg_devise = (
+                f"Le code devise '{val}' n'est pas valide. "
+                f"Le code ISO 4217 correct pour l'euro est 'EUR'."
+            )
+        else:
+            _msg_devise = (
+                f"Le code devise '{val}' n'est pas au format ISO 4217. "
+                f"Un code devise doit être composé de 3 lettres majuscules."
+            )
         errors.append(RuleError(
             rule_id="G1.10", bt="BT-5",
             field_name="Code devise", xml_tag="cbc:DocumentCurrencyCode",
             received_value=val,
-            message=(
-                f"Le code devise '{val}' n'est pas au format ISO 4217. "
-                f"Un code devise doit être composé de 3 lettres majuscules."
-            ),
+            message=_msg_devise,
             recommendation=(
-                "Utiliser un code ISO 4217 valide. "
-                "Exemple : EUR pour l'euro, USD pour le dollar américain."
+                "Utiliser un code devise ISO 4217 composé de 3 lettres majuscules. "
+                "Exemples : EUR (euro), USD (dollar américain)."
             ),
             line=line,
         ))
@@ -455,7 +469,11 @@ def check_g1_14(invoice: Invoice) -> List[RuleError]:
                         f"Le montant '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 2 décimales."
                     ),
-                    recommendation="Arrondir le montant à 2 décimales maximum.",
+                    recommendation=(
+                        "Corriger la valeur en limitant à 2 décimales maximum, "
+                        "en utilisant le point comme séparateur décimal, "
+                        "conformément au profil AIFE BASE."
+                    ),
                     line=line,
                 ))
 
@@ -490,12 +508,13 @@ def check_g1_24(invoice: Invoice) -> List[RuleError]:
                 field_name="Taux de TVA", xml_tag="cbc:Percent",
                 received_value=str(taux),
                 message=(
-                    f"Le taux de TVA '{taux}' n'existe pas dans le barème "
-                    f"fiscal français."
+                    f"Le taux de TVA '{taux:g}' n'est pas autorisé par le barème "
+                    f"fiscal applicable au profil AIFE BASE."
                 ),
                 recommendation=(
-                    "Utiliser un taux autorisé : 0, 2.1, 5.5, 7, 8.5, 10, "
-                    "13, 19.6, 20, 20.6 (et taux DOM : 1.05, 0.9, 1.75, 9.2, 9.6)."
+                    "Utiliser un taux autorisé par l'AIFE v3.1, Annexe 7, règle G1.24. "
+                    "Taux courants : 0 %, 2.1 %, 5.5 %, 10 %, 20 %. "
+                    "La liste complète est disponible dans les spécifications AIFE v3.1."
                 ),
                 line=line_tva,
             ))
@@ -543,6 +562,13 @@ def check_g1_36(invoice: Invoice) -> List[RuleError]:
 # G2.01 — Code pays ISO 3166 alpha-2
 # ============================================================
 
+# Correspondances alpha-3 → alpha-2 pour les erreurs fréquentes (ex: FRA → FR)
+_ALPHA3_TO_ALPHA2 = {
+    "FRA": "FR", "DEU": "DE", "ESP": "ES", "ITA": "IT",
+    "GBR": "GB", "BEL": "BE", "CHE": "CH", "LUX": "LU",
+    "NLD": "NL", "PRT": "PT", "USA": "US", "CAN": "CA",
+}
+
 ISO_3166_ALPHA2 = {
     "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AR", "AT",
     "AU", "AW", "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH",
@@ -588,19 +614,32 @@ def check_g2_01(invoice: Invoice) -> List[RuleError]:
         line = _line(invoice, line_key)
 
         if not re.compile(r'^[A-Z]{2}$').match(val):
+            # Cas spécifique : code alpha-3 au lieu d'alpha-2 (ex: FRA au lieu de FR)
+            _correction = _ALPHA3_TO_ALPHA2.get(val.upper())
+            if _correction:
+                _msg_pays = (
+                    f"Le code pays '{val}' n'est pas valide. "
+                    f"Le format ISO 3166 alpha-2 requiert 2 lettres majuscules."
+                )
+                _rec_pays = (
+                    f"Pour '{val}', utiliser le code ISO 3166 alpha-2 : '{_correction}'."
+                )
+            else:
+                _msg_pays = (
+                    f"Le code pays '{val}' n'est pas au format ISO 3166 alpha-2. "
+                    f"Un code pays doit être composé de 2 lettres majuscules."
+                )
+                _rec_pays = (
+                    "Utiliser le code ISO 3166 alpha-2 correspondant. "
+                    "Exemples : FR (France), DE (Allemagne), ES (Espagne)."
+                )
             errors.append(RuleError(
                 rule_id="G2.01", bt=bt,
                 field_name=field_name,
                 xml_tag="cbc:IdentificationCode",
                 received_value=val,
-                message=(
-                    f"Le code pays '{val}' n'est pas au format ISO 3166 alpha-2. "
-                    f"Un code pays doit être composé de 2 lettres majuscules."
-                ),
-                recommendation=(
-                    "Utiliser le code ISO 3166 alpha-2. "
-                    "Exemple : FR pour la France, DE pour l'Allemagne."
-                ),
+                message=_msg_pays,
+                recommendation=_rec_pays,
                 line=line,
             ))
             continue
@@ -729,7 +768,11 @@ def check_g1_15(invoice: Invoice) -> List[RuleError]:
                         f"La quantité '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 4 décimales."
                     ),
-                    recommendation="Arrondir la quantité à 4 décimales maximum.",
+                    recommendation=(
+                        "Corriger la valeur en limitant à 4 décimales maximum, "
+                        "en utilisant le point comme séparateur décimal, "
+                        "conformément au profil AIFE BASE."
+                    ),
                 ))
 
     return errors
@@ -776,8 +819,8 @@ def check_g1_16(invoice: Invoice) -> List[RuleError]:
                     f"Les prix unitaires ne peuvent pas être négatifs."
                 ),
                 recommendation=(
-                    "Utiliser un prix unitaire positif. "
-                    "Pour les avoirs, utiliser un type de document 381."
+                    "Utiliser un prix unitaire positif ou nul. "
+                    "Pour un avoir, utiliser un document de type 381."
                 ),
             ))
 
@@ -794,7 +837,11 @@ def check_g1_16(invoice: Invoice) -> List[RuleError]:
                         f"Le prix unitaire '{str_val}' a {decimals} décimales. "
                         f"Maximum autorisé : 6 décimales."
                     ),
-                    recommendation="Arrondir le prix unitaire à 6 décimales maximum.",
+                    recommendation=(
+                        "Corriger la valeur en limitant à 6 décimales maximum, "
+                        "en utilisant le point comme séparateur décimal, "
+                        "conformément au profil AIFE BASE."
+                    ),
                 ))
 
     return errors

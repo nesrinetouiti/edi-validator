@@ -69,12 +69,13 @@ def generate_report(
                 "occurrences":    getattr(err, "occurrences", 1),
                 "message":        err.message,
                 "recommandation": (
-                    "Ajouter le schéma XSD CreditNote ou limiter "
-                    "les tests aux factures Invoice."
+                    "Transmettre un document UBL de type Invoice ou utiliser "
+                    "une version du validateur compatible avec CreditNote."
                     if err.code == "UNSUPPORTED_DOCUMENT_TYPE"
                     else (
-                        f"Corriger la structure XML selon le schéma "
-                        f"{_xsd_name} (AIFE v3.1)."
+                        getattr(err, "recommendation", None)
+                        or f"Corriger la structure XML selon le schéma "
+                           f"{_xsd_name} (AIFE v3.1)."
                     )
                 ),
             })
@@ -121,20 +122,43 @@ def generate_report(
         or (xsd_result.xsd_used if xsd_result else None)
     )
 
+    # --- Profil et sources : conditionnels selon l'étape d'arrêt du pipeline ---
+    # Cas 1 : arrêt avant toute validation (input_error seul, aucun XSD ni règles)
+    _has_only_input_error = (
+        input_error is not None
+        and xsd_result is None
+        and rules_result is None
+    )
+    # Cas 2 : document détecté mais non supporté (CreditNote, Unknown)
+    _has_unsupported = (
+        xsd_result is not None
+        and any(e.code == "UNSUPPORTED_DOCUMENT_TYPE" for e in xsd_result.errors)
+    )
+
+    if _has_only_input_error:
+        _profil  = "INCONNU"
+        _sources = {}
+    elif _has_unsupported:
+        _profil  = "UNSUPPORTED"
+        _sources = {}
+    else:
+        _profil  = "BASE"
+        _sources = SOURCES_VALIDATION
+
     report = {
         "facture_id":              invoice_id or "INCONNU",
         "date_validation":         datetime.now().isoformat(timespec="seconds"),
         "document_type":           _document_type,
         "format_detecte":          format_detected or "INCONNU",
         "xsd_used":                _xsd_used_final,
-        "profil":                  "BASE",
+        "profil":                  _profil,
         "statut":                  status_label,
         "code_statut":             status_code,
         "nb_erreurs":              len(all_errors),
         "erreurs":                 all_errors,
         "score_anomalie":          anomaly_score,
         "interpretation_anomalie": anomaly_interpretation,
-        "sources_validation":      SOURCES_VALIDATION,
+        "sources_validation":      _sources,
     }
 
     os.makedirs(output_dir, exist_ok=True)
@@ -156,10 +180,29 @@ def _build_filename(invoice_id: Optional[str], status_code: int) -> str:
 
 def _get_input_recommendation(code: str) -> str:
     return {
-        "IRR_VIDE":   "Vérifier que le fichier existe et n'est pas vide.",
-        "IRR_TYPE":   (
+        # --- Codes historiques — conservés pour rétrocompatibilité ---
+        "IRR_VIDE":             "Vérifier que le fichier existe et n'est pas vide.",
+        "IRR_TAILLE":           "Réduire la taille du fichier en dessous de 120 Mo.",
+        "IRR_TYPE": (
             "Vérifier que le fichier est bien encodé en UTF-8 "
             "et que l'extension est .xml ou .pdf."
         ),
-        "IRR_TAILLE": "Réduire la taille du fichier en dessous de 120 Mo.",
+        # --- Nouveaux codes XML ---
+        "IRR_EMPTY_FILE": (
+            "Vérifier que l'export XML a été généré correctement, "
+            "puis transmettre un fichier contenant une facture UBL valide."
+        ),
+        "IRR_XML_MALFORMED": (
+            "Corriger la syntaxe XML du document. "
+            "Vérifier les balises ouvertes, fermées et imbriquées "
+            "autour de la zone signalée dans le message."
+        ),
+        "IRR_XML_INVALID_CHAR": (
+            "Vérifier la zone indiquée dans le message, "
+            "supprimer les caractères non autorisés, "
+            "puis exporter à nouveau le document en UTF-8."
+        ),
+        "IRR_NOT_XML": (
+            "Transmettre un fichier XML bien formé contenant une facture UBL 2.1."
+        ),
     }.get(code, "Corriger le fichier et soumettre à nouveau.")

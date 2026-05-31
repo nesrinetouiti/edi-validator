@@ -2,6 +2,7 @@
 # Étape 1 du pipeline — vérification préliminaire du fichier entrant
 
 import os
+import re
 from lxml import etree
 
 
@@ -27,11 +28,13 @@ def check_file(filepath: str) -> str:
 
     Contrôles effectués (dans l'ordre) :
       1. Le fichier existe
-      2. Le fichier n'est pas vide           → IRR_VIDE
+      2. Le fichier n'est pas vide           → IRR_EMPTY_FILE
       3. L'extension est .xml ou .pdf        → IRR_TYPE
       4. La taille ne dépasse pas 120 Mo     → IRR_TAILLE
       5. L'encodage est UTF-8 (XML seulement)→ IRR_TYPE
-      6. Protection XXE activée              → sécurité BNF-2
+      6. Protection XXE + validation syntaxe → IRR_NOT_XML
+                                               IRR_XML_MALFORMED
+                                               IRR_XML_INVALID_CHAR
 
     Paramètres :
       filepath : chemin complet vers le fichier à vérifier
@@ -40,21 +43,27 @@ def check_file(filepath: str) -> str:
       Le chemin absolu du fichier si tout est valide.
 
     Lève :
-      InputError avec le code AIFE correspondant si une vérification échoue.
+      InputError avec le code correspondant si une vérification échoue.
     """
 
     # --- Contrôle 1 : le fichier existe ---
     if not os.path.exists(filepath):
         raise InputError(
-            code="IRR_VIDE",
-            message=f"Le fichier n'existe pas : {filepath}"
+            code="IRR_EMPTY_FILE",
+            message=(
+                "Le fichier transmis est introuvable. "
+                "Aucune validation n'a pu être réalisée."
+            )
         )
 
     # --- Contrôle 2 : le fichier n'est pas vide ---
     if os.path.getsize(filepath) == 0:
         raise InputError(
-            code="IRR_VIDE",
-            message="Le fichier est vide (taille = 0 octet)."
+            code="IRR_EMPTY_FILE",
+            message=(
+                "Le document transmis ne contient aucune donnée exploitable. "
+                "Aucune validation n'a pu être réalisée."
+            )
         )
 
     # --- Contrôle 3 : extension autorisée ---
@@ -66,7 +75,7 @@ def check_file(filepath: str) -> str:
             code="IRR_TYPE",
             message=(
                 f"Extension '{extension}' non acceptée. "
-                f"Extensions autorisées : {', '.join(ALLOWED_EXTENSIONS)}"
+                f"Extensions autorisées : {', '.join(sorted(ALLOWED_EXTENSIONS))}"
             )
         )
 
@@ -110,9 +119,9 @@ def check_file(filepath: str) -> str:
                 message="Le fichier n'est pas encodé en UTF-8."
             )
 
-    # --- Contrôle 6 : protection XXE (BNF-2) ---
+    # --- Contrôle 6 : protection XXE (BNF-2) + validation syntaxe XML ---
     # Le parser sécurisé sera utilisé partout dans le pipeline.
-    # On le teste ici pour s'assurer que le fichier XML est bien formé.
+    # On teste ici que le fichier XML est lisible avant tout traitement.
     if extension == ".xml":
         parser = etree.XMLParser(
             resolve_entities=False,   # désactive les entités externes
@@ -122,8 +131,89 @@ def check_file(filepath: str) -> str:
             etree.parse(filepath, parser)
         except etree.XMLSyntaxError as e:
             raise InputError(
-                code="IRR_TYPE",
-                message=f"Le fichier XML est mal formé : {str(e)}"
+                code=_classify_xml_error(e, filepath),
+                message=_build_xml_error_message(e)
             )
 
     return os.path.abspath(filepath)
+
+
+# ------------------------------------------------------------------ #
+#  Helpers privés — classification et messages d'erreurs XML
+# ------------------------------------------------------------------ #
+
+def _classify_xml_error(e: etree.XMLSyntaxError, filepath: str) -> str:
+    """
+    Détermine le code d'erreur selon la nature de l'exception lxml.
+
+    Stratégie en 3 étapes :
+    1. IRR_XML_INVALID_CHAR — indicateurs spécifiques dans le message lxml
+                              (caractère interdit, null byte).
+    2. IRR_NOT_XML          — lecture du début du fichier en bytes :
+                              si le contenu utile (hors BOM + espaces) ne
+                              commence pas par '<', ce n'est pas du XML.
+    3. IRR_XML_MALFORMED    — le fichier commence par '<' mais lxml a levé
+                              une erreur : XML reconnu mais syntaxiquement invalide.
+
+    IRR_NOT_XML n'est jamais un fallback basé sur str(e) — il est déterminé
+    par le contenu réel du fichier, indépendamment du format du message lxml.
+    """
+    raw = str(e)
+
+    # Cas 1 : caractère XML interdit ou null byte (indicateurs lxml spécifiques)
+    if "out of allowed range" in raw or "invalid Char value" in raw or "Char 0x" in raw:
+        return "IRR_XML_INVALID_CHAR"
+
+    # Cas 2 : lire les premiers octets du fichier pour déterminer s'il est XML
+    # Un document XML valide commence toujours par '<' (après BOM et espaces éventuels).
+    try:
+        with open(filepath, "rb") as f:
+            beginning = f.read(512)
+        # Supprimer le BOM UTF-8 (\xef\xbb\xbf) si présent
+        if beginning.startswith(b'\xef\xbb\xbf'):
+            beginning = beginning[3:]
+        # Ignorer les espaces, tabulations et sauts de ligne en début
+        beginning = beginning.lstrip()
+        if beginning and not beginning.startswith(b'<'):
+            return "IRR_NOT_XML"
+    except OSError:
+        pass  # lecture impossible — laisser passer au cas 3
+
+    # Cas 3 : le fichier commence par '<' mais lxml a échoué → XML mal formé
+    return "IRR_XML_MALFORMED"
+
+
+def _build_xml_error_message(e: etree.XMLSyntaxError) -> str:
+    """
+    Construit un message utilisateur lisible depuis une XMLSyntaxError lxml.
+
+    - Masque les chemins Windows/temp locaux.
+    - Conserve ligne et colonne si disponibles (utiles pour la correction).
+    - Distingue les 3 cas : caractère interdit, non XML, XML mal formé.
+    """
+    raw = str(e)
+
+    # Masquer les chemins locaux Windows/temp
+    # Conserver ligne et colonne — ils sont utiles pour la correction
+    cleaned = re.sub(r'\s*\(file:/[^\)]+\)', '', raw)
+    cleaned = re.sub(r'\s*\([A-Z]:\\[^\)]+\)', '', cleaned).strip()
+
+    # Extraire ligne et colonne pour les inclure dans le message
+    line_m = re.search(r'line (\d+)', raw)
+    col_m  = re.search(r'column (\d+)', raw)
+    location = ""
+    if line_m:
+        location = f" à la ligne {line_m.group(1)}"
+        if col_m:
+            location += f", colonne {col_m.group(1)}"
+
+    # Caractère XML interdit ou null byte
+    if "out of allowed range" in raw or "invalid Char value" in raw or "Char 0x" in raw:
+        return f"Le document XML contient un caractère interdit{location}."
+
+    # Contenu non XML (texte brut, JSON, PDF sans extension, etc.)
+    if "Start tag expected" in raw or "<' not found" in raw:
+        return "Le fichier transmis ne contient pas un document XML valide."
+
+    # XML mal formé (balise non fermée, attribut invalide, etc.)
+    return f"Le document XML est mal formé{location}."
