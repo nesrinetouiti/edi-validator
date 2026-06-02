@@ -6,6 +6,13 @@
 import os
 import re
 import xmlschema
+
+# Import protégé — utilise le niveau public xmlschema (plus stable)
+# Fallback duck-typing si la structure interne change dans une future version
+try:
+    from xmlschema import XMLSchemaChildrenValidationError as _ChildrenError
+except ImportError:
+    _ChildrenError = None
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 from lxml import etree
@@ -19,6 +26,31 @@ XSD_UBL_CREDITNOTE_PATH = os.path.join(
 # Namespaces racine reconnus
 NS_UBL_INVOICE    = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
 NS_UBL_CREDITNOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
+
+
+# Mapping namespace UBL → préfixe court pour reconstituer cac:/cbc:
+_NS_PREFIXES = {
+    "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2":
+        "cbc",
+    "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2":
+        "cac",
+    "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2":
+        "ext",
+}
+
+# Mapping segment de path XPath → libellé métier
+_BUSINESS_BLOCK_MAP = [
+    # Ordre important : plus spécifique en premier
+    (r"AccountingSupplierParty", "Bloc vendeur"),
+    (r"AccountingCustomerParty", "Bloc acheteur"),
+    (r"LegalMonetaryTotal",      "Totaux de la facture"),
+    (r"TaxTotal",                "TVA"),
+    (r"InvoiceLine",             "Ligne de facture"),
+    (r"Delivery",                "Livraison"),
+    (r"PaymentMeans",            "Moyens de paiement"),
+    (r"PaymentTerms",            "Conditions de paiement"),
+    (r"AllowanceCharge",         "Remises / charges"),
+]
 
 
 @dataclass
@@ -98,18 +130,188 @@ def _detect_document_type(filepath: str) -> Tuple[str, Optional[str]]:
     return "Unknown", None
 
 
-def _format_error_message(err) -> Tuple[str, str]:
+def _local_to_prefixed(tag_str: Optional[str]) -> Optional[str]:
     """
-    Retourne (message, recommendation) pour une erreur XSD.
+    Convertit un tag lxml brut '{namespace}LocalName' en 'cac:LocalName'.
+    Utilise _NS_PREFIXES pour les namespaces UBL connus.
+    Retourne None si tag_str est None ou vide.
+    Retourne LocalName seul si le namespace n’est pas dans _NS_PREFIXES.
+    """
+    if not tag_str:
+        return None
+    m = re.match(r'^\{([^}]+)\}(.+)$', tag_str)
+    if m:
+        ns, local = m.group(1), m.group(2)
+        prefix = _NS_PREFIXES.get(ns)
+        if prefix:
+            return f"{prefix}:{local}"
+        return local   # namespace inconnu — LocalName seul, mieux que rien
+    return tag_str     # pas de namespace (déjà préfixé ou nom simple)
 
-    Distingue 3 cas :
-      - Cas 1 : violation d'ordre xsd:sequence
-      - Cas 2 : balise obligatoire absente (minOccurs)
-      - Cas 3 : balise non autorisée à cet emplacement
 
-    Masque les chemins Windows/temp locaux.
-    Préserve ligne et colonne si disponibles dans le message brut.
-    N'expose jamais xsd:sequence dans les messages utilisateurs.
+def _get_business_block(path: str) -> Optional[str]:
+    """
+    Retourne le libellé métier correspondant au chemin XPath.
+    Retourne None si aucun pattern n’est reconnu.
+    """
+    if not path:
+        return None
+    for pattern, label in _BUSINESS_BLOCK_MAP:
+        if re.search(pattern, path):
+            return label
+    return None
+
+
+def _get_block_recommendation(block: Optional[str]) -> Optional[str]:
+    """
+    Retourne une recommandation contextuelle selon le bloc métier.
+    Utilisée uniquement dans les cas fallback (sans expected_tag ni found_tag)
+    pour donner un conseil plus ciblé que la recommandation générique.
+    Retourne None si le bloc n'est pas reconnu.
+    """
+    return {
+        "Bloc vendeur":         "Vérifier l’ordre des informations du vendeur.",
+        "Bloc acheteur":        "Vérifier l’ordre des informations de l’acheteur.",
+        "Totaux de la facture": "Vérifier l’ordre des montants dans LegalMonetaryTotal.",
+        "TVA":                  "Vérifier l’ordre des informations fiscales.",
+        "Ligne de facture":     "Vérifier la structure de la ligne de facture.",
+    }.get(block)
+
+
+def _is_children_error(err) -> bool:
+    """
+    Détecte si une erreur xmlschema est une XMLSchemaChildrenValidationError.
+
+    Double détection :
+    1. isinstance si l'import a réussi (préféré — vérification exacte du type).
+    2. Duck typing sur les attributs structurés si l'import a échoué.
+       Un objet avec invalid_tag (str|None) et expected_tags (list) est
+       considéré comme une erreur de type children.
+
+    Cette approche résiste aux changements de structure interne de xmlschema.
+    """
+    if _ChildrenError is not None:
+        return isinstance(err, _ChildrenError)
+    # Fallback duck typing
+    return (
+        hasattr(err, "invalid_tag")
+        and hasattr(err, "expected_tags")
+        and isinstance(getattr(err, "expected_tags", None), list)
+    )
+
+
+def _format_sequence_error(err) -> Tuple[str, str]:
+    """
+    Formate une erreur XMLSchemaChildrenValidationError (violation xsd:sequence).
+
+    Accède directement aux attributs Python typés de xmlschema :
+      err.invalid_tag   → tag brut de la balise TROUVÉE (ou None si contenu incomplet)
+      err.expected_tags → liste des balises ATTENDUES (déjà préfixées)
+
+    Cas 5 — path == '/Invoice' : erreur sur les sections principales de la facture.
+    Cas 1 — found + expected disponibles.
+    Cas 2 — found seulement.
+    Cas 3 — expected seulement.
+    Cas 4 — fallback : ni found ni expected.
+
+    Ne lit jamais str(err) pour les informations found/expected.
+    Construit le message uniquement depuis les attributs structurés.
+    """
+    path = str(err.path) if err.path else ""
+
+    # Extraction sécurisée des informations disponibles
+    found_tag     = _local_to_prefixed(getattr(err, "invalid_tag", None))
+    expected_list = getattr(err, "expected_tags", [])
+    # Utiliser expected uniquement si une seule balise attendue (fiable)
+    expected_tag  = expected_list[0] if len(expected_list) == 1 else None
+
+    # --- Cas 5 / Cas 1-3 selon disponibilité des informations ---
+    # path == '/Invoice' : deux sous-cas :
+    #   - found ou expected disponibles → Cas 1/2/3 avec bloc 'Informations générales'
+    #   - aucun found ni expected → Cas 5 générique (sections principales)
+    if path == "/Invoice":
+        if not found_tag and not expected_tag:
+            # Cas 5 pur : pas d'info spécifique sur la balise
+            return (
+                "La structure générale de la facture ne respecte pas l’ordre attendu "
+                "par le profil AIFE BASE. "
+                "Une ou plusieurs sections principales de la facture sont absentes, "
+                "mal placées ou dans un ordre incorrect.",
+                "Vérifier l’ordre des sections principales de la facture : "
+                "informations générales, parties, totaux, taxes et lignes de facture."
+            )
+        # Cas 1/2/3 à la racine : block = 'Informations générales'
+        block = "Informations générales"
+    else:
+        block = _get_business_block(path)
+
+    # Construire les parties contextuelles du message (optionnelles)
+    block_part = f" Bloc concerné : {block}." if block else ""
+    path_part  = f" Chemin : {path}."         if path  else ""
+
+    # --- Cas 1 : balise trouvée ET balise attendue disponibles ---
+    if found_tag and expected_tag:
+        message = (
+            f"La structure du document ne respecte pas l’ordre attendu "
+            f"par le profil AIFE BASE. "
+            f"Balise attendue : {expected_tag}. "
+            f"Balise trouvée : {found_tag}."
+            f"{block_part}"
+            f"{path_part}"
+        )
+        recommendation = (
+            f"Déplacer {found_tag} après {expected_tag}."
+        )
+        return message, recommendation
+
+    # --- Cas 2 : balise trouvée seulement ---
+    if found_tag and not expected_tag:
+        message = (
+            f"La balise {found_tag} n’est pas attendue à cet emplacement."
+            f"{block_part}"
+            f"{path_part}"
+        )
+        recommendation = (
+            "Déplacer ou supprimer la balise indiquée selon la structure "
+            "attendue par le profil AIFE BASE."
+        )
+        return message, recommendation
+
+    # --- Cas 3 : balise attendue seulement (contenu incomplet) ---
+    if not found_tag and expected_tag:
+        message = (
+            f"Une balise obligatoire est absente ou mal positionnée. "
+            f"Balise attendue : {expected_tag}."
+            f"{block_part}"
+            f"{path_part}"
+        )
+        recommendation = (
+            f"Ajouter ou repositionner {expected_tag} "
+            f"à l’emplacement attendu dans la structure XML."
+        )
+        return message, recommendation
+
+    # --- Cas 4 : fallback — ni found ni expected ---
+    message = (
+        f"La structure du document ne respecte pas l’ordre attendu "
+        f"par le profil AIFE BASE."
+        f"{block_part}"
+        f"{path_part}"
+    )
+    # Recommandation contextuelle si bloc métier connu, générique sinon
+    _block_rec = _get_block_recommendation(block)
+    recommendation = (
+        _block_rec if _block_rec else
+        "Vérifier l’ordre des balises XML dans la section indiquée "
+        "selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+    )
+    return message, recommendation
+
+
+def _format_other_error(err) -> Tuple[str, str]:
+    """
+    Formate les erreurs XSD non-séquence (minOccurs, element list, fallback).
+    Conserve le comportement V2 validé pour ces cas.
     """
     raw  = str(err.message) if err.message else str(err)
     path = str(err.path) if err.path else ""
@@ -118,104 +320,106 @@ def _format_error_message(err) -> Tuple[str, str]:
     clean_raw = re.sub(r'\s*\(file:/[^\)]+\)', '', raw)
     clean_raw = re.sub(r'\s*\([A-Z]:\\[^\)]+\)', '', clean_raw).strip()
 
-    # Extraire le dernier élément du chemin XML pour référence de balise
+    # Extraire le dernier élément du chemin XPath pour nommer la balise fautive
     _path_last = path.rstrip("/").rsplit("/", 1)[-1] if "/" in path else path
 
-    # --- Cas 1 : violation d'ordre xsd:sequence ---
-    if "xsd:sequence" in raw or "model='sequence'" in raw:
-        # Tentative d'extraction des noms de balises trouvée / attendue
-        # depuis le message brut xmlschema (best-effort, fallback propre)
-        found_m = re.search(
-            r"[Tt]ag\s+['\"{]?(?:\{[^}]+\})?(\w[\w:-]*)['\"}]",
-            raw
-        )
-        expected_m = re.search(
-            r"[Ee]xpected[:\s]+['\"{]?(?:\{[^}]+\})?(\w[\w:-]*)['\"}]",
-            raw
-        )
-
-        if (found_m and expected_m
-                and found_m.group(1) != expected_m.group(1)):
-            found_tag    = found_m.group(1)
-            expected_tag = expected_m.group(1)
-            message = (
-                f"La balise '{found_tag}' apparaît avant '{expected_tag}' "
-                f"alors que le profil AIFE BASE attend l'ordre inverse. "
-                f"Chemin : {path}"
-            )
-            recommendation = (
-                f"Déplacer la balise '{found_tag}' après '{expected_tag}' "
-                f"dans la section indiquée."
-            )
-        else:
-            # Fallback : message générique sans terme technique xsd:sequence
-            message = (
-                f"La structure du document ne respecte pas l'ordre attendu "
-                f"par le profil AIFE BASE. "
-                f"Chemin : {path}"
-            )
-            recommendation = (
-                "Vérifier l'ordre des balises XML dans la section indiquée "
-                "selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
-            )
-        return message, recommendation
-
-    # --- Cas 2 : balise obligatoire absente (minOccurs) ---
+    # --- Cas : balise obligatoire absente (minOccurs) ---
     if "is not valid" in raw and "minOccurs" in raw:
-        # Tenter d'extraire le nom de balise UBL depuis le message brut xmlschema.
-        # Règle stricte : n'accepter que les noms avec un préfixe de namespace UBL
-        # explicite (cbc:, cac:, ext:, ubl:...) suivi d'un nom en PascalCase.
-        # Cela exclut "Invoice", "minOccurs", des chiffres ou toute valeur ambiguë.
-        # Le path indique l'emplacement de l'erreur, pas la balise manquante —
-        # on ne l'utilise donc pas pour nommer la balise.
-        tag_m = re.search(
-            r"['\"]([a-z]{2,5}:[A-Z]\w*)['\"]",
-            clean_raw
-        )
+        tag_m      = re.search(r"['\"]([a-z]{2,5}:[A-Z]\w*)['\"]" , clean_raw)
+        block      = _get_business_block(path)
+        block_part = f" Bloc concerné : {block}." if block else ""
+        path_part  = f" Chemin : {path}."         if path  else ""
         if tag_m:
+            # Tag UBL fiable extrait → format Cas 3 (expected only)
             tag_name = tag_m.group(1)
             message = (
-                f"La balise obligatoire '{tag_name}' est absente "
-                f"ou mal positionnée dans le document. "
-                f"Chemin : {path}"
+                f"Une balise obligatoire est absente ou mal positionnée. "
+                f"Balise attendue : {tag_name}."
+                f"{block_part}"
+                f"{path_part}"
+            )
+            recommendation = (
+                f"Ajouter ou repositionner {tag_name} "
+                f"à l’emplacement attendu dans la structure XML."
             )
         else:
+            # Pas de tag extractible → message générique
             message = (
                 f"Une balise obligatoire est absente ou mal positionnée "
                 f"dans le document. Chemin : {path}"
             )
-        recommendation = (
-            "Ajouter la balise obligatoire manquante à l'emplacement attendu "
-            "dans la structure Invoice selon le schéma "
-            "F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
-        )
+            recommendation = (
+                "Ajouter la balise obligatoire manquante à l’emplacement attendu "
+                "dans la structure Invoice selon le schéma "
+                "F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+            )
         return message, recommendation
 
-    # --- Cas 3 : balise non reconnue ou non autorisée ---
+    # --- Cas : balise non reconnue ou non autorisée à cet emplacement ---
     if "is not an element of the element list" in raw:
-        if _path_last:
+        # Extraire le nom de la balise fautive depuis le message brut (plus fiable
+        # que _path_last qui pointe vers le PARENT dans le chemin XPath).
+        block      = _get_business_block(path)
+        block_part = f" Bloc concerné : {block}." if block else ""
+        path_part  = f" Chemin : {path}."         if path  else ""
+        tag_m = re.search(
+            r"['\"]?([a-z]{2,5}:[A-Z]\w*)['\"]?\s+is not an element",
+            clean_raw
+        )
+        if tag_m:
+            found_tag = tag_m.group(1)
             message = (
-                f"La balise '{_path_last}' n'est pas autorisée à cet "
-                f"emplacement dans le profil AIFE BASE. "
-                f"Chemin : {path}"
+                f"La balise {found_tag} n’est pas attendue à cet emplacement."
+                f"{block_part}"
+                f"{path_part}"
             )
         else:
+            # Tag non extractible — message générique avec bloc si disponible
             message = (
-                "La balise XML indiquée n'est pas autorisée à cet emplacement "
-                "dans le profil AIFE BASE."
+                "La balise XML indiquée n’est pas attendue à cet emplacement."
+                f"{block_part}"
+                f"{path_part}"
             )
         recommendation = (
-            "Vérifier la structure XML dans la section indiquée "
-            "et supprimer ou déplacer la balise non autorisée."
+            "Déplacer ou supprimer la balise indiquée selon la structure "
+            "attendue par le profil AIFE BASE."
         )
         return message, recommendation
 
-    # --- Fallback : message brut nettoyé ---
-    recommendation = (
-        "Corriger la structure XML selon le schéma "
-        "F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+    # --- Fallback propre : ne jamais afficher raw xmlschema ---
+    fallback_msg = (
+        f"La structure du document ne respecte pas l’ordre attendu "
+        f"par le profil AIFE BASE. Chemin : {path}."
     )
-    return clean_raw, recommendation
+    # Recommandation contextuelle si bloc métier reconnu, générique sinon
+    _other_block     = _get_business_block(path)
+    _other_block_rec = _get_block_recommendation(_other_block)
+    fallback_rec = (
+        _other_block_rec if _other_block_rec else
+        "V\u00e9rifier l\u2019ordre des balises XML dans la section indiqu\u00e9e "
+        "selon le sch\u00e9ma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+    )
+    return fallback_msg, fallback_rec
+
+
+def _format_error_message(err) -> Tuple[str, str]:
+    """
+    Point d'entrée unique pour la génération de messages d'erreur XSD.
+
+    Route vers :
+    - _format_sequence_error() si l'erreur est un XMLSchemaChildrenValidationError
+      (violation d'ordre ou contenu incomplet dans une xsd:sequence).
+      Accède aux attributs Python structurés : invalid_tag, expected_tags.
+    - _format_other_error() pour tous les autres types d'erreur.
+
+    Retourne (message, recommendation).
+    N'expose jamais xsd:sequence dans les messages utilisateurs.
+    Masque les chemins Windows/temp locaux.
+    Conserve ligne/colonne quand disponibles (via sourceline).
+    """
+    if _is_children_error(err):
+        return _format_sequence_error(err)
+    return _format_other_error(err)
 
 
 def _deduplicate_errors(raw_errors: list) -> List[XsdError]:
@@ -276,7 +480,7 @@ def validate_xsd(
             code        = "UNSUPPORTED_DOCUMENT_TYPE",
             message     = (
                 "Le type de document 'CreditNote' (avoir) est détecté "
-                "mais n'est pas pris en charge dans cette version du validateur. "
+                "mais n’est pas pris en charge dans cette version du validateur. "
                 "Seuls les documents de type 'Invoice' (factures) sont supportés."
             ),
             path        = "/CreditNote",
@@ -293,7 +497,7 @@ def validate_xsd(
         result.errors.append(XsdError(
             code        = "UNSUPPORTED_DOCUMENT_TYPE",
             message     = (
-                "Le type de document transmis n'est pas reconnu. "
+                "Le type de document transmis n’est pas reconnu. "
                 "Seuls les documents UBL 2.1 de type Invoice "
                 "sont pris en charge."
             ),
