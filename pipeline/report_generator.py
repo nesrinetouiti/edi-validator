@@ -5,6 +5,7 @@ import json
 import os
 from datetime import datetime
 from typing import Optional
+import re
 
 from pipeline.input_handler import InputError
 from pipeline.xsd_validator import XsdValidationResult
@@ -41,8 +42,8 @@ def generate_report(
             "niveau":         "CONTROLE ENTREE",
             "code":           input_error.code,
             "regle":          input_error.code,
-            "ligne":          None,
-            "colonne":        None,
+            "ligne":          getattr(input_error, "line", None),
+            "colonne":        getattr(input_error, "column", None),
             "message":        input_error.message,
             "recommandation": _get_input_recommendation(input_error.code),
         })
@@ -67,7 +68,16 @@ def generate_report(
                 "ligne":          err.line,
                 "colonne":        getattr(err, "column", None),
                 "occurrences":    getattr(err, "occurrences", 1),
-                "message":        err.message,
+                "message":        (
+                    re.sub(
+                        r"[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*",
+                        " ",
+                        err.message,
+                    )
+                    if err.code == "IRR_SYNTAX"
+                    and isinstance(err.message, str)
+                    else err.message
+                ),
                 "recommandation": (
                     "Transmettre un document UBL de type Invoice ou utiliser "
                     "une version du validateur compatible avec CreditNote."

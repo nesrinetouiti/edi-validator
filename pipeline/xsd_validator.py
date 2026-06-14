@@ -221,7 +221,23 @@ def _format_sequence_error(err) -> Tuple[str, str]:
 
     # Extraction sécurisée des informations disponibles
     found_tag     = _local_to_prefixed(getattr(err, "invalid_tag", None))
-    expected_list = getattr(err, "expected_tags", [])
+    # Compatibilité xmlschema 2.x (expected_tags) et 3.x (expected → .name)
+    expected_list = getattr(err, "expected_tags", None)
+    if expected_list is None:
+        # xmlschema ≥ 3.0 : expected_tags absent, info dans err.expected (XsdElement[])
+        _raw_expected = getattr(err, "expected", None) or []
+        expected_list = [
+            _local_to_prefixed(getattr(e, "name", None))
+            for e in _raw_expected
+            if getattr(e, "name", None) is not None
+        ]
+        expected_list = [t for t in expected_list if t]
+        # Fallback sur err.particle si expected est vide
+        if not expected_list:
+            _p      = getattr(err, "particle", None)
+            _p_name = _local_to_prefixed(getattr(_p, "name", None)) if _p else None
+            if _p_name:
+                expected_list = [_p_name]
     # Utiliser expected uniquement si une seule balise attendue (fiable)
     expected_tag  = expected_list[0] if len(expected_list) == 1 else None
 
@@ -253,14 +269,15 @@ def _format_sequence_error(err) -> Tuple[str, str]:
     if found_tag and expected_tag:
         message = (
             f"La structure du document ne respecte pas l’ordre attendu "
-            f"par le profil AIFE BASE. "
-            f"Balise attendue : {expected_tag}. "
+            f"par le profil AIFE BASE.\n"
+            f"\nBalise attendue : {expected_tag}.  \n"
             f"Balise trouvée : {found_tag}."
-            f"{block_part}"
-            f"{path_part}"
+            f"\n\n{block_part}"
+            f"  \n{path_part}"
         )
         recommendation = (
-            f"Déplacer {found_tag} après {expected_tag}."
+            f"Ajouter ou repositionner {expected_tag} "
+            f"à l'emplacement attendu avant {found_tag}."
         )
         return message, recommendation
 
@@ -422,7 +439,145 @@ def _format_error_message(err) -> Tuple[str, str]:
     return _format_other_error(err)
 
 
-def _deduplicate_errors(raw_errors: list) -> List[XsdError]:
+# Regex compilée une seule fois — accepte "Tag" ou "Tag[n]"
+_SEG_RE = re.compile(r'^([^\[\]]+)(?:\[(\d+)\])?$')
+
+
+def _parse_path_segment(seg: str):
+    """
+    Parse un segment XPath en (localname, xpath_index) ou None.
+
+    xpath_index est 1-based (XPath). None = segment sans indice.
+    Rejette [0], les indices négatifs et les formats inconnus.
+    Un préfixe éventuel (cac:, cbc:) est traité comme partie du localname
+    brut — la correspondance échouera proprement sans jamais deviner.
+    """
+    m = _SEG_RE.match(seg)
+    if not m:
+        return None
+    localname = m.group(1)
+    if not localname:
+        return None
+    idx_str = m.group(2)
+    if idx_str is None:
+        return (localname, None)
+    idx = int(idx_str)
+    if idx < 1:          # [0] invalide en XPath 1-based
+        return None
+    return (localname, idx)
+
+
+def _navigate_segment(current, localname: str, xpath_index):
+    """
+    Sélectionne l'enfant (localname, xpath_index) dans l'arbre lxml.
+
+    Sécurité namespace : si plusieurs enfants partagent le même localname
+    mais avec des namespaces distincts → ambigu → None.
+    Segment simple (None) : exactement 1 candidat requis.
+    Segment indexé (int, 1-based) : occurrence [xpath_index - 1].
+    """
+    candidates = [
+        c for c in current
+        if isinstance(c.tag, str)
+        and etree.QName(c.tag).localname == localname
+    ]
+    if not candidates:
+        return None
+    ns_set = {etree.QName(c.tag).namespace for c in candidates}
+    if len(ns_set) > 1:
+        return None                          # Ambiguité namespace
+    if xpath_index is None:
+        if len(candidates) != 1:
+            return None                      # Segment non indexé ambigu
+        return candidates[0]
+    else:
+        if xpath_index - 1 >= len(candidates):
+            return None                      # Occurrence hors limites
+        return candidates[xpath_index - 1]
+
+
+def _get_line_from_lxml(lxml_root, err) -> Optional[int]:
+    """
+    Résout la ligne XML de la balise fautive pour une
+    XMLSchemaChildrenValidationError, via un arbre lxml.
+
+    Ordre de priorité :
+      1. err.sourceline natif (prioritaire et indépendant de lxml).
+      2. Fallback lxml via err.path + err.index + err.invalid_tag.
+    Ne lève jamais d'exception. Retourne None en cas d'ambiguïté.
+    """
+    # 1. Priorité sourceline native — indépendant de la disponibilité lxml
+    native_sl = getattr(err, "sourceline", None)
+    if (isinstance(native_sl, int)
+            and not isinstance(native_sl, bool)
+            and native_sl > 0):
+        return native_sl
+    # 2. Vérifications lxml
+    if lxml_root is None or not _is_children_error(err):
+        return None
+    # 3. Attributs requis
+    invalid_tag = getattr(err, "invalid_tag", None)
+    index_raw   = getattr(err, "index", None)
+    if invalid_tag is None or index_raw is None:
+        return None
+    # 4. Validation err.index (0-based Python)
+    if not isinstance(index_raw, int) or isinstance(index_raw, bool):
+        return None
+    index = index_raw
+    if index < 0:
+        return None
+    # 5. Parse et validation du chemin
+    path  = str(err.path) if err.path else ""
+    segs  = [s for s in path.split("/") if s]
+    if not segs:
+        return None
+    parsed = []
+    for seg in segs:
+        p = _parse_path_segment(seg)
+        if p is None:
+            return None                      # Segment malformé
+        parsed.append(p)
+    # 6. Navigation défensive
+    try:
+        current = lxml_root
+        if not isinstance(current.tag, str):
+            return None
+        root_local, root_idx = parsed[0]
+        if etree.QName(current.tag).localname != root_local:
+            return None
+        if root_idx is not None:
+            return None                      # Racine indexée non supportée
+        for localname, xpath_idx in parsed[1:]:
+            current = _navigate_segment(current, localname, xpath_idx)
+            if current is None:
+                return None
+        # 7. Enfants éléments filtrés (exclut commentaires/PI)
+        children_elem = [c for c in current if isinstance(c.tag, str)]
+        if index >= len(children_elem):
+            return None
+        candidate = children_elem[index]
+        # 8. Vérification tag stricte
+        if candidate.tag != invalid_tag:
+            return None
+        # 8b. invalid_child : contrôle de cohérence optionnel (stdlib, pas lxml)
+        ic = getattr(err, "invalid_child", None)
+        if ic is not None:
+            ic_tag = getattr(ic, "tag", None)
+            if ic_tag is not None and ic_tag != candidate.tag:
+                return None
+        # 9. Sourceline valide
+        sl = getattr(candidate, "sourceline", None)
+        return sl if (isinstance(sl, int)
+                      and not isinstance(sl, bool)
+                      and sl > 0) else None
+    except Exception:
+        return None
+
+
+def _deduplicate_errors(
+    raw_errors: list,
+    lxml_root=None,
+) -> List[XsdError]:
     """
     Déduplique les erreurs XSD par (path + message_court).
     Incrémente occurrences pour les doublons.
@@ -434,7 +589,11 @@ def _deduplicate_errors(raw_errors: list) -> List[XsdError]:
         path                   = str(err.path) if err.path else ""
         message, recommendation = _format_error_message(err)
         key                    = f"IRR_SYNTAX|{path}|{message[:80]}"
-        line                   = err.sourceline if hasattr(err, "sourceline") else None
+        line = (
+            _get_line_from_lxml(lxml_root, err)
+            if _is_children_error(err)
+            else getattr(err, "sourceline", None)
+        )
 
         if key in seen:
             seen[key].occurrences += 1
@@ -528,5 +687,12 @@ def validate_xsd(
         result.is_valid = True
         return result
 
-    result.errors = _deduplicate_errors(raw_errors)
+    # Parse lxml auxiliaire — une seule fois, uniquement si des erreurs existent
+    _parser_aux = etree.XMLParser(resolve_entities=False, no_network=True)
+    try:
+        _lxml_root = etree.parse(filepath, _parser_aux).getroot()
+    except Exception:
+        _lxml_root = None
+
+    result.errors = _deduplicate_errors(raw_errors, _lxml_root)
     return result

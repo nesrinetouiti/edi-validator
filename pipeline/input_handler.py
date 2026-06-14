@@ -4,6 +4,7 @@
 import os
 import re
 from lxml import etree
+from typing import Optional
 
 
 # Constantes AIFE
@@ -16,9 +17,12 @@ class InputError(Exception):
     Exception levée quand le fichier ne passe pas les vérifications.
     Contient le code d'erreur officiel AIFE et un message explicatif.
     """
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str,
+                 line: Optional[int] = None, column: Optional[int] = None):
         self.code = code
         self.message = message
+        self.line = line
+        self.column = column
         super().__init__(f"[{code}] {message}")
 
 
@@ -130,9 +134,14 @@ def check_file(filepath: str) -> str:
         try:
             etree.parse(filepath, parser)
         except etree.XMLSyntaxError as e:
+            _code   = _classify_xml_error(e, filepath)
+            _line   = (e.lineno or None) if _code in ("IRR_XML_MALFORMED", "IRR_XML_INVALID_CHAR") else None
+            _column = (e.offset + 1) if (e.offset is not None and _code in ("IRR_XML_MALFORMED", "IRR_XML_INVALID_CHAR")) else None
             raise InputError(
-                code=_classify_xml_error(e, filepath),
-                message=_build_xml_error_message(e)
+                code=_code,
+                message=_build_xml_error_message(e),
+                line=_line,
+                column=_column,
             )
 
     return os.path.abspath(filepath)

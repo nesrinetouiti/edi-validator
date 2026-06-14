@@ -1135,6 +1135,41 @@ def render_error_card(err: dict, index: int, total: int) -> None:
     code_err    = err.get("code", "")
     message     = err.get("message", "")
     reco        = err.get("recommandation", "")
+    # ── Mise en forme visuelle locale — BR-S-9 uniquement ──────────
+    message_display = message
+    reco_display    = reco
+    if regle == "BR-S-9":
+        message_display = (
+            message
+            .replace(". Valeur déclarée",  ".<br>Valeur déclarée")
+            .replace(". Valeur calculée",  ".<br>Valeur calculée")
+            .replace(". Base taxable",     ".<br>Base taxable")
+            .replace(". Taux de TVA",      ".<br>Taux de TVA")
+        )
+        reco_display = (
+            reco
+            .replace("formule : BT-117",       "formule :<br>BT-117")
+            .replace("/ 100. Calcul détaillé", "/ 100.<br>Calcul détaillé")
+        )
+    elif code_err == "IRR_SYNTAX" and "XSD" in (niveau or "").upper():
+        message_display = (
+            message
+            .replace(". Balise attendue",  ".<br><br>Balise attendue")
+            .replace(". Balise trouvée",   ".<br>Balise trouvée")
+            .replace(". Bloc concerné",    ".<br><br>Bloc concerné")
+            .replace(". Chemin",           ".<br>Chemin")
+        )
+    elif regle == "G1.01":
+        reco_display = (
+            reco
+            .replace(". Codes courants :", ".<br><br>Codes courants :")
+            .replace(" \u2022 380", "<br>\u2022 380")
+            .replace(" \u2022 381", "<br>\u2022 381")
+            .replace(" \u2022 384", "<br>\u2022 384")
+            .replace(" \u2022 386", "<br>\u2022 386")
+            .replace(" La liste complète", "<br><br>La liste complète")
+        )
+    # ───────────────────────────────────────────────────────────────
     champ_bt    = err.get("champ_bt", "")
     nom_champ   = err.get("nom_champ", "")
     balise_xml  = err.get("balise_xml", "")
@@ -1186,7 +1221,7 @@ def render_error_card(err: dict, index: int, total: int) -> None:
         st.markdown(f"""
         <div class="section-desc {css_class}">
             <div class="desc-label">Description</div>
-            <div class="desc-block">{message}</div>
+            <div class="desc-block">{message_display}</div>
         </div>
         """, unsafe_allow_html=True)
 
@@ -1194,7 +1229,7 @@ def render_error_card(err: dict, index: int, total: int) -> None:
         st.markdown(f"""
         <div class="section-action">
             <div class="action-label">Action corrective</div>
-            <div class="action-block">{reco}</div>
+            <div class="action-block">{reco_display}</div>
         </div>
         """, unsafe_allow_html=True)
 

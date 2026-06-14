@@ -182,7 +182,8 @@ def check_br_s9(invoice: Invoice) -> List[RuleError]:
                 ),
                 recommendation=(
                     "Corriger le montant de TVA en appliquant la formule : "
-                    "BT-117 = BT-116 × BT-119 / 100."
+                    "BT-117 = BT-116 × BT-119 / 100. "
+                    f"Calcul détaillé : {base:.2f} × {taux:g} / 100 = {expected:.2f} €."
                 ),
                 line=line_tva,
             ))
@@ -210,10 +211,12 @@ def check_g1_01(invoice: Invoice) -> List[RuleError]:
                 f"n'est pas dans la liste officielle autorisée par l'AIFE."
             ),
             recommendation=(
-                "Utiliser un code de type de document autorisé par l'AIFE v3.1, "
-                "Annexe 7, règle G1.01. "
-                "Codes courants : 380 (facture commerciale), 381 (avoir), "
-                "384 (facture rectificative), 386 (acompte). "
+                "Utiliser un code de document autorisé par l\u2019AIFE v3.1 (règle G1.01). "
+                "Codes courants : "
+                "\u2022 380 (facture commerciale) "
+                "\u2022 381 (avoir) "
+                "\u2022 384 (facture rectificative) "
+                "\u2022 386 (acompte) "
                 "La liste complète est disponible dans les spécifications AIFE v3.1."
             ),
             line=_line(invoice, "invoice_type_code"),
