@@ -623,6 +623,107 @@ def _classify_xsd_error(err, path, found_tag=None, expected_tag=None) -> str:
     return _XSD_UNKNOWN
 
 
+def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Extraction interne prudente de found_tag et expected_tag.
+
+    Erreurs children :
+      - found_tag    depuis err.invalid_tag (via _local_to_prefixed)
+      - expected_tag depuis err.expected_tags / err.expected / err.particle
+                     tous normalises via _local_to_prefixed
+                     uniquement si une seule balise attendue fiable
+    Autres erreurs (fallback texte contextuel) :
+      - found_tag    si "is not an element of the element list" dans le texte
+      - expected_tag si "minOccurs" + "is not valid" dans le texte
+      - sinon : None
+    Ne lit pas err.validator ni err.namespaces.
+    Ne leve jamais d'exception. Ne modifie aucun message visible.
+    Retourne (found_tag, expected_tag).
+    """
+    found_tag    = None
+    expected_tag = None
+
+    try:
+        if _is_children_error(err):
+            # ── found_tag : err.invalid_tag ──
+            raw_found = getattr(err, "invalid_tag", None)
+            if raw_found:
+                found_tag = _local_to_prefixed(raw_found)
+
+            # ── expected_tag : err.expected_tags / err.expected / err.particle ──
+            # Tous normalises via _local_to_prefixed
+            expected_list = getattr(err, "expected_tags", None)
+            if expected_list is not None:
+                expected_list = [_local_to_prefixed(t) for t in expected_list if t]
+                expected_list = [t for t in expected_list if t]
+            else:
+                _raw = getattr(err, "expected", None) or []
+                expected_list = [
+                    _local_to_prefixed(getattr(e, "name", None))
+                    for e in _raw
+                    if getattr(e, "name", None) is not None
+                ]
+                expected_list = [t for t in expected_list if t]
+                if not expected_list:
+                    _p      = getattr(err, "particle", None)
+                    _p_name = (
+                        _local_to_prefixed(getattr(_p, "name", None)) if _p else None
+                    )
+                    if _p_name:
+                        expected_list = [_p_name]
+            # Retenu uniquement si une seule balise attendue fiable
+            if expected_list and len(expected_list) == 1:
+                expected_tag = expected_list[0]
+
+        else:
+            # ── Fallback texte contextuel pour erreurs non-children ──
+            for src_attr in ("message", "reason"):
+                src = getattr(err, src_attr, None)
+                if not src:
+                    continue
+                src_str = str(src)
+                # Cas found_tag : balise non attendue a cet emplacement
+                if "is not an element of the element list" in src_str:
+                    candidates = re.findall(
+                        r"['\"]?([a-z]{2,5}:[A-Z]\w*)['\"]?\s+is not an element",
+                        src_str,
+                    )
+                    if not candidates:
+                        candidates = [
+                            _local_to_prefixed(f"{{{ns_m.group(1)}}}{ns_m.group(2)}")
+                            for ns_m in re.finditer(
+                                r"['\"]?\{([^}]+)\}([A-Z]\w*)['\"]?\s+is not an element",
+                                src_str,
+                            )
+                        ]
+                    candidates = [c for c in candidates if c]
+                    unique = list(dict.fromkeys(candidates))
+                    if len(unique) == 1:
+                        found_tag = unique[0]
+                    break
+                # Cas expected_tag : balise obligatoire absente (minOccurs)
+                if "minOccurs" in src_str and "is not valid" in src_str:
+                    candidates = re.findall(
+                        r"['\"]([a-z]{2,5}:[A-Z]\w*)['\"]", src_str
+                    )
+                    if not candidates:
+                        candidates = [
+                            _local_to_prefixed(f"{{{ns_m.group(1)}}}{ns_m.group(2)}")
+                            for ns_m in re.finditer(
+                                r'\{([^}]+)\}([A-Z]\w*)', src_str
+                            )
+                        ]
+                    candidates = [c for c in candidates if c]
+                    unique = list(dict.fromkeys(candidates))
+                    if len(unique) == 1:
+                        expected_tag = unique[0]
+                    break
+    except Exception:
+        pass
+
+    return found_tag, expected_tag
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -647,8 +748,9 @@ def _deduplicate_errors(
         if key in seen:
             seen[key].occurrences += 1
         else:
-            # ── V3.1 : classification interne (found/expected restent None) ──
-            _cat = _classify_xsd_error(err, path, None, None)
+            # ── V3.2 : extraction interne found_tag / expected_tag ──
+            found_tag, expected_tag = _extract_xsd_tags(err)
+            _cat = _classify_xsd_error(err, path, found_tag, expected_tag)
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
@@ -657,6 +759,8 @@ def _deduplicate_errors(
                 column         = None,
                 occurrences    = 1,
                 recommendation = recommendation,
+                expected_tag   = expected_tag,
+                found_tag      = found_tag,
                 categorie_xsd  = _cat,
             )
 
