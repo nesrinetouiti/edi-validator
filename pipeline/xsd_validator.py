@@ -724,6 +724,39 @@ def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
     return found_tag, expected_tag
 
 
+def _get_xsd_zone_metier(path, found_tag=None, expected_tag=None) -> Optional[str]:
+    """
+    Retourne la zone metier interne associee a une erreur XSD.
+    Usage interne uniquement — non expose dans le JSON ou l'UI.
+
+    Priorite :
+      1. path == "/Invoice" → "Informations generales"
+      2. _get_business_block(path) si reconnu
+      3. Fallback sur found_tag puis expected_tag
+    Retourne None si incertain. Ne leve jamais d'exception.
+    """
+    try:
+        if not path:
+            return None
+        # Cas racine : structure generale de la facture
+        if path == "/Invoice":
+            return "Informations générales"
+        # Cas standard : reconnaissance par le chemin XPath
+        block = _get_business_block(path)
+        if block:
+            return block
+        # Fallback : deduire depuis les balises si disponibles
+        for tag in (found_tag, expected_tag):
+            if not tag:
+                continue
+            tag_block = _get_business_block(f"/{tag}")
+            if tag_block:
+                return tag_block
+        return None
+    except Exception:
+        return None
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -751,6 +784,7 @@ def _deduplicate_errors(
             # ── V3.2 : extraction interne found_tag / expected_tag ──
             found_tag, expected_tag = _extract_xsd_tags(err)
             _cat = _classify_xsd_error(err, path, found_tag, expected_tag)
+            _zone = _get_xsd_zone_metier(path, found_tag, expected_tag)
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
@@ -762,6 +796,7 @@ def _deduplicate_errors(
                 expected_tag   = expected_tag,
                 found_tag      = found_tag,
                 categorie_xsd  = _cat,
+                zone_metier    = _zone,
             )
 
     return list(seen.values())
