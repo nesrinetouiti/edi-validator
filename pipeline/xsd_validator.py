@@ -66,6 +66,13 @@ class XsdError:
     column:         Optional[int] = None
     occurrences:    int           = 1
     recommendation: Optional[str] = None
+    # ── V3.1 : classification interne (invisible JSON/UI) ──
+    categorie_xsd:            Optional[str] = None
+    expected_tag:             Optional[str] = None
+    found_tag:                Optional[str] = None
+    zone_metier:              Optional[str] = None
+    confiance_recommandation: Optional[str] = None
+    priorite_xsd:             Optional[int] = None
 
 
 @dataclass
@@ -574,6 +581,48 @@ def _get_line_from_lxml(lxml_root, err) -> Optional[int]:
         return None
 
 
+# ── Catégories internes V3.1 (invisibles côté JSON/UI) ──
+_XSD_WRONG_ORDER          = "XSD_WRONG_ORDER"
+_XSD_MISSING_REQUIRED_TAG = "XSD_MISSING_REQUIRED_TAG"
+_XSD_UNEXPECTED_TAG       = "XSD_UNEXPECTED_TAG"
+_XSD_INVALID_STRUCTURE    = "XSD_INVALID_STRUCTURE"
+_XSD_ROOT_STRUCTURE       = "XSD_ROOT_STRUCTURE"
+_XSD_ATTRIBUTE_ERROR      = "XSD_ATTRIBUTE_ERROR"
+_XSD_UNKNOWN              = "XSD_UNKNOWN"
+
+
+def _classify_xsd_error(err, path, found_tag=None, expected_tag=None) -> str:
+    """
+    Classification interne prudente d'une erreur XSD.
+    N'utilise QUE des informations déjà disponibles :
+      - le type d'erreur (children vs autre) via _is_children_error
+      - found_tag / expected_tag déjà extraits par l'appelant (ou None)
+      - le path
+    Aucun parsing de message, aucune regex, aucune lecture de
+    err.reason / err.validator / err.namespaces.
+    Retourne toujours une catégorie ; jamais d'exception.
+    """
+    is_children = _is_children_error(err)
+
+    # Racine en priorité : structure générale de la facture
+    if is_children and path == "/Invoice":
+        return _XSD_ROOT_STRUCTURE
+    # Erreur children avec found + expected → violation d'ordre
+    if is_children and found_tag and expected_tag:
+        return _XSD_WRONG_ORDER
+    # found seul → balise inattendue à cet emplacement
+    if is_children and found_tag and not expected_tag:
+        return _XSD_UNEXPECTED_TAG
+    # expected seul → balise obligatoire manquante
+    if is_children and expected_tag and not found_tag:
+        return _XSD_MISSING_REQUIRED_TAG
+    # Children sans aucune info exploitable → structure invalide
+    if is_children:
+        return _XSD_INVALID_STRUCTURE
+
+    return _XSD_UNKNOWN
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -598,6 +647,8 @@ def _deduplicate_errors(
         if key in seen:
             seen[key].occurrences += 1
         else:
+            # ── V3.1 : classification interne (found/expected restent None) ──
+            _cat = _classify_xsd_error(err, path, None, None)
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
@@ -606,6 +657,7 @@ def _deduplicate_errors(
                 column         = None,
                 occurrences    = 1,
                 recommendation = recommendation,
+                categorie_xsd  = _cat,
             )
 
     return list(seen.values())
