@@ -813,6 +813,23 @@ def _enhance_xsd_recommendation_v34a(recommendation, zone, cat):
         return recommendation
 
 
+def _get_xsd_confidence_and_priority(cat):
+    """
+    Retourne (confiance_recommandation, priorite_xsd) selon la categorie XSD.
+    Champs internes uniquement — non exposes dans le JSON ni l'UI.
+    Fallback : ("faible", 5) si categorie inconnue ou None.
+    """
+    return {
+        _XSD_WRONG_ORDER:          ("haute",   1),
+        _XSD_MISSING_REQUIRED_TAG: ("haute",   1),
+        _XSD_UNEXPECTED_TAG:       ("moyenne", 2),
+        _XSD_ROOT_STRUCTURE:       ("moyenne", 2),
+        _XSD_INVALID_STRUCTURE:    ("moyenne", 3),
+        _XSD_ATTRIBUTE_ERROR:      ("moyenne", 3),
+        _XSD_UNKNOWN:              ("faible",  5),
+    }.get(cat, ("faible", 5))
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -844,6 +861,7 @@ def _deduplicate_errors(
             recommendation = _enhance_xsd_recommendation_v34a(
                 recommendation, _zone, _cat
             )
+            _confiance, _priorite = _get_xsd_confidence_and_priority(_cat)
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
@@ -856,6 +874,8 @@ def _deduplicate_errors(
                 found_tag      = found_tag,
                 categorie_xsd  = _cat,
                 zone_metier    = _zone,
+                confiance_recommandation = _confiance,
+                priorite_xsd             = _priorite,
             )
 
     return list(seen.values())
