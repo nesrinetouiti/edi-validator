@@ -830,6 +830,72 @@ def _get_xsd_confidence_and_priority(cat):
     }.get(cat, ("faible", 5))
 
 
+# ── Cas generiques autorises V3.5-A1 ──
+_V35A1_REC_UNEXPECTED = (
+    "Déplacer ou supprimer la balise indiquée selon la structure "
+    "attendue par le profil AIFE BASE."
+)
+_V35A1_REC_MISSING = (
+    "Ajouter la balise obligatoire manquante à l’emplacement attendu "
+    "dans la structure Invoice selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+)
+_V35A1_ZONE_PREFIX = "Vérifier l’ordre des balises XML dans la zone "
+_V35A1_ZONE_SUFFIX = "selon la structure attendue du profil AIFE BASE."
+
+
+def _enhance_xsd_recommendation_v35a(recommendation, zone, cat):
+    """
+    Ameliore certaines recommandations XSD generiques visibles (V3.5-A1).
+    Retourne la recommandation inchangee si elle est deja precise
+    (contient cbc:/cac:/ext: ou commence par "Ajouter ou repositionner"),
+    ou si les conditions ne sont pas reunies.
+    Ne leve jamais d'exception.
+    """
+    try:
+        if not recommendation:
+            return recommendation
+        # Garde anti-regression : recommandation deja precise
+        if any(p in recommendation for p in ("cbc:", "cac:", "ext:")):
+            return recommendation
+        if recommendation.startswith("Ajouter ou repositionner"):
+            return recommendation
+        # Verification du perimetre autorise
+        is_generic = (
+            recommendation == _V35A1_REC_UNEXPECTED
+            or recommendation == _V35A1_REC_MISSING
+            or recommendation == _XSD_FALLBACK_REC
+            or (
+                recommendation.startswith(_V35A1_ZONE_PREFIX)
+                and recommendation.endswith(_V35A1_ZONE_SUFFIX)
+            )
+        )
+        if not is_generic:
+            return recommendation
+        if not zone:
+            return recommendation
+        # Formulations V3.5-A1
+        if cat == _XSD_UNEXPECTED_TAG:
+            return (
+                f"Vérifier la structure de la zone {zone}"
+                f" : la balise indiquée semble non autorisée ou mal placée"
+                f" à cet emplacement selon le profil AIFE BASE."
+            )
+        if cat == _XSD_MISSING_REQUIRED_TAG:
+            return (
+                f"Vérifier la structure de la zone {zone}"
+                f" : une balise obligatoire semble absente ou mal positionnée"
+                f" selon le profil AIFE BASE."
+            )
+        if cat == _XSD_INVALID_STRUCTURE:
+            return (
+                f"Vérifier la structure de la zone {zone}"
+                f" selon l’ordre attendu par le profil AIFE BASE."
+            )
+        return recommendation
+    except Exception:
+        return recommendation
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -862,6 +928,9 @@ def _deduplicate_errors(
                 recommendation, _zone, _cat
             )
             _confiance, _priorite = _get_xsd_confidence_and_priority(_cat)
+            recommendation = _enhance_xsd_recommendation_v35a(
+                recommendation, _zone, _cat
+            )
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
