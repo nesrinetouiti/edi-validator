@@ -724,16 +724,36 @@ def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
     return found_tag, expected_tag
 
 
+# ── Mapping interne V3.3-B (non expose dans JSON/UI) ──
+_XSD_ZONE_DETAIL_MAP = [
+    # Sous-zones specifiques (plus precis d'abord)
+    (r"PartyLegalEntity",        "Identité légale"),
+    (r"PartyTaxScheme",          "Informations fiscales"),
+    (r"PostalAddress",           "Adresse postale"),
+    # Blocs principaux
+    (r"AccountingSupplierParty", "Bloc vendeur"),
+    (r"AccountingCustomerParty", "Bloc acheteur"),
+    (r"TaxTotal",                "TVA"),
+    (r"LegalMonetaryTotal",      "Totaux de la facture"),
+    (r"InvoiceLine",             "Ligne de facture"),
+    (r"AllowanceCharge",         "Remises / charges"),
+    (r"Delivery",                "Livraison"),
+    (r"PaymentMeans",            "Moyens de paiement"),
+    (r"PaymentTerms",            "Conditions de paiement"),
+]
+
+
 def _get_xsd_zone_metier(path, found_tag=None, expected_tag=None) -> Optional[str]:
     """
-    Retourne la zone metier interne associee a une erreur XSD.
+    Retourne la zone metier interne V3.3-B.
     Usage interne uniquement — non expose dans le JSON ou l'UI.
 
     Priorite :
       1. path == "/Invoice" → "Informations generales"
-      2. _get_business_block(path) si reconnu
-      3. Fallback sur found_tag puis expected_tag
-    Retourne None si incertain. Ne leve jamais d'exception.
+      2. _XSD_ZONE_DETAIL_MAP (sous-zones les plus specifiques d'abord)
+      3. _get_business_block(path)
+      4. Fallback sur found_tag puis expected_tag
+    Ne leve jamais d'exception.
     """
     try:
         if not path:
@@ -741,14 +761,21 @@ def _get_xsd_zone_metier(path, found_tag=None, expected_tag=None) -> Optional[st
         # Cas racine : structure generale de la facture
         if path == "/Invoice":
             return "Informations générales"
-        # Cas standard : reconnaissance par le chemin XPath
+        # Sous-zones detaillees (plus specifiques d'abord)
+        for pattern, zone in _XSD_ZONE_DETAIL_MAP:
+            if re.search(pattern, path):
+                return zone
+        # Zone principale via _get_business_block
         block = _get_business_block(path)
         if block:
             return block
-        # Fallback : deduire depuis les balises si disponibles
+        # Fallback sur les balises
         for tag in (found_tag, expected_tag):
             if not tag:
                 continue
+            for pattern, zone in _XSD_ZONE_DETAIL_MAP:
+                if re.search(pattern, tag):
+                    return zone
             tag_block = _get_business_block(f"/{tag}")
             if tag_block:
                 return tag_block
