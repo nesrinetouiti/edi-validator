@@ -784,6 +784,35 @@ def _get_xsd_zone_metier(path, found_tag=None, expected_tag=None) -> Optional[st
         return None
 
 
+# ── Recommandation fallback V3.4-A (non exposee dans JSON/UI) ──
+_XSD_FALLBACK_REC = (
+    "Vérifier l’ordre des balises XML dans la section indiquée "
+    "selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+)
+
+
+def _enhance_xsd_recommendation_v34a(recommendation, zone, cat):
+    """
+    Ameliore prudemment la recommandation XSD fallback generique V2/V2.1.
+    Ne modifie rien sauf si recommendation == _XSD_FALLBACK_REC exactement,
+    zone est non vide, et cat == _XSD_INVALID_STRUCTURE.
+    Retourne toujours une chaine. Ne leve jamais d'exception.
+    """
+    try:
+        if recommendation != _XSD_FALLBACK_REC:
+            return recommendation
+        if not zone:
+            return recommendation
+        if cat != _XSD_INVALID_STRUCTURE:
+            return recommendation
+        return (
+            f"Vérifier l’ordre des balises XML dans la zone"
+            f" {zone} selon la structure attendue du profil AIFE BASE."
+        )
+    except Exception:
+        return recommendation
+
+
 def _deduplicate_errors(
     raw_errors: list,
     lxml_root=None,
@@ -812,6 +841,9 @@ def _deduplicate_errors(
             found_tag, expected_tag = _extract_xsd_tags(err)
             _cat = _classify_xsd_error(err, path, found_tag, expected_tag)
             _zone = _get_xsd_zone_metier(path, found_tag, expected_tag)
+            recommendation = _enhance_xsd_recommendation_v34a(
+                recommendation, _zone, _cat
+            )
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
