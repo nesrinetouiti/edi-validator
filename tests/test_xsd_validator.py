@@ -10,6 +10,14 @@ from pipeline.xsd_validator import (
     _detect_document_type,
 )
 
+from pipeline.xsd_validator import (
+    _enhance_xsd_recommendation_v35a,
+    _XSD_UNEXPECTED_TAG,
+    _XSD_MISSING_REQUIRED_TAG,
+    _XSD_INVALID_STRUCTURE,
+    _XSD_UNKNOWN,
+)
+
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
 
@@ -231,3 +239,96 @@ def test_pipeline_invoice_invalide_xsd_retourne_irr_syntax():
     codes = [e["code"] for e in rapport["erreurs"]]
     assert "IRR_SYNTAX" in codes
     assert rapport["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+
+
+class TestEnhanceXsdRecommendationV35A1:
+    """Tests pour _enhance_xsd_recommendation_v35a (V3.5-A1)."""
+
+    def test_precise_cbc_unchanged(self):
+        rec = "Ajouter cbc:IssueDate \u00e0 l\u2019emplacement attendu."
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Informations g\u00e9n\u00e9rales", _XSD_MISSING_REQUIRED_TAG
+        ) == rec
+
+    def test_precise_cac_unchanged(self):
+        rec = "V\u00e9rifier la position de cac:AccountingSupplierParty dans la facture."
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Bloc vendeur", _XSD_UNEXPECTED_TAG
+        ) == rec
+
+    def test_precise_ext_unchanged(self):
+        rec = "V\u00e9rifier la position de ext:UBLExtensions dans la facture."
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Informations g\u00e9n\u00e9rales", _XSD_UNEXPECTED_TAG
+        ) == rec
+
+    def test_ajouter_ou_repositionner_unchanged(self):
+        rec = "Ajouter ou repositionner cbc:ID \u00e0 l\u2019emplacement attendu dans la structure XML."
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Informations g\u00e9n\u00e9rales", _XSD_MISSING_REQUIRED_TAG
+        ) == rec
+
+    def test_unexpected_tag_with_zone_enriched(self):
+        rec = (
+            "D\u00e9placer ou supprimer la balise indiqu\u00e9e selon la structure "
+            "attendue par le profil AIFE BASE."
+        )
+        expected = (
+            "V\u00e9rifier la structure de la zone Bloc vendeur"
+            " : la balise indiqu\u00e9e semble non autoris\u00e9e ou mal plac\u00e9e"
+            " \u00e0 cet emplacement selon le profil AIFE BASE."
+        )
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Bloc vendeur", _XSD_UNEXPECTED_TAG
+        ) == expected
+
+    def test_missing_required_tag_with_zone_enriched(self):
+        rec = (
+            "Ajouter la balise obligatoire manquante \u00e0 l\u2019emplacement attendu "
+            "dans la structure Invoice selon le sch\u00e9ma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+        )
+        expected = (
+            "V\u00e9rifier la structure de la zone Informations fiscales"
+            " : une balise obligatoire semble absente ou mal positionn\u00e9e"
+            " selon le profil AIFE BASE."
+        )
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Informations fiscales", _XSD_MISSING_REQUIRED_TAG
+        ) == expected
+
+    def test_invalid_structure_v34a_dynamic_enriched(self):
+        rec = (
+            "V\u00e9rifier l\u2019ordre des balises XML dans la zone Moyens de paiement"
+            " selon la structure attendue du profil AIFE BASE."
+        )
+        expected = (
+            "V\u00e9rifier la structure de la zone Moyens de paiement"
+            " selon l\u2019ordre attendu par le profil AIFE BASE."
+        )
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Moyens de paiement", _XSD_INVALID_STRUCTURE
+        ) == expected
+
+    def test_xsd_unknown_unchanged(self):
+        rec = (
+            "V\u00e9rifier l\u2019ordre des balises XML dans la section indiqu\u00e9e"
+            " selon le sch\u00e9ma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
+        )
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Bloc vendeur", _XSD_UNKNOWN
+        ) == rec
+
+    def test_zone_none_unchanged(self):
+        rec = (
+            "D\u00e9placer ou supprimer la balise indiqu\u00e9e selon la structure "
+            "attendue par le profil AIFE BASE."
+        )
+        assert _enhance_xsd_recommendation_v35a(
+            rec, None, _XSD_UNEXPECTED_TAG
+        ) == rec
+
+    def test_non_whitelist_rec_unchanged(self):
+        rec = "Contr\u00f4ler manuellement la structure XML du document."
+        assert _enhance_xsd_recommendation_v35a(
+            rec, "Bloc vendeur", _XSD_UNEXPECTED_TAG
+        ) == rec
