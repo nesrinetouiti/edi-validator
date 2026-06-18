@@ -676,7 +676,9 @@ def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
                 expected_tag = expected_list[0]
 
         else:
-            # ── Fallback texte contextuel pour erreurs non-children ──
+            # ── Fallback texte contextuel — collecte inter-sources ──
+            _all_found    = []
+            _all_expected = []
             for src_attr in ("message", "reason"):
                 src = getattr(err, src_attr, None)
                 if not src:
@@ -684,40 +686,41 @@ def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
                 src_str = str(src)
                 # Cas found_tag : balise non attendue a cet emplacement
                 if "is not an element of the element list" in src_str:
-                    candidates = re.findall(
+                    cands = re.findall(
                         r"['\"]?([a-z]{2,5}:[A-Z]\w*)['\"]?\s+is not an element",
                         src_str,
                     )
-                    if not candidates:
-                        candidates = [
+                    if not cands:
+                        cands = [
                             _local_to_prefixed(f"{{{ns_m.group(1)}}}{ns_m.group(2)}")
+                            if ns_m.group(1) in _NS_PREFIXES else None
                             for ns_m in re.finditer(
                                 r"['\"]?\{([^}]+)\}([A-Z]\w*)['\"]?\s+is not an element",
                                 src_str,
                             )
                         ]
-                    candidates = [c for c in candidates if c]
-                    unique = list(dict.fromkeys(candidates))
-                    if len(unique) == 1:
-                        found_tag = unique[0]
-                    break
+                    _all_found.extend(c for c in cands if c)
                 # Cas expected_tag : balise obligatoire absente (minOccurs)
-                if "minOccurs" in src_str and "is not valid" in src_str:
-                    candidates = re.findall(
+                elif "minOccurs" in src_str and "is not valid" in src_str:
+                    cands = re.findall(
                         r"['\"]([a-z]{2,5}:[A-Z]\w*)['\"]", src_str
                     )
-                    if not candidates:
-                        candidates = [
+                    if not cands:
+                        cands = [
                             _local_to_prefixed(f"{{{ns_m.group(1)}}}{ns_m.group(2)}")
+                            if ns_m.group(1) in _NS_PREFIXES else None
                             for ns_m in re.finditer(
                                 r'\{([^}]+)\}([A-Z]\w*)', src_str
                             )
                         ]
-                    candidates = [c for c in candidates if c]
-                    unique = list(dict.fromkeys(candidates))
-                    if len(unique) == 1:
-                        expected_tag = unique[0]
-                    break
+                    _all_expected.extend(c for c in cands if c)
+            # Unicite inter-sources : ambigu = None
+            _u_found    = list(dict.fromkeys(_all_found))
+            _u_expected = list(dict.fromkeys(_all_expected))
+            if len(_u_found) == 1:
+                found_tag = _u_found[0]
+            if len(_u_expected) == 1:
+                expected_tag = _u_expected[0]
     except Exception:
         pass
 

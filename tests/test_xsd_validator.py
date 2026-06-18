@@ -16,6 +16,7 @@ from pipeline.xsd_validator import (
     _XSD_MISSING_REQUIRED_TAG,
     _XSD_INVALID_STRUCTURE,
     _XSD_UNKNOWN,
+    _extract_xsd_tags,
 )
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -332,3 +333,132 @@ class TestEnhanceXsdRecommendationV35A1:
         assert _enhance_xsd_recommendation_v35a(
             rec, "Bloc vendeur", _XSD_UNEXPECTED_TAG
         ) == rec
+
+
+# ─── Classe fake locale pour V3.6 ────────────────────────────────────
+class _FakeXsdError:
+    def __init__(self, message=None, reason=None):
+        self.message = message
+        self.reason  = reason
+
+
+_NS_CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+_NS_CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+_NS_EXT = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"
+
+
+class TestExtractXsdTagsV36:
+    """Tests unitaires pour _extract_xsd_tags (V3.6)."""
+
+    def test_expected_double_quote(self):
+        err = _FakeXsdError(message='Attribute minOccurs "cbc:ID" is not valid')
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected == "cbc:ID"
+
+    def test_expected_single_quote(self):
+        err = _FakeXsdError(message="Attribute minOccurs 'cbc:ID' is not valid")
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected == "cbc:ID"
+
+    def test_found_double_quote(self):
+        err = _FakeXsdError(
+            message='"cac:PartyLegalEntity" is not an element of the element list'
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    == "cac:PartyLegalEntity"
+        assert expected is None
+
+    def test_found_single_quote(self):
+        err = _FakeXsdError(
+            message="'cac:PartyLegalEntity' is not an element of the element list"
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    == "cac:PartyLegalEntity"
+        assert expected is None
+
+    def test_namespace_cbc(self):
+        err = _FakeXsdError(
+            message=f"Attribute minOccurs {{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}}ID is not valid"
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected == "cbc:ID"
+
+    def test_namespace_cac(self):
+        err = _FakeXsdError(
+            message=(
+                f"{{urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2}}PartyLegalEntity"
+                " is not an element of the element list"
+            )
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    == "cac:PartyLegalEntity"
+        assert expected is None
+
+    def test_namespace_ext(self):
+        err = _FakeXsdError(
+            message=(
+                f"{{urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2}}UBLExtensions"
+                " is not an element of the element list"
+            )
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    == "ext:UBLExtensions"
+        assert expected is None
+
+    def test_ambiguous_expected(self):
+        err = _FakeXsdError(
+            message='Attribute minOccurs "cbc:ID" "cbc:Name" is not valid'
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
+
+    def test_ambiguous_found(self):
+        err = _FakeXsdError(
+            message=(
+                '"cac:Tag1" is not an element of the element list, '
+                '"cac:Tag2" is not an element of the element list'
+            )
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
+
+    def test_no_reliable_value(self):
+        err = _FakeXsdError(message="Some unrelated XML error without known context")
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
+
+    def test_from_reason_only(self):
+        err = _FakeXsdError(
+            message=None,
+            reason='Attribute minOccurs "cbc:ID" is not valid',
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected == "cbc:ID"
+
+    def test_cross_source_ambiguity(self):
+        err = _FakeXsdError(
+            message='Attribute minOccurs "cbc:ID" is not valid',
+            reason='Attribute minOccurs "cbc:Name" is not valid',
+        )
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
+
+    def test_unknown_namespace_expected(self):
+        err = _FakeXsdError(message=f"Attribute minOccurs {{urn:example:unknown:namespace}}Foo is not valid")
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
+
+    def test_unknown_namespace_found(self):
+        err = _FakeXsdError(message=f"{{urn:example:unknown:namespace}}Foo is not an element of the element list")
+        found, expected = _extract_xsd_tags(err)
+        assert found    is None
+        assert expected is None
