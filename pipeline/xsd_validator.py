@@ -846,6 +846,77 @@ _V35A1_ZONE_PREFIX = "Vérifier l’ordre des balises XML dans la zone "
 _V35A1_ZONE_SUFFIX = "selon la structure attendue du profil AIFE BASE."
 
 
+# ── Recommandations V3.7 : messages par zone métier ──
+_V37_ZONE_MESSAGES = {
+    "Informations générales": (
+        "Vérifier la structure des informations générales de la facture"
+        " : les éléments d’identification, de date et de référence"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Bloc vendeur": (
+        "Vérifier la structure du bloc vendeur"
+        " : les informations d’identification, d’adresse"
+        " et de statut fiscal du vendeur doivent respecter"
+        " l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Bloc acheteur": (
+        "Vérifier la structure du bloc acheteur"
+        " : les informations d’identification, d’adresse"
+        " et de statut fiscal de l’acheteur doivent respecter"
+        " l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Informations fiscales": (
+        "Vérifier la structure des informations fiscales"
+        " : les montants, catégories et taux de TVA"
+        " doivent être placés selon l’ordre attendu"
+        " par le profil AIFE BASE."
+    ),
+    "TVA": (
+        "Vérifier la structure des informations fiscales"
+        " : les montants, catégories et taux de TVA"
+        " doivent être placés selon l’ordre attendu"
+        " par le profil AIFE BASE."
+    ),
+    "Totaux de la facture": (
+        "Vérifier la structure des totaux de la facture"
+        " : les montants de totalisation doivent être"
+        " présents et placés selon l’ordre attendu"
+        " par le profil AIFE BASE."
+    ),
+    "Ligne de facture": (
+        "Vérifier la structure de la ligne de facture"
+        " : les informations de quantité, prix, taxe"
+        " et article doivent respecter l’ordre attendu"
+        " par le profil AIFE BASE."
+    ),
+    "Conditions de paiement": (
+        "Vérifier la structure des conditions de paiement"
+        " : les échéances et conditions financières"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Remises / charges": (
+        "Vérifier la structure des remises et charges"
+        " : les montants, motifs et indicateurs"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Livraison": (
+        "Vérifier la structure des informations de livraison"
+        " : les éléments de lieu, date et destinataire"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Identité légale": (
+        "Vérifier la structure de l’identité légale"
+        " : les informations de raison sociale et d’immatriculation"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+    "Adresse postale": (
+        "Vérifier la structure de l’adresse postale"
+        " : les éléments d’adresse, code postal et pays"
+        " doivent respecter l’ordre attendu par le profil AIFE BASE."
+    ),
+}
+
+
 def _enhance_xsd_recommendation_v35a(recommendation, zone, cat):
     """
     Ameliore certaines recommandations XSD generiques visibles (V3.5-A1).
@@ -890,6 +961,9 @@ def _enhance_xsd_recommendation_v35a(recommendation, zone, cat):
                 f" selon le profil AIFE BASE."
             )
         if cat == _XSD_INVALID_STRUCTURE:
+            _v37_msg = _V37_ZONE_MESSAGES.get(zone)
+            if _v37_msg:
+                return _v37_msg
             return (
                 f"Vérifier la structure de la zone {zone}"
                 f" selon l’ordre attendu par le profil AIFE BASE."

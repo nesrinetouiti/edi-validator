@@ -462,3 +462,91 @@ class TestExtractXsdTagsV36:
         found, expected = _extract_xsd_tags(err)
         assert found    is None
         assert expected is None
+
+
+class TestEnhanceXsdRecommendationV37:
+    """Tests V3.7 : recommandations XSD professionnelles par zone m\u00e9tier."""
+
+    def test_bloc_vendeur_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Bloc vendeur selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure du bloc vendeur"
+            " : les informations d\u2019identification, d\u2019adresse"
+            " et de statut fiscal du vendeur doivent respecter"
+            " l\u2019ordre attendu par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "Bloc vendeur", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_bloc_acheteur_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Bloc acheteur selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure du bloc acheteur"
+            " : les informations d\u2019identification, d\u2019adresse"
+            " et de statut fiscal de l\u2019acheteur doivent respecter"
+            " l\u2019ordre attendu par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "Bloc acheteur", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_informations_fiscales_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Informations fiscales selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure des informations fiscales"
+            " : les montants, cat\u00e9gories et taux de TVA"
+            " doivent \u00eatre plac\u00e9s selon l\u2019ordre attendu"
+            " par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "Informations fiscales", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_tva_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone TVA selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure des informations fiscales"
+            " : les montants, cat\u00e9gories et taux de TVA"
+            " doivent \u00eatre plac\u00e9s selon l\u2019ordre attendu"
+            " par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "TVA", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_totaux_facture_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Totaux de la facture selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure des totaux de la facture"
+            " : les montants de totalisation doivent \u00eatre"
+            " pr\u00e9sents et plac\u00e9s selon l\u2019ordre attendu"
+            " par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "Totaux de la facture", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_ligne_facture_invalid_structure(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Ligne de facture selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure de la ligne de facture"
+            " : les informations de quantit\u00e9, prix, taxe"
+            " et article doivent respecter l\u2019ordre attendu"
+            " par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(rec, "Ligne de facture", _XSD_INVALID_STRUCTURE)
+        assert result == expected
+        assert "xsd:sequence" not in result
+
+    def test_zone_non_prevue_uses_fallback(self):
+        rec = "V\u00e9rifier l\u2019ordre des balises XML dans la zone Zone de r\u00e9f\u00e9rence inconnue selon la structure attendue du profil AIFE BASE."
+        expected = (
+            "V\u00e9rifier la structure de la zone Zone de r\u00e9f\u00e9rence inconnue"
+            " selon l\u2019ordre attendu par le profil AIFE BASE."
+        )
+        result = _enhance_xsd_recommendation_v35a(
+            rec, "Zone de r\u00e9f\u00e9rence inconnue", _XSD_INVALID_STRUCTURE
+        )
+        assert result == expected
+        assert "xsd:sequence" not in result
