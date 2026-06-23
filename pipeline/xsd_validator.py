@@ -326,7 +326,7 @@ def _format_sequence_error(err) -> Tuple[str, str]:
     _block_rec = _get_block_recommendation(block)
     recommendation = (
         _block_rec if _block_rec else
-        "Vérifier l’ordre des balises XML dans la section indiquée "
+        "Vérifier la structure de la section concernée "
         "selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
     )
     return message, recommendation
@@ -420,7 +420,7 @@ def _format_other_error(err) -> Tuple[str, str]:
     _other_block_rec = _get_block_recommendation(_other_block)
     fallback_rec = (
         _other_block_rec if _other_block_rec else
-        "V\u00e9rifier l\u2019ordre des balises XML dans la section indiqu\u00e9e "
+        "Vérifier la structure de la section concernée "
         "selon le sch\u00e9ma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)."
     )
     return fallback_msg, fallback_rec
