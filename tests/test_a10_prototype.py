@@ -114,3 +114,26 @@ def test_a10_rapports_json_crees():
         f"Seulement {len(json_files)} rapports trouvés. "
         f"Attendu : 8 minimum."
     )
+
+
+# ============================================================
+# TEST STATIQUE : ordre du pipeline affiché (candidat 3)
+# ============================================================
+# Ce test ne teste PAS l'interface Streamlit elle-même (aucun navigateur,
+# aucun rendu, aucune dépendance supplémentaire) : il lit uniquement le
+# texte source du bandeau d'en-tête pour garantir sa cohérence avec le
+# pipeline réel (pipeline.validator.validate_invoice).
+
+def test_a10_prototype_ordre_pipeline_affiche_coherent():
+    """Le texte affiché doit montrer Validation XSD avant Parser UBL, jamais l'inverse."""
+    chemin_source = os.path.join(os.path.dirname(__file__), "..", "a10_prototype.py")
+    with open(chemin_source, "r", encoding="utf-8") as f:
+        contenu = f.read()
+
+    pos_parser = contenu.find("Parser UBL")
+    pos_xsd = contenu.find("Validation XSD")
+    assert pos_parser != -1 and pos_xsd != -1, "Les libellés attendus sont introuvables."
+    assert pos_xsd < pos_parser, (
+        "L’ordre affiché doit montrer Validation XSD avant Parser UBL, "
+        "conformément au pipeline réel."
+    )

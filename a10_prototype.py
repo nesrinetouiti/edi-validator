@@ -1302,8 +1302,8 @@ st.markdown("""
   <div class="pipeline-pill">
     Input Handler &nbsp;&rarr;&nbsp;
     Format Detector &nbsp;&rarr;&nbsp;
-    Parser UBL &nbsp;&rarr;&nbsp;
     Validation XSD &nbsp;&rarr;&nbsp;
+    Parser UBL &nbsp;&rarr;&nbsp;
     Règles métier (19) &nbsp;&rarr;&nbsp;
     Rapport JSON
   </div>
