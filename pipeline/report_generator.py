@@ -153,9 +153,20 @@ def generate_report(
         and rules_result is None
     )
 
+    # Cas 4 : XSD réellement exécuté avec succès, mais le pipeline s'arrête
+    # avant validate_rules() pour une autre raison que l'échec XSD lui-même
+    # (ex. exception contrôlée du parser métier après XSD valide). Signal
+    # fiable : xsd_used explicitement renseigné par l'appelant — jamais
+    # déduit de la seule présence d'un input_error.
+    _xsd_ran_without_rules = _has_only_input_error and bool(_xsd_used_final)
+
     if _has_only_input_error:
         _profil  = "INCONNU"
-        _sources = {}
+        _sources = (
+            {"xsd": SOURCES_VALIDATION["xsd"]}
+            if _xsd_ran_without_rules
+            else {}
+        )
     elif _has_unsupported:
         _profil  = "UNSUPPORTED"
         _sources = {}

@@ -346,3 +346,42 @@ def test_sources_validation_facture_valide():
     assert "xsd" in sources
     assert "regles_metier" in sources
     assert "norme_semantique" in sources
+
+
+def test_sources_validation_echec_parser_apres_xsd_valide():
+    """
+    Cas complémentaire : le parser métier échoue après une validation XSD
+    réussie. xsd_result n'est pas transmis à cet appel — exactement le
+    call pattern réel de pipeline.validator dans ce scénario — mais
+    xsd_used, lui, est renseigné : c'est le signal fiable utilisé pour
+    ne déclarer que la source XSD, sans se fier à la seule présence d'un
+    input_error.
+    """
+    input_error = InputError(code="IRR_TYPE", message="Erreur de parsing UBL : erreur test")
+    result = generate_report(
+        invoice_id=None,
+        format_detected="UBL 2.1",
+        input_error=input_error,
+        xsd_result=None,
+        rules_result=None,
+        xsd_used="F1BASE_UBL-invoice-2.1.xsd",
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["statut"] == "REJETEE"
+    assert result["code_statut"] == 251
+    assert result["profil"] == "INCONNU"  # inchangé par cette correction
+    assert result["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+    assert result["sources_validation"] == {"xsd": SOURCES_VALIDATION["xsd"]}
+
+
+def test_sources_validation_input_error_precoce_sans_xsd_used_reste_vide():
+    """Non-régression : un input_error précoce (sans xsd_used) doit garder sources_validation vide."""
+    input_error = InputError(code="IRR_EMPTY_FILE", message="Fichier introuvable.")
+    result = generate_report(
+        invoice_id=None,
+        format_detected=None,
+        input_error=input_error,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["profil"] == "INCONNU"
+    assert result["sources_validation"] == {}

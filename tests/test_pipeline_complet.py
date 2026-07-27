@@ -4,6 +4,7 @@
 import os
 import pytest
 from pipeline.validator import validate_invoice
+from pipeline.report_generator import SOURCES_VALIDATION
 
 DATA_VALID = "data/valid"
 DATA_INVALID = "data/invalid"
@@ -256,3 +257,38 @@ def test_pipeline_sources_validation_erreur_metier_completes():
     assert "xsd" in sources
     assert "regles_metier" in sources
     assert "norme_semantique" in sources
+
+
+def test_pipeline_sources_validation_echec_parser_apres_xsd_valide(tmp_path):
+    """
+    Cas complémentaire : le parser métier échoue après une validation XSD
+    réussie. sources_validation doit déclarer UNIQUEMENT la source XSD
+    (le XSD a réellement été exécuté avec succès ; validate_rules() n'est
+    jamais appelé). Le signal utilisé est xsd_used, pas la simple présence
+    d'un input_error.
+    """
+    with patch("pipeline.validator.parse_ubl", side_effect=RuntimeError("erreur test")) as mock_parse, \
+         patch("pipeline.validator.validate_rules") as mock_rules:
+        rapport = validate_invoice(
+            os.path.join(DATA_VALID, "ubl_valide_complet.xml"),
+            output_dir=str(tmp_path)
+        )
+
+    mock_parse.assert_called_once()
+    mock_rules.assert_not_called()
+
+    assert rapport["statut"] == "REJETEE"
+    assert rapport["code_statut"] == 251
+    assert rapport["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+    assert rapport["sources_validation"] == {"xsd": SOURCES_VALIDATION["xsd"]}
+    assert "regles_metier" not in rapport["sources_validation"]
+    assert "norme_semantique" not in rapport["sources_validation"]
+
+    assert rapport["erreurs"][0]["code"] == "IRR_TYPE"
+    # Le message d'erreur de parsing existant (pipeline/validator.py) n'a
+    # pas été modifié par cette correction.
+    assert "Erreur de parsing UBL" in rapport["erreurs"][0]["message"]
+    assert "erreur test" in rapport["erreurs"][0]["message"]
+
+    assert "_filepath" in rapport
+    assert os.path.exists(rapport["_filepath"])
