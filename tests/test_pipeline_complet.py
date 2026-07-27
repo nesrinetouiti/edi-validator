@@ -205,3 +205,54 @@ def test_pipeline_entite_externe_reseau_rapport_controle(tmp_path):
 # test_pipeline_facture_valide() en tête de ce fichier — data/valid/
 # ubl_valide_complet.xml ne contient aucun DOCTYPE (vérifié), aucun
 # nouveau test nécessaire pour éviter la duplication.
+
+
+# ============================================================
+# CAS 8 : Fidélité de sources_validation (candidat 4)
+# ============================================================
+
+def test_pipeline_sources_validation_erreur_xsd_uniquement():
+    """
+    Une erreur XSD pure ne doit déclarer QUE la source XSD dans
+    sources_validation — ni règles métier ni norme sémantique, puisque
+    parse_ubl() et validate_rules() ne sont jamais exécutés.
+    """
+    with patch("pipeline.validator.parse_ubl") as mock_parse, \
+         patch("pipeline.validator.validate_rules") as mock_rules:
+        rapport = validate_invoice(
+            os.path.join(DATA_INVALID, "erreur_xsd.xml"),
+            output_dir=OUTPUT_DIR
+        )
+
+    assert rapport["statut"] == "REJETEE"
+    assert rapport["code_statut"] == 251
+    sources = rapport["sources_validation"]
+    assert sources == {"xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"}
+    assert "regles_metier" not in sources
+    assert "norme_semantique" not in sources
+    mock_parse.assert_not_called()
+    mock_rules.assert_not_called()
+
+
+def test_pipeline_sources_validation_facture_valide_completes():
+    """Non-régression : facture valide → les 3 sources doivent rester présentes."""
+    rapport = validate_invoice(
+        os.path.join(DATA_VALID, "ubl_valide_complet.xml"),
+        output_dir=OUTPUT_DIR
+    )
+    sources = rapport["sources_validation"]
+    assert "xsd" in sources
+    assert "regles_metier" in sources
+    assert "norme_semantique" in sources
+
+
+def test_pipeline_sources_validation_erreur_metier_completes():
+    """Non-régression : erreur métier après XSD valide → les 3 sources doivent rester présentes."""
+    rapport = validate_invoice(
+        os.path.join(DATA_INVALID, "erreur_metier_tva.xml"),
+        output_dir=OUTPUT_DIR
+    )
+    sources = rapport["sources_validation"]
+    assert "xsd" in sources
+    assert "regles_metier" in sources
+    assert "norme_semantique" in sources

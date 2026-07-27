@@ -4,7 +4,7 @@
 import os
 import json
 import pytest
-from pipeline.report_generator import generate_report
+from pipeline.report_generator import generate_report, SOURCES_VALIDATION
 from pipeline.input_handler import InputError
 from pipeline.xsd_validator import XsdValidationResult, XsdError
 from pipeline.rules_validator import RulesValidationResult
@@ -214,3 +214,135 @@ def test_rapport_fichier_json_lisible():
     with open(result["_filepath"], "r", encoding="utf-8") as f:
         data = json.load(f)
     assert data["facture_id"] == "FAC-TEST-READ"
+
+
+# ============================================================
+# TESTS : fidélité de sources_validation selon l'étape d'arrêt
+# (candidat 4 — chaque scénario ne doit annoncer que les
+# validations réellement exécutées)
+# ============================================================
+
+def test_sources_validation_erreur_input_handler():
+    """Cas 1 — erreur Input Handler seule : profil INCONNU, sources vides."""
+    input_error = InputError(code="IRR_EMPTY_FILE", message="Fichier introuvable.")
+    result = generate_report(
+        invoice_id=None,
+        format_detected=None,
+        input_error=input_error,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["profil"] == "INCONNU"
+    assert result["xsd_used"] is None
+    assert result["sources_validation"] == {}
+
+
+def test_sources_validation_format_inconnu():
+    """Cas 2 — format inconnu : profil INCONNU, sources vides."""
+    input_error = InputError(code="IRR_TYPE", message="Format non reconnu.")
+    result = generate_report(
+        invoice_id=None,
+        format_detected="UNKNOWN",
+        input_error=input_error,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["profil"] == "INCONNU"
+    assert result["xsd_used"] is None
+    assert result["sources_validation"] == {}
+
+
+def test_sources_validation_document_non_supporte():
+    """Cas 3 — document non supporté (CreditNote/Unknown) : profil UNSUPPORTED, sources vides."""
+    xsd_result = XsdValidationResult(
+        is_valid=False,
+        document_type="CreditNote",
+        errors=[XsdError(
+            code="UNSUPPORTED_DOCUMENT_TYPE",
+            message="Type non supporté.",
+            path="/CreditNote"
+        )]
+    )
+    result = generate_report(
+        invoice_id=None,
+        format_detected="UBL 2.1",
+        xsd_result=xsd_result,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["profil"] == "UNSUPPORTED"
+    sources = result["sources_validation"]
+    assert sources == {}
+    assert "regles_metier" not in sources
+    assert "norme_semantique" not in sources
+
+
+def test_sources_validation_erreur_xsd_uniquement():
+    """
+    Cas 4 — erreur XSD, pipeline arrêté avant parse_ubl()/validate_rules() :
+    sources_validation ne doit contenir QUE la source XSD.
+    C'est le scénario corrigé par le candidat 4.
+    """
+    xsd_result = XsdValidationResult(
+        is_valid=False,
+        document_type="Invoice",
+        xsd_used="F1BASE_UBL-invoice-2.1.xsd",
+        errors=[XsdError(
+            code="IRR_SYNTAX",
+            message="Balise obligatoire absente.",
+            path="/Invoice"
+        )]
+    )
+    result = generate_report(
+        invoice_id="FAC-ERR-XSD",
+        format_detected="UBL 2.1",
+        xsd_result=xsd_result,
+        rules_result=None,  # jamais exécuté — pipeline arrêté avant
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["statut"] == "REJETEE"
+    assert result["code_statut"] == 251
+    sources = result["sources_validation"]
+    assert sources == {"xsd": SOURCES_VALIDATION["xsd"]}
+    assert "regles_metier" not in sources
+    assert "norme_semantique" not in sources
+
+
+def test_sources_validation_erreur_metier_apres_xsd_valide():
+    """Cas 5 — XSD valide + règles exécutées avec erreur : les 3 sources doivent apparaître."""
+    xsd_result = XsdValidationResult(
+        is_valid=True, document_type="Invoice",
+        xsd_used="F1BASE_UBL-invoice-2.1.xsd"
+    )
+    rules_result = RulesValidationResult(errors=[
+        RuleError(rule_id="G1.07", message="Date dans le futur.", recommendation="Corriger.")
+    ])
+    result = generate_report(
+        invoice_id="FAC-ERR-METIER",
+        format_detected="UBL 2.1",
+        xsd_result=xsd_result,
+        rules_result=rules_result,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    sources = result["sources_validation"]
+    assert "xsd" in sources
+    assert "regles_metier" in sources
+    assert "norme_semantique" in sources
+
+
+def test_sources_validation_facture_valide():
+    """Cas 6 — facture valide, règles exécutées sans erreur : les 3 sources doivent apparaître."""
+    xsd_result = XsdValidationResult(
+        is_valid=True, document_type="Invoice",
+        xsd_used="F1BASE_UBL-invoice-2.1.xsd"
+    )
+    rules_result = RulesValidationResult()
+    result = generate_report(
+        invoice_id="FAC-OK",
+        format_detected="UBL 2.1",
+        xsd_result=xsd_result,
+        rules_result=rules_result,
+        output_dir=TEST_OUTPUT_DIR
+    )
+    assert result["statut"] == "ACCEPTEE"
+    sources = result["sources_validation"]
+    assert "xsd" in sources
+    assert "regles_metier" in sources
+    assert "norme_semantique" in sources

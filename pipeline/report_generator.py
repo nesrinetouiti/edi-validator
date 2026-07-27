@@ -144,6 +144,14 @@ def generate_report(
         xsd_result is not None
         and any(e.code == "UNSUPPORTED_DOCUMENT_TYPE" for e in xsd_result.errors)
     )
+    # Cas 3 : XSD en échec (IRR_SYNTAX) — le pipeline s'arrête avant parse_ubl()
+    # et validate_rules() ; seule la validation XSD a réellement été exécutée.
+    _has_xsd_error_only = (
+        xsd_result is not None
+        and xsd_result.has_errors()
+        and not _has_unsupported
+        and rules_result is None
+    )
 
     if _has_only_input_error:
         _profil  = "INCONNU"
@@ -151,6 +159,11 @@ def generate_report(
     elif _has_unsupported:
         _profil  = "UNSUPPORTED"
         _sources = {}
+    elif _has_xsd_error_only:
+        # Profil inchangé (BASE) — seule la fidélité de sources_validation
+        # est corrigée ici : ne déclarer que la source réellement appliquée.
+        _profil  = "BASE"
+        _sources = {"xsd": SOURCES_VALIDATION["xsd"]}
     else:
         _profil  = "BASE"
         _sources = SOURCES_VALIDATION
