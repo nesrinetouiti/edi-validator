@@ -106,3 +106,142 @@ def test_fichier_trop_grand(tmp_path):
     with pytest.raises(InputError) as exc_info:
         check_file(str(gros_fichier))
     assert exc_info.value.code == "IRR_TAILLE"
+
+
+# ============================================================
+# TESTS : rejet des déclarations DOCTYPE (durcissement DTD/entités)
+# ============================================================
+# Le fichier valide sans DOCTYPE est déjà couvert par test_fichier_valide()
+# ci-dessus (fixtures/valid_ubl.xml ne contient aucun DOCTYPE).
+
+def _ecrire_xml_temporaire(tmp_path, nom_fichier, contenu):
+    """Écrit un fichier XML temporaire (jamais commité) pour les tests DOCTYPE/entités."""
+    chemin = tmp_path / nom_fichier
+    chemin.write_text(contenu, encoding="utf-8")
+    return str(chemin)
+
+
+def test_doctype_dtd_interne_sans_entite_rejete(tmp_path):
+    """Un DOCTYPE interne sans entité doit être rejeté (IRR_XML_MALFORMED)."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ELEMENT Invoice ANY>\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_dtd_interne.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+    assert "DOCTYPE" in exc_info.value.message
+
+
+def test_doctype_entite_interne_rejete(tmp_path):
+    """Un DOCTYPE avec une entité interne doit être rejeté (IRR_XML_MALFORMED)."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY societe "Societe ABC">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&societe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_entite_interne.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+def test_doctype_entite_externe_locale_rejete(tmp_path):
+    """Un DOCTYPE avec une entité externe locale (SYSTEM file://) doit être rejeté."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "file:///etc/passwd">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_entite_externe_locale.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+def test_doctype_entite_externe_reseau_rejete(tmp_path):
+    """Un DOCTYPE avec une entité externe réseau (SYSTEM http://) doit être rejeté."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "http://169.254.169.254/latest/meta-data/">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_entite_externe_reseau.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+def test_doctype_entite_externe_relative_rejete(tmp_path):
+    """Un DOCTYPE avec une entité vers un fichier local relatif doit être rejeté."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "schemas/F1BASE_UBL-invoice-2.1.xsd">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_entite_externe_relative.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+def test_doctype_sous_ensemble_externe_rejete(tmp_path):
+    """Un DOCTYPE avec sous-ensemble externe complet (SYSTEM sur le DOCTYPE) doit être rejeté."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice SYSTEM "http://example.invalid/invoice.dtd">\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "doctype_sous_ensemble_externe.xml", contenu)
+    with pytest.raises(InputError) as exc_info:
+        check_file(chemin)
+    assert exc_info.value.code == "IRR_XML_MALFORMED"
+
+
+def test_doctype_faux_positif_texte_non_rejete(tmp_path):
+    """
+    Le mot "DOCTYPE" mentionné dans du texte échappé ne doit PAS déclencher
+    le rejet — la détection doit reposer sur le DOCTYPE réel du document
+    (docinfo.doctype), pas sur une recherche textuelle naïve.
+    """
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:Note>Exemple non dangereux : &lt;!DOCTYPE test&gt; mentionne en texte</cbc:Note>\n'
+        ' <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = _ecrire_xml_temporaire(tmp_path, "faux_positif_doctype_texte.xml", contenu)
+    # Ne doit lever aucune InputError liée au DOCTYPE (peut échouer plus tard
+    # en XSD, mais check_file() lui-même doit laisser passer ce fichier).
+    resultat = check_file(chemin)
+    assert resultat == os.path.abspath(chemin)

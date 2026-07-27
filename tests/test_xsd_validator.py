@@ -550,3 +550,37 @@ class TestEnhanceXsdRecommendationV37:
         )
         assert result == expected
         assert "xsd:sequence" not in result
+
+
+# ============================================================
+# TESTS : filet défensif — entité DTD non gérée par xmlschema
+# ============================================================
+# validate_xsd() est appelée ici DIRECTEMENT (hors du pipeline complet et
+# donc hors du rejet DOCTYPE de l'Input Handler), pour prouver que le filet
+# défensif protège aussi un appel indépendant de cette fonction.
+
+def test_validate_xsd_filet_defensif_convertit_exception_en_irr_syntax(tmp_path):
+    """
+    Un ParseError levé par schema.iter_errors() (entité externe non résolue)
+    doit être converti en résultat IRR_SYNTAX contrôlé, jamais en exception
+    remontant hors de validate_xsd().
+    """
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "file:///etc/passwd">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = tmp_path / "filet_defensif_entite_externe.xml"
+    chemin.write_text(contenu, encoding="utf-8")
+
+    result = validate_xsd(str(chemin))
+
+    assert result.is_valid is False
+    assert result.has_errors() is True
+    codes = [e.code for e in result.errors]
+    assert "IRR_SYNTAX" in codes

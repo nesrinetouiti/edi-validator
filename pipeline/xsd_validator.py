@@ -16,6 +16,7 @@ except ImportError:
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 from lxml import etree
+from xml.etree.ElementTree import ParseError as _StdlibParseError
 
 # Chemins XSD disponibles
 XSD_UBL_INVOICE_PATH    = os.path.join("schemas", "F1BASE_UBL-invoice-2.1.xsd")
@@ -1097,7 +1098,23 @@ def validate_xsd(
         ))
         return result
 
-    raw_errors = list(schema.iter_errors(filepath))
+    try:
+        raw_errors = list(schema.iter_errors(filepath))
+    except _StdlibParseError:
+        # Filet défensif — cas résiduel non couvert par le rejet DOCTYPE de
+        # l’Input Handler (ex. appel direct à validate_xsd() hors pipeline).
+        # Ne capture que ce type précis d’exception ; toute autre exception
+        # continue de remonter normalement.
+        result.errors.append(XsdError(
+            code    = "IRR_SYNTAX",
+            message = (
+                "La structure du document n’a pas pu être validée : "
+                "le document contient une construction non prise en charge "
+                "par le moteur de validation."
+            ),
+            path    = "",
+        ))
+        return result
 
     if not raw_errors:
         result.is_valid = True

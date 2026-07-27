@@ -134,3 +134,74 @@ def test_pipeline_rapport_fichier_json_sauvegarde():
     )
     assert "_filepath" in rapport
     assert os.path.exists(rapport["_filepath"])
+
+
+# ============================================================
+# CAS 7 : Entités DTD au niveau du pipeline complet
+# ============================================================
+# Preuve que le pipeline produit toujours un rapport 251 contrôlé, sans
+# exception, et que parse_ubl() / validate_rules() ne sont jamais appelés
+# après un rejet DOCTYPE. Les mocks patchent les noms tels qu'importés dans
+# pipeline.validator (et non leurs modules d'origine).
+
+from unittest.mock import patch
+
+
+def test_pipeline_entite_externe_locale_rapport_controle(tmp_path):
+    """Entité externe locale : rapport 251 contrôlé, parser et règles jamais exécutés."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "file:///etc/passwd">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = tmp_path / "entite_externe_locale.xml"
+    chemin.write_text(contenu, encoding="utf-8")
+
+    with patch("pipeline.validator.parse_ubl") as mock_parse, \
+         patch("pipeline.validator.validate_rules") as mock_rules:
+        rapport = validate_invoice(str(chemin), output_dir=OUTPUT_DIR)
+
+    assert rapport["statut"] == "REJETEE"
+    assert rapport["code_statut"] == 251
+    codes = [e["code"] for e in rapport["erreurs"]]
+    assert "IRR_XML_MALFORMED" in codes
+    mock_parse.assert_not_called()
+    mock_rules.assert_not_called()
+
+
+def test_pipeline_entite_externe_reseau_rapport_controle(tmp_path):
+    """Entité externe réseau : rapport 251 contrôlé, parser et règles jamais exécutés."""
+    contenu = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE Invoice [\n'
+        '  <!ENTITY xxe SYSTEM "http://169.254.169.254/latest/meta-data/">\n'
+        ']>\n'
+        '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"\n'
+        ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">\n'
+        ' <cbc:CustomizationID>&xxe;</cbc:CustomizationID>\n'
+        '</Invoice>\n'
+    )
+    chemin = tmp_path / "entite_externe_reseau.xml"
+    chemin.write_text(contenu, encoding="utf-8")
+
+    with patch("pipeline.validator.parse_ubl") as mock_parse, \
+         patch("pipeline.validator.validate_rules") as mock_rules:
+        rapport = validate_invoice(str(chemin), output_dir=OUTPUT_DIR)
+
+    assert rapport["statut"] == "REJETEE"
+    assert rapport["code_statut"] == 251
+    codes = [e["code"] for e in rapport["erreurs"]]
+    assert "IRR_XML_MALFORMED" in codes
+    mock_parse.assert_not_called()
+    mock_rules.assert_not_called()
+
+
+# Non-régression « facture valide sans DTD » : déjà couverte par
+# test_pipeline_facture_valide() en tête de ce fichier — data/valid/
+# ubl_valide_complet.xml ne contient aucun DOCTYPE (vérifié), aucun
+# nouveau test nécessaire pour éviter la duplication.

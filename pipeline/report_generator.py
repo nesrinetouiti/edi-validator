@@ -203,9 +203,9 @@ def _get_input_recommendation(code: str) -> str:
             "puis transmettre un fichier contenant une facture UBL valide."
         ),
         "IRR_XML_MALFORMED": (
-            "Corriger la syntaxe XML du document. "
-            "Vérifier les balises ouvertes, fermées et imbriquées "
-            "autour de la zone signalée dans le message."
+            "Corriger le document XML conformément au message indiqué, "
+            "puis vérifier sa syntaxe et supprimer toute construction XML "
+            "signalée comme non autorisée."
         ),
         "IRR_XML_INVALID_CHAR": (
             "Vérifier la zone indiquée dans le message, "

@@ -132,7 +132,7 @@ def check_file(filepath: str) -> str:
             no_network=True           # interdit les connexions réseau
         )
         try:
-            etree.parse(filepath, parser)
+            _parsed_tree = etree.parse(filepath, parser)
         except etree.XMLSyntaxError as e:
             _code   = _classify_xml_error(e, filepath)
             _line   = (e.lineno or None) if _code in ("IRR_XML_MALFORMED", "IRR_XML_INVALID_CHAR") else None
@@ -142,6 +142,20 @@ def check_file(filepath: str) -> str:
                 message=_build_xml_error_message(e),
                 line=_line,
                 column=_column,
+            )
+
+        # --- Contrôle 7 : rejet des déclarations DOCTYPE (durcissement DTD/entités) ---
+        # Détection fiable via docinfo.doctype du document déjà parsé ci-dessus par
+        # le parser sécurisé (resolve_entities=False, no_network=True) — pas de
+        # recherche textuelle naïve, donc aucun faux positif possible sur un
+        # commentaire ou un contenu textuel mentionnant "<!DOCTYPE".
+        if _parsed_tree.docinfo.doctype:
+            raise InputError(
+                code="IRR_XML_MALFORMED",
+                message=(
+                    "Le document XML contient une déclaration DOCTYPE, "
+                    "qui n’est pas autorisée pour des raisons de sécurité."
+                )
             )
 
     return os.path.abspath(filepath)
