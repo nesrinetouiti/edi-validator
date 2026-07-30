@@ -135,3 +135,41 @@ def test_cli_document_avec_doctype(tmp_path):
     assert "IRR_XML_MALFORMED" in result.stdout
     assert "DOCTYPE" in result.stdout
     _assert_no_raw_traceback(result)
+
+
+# ============================================================
+# CAS 7 : Portabilité Windows — sortie CLI encodable en CP1252
+# ============================================================
+# Reproduit le défaut latent découvert sous Windows (UnicodeEncodeError
+# sur le caractère → dans main.py) de façon portable, y compris sur un
+# système Linux dont l'encodage par défaut est UTF-8 : on force
+# explicitement PYTHONIOENCODING=cp1252 dans l'environnement du
+# sous-processus, indépendamment de la plateforme hôte.
+
+def test_cli_sortie_encodable_cp1252_fichier_introuvable():
+    """
+    La sortie de la CLI doit rester intégralement encodable en CP1252
+    (aucun caractère hors de ce jeu, comme l'ancien → désormais remplacé
+    par ->), même lorsque l'interpréteur est forcé sur cet encodage.
+    """
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "cp1252"
+
+    result = subprocess.run(
+        [sys.executable, MAIN_PY, "fichier_qui_nexiste_vraiment_pas.xml"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        errors="strict",
+        env=env,
+        timeout=30,
+    )
+
+    assert result.returncode == 0
+    assert "REJETEE" in result.stdout
+    assert "IRR_EMPTY_FILE" in result.stdout
+    assert "->" in result.stdout
+    assert "UnicodeEncodeError" not in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "Traceback" not in result.stdout

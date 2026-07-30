@@ -35,7 +35,7 @@ def main():
             message = err.get("message", "")
             recommandation = err.get("recommandation", "")
             print(f"  [{regle}] {message}")
-            print(f"  → {recommandation}\n")
+            print(f"  -> {recommandation}\n")
 
     if rapport.get("score_anomalie") is not None:
         score = rapport["score_anomalie"]
