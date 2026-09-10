@@ -2,7 +2,7 @@
 
 **Étape :** R2 — Checkpoint post-vérification de la baseline messages
 **Date :** 2026-09-10
-**Statut :** R2 EN COURS — CHECKPOINT CRÉÉ, CLÔTURE GIT EN ATTENTE
+**Statut :** R2 FERMÉE — CHECKPOINT VERSIONNÉ, BRANCHE FONDATION CRÉÉE
 
 ---
 
@@ -323,20 +323,25 @@ docs/checkpoints/step0.md
 
 ---
 
-## 11. Clôture Git restante
+## 11. Clôture Git réalisée
 
-Avant de déclarer R2 fermée, il reste à :
+Les opérations de clôture R2 ont été exécutées et vérifiées :
 
-1. relire `docs/checkpoints/step0.md` ;
-2. vérifier son diff ;
-3. exécuter `git diff --check` ;
-4. vérifier que le seul changement R2 est `docs/checkpoints/step0.md` ;
-5. créer le commit documentaire R2 autorisé ;
-6. relever le nouveau HEAD ;
-7. créer `feature/multiprofile-foundation` depuis ce socle versionné et vert ;
-8. vérifier la branche créée et l’état Git final.
+1. `docs/checkpoints/step0.md` a été relu et contrôlé ;
+2. le diff indexé contenait uniquement `docs/checkpoints/step0.md` ;
+3. `git diff --cached --check` a retourné un code de sortie `0` ;
+4. le commit documentaire initial du checkpoint R2 a été créé :
+   `ae4ec436b4d9835398f435f3cbe8829bc54f3ea1` ;
+5. le parent de ce commit est :
+   `2dd37aed4a91e04f6ca7758bb59a4dab9a45366c` ;
+6. le commit R2 contient uniquement :
+   `A docs/checkpoints/step0.md` ;
+7. la branche `feature/multiprofile-foundation` a été créée depuis le commit R2 ;
+8. après création de la branche, le working tree observé était propre.
 
-Le hash du futur commit R2 n’est pas connu à l’avance et n’est donc pas inscrit artificiellement dans ce checkpoint.
+Aucun fichier fonctionnel n’a été modifié par R2.
+
+Aucun travail R3 n’a été commencé.
 
 ---
 
@@ -348,7 +353,7 @@ Le hash du futur commit R2 n’est pas connu à l’avance et n’est donc pas i
 
 **R2 :**
 
-`R2 EN COURS — CHECKPOINT CRÉÉ, CLÔTURE GIT EN ATTENTE`
+`R2 FERMÉE — CHECKPOINT VERSIONNÉ, BRANCHE FONDATION CRÉÉE`
 
 **R3 :**
 
