@@ -1,0 +1,709 @@
+# profiles/registry.py
+# Registry canonique des profils (R4) : source runtime unique, sans double YAML manuel.
+#
+# Contient également ResourceDescriptor / ResourceInventory / CodeListDescriptor
+# (contrats canoniques du guide §9.2) : profiles/models.py (R3, fermé) n'est pas
+# modifié par R4 et ces types n'existaient nulle part ailleurs dans le dépôt.
+#
+# Aucune détection, aucune activation de règle : uniquement déclaration honnête
+# des profils, de leurs métadonnées et de l'inventaire de ressources locales.
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Mapping
+
+from profiles.models import (
+    CompositeMarkerExpression,
+    ContainerFormat,
+    DocumentType,
+    MarkerCombinationPolicy,
+    ProfileDefinition,
+    ProfileStatus,
+    RulesetDefinition,
+    SyntaxType,
+    SyntaxVersion,
+    ValidationLevel,
+)
+from rules.ruleset_registry import list_rulesets
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ============================================================
+# Contrats de ressources — guide §9.2 (définition canonique unique)
+# ============================================================
+
+def compute_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class ResourceDescriptor:
+    resource_id: str
+    logical_ref: str
+    relative_path: str
+    sha256: str
+    version: str | None
+    source_ref: str | None
+    enabled: bool
+
+    def validate(self, project_root: Path) -> Path:
+        # Un chemin lexicalement absolu est rejeté avant résolution : le
+        # confinement seul ne suffit pas s'il désigne un fichier réellement
+        # situé sous project_root (correctif R4 n°4 §4).
+        _reject_unsafe_relative_path(self.relative_path)
+        root = project_root.resolve()
+        path = (root / self.relative_path).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("RESOURCE_PATH_OUTSIDE_PROJECT")
+        if not path.is_file():
+            raise FileNotFoundError("RESOURCE_FILE_MISSING")
+        expected = self.sha256.strip().lower()
+        if not expected:
+            raise ValueError("RESOURCE_HASH_MISSING")
+        if len(expected) != 64:
+            raise ValueError("RESOURCE_HASH_INVALID")
+        try:
+            int(expected, 16)
+        except ValueError as exc:
+            raise ValueError("RESOURCE_HASH_INVALID") from exc
+        actual = compute_sha256(path)
+        if actual != expected:
+            raise ValueError("RESOURCE_HASH_MISMATCH")
+        return path
+
+
+@dataclass(frozen=True)
+class CodeListDescriptor:
+    code_list_id: str
+    source_id: str
+    version: str
+    relative_path: str
+    sha256: str
+    value_type: str
+    normalization: str
+    applicable_profiles: tuple[str, ...]
+    applicable_rulesets: tuple[str, ...]
+    applicable_fields: tuple[str, ...]
+    enabled: bool
+
+    def validate(self, project_root: Path) -> Path:
+        """Même contrôle physique que ResourceDescriptor.validate() (confinement,
+        présence, hash) : enabled=True seul ne prouve pas qu'un fichier existe."""
+        # Code lexical commun avec ResourceDescriptor.validate() (correctif R4
+        # n°4 §4) : un chemin lexicalement absolu est rejeté avant résolution.
+        _reject_unsafe_relative_path(self.relative_path)
+        root = project_root.resolve()
+        path = (root / self.relative_path).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("CODE_LIST_PATH_OUTSIDE_PROJECT")
+        if not path.is_file():
+            raise FileNotFoundError("CODE_LIST_FILE_MISSING")
+        expected = self.sha256.strip().lower()
+        if not expected:
+            raise ValueError("CODE_LIST_HASH_MISSING")
+        if len(expected) != 64:
+            raise ValueError("CODE_LIST_HASH_INVALID")
+        try:
+            int(expected, 16)
+        except ValueError as exc:
+            raise ValueError("CODE_LIST_HASH_INVALID") from exc
+        actual = compute_sha256(path)
+        if actual != expected:
+            raise ValueError("CODE_LIST_HASH_MISMATCH")
+        return path
+
+
+@dataclass(frozen=True)
+class ResourceInventory:
+    resources: Mapping[str, ResourceDescriptor]
+    code_lists: Mapping[str, CodeListDescriptor] = field(default_factory=dict)
+
+    def get_enabled(self, resource_id: str) -> ResourceDescriptor:
+        item = self.resources.get(resource_id)
+        if item is None:
+            raise KeyError("RESOURCE_NOT_DECLARED")
+        if not item.enabled:
+            raise ValueError("RESOURCE_NOT_ENABLED")
+        return item
+
+
+# Formes lexicales rejetées indépendamment de l'OS hôte (guide correctif R4 §6.D) :
+# POSIX absolu ("/x"), lecteur Windows ("C:..."), chemin UNC ("\\\\host\\share", "//host/share").
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_UNC_RE = re.compile(r"^(\\\\|//)")
+
+
+def _reject_unsafe_relative_path(relative_path: str) -> None:
+    if not relative_path:
+        raise ValueError("RESOURCE_PATH_ABSOLUTE_REJECTED")
+    normalized = relative_path.replace("\\", "/")
+    if normalized.startswith("/"):
+        raise ValueError("RESOURCE_PATH_ABSOLUTE_REJECTED")
+    if _WINDOWS_DRIVE_RE.match(relative_path):
+        raise ValueError("RESOURCE_PATH_ABSOLUTE_REJECTED")
+    if _UNC_RE.match(relative_path):
+        raise ValueError("RESOURCE_PATH_ABSOLUTE_REJECTED")
+    # Filet de sécurité dépendant de l'hôte, en plus des formes lexicales ci-dessus.
+    candidate = Path(relative_path)
+    if candidate.is_absolute() or candidate.drive:
+        raise ValueError("RESOURCE_PATH_ABSOLUTE_REJECTED")
+
+
+def load_resource_inventory(csv_path: Path | None = None) -> ResourceInventory:
+    """Charge l'inventaire runtime depuis resources/resources_inventory.csv.
+
+    Chaque ligne déclarée est validée (confinement projet, présence physique,
+    hash bien formé et exact) quel que soit son statut d'activation : la
+    présence disque n'est jamais confondue avec l'activation, mais une entrée
+    invalide n'est jamais tolérée silencieusement.
+    """
+    path = csv_path or (_PROJECT_ROOT / "resources" / "resources_inventory.csv")
+    resources: dict[str, ResourceDescriptor] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        for row in reader:
+            resource_id = (row.get("resource_id") or "").strip()
+            if not resource_id:
+                raise ValueError("RESOURCE_ID_REQUIRED")
+            if resource_id in resources:
+                raise ValueError("RESOURCE_ID_DUPLICATE")
+
+            relative_path = (row.get("relative_path") or "").strip()
+            _reject_unsafe_relative_path(relative_path)
+
+            enabled_raw = (row.get("enabled") or "").strip().lower()
+            if enabled_raw not in ("true", "false"):
+                raise ValueError("RESOURCE_ENABLED_INVALID")
+
+            descriptor = ResourceDescriptor(
+                resource_id=resource_id,
+                logical_ref=(row.get("logical_ref") or "").strip(),
+                relative_path=relative_path,
+                sha256=(row.get("sha256") or "").strip(),
+                version=(row.get("version") or "").strip() or None,
+                source_ref=(row.get("source_ref") or "").strip() or None,
+                enabled=enabled_raw == "true",
+            )
+            descriptor.validate(_PROJECT_ROOT)
+            resources[resource_id] = descriptor
+    return ResourceInventory(resources=resources)
+
+
+# ============================================================
+# Registre des 14 ProfileDefinition — guide §9.9 / WP01 §7.7
+# ============================================================
+# 12 profils métier/syntaxiques + 2 fallbacks UBL génériques.
+# La majorité des sources externes cataloguées restent COLLECTED_UNQUALIFIED :
+# aucune valeur de CustomizationID/ProfileID officielle n'est inventée pour un
+# profil dont la source n'a pas été examinée et confirmée localement. Deux
+# qualifications ciblées sont documentées par `normative_source_refs` avec un
+# effet opérationnel réel sur le registre : (1) les deux XSD AIFE BASE du projet
+# sont byte-identiques à ceux du paquet officiel AIFE V3.1 (DGFiP) ; (2) l'artefact
+# UN/CEFACT CII D22B (UNECE, package hashé) confirme la version
+# `xsd:schema/@version="100.D22B"` retenue pour `CII_D22B_INVOICE.syntax_version`.
+#
+# Une troisième recherche (Peppol BIS Billing 3.0.21, `PEPPOL-EN16931-UBL.sch`,
+# règles PEPPOL-EN16931-R001/R007) a identifié 4 valeurs exactes de `cbc:ProfileID`
+# acceptées par la variable Schematron officielle `profile` — cette connaissance
+# partielle est conservée en documentation (`PEPPOL_PROFILEID_SOURCE_REF`,
+# `normative_source_refs`) mais N'EST PAS déclarée comme marqueur de détection
+# opérant : R001/R007 seuls ne constituent pas la combinaison suffisante exigée
+# par le Schematron (celle-ci exige aussi CustomizationID, règle R004, condition
+# `starts-with(...) and not(contains(...,'::'))`, non représentable dans le
+# contrat `ProfileMarkerDefinition` actuel sans simplification à perte ou
+# invention d'une regex — les deux interdites). Correctif R4 n°2 : présenter
+# `ProfileID` seul comme une combinaison suffisante serait une fausse déclaration
+# de détection qualifiée ; les deux profils Peppol restent donc PLANNED avec des
+# ensembles de marqueurs vides. Voir le rapport correctif n°2 pour le détail.
+# Toute autre valeur de marqueur reste non déclarée faute de qualification
+# suffisante. La résolution/détection runtime reste hors R4 (R5).
+
+_NO_MARKERS: dict = {
+    "marker_combination_policy": MarkerCombinationPolicy.ALL_REQUIRED,
+    "required_marker_ids": (),
+    "optional_marker_ids": (),
+    "forbidden_marker_ids": (),
+    "detection_markers": (),
+    "forbidden_markers": (),
+    "normative_source_refs": (),
+    "composite_marker_expression": None,
+}
+
+# Sources qualifiées correctif R4 (hash/artefact/règle Schematron examinés localement) :
+AIFE_BASE_INVOICE_XSD_SOURCE_REF = (
+    "AIFE_FE_V3.1_DGFIP_F1_BASE_UBL_2.1/F1BASE_UBL-invoice-2.1.xsd"
+    "_sha256_match_project_schema"
+)
+AIFE_BASE_CREDITNOTE_XSD_SOURCE_REF = (
+    "AIFE_FE_V3.1_DGFIP_F1_BASE_UBL_2.1/F1BASE_UBL-CreditNote-2.1.xsd"
+    "_sha256_match_project_schema"
+)
+CII_D22B_ARTIFACT_SOURCE_REF = (
+    "UNECE_UNCEFACT_CII_D22B_CII_D22B.zip_sha256_99b9f150cbe126c8e5fc074b4ed9065"
+    "cba48e0607f10630346107c85911703ea_CrossIndustryInvoice_100pD22B.xsd"
+    "_xsd_schema_version_100.D22B"
+)
+PEPPOL_PROFILEID_SOURCE_REF = (
+    "PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL.sch_R001_R007_profile_variable"
+    "_PARTIAL_ProfileID_only_NOT_a_sufficient_combination_R004_CustomizationID_missing"
+)
+
+# Valeurs exactes de cbc:ProfileID identifiées dans la variable Schematron officielle
+# "profile" (PEPPOL-EN16931-UBL.sch, règles R001/R007) — connaissance conservée en
+# documentation uniquement (voir rapport correctif n°2). NON déclarées comme
+# ProfileMarkerDefinition : ProfileID seul n'est pas la combinaison suffisante
+# exigée par le Schematron (CustomizationID/R004 manquant, non représentable).
+# urn:fdc:peppol.eu:2017:poacc:billing:01:1.0
+# urn:peppol:france:billing:regulated
+# urn:peppol:france:billing:non-regulated
+# urn:peppol:bis:billing_with_response
+
+
+def _profile(**overrides: object) -> ProfileDefinition:
+    values: dict = dict(_NO_MARKERS)
+    values.update(overrides)
+    return ProfileDefinition(**values)  # type: ignore[arg-type]
+
+
+_PROFILES: tuple[ProfileDefinition, ...] = (
+    _profile(
+        profile_id="AIFE_BASE_UBL_INVOICE",
+        label="AIFE BASE — Facture UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="AIFE_BASE_INVOICE_SCHEMA",
+        declared_rulesets=("AIFE_BASE_INVOICE_V3_19",),
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+        normative_source_refs=(AIFE_BASE_INVOICE_XSD_SOURCE_REF,),
+    ),
+    _profile(
+        profile_id="AIFE_BASE_UBL_CREDITNOTE",
+        label="AIFE BASE — Avoir UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="AIFE_BASE_CREDITNOTE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CREDITNOTE", "AIFE_BASE_CREDITNOTE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+        normative_source_refs=(AIFE_BASE_CREDITNOTE_XSD_SOURCE_REF,),
+    ),
+    _profile(
+        profile_id="AIFE_FULL_UBL_INVOICE",
+        label="AIFE FULL — Facture UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="AIFE_FULL_INVOICE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_INVOICE", "AIFE_FULL_INVOICE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+    ),
+    _profile(
+        profile_id="AIFE_FULL_UBL_CREDITNOTE",
+        label="AIFE FULL — Avoir UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="AIFE_FULL_CREDITNOTE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CREDITNOTE", "AIFE_FULL_CREDITNOTE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+    ),
+    _profile(
+        profile_id="EN16931_CORE_UBL_INVOICE",
+        label="EN16931 Core — Facture UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="EN16931_UBL_INVOICE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_INVOICE",),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
+    ),
+    _profile(
+        profile_id="EN16931_CORE_UBL_CREDITNOTE",
+        label="EN16931 Core — Avoir UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="EN16931_UBL_CREDITNOTE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CREDITNOTE",),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
+    ),
+    _profile(
+        profile_id="PEPPOL_BIS_UBL_INVOICE",
+        label="Peppol BIS Billing — Facture UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="PEPPOL_BIS_INVOICE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+        normative_source_refs=(PEPPOL_PROFILEID_SOURCE_REF,),
+    ),
+    _profile(
+        profile_id="PEPPOL_BIS_UBL_CREDITNOTE",
+        label="Peppol BIS Billing — Avoir UBL",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="PEPPOL_BIS_CREDITNOTE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+        normative_source_refs=(PEPPOL_PROFILEID_SOURCE_REF,),
+    ),
+    _profile(
+        profile_id="OASIS_UBL_INVOICE",
+        label="OASIS/UBL générique — Facture",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="OASIS_UBL_INVOICE_SCHEMA",
+        declared_rulesets=("UBL_BASIC_STRUCTURE",),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.XSD_ONLY,
+    ),
+    _profile(
+        profile_id="OASIS_UBL_CREDITNOTE",
+        label="OASIS/UBL générique — Avoir",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="OASIS_UBL_CREDITNOTE_SCHEMA",
+        declared_rulesets=("UBL_BASIC_STRUCTURE",),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.XSD_ONLY,
+    ),
+    _profile(
+        profile_id="CII_D22B_INVOICE",
+        label="UN/CEFACT CII D22B — Facture",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.CII,
+        syntax_version=SyntaxVersion.CII_D22B,
+        document_type=DocumentType.INVOICE,
+        schema_ref="CII_D22B_INVOICE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CII_INVOICE", "CII_D22B_INVOICE"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+        normative_source_refs=(CII_D22B_ARTIFACT_SOURCE_REF,),
+    ),
+    _profile(
+        profile_id="FACTURX_CII",
+        label="Factur-X — Facture CII embarquée",
+        container_format=ContainerFormat.FACTURX_PDF_A3,
+        syntax=SyntaxType.CII,
+        syntax_version=SyntaxVersion.UNKNOWN,
+        document_type=DocumentType.INVOICE,
+        schema_ref="FACTURX_CII_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CII_INVOICE", "FACTURX_CII"),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.FULL_PIPELINE,
+    ),
+    _profile(
+        profile_id="UBL_GENERIC_INVOICE",
+        label="Fallback UBL générique — Facture",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.INVOICE,
+        schema_ref="UBL_GENERIC_INVOICE_SCHEMA",
+        declared_rulesets=(),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.XSD_ONLY,
+    ),
+    _profile(
+        profile_id="UBL_GENERIC_CREDITNOTE",
+        label="Fallback UBL générique — Avoir",
+        container_format=ContainerFormat.XML,
+        syntax=SyntaxType.UBL,
+        syntax_version=SyntaxVersion.UBL_2_1,
+        document_type=DocumentType.CREDIT_NOTE,
+        schema_ref="UBL_GENERIC_CREDITNOTE_SCHEMA",
+        declared_rulesets=(),
+        profile_status=ProfileStatus.PLANNED,
+        max_validation_level=ValidationLevel.XSD_ONLY,
+    ),
+)
+
+_PROFILES_BY_ID: dict[str, ProfileDefinition] = {p.profile_id: p for p in _PROFILES}
+
+# Outcomes techniques non enregistrables (guide §9.9) : jamais des profile_id.
+UNKNOWN_OUTCOME_CODES: tuple[str, ...] = (
+    "UNKNOWN_UBL_PROFILE",
+    "UNKNOWN_CII_PROFILE",
+    "UNKNOWN_PROFILE",
+)
+
+
+def get_profile(profile_id: str) -> ProfileDefinition:
+    profile = _PROFILES_BY_ID.get(profile_id)
+    if profile is None:
+        raise KeyError("PROFILE_NOT_REGISTERED")
+    return profile
+
+
+def list_profiles() -> tuple[ProfileDefinition, ...]:
+    return _PROFILES
+
+
+# ============================================================
+# Contrôles de compatibilité réutilisables — correctif R4 §3.A/§3.B
+# ============================================================
+# Combinaisons conteneur/syntaxe et syntaxe/version autorisées par les contrats
+# déjà déclarés (guide §1.3/§2.2) : aucune restriction concurrente inventée ici,
+# seulement l'exclusion des combinaisons structurellement impossibles.
+#
+# Correctif R4 n°2 §5 : la table est exhaustive sur tous les `ContainerFormat`
+# existants. Une clé absente ne doit jamais valoir autorisation implicite.
+# Correctif R4 n°3 §3.A : `PDF_WITH_EMBEDDED_CII` est structurellement
+# compatible avec CII (PDF contenant un XML CII embarqué), jamais avec UBL ;
+# ceci dépend de la nature structurelle du conteneur, pas de l'usage réel par
+# un profil canonique du registry (aucun ne l'utilise encore). `IMAGE`,
+# `PDF_GENERIC` et `UNKNOWN` restent des états/conteneurs de détection sans
+# syntaxe autorisée (ensemble vide explicite, pas une absence de clé).
+_ALLOWED_CONTAINER_SYNTAXES: dict[ContainerFormat, frozenset[SyntaxType]] = {
+    ContainerFormat.XML: frozenset({SyntaxType.UBL, SyntaxType.CII}),
+    ContainerFormat.FACTURX_PDF_A3: frozenset({SyntaxType.CII}),
+    ContainerFormat.PDF_WITH_EMBEDDED_CII: frozenset({SyntaxType.CII}),
+    ContainerFormat.PDF_GENERIC: frozenset(),
+    ContainerFormat.IMAGE: frozenset(),
+    ContainerFormat.UNKNOWN: frozenset(),
+}
+_ALLOWED_SYNTAX_VERSIONS: dict[SyntaxType, frozenset[SyntaxVersion]] = {
+    SyntaxType.UBL: frozenset({SyntaxVersion.UBL_2_1}),
+    SyntaxType.CII: frozenset(
+        {SyntaxVersion.CII_D16B, SyntaxVersion.CII_D22B, SyntaxVersion.UNKNOWN}
+    ),
+}
+
+
+def check_container_syntax_compatible(profile: ProfileDefinition) -> None:
+    """Rejette une combinaison conteneur/syntaxe non explicitement autorisée.
+    Une clé absente de la table ne vaut jamais autorisation (correctif R4 n°2)."""
+    allowed = _ALLOWED_CONTAINER_SYNTAXES.get(profile.container_format, frozenset())
+    if profile.syntax not in allowed:
+        raise ValueError("PROFILE_CONTAINER_SYNTAX_INCOMPATIBLE")
+
+
+def check_syntax_version_compatible(profile: ProfileDefinition) -> None:
+    """Rejette une version de syntaxe qui n'appartient pas à sa famille syntaxique."""
+    allowed = _ALLOWED_SYNTAX_VERSIONS.get(profile.syntax)
+    if allowed is not None and profile.syntax_version not in allowed:
+        raise ValueError("PROFILE_SYNTAX_VERSION_INCOMPATIBLE")
+
+
+def check_ruleset_compatible_with_profile(
+    profile: ProfileDefinition, ruleset: RulesetDefinition
+) -> None:
+    """Rejette un ruleset déclaré dont la syntaxe, le type documentaire ou la liste
+    `compatible_profile_ids` n'autorise pas explicitement ce profil (guide §9.10)."""
+    if profile.syntax not in ruleset.syntaxes:
+        raise ValueError("DECLARED_RULESET_SYNTAX_INCOMPATIBLE")
+    if profile.document_type not in ruleset.document_types:
+        raise ValueError("DECLARED_RULESET_DOCUMENT_TYPE_INCOMPATIBLE")
+    if profile.profile_id not in ruleset.compatible_profile_ids:
+        raise ValueError("DECLARED_RULESET_PROFILE_NOT_COMPATIBLE")
+
+
+# ============================================================
+# Gate SUPPORTED — refus conservateur par défaut, faute de mécanisme autorisé
+# prouvant la livraison (correctif R4 n°4 §3, sur la base des correctifs n°2/3)
+# ============================================================
+# check_supported_profile_requirements() vérifie d'abord tout ce qui est
+# représenté et exploitable dans les contrats R4 actuels :
+#
+#   - Schéma actif : ResourceDescriptor déclaré, activé, ET physiquement
+#     présent/hashé correctement (ResourceDescriptor.validate()) — enabled=True
+#     seul ne prouve jamais qu'un fichier existe réellement.
+#   - Tous les rulesets déclarés (pas un seul) existent dans le registre et
+#     sont compatibles avec le profil (ordre du profil conservé).
+#   - Pour SEMANTIC_RULES/FULL_PIPELINE : chaque ruleset déclaré est activé et
+#     porte au moins un identifiant d'implémentation.
+#   - Dès PARSED : chaque ruleset *déclaré* porte des métadonnées parser/modèle
+#     non vides. Un profil PARSED sans aucun ruleset déclaré n'est PAS rejeté
+#     pour ce seul motif (correctif R4 n°3 §3.B) : le registre ne peut pas
+#     exiger un ruleset métier simplement pour vérifier des métadonnées qui
+#     n'existent que sur un ruleset.
+#   - Code lists référencées par un ruleset déclaré : activées ET physiquement
+#     présentes/hashées correctement (CodeListDescriptor.validate()).
+#
+# `parser_id`, `model_type` et `implementation_ids` restent des déclarations,
+# jamais des preuves d'exécution runtime. Le registry ne certifie ni samples,
+# ni résultats de tests, ni fidélité du rapport, ni approbation d'activation.
+#
+# Décision du correctif n°4 : dans cette fondation, AUCUNE candidature
+# SUPPORTED n'est acceptée sur la seule réussite des contrôles statiques
+# ci-dessus. Une fois ceux-ci passés (aucune erreur spécifique applicable), la
+# candidature est refusée avec le code stable
+# `SUPPORTED_PROFILE_DELIVERY_EVIDENCE_UNAVAILABLE` : aucun mécanisme autorisé
+# dans ce périmètre n'établit la disponibilité runtime réelle du parser/modèle,
+# l'existence de samples, un résultat de test réellement exécuté pour ce
+# profil, la fidélité du rapport de validation ou une approbation
+# d'activation (gate de livraison CONF-06/DEC-04, guide §2.9.2, distincte de
+# ce registry). Cette restriction bloque volontairement toute promotion
+# SUPPORTED tant qu'aucune livraison expressément autorisée n'apporte ces
+# preuves ; sa levée future n'est ni décrite ni implémentée ici.
+
+# Niveaux cibles qui exigent que TOUS les rulesets déclarés soient réellement
+# activés et implémentés (pas un seul parmi plusieurs).
+_LEVELS_REQUIRING_EXECUTABLE_RULESET = (
+    ValidationLevel.SEMANTIC_RULES,
+    ValidationLevel.FULL_PIPELINE,
+)
+# Niveaux cibles qui exigent au moins une preuve déclarative de parser/modèle
+# sur chaque ruleset *déclaré* (dès PARSED). Ne rend pas obligatoire la
+# déclaration d'un ruleset au seul motif d'atteindre ce niveau (§3.B).
+_LEVELS_REQUIRING_PARSER_MODEL_PROOF = (
+    ValidationLevel.PARSED,
+    ValidationLevel.SEMANTIC_RULES,
+    ValidationLevel.FULL_PIPELINE,
+)
+
+
+def check_supported_profile_requirements(
+    profile: ProfileDefinition,
+    inventory: ResourceInventory,
+    ruleset_lookup: Mapping[str, RulesetDefinition],
+    *,
+    project_root: Path | None = None,
+) -> None:
+    """N'accepte jamais une candidature SUPPORTED (correctif R4 n°4 §3) : les
+    contrôles statiques ci-dessus doivent d'abord réussir (sinon l'erreur
+    spécifique correspondante est levée), puis la candidature est refusée par
+    construction avec `SUPPORTED_PROFILE_DELIVERY_EVIDENCE_UNAVAILABLE`, faute
+    de mécanisme autorisé prouvant la disponibilité runtime du parser/modèle,
+    les samples ou les résultats de tests (gate CONF-06/DEC-04, hors périmètre
+    de ce module)."""
+    if profile.profile_status is not ProfileStatus.SUPPORTED:
+        return
+
+    root = project_root if project_root is not None else _PROJECT_ROOT
+
+    if not profile.schema_ref:
+        raise ValueError("SUPPORTED_PROFILE_MISSING_ACTIVE_SCHEMA")
+    resource = inventory.resources.get(profile.schema_ref)
+    if resource is None or not resource.enabled:
+        raise ValueError("SUPPORTED_PROFILE_MISSING_ACTIVE_SCHEMA")
+    resource.validate(root)
+
+    needs_ruleset_execution = profile.max_validation_level in _LEVELS_REQUIRING_EXECUTABLE_RULESET
+    needs_parser_model_proof = profile.max_validation_level in _LEVELS_REQUIRING_PARSER_MODEL_PROOF
+
+    if needs_ruleset_execution and not profile.declared_rulesets:
+        raise ValueError("SUPPORTED_PROFILE_MISSING_RULESETS")
+
+    for ruleset_id in profile.declared_rulesets:
+        ruleset = ruleset_lookup.get(ruleset_id)
+        if ruleset is None:
+            raise ValueError("SUPPORTED_PROFILE_RULESET_UNKNOWN")
+
+        if needs_ruleset_execution:
+            if not ruleset.enabled:
+                raise ValueError("SUPPORTED_PROFILE_RULESET_NOT_ENABLED")
+            if not ruleset.implementation_ids:
+                raise ValueError("SUPPORTED_PROFILE_RULESET_IMPLEMENTATION_MISSING")
+
+        if needs_parser_model_proof:
+            if not ruleset.required_parser_ids:
+                raise ValueError("SUPPORTED_PROFILE_PARSER_NOT_DECLARED")
+            if not ruleset.required_model_types:
+                raise ValueError("SUPPORTED_PROFILE_MODEL_TYPE_NOT_DECLARED")
+
+        for code_list_id in ruleset.code_list_refs:
+            code_list = inventory.code_lists.get(code_list_id)
+            if code_list is None or not code_list.enabled:
+                raise ValueError("SUPPORTED_PROFILE_CODE_LIST_MISSING")
+            code_list.validate(root)
+
+    # Tous les contrôles statiques applicables ont réussi : refus conservateur
+    # final, faute de preuve de livraison exploitable (voir décision ci-dessus).
+    raise ValueError("SUPPORTED_PROFILE_DELIVERY_EVIDENCE_UNAVAILABLE")
+
+
+def _validate_profile_set(profiles: tuple[ProfileDefinition, ...]) -> None:
+    """Logique de validation par profil, partagée par `validate_registry()` et
+    par les tests qui doivent exercer le même chemin de code avec une fixture
+    invalide injectée (correctif R4 n°2 §5), sans dupliquer la logique."""
+    seen_ids: set[str] = set()
+    seen_schema_refs: dict[str, str] = {}
+    ruleset_lookup = {r.ruleset_id: r for r in list_rulesets()}
+    inventory = load_resource_inventory()
+
+    for profile in profiles:
+        if profile.profile_id in seen_ids:
+            raise ValueError("PROFILE_ID_DUPLICATE")
+        seen_ids.add(profile.profile_id)
+
+        if profile.profile_id in UNKNOWN_OUTCOME_CODES:
+            raise ValueError("OUTCOME_CODE_MUST_NOT_BE_REGISTERED")
+
+        if not profile.schema_ref:
+            raise ValueError("SCHEMA_REF_REQUIRED")
+        existing_owner = seen_schema_refs.get(profile.schema_ref)
+        if existing_owner is not None and existing_owner != profile.profile_id:
+            raise ValueError("SCHEMA_REF_NOT_UNIQUE")
+        seen_schema_refs[profile.schema_ref] = profile.profile_id
+
+        if profile.document_type is DocumentType.UNKNOWN:
+            raise ValueError("PROFILE_DOCUMENT_TYPE_MUST_BE_KNOWN")
+        if profile.syntax is SyntaxType.UNKNOWN:
+            raise ValueError("PROFILE_SYNTAX_MUST_BE_KNOWN")
+
+        check_container_syntax_compatible(profile)
+        check_syntax_version_compatible(profile)
+
+        for ruleset_id in profile.declared_rulesets:
+            ruleset = ruleset_lookup.get(ruleset_id)
+            if ruleset is None:
+                raise ValueError("DECLARED_RULESET_UNKNOWN")
+            check_ruleset_compatible_with_profile(profile, ruleset)
+
+        # PLANNED sans source qualifiée : ensembles de marqueurs forcés vides
+        # (miroir de profiles.models.ProfileDefinition.__post_init__). PLANNED
+        # avec normative_source_refs non vide : des marqueurs sourcés et
+        # cohérents avec le contrat R3 restent autorisés (correctif R4 §3.C).
+        if profile.profile_status is ProfileStatus.PLANNED and not profile.normative_source_refs:
+            if (
+                profile.detection_markers
+                or profile.forbidden_markers
+                or profile.required_marker_ids
+                or profile.optional_marker_ids
+                or profile.forbidden_marker_ids
+                or profile.composite_marker_expression is not None
+            ):
+                raise ValueError("PLANNED_PROFILE_WITHOUT_SOURCE_MUST_HAVE_EMPTY_MARKERS")
+
+        check_supported_profile_requirements(profile, inventory, ruleset_lookup)
+
+
+def validate_registry() -> None:
+    """Vérifie unicité/cohérence des profils déclarés. Lève ValueError au premier défaut."""
+    if len(_PROFILES) != 14:
+        raise ValueError("REGISTRY_PROFILE_COUNT_INVALID")
+    _validate_profile_set(_PROFILES)

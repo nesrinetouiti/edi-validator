@@ -1,0 +1,3 @@
+resource_id,logical_ref,relative_path,sha256,version,source_ref,enabled
+AIFE_BASE_INVOICE_SCHEMA,AIFE_BASE_INVOICE_SCHEMA,schemas/F1BASE_UBL-invoice-2.1.xsd,cdbb37dda9c486c37b13d964477a014be0ecd6a0e65d35000cf7a12ce9770b5e,2.1,AIFE_FE_V3.1_DGFIP_F1_BASE_UBL_2.1/F1BASE_UBL-invoice-2.1.xsd_sha256_match_project_schema,true
+AIFE_BASE_CREDITNOTE_SCHEMA,AIFE_BASE_CREDITNOTE_SCHEMA,schemas/F1BASE_UBL-CreditNote-2.1.xsd,7882d3c4545fe02153b2358d9ab1b3efd0409e3e17da1ac9d1f9878f036bdb4c,2.1,AIFE_FE_V3.1_DGFIP_F1_BASE_UBL_2.1/F1BASE_UBL-CreditNote-2.1.xsd_sha256_match_project_schema,false

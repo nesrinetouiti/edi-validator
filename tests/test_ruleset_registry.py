@@ -1,0 +1,75 @@
+# tests/test_ruleset_registry.py
+# Tests du registry rulesets (R4) : unicité, réutilisation des types canoniques,
+# cohérence de la baseline AIFE_BASE_INVOICE_V3_19 (19 règles).
+
+import profiles.models as models
+import rules.ruleset_registry as ruleset_registry
+from rules.ruleset_registry import (
+    get_ruleset,
+    list_rulesets,
+    validate_ruleset_registry,
+)
+
+
+def test_ruleset_registry_ids_are_unique():
+    rulesets = list_rulesets()
+    ids = [r.ruleset_id for r in rulesets]
+    assert len(ids) == len(set(ids))
+
+
+def test_ruleset_registry_contains_exactly_fourteen_rulesets():
+    assert len(list_rulesets()) == 14
+
+
+def test_ruleset_registry_reuses_canonical_profile_types():
+    # profiles.models reste l'unique source des enums partagés (guide §9.2).
+    assert ruleset_registry.DocumentType is models.DocumentType
+    assert ruleset_registry.SyntaxType is models.SyntaxType
+
+
+def test_ruleset_registry_reuses_canonical_ruleset_definition():
+    ruleset = get_ruleset("AIFE_BASE_INVOICE_V3_19")
+    assert isinstance(ruleset, models.RulesetDefinition)
+
+
+def test_get_ruleset_unknown_raises_key_error():
+    try:
+        get_ruleset("NOT_A_REAL_RULESET")
+    except KeyError as exc:
+        assert "RULESET_NOT_REGISTERED" in str(exc)
+    else:
+        raise AssertionError("Expected KeyError for unknown ruleset_id")
+
+
+def test_aife_base_invoice_v3_19_has_exactly_nineteen_rules():
+    ruleset = get_ruleset("AIFE_BASE_INVOICE_V3_19")
+    assert ruleset.enabled is True
+    assert len(ruleset.implementation_ids) == 19
+    assert len(set(ruleset.implementation_ids)) == 19
+
+
+def test_only_baseline_ruleset_is_enabled_during_foundation():
+    for ruleset in list_rulesets():
+        if ruleset.ruleset_id == "AIFE_BASE_INVOICE_V3_19":
+            continue
+        assert ruleset.enabled is False
+        assert ruleset.implementation_ids == ()
+
+
+def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():
+    for ruleset in list_rulesets():
+        assert ruleset.syntaxes
+        assert ruleset.document_types
+        assert ruleset.compatible_profile_ids
+
+
+def test_validate_ruleset_registry_passes():
+    validate_ruleset_registry()  # ne doit lever aucune exception
+
+
+def test_ruleset_registry_has_no_yaml_dependency():
+    # Registry Python unique : aucune source YAML ne peut jamais l'emporter.
+    assert "yaml" not in dir(ruleset_registry)
+    first_call = get_ruleset("AIFE_BASE_INVOICE_V3_19")
+    second_call = get_ruleset("AIFE_BASE_INVOICE_V3_19")
+    assert first_call == second_call

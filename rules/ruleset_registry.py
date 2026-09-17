@@ -1,0 +1,272 @@
+# rules/ruleset_registry.py
+# Registry canonique des rulesets (R4) : source runtime unique, sans double YAML manuel.
+#
+# Réutilise DocumentType/SyntaxType/RulesetDefinition depuis profiles.models
+# sans jamais les redéfinir localement (guide §9.2 / WP01 §7.9).
+
+from __future__ import annotations
+
+from profiles.models import DocumentType, RulesetDefinition, SyntaxType
+
+# Les 19 rule_id ACTUELLEMENT implémentés du bundle historique baseline
+# (guide §9.11 — rules/business_rules.py, inchangés pendant la fondation).
+_AIFE_BASE_INVOICE_V3_19_RULE_IDS: tuple[str, ...] = (
+    "BR-1", "BR-2", "BR-3", "BR-5", "BR-S-9",
+    "G1.01", "G1.05", "G1.07", "G1.09", "G1.10",
+    "G1.14", "G1.24", "G1.36", "G2.01", "G2.31",
+    "G1.12", "G1.15", "G1.16", "G6.25",
+)
+
+# 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
+_RULESETS: tuple[RulesetDefinition, ...] = (
+    RulesetDefinition(
+        ruleset_id="AIFE_BASE_INVOICE_V3_19",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("AIFE_BASE_UBL_INVOICE",),
+        required_parser_ids=("ubl_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=_AIFE_BASE_INVOICE_V3_19_RULE_IDS,
+        code_list_refs=("ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES"),
+        normative_source_refs=(),
+        order=1,
+        enabled=True,
+    ),
+    RulesetDefinition(
+        ruleset_id="EN16931_CORE_INVOICE",
+        kind="COMMON",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=(
+            "AIFE_BASE_UBL_INVOICE",
+            "AIFE_FULL_UBL_INVOICE",
+            "PEPPOL_BIS_UBL_INVOICE",
+            "EN16931_CORE_UBL_INVOICE",
+        ),
+        required_parser_ids=("ubl_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=10,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="EN16931_CORE_CREDITNOTE",
+        kind="COMMON",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.CREDIT_NOTE,),
+        compatible_profile_ids=(
+            "AIFE_BASE_UBL_CREDITNOTE",
+            "AIFE_FULL_UBL_CREDITNOTE",
+            "PEPPOL_BIS_UBL_CREDITNOTE",
+            "EN16931_CORE_UBL_CREDITNOTE",
+        ),
+        required_parser_ids=("ubl_creditnote",),
+        required_model_types=("CreditNote",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=10,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="EN16931_CORE_CII_INVOICE",
+        kind="COMMON",
+        syntaxes=(SyntaxType.CII,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("CII_D22B_INVOICE", "FACTURX_CII"),
+        required_parser_ids=("cii_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=10,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="UBL_BASIC_STRUCTURE",
+        kind="STRUCTURAL",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE, DocumentType.CREDIT_NOTE),
+        compatible_profile_ids=(
+            "OASIS_UBL_INVOICE",
+            "OASIS_UBL_CREDITNOTE",
+            "UBL_GENERIC_INVOICE",
+            "UBL_GENERIC_CREDITNOTE",
+        ),
+        required_parser_ids=("ubl_invoice", "ubl_creditnote"),
+        required_model_types=("Invoice", "CreditNote"),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=5,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="CII_BASIC_STRUCTURE",
+        kind="STRUCTURAL",
+        syntaxes=(SyntaxType.CII,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("CII_D22B_INVOICE",),
+        required_parser_ids=("cii_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=5,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="AIFE_BASE_INVOICE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("AIFE_BASE_UBL_INVOICE",),
+        required_parser_ids=("ubl_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="AIFE_BASE_CREDITNOTE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.CREDIT_NOTE,),
+        compatible_profile_ids=("AIFE_BASE_UBL_CREDITNOTE",),
+        required_parser_ids=("ubl_creditnote",),
+        required_model_types=("CreditNote",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="AIFE_FULL_INVOICE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("AIFE_FULL_UBL_INVOICE",),
+        required_parser_ids=("ubl_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="AIFE_FULL_CREDITNOTE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.CREDIT_NOTE,),
+        compatible_profile_ids=("AIFE_FULL_UBL_CREDITNOTE",),
+        required_parser_ids=("ubl_creditnote",),
+        required_model_types=("CreditNote",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="PEPPOL_BIS_INVOICE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("PEPPOL_BIS_UBL_INVOICE",),
+        required_parser_ids=("ubl_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="PEPPOL_BIS_CREDITNOTE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.UBL,),
+        document_types=(DocumentType.CREDIT_NOTE,),
+        compatible_profile_ids=("PEPPOL_BIS_UBL_CREDITNOTE",),
+        required_parser_ids=("ubl_creditnote",),
+        required_model_types=("CreditNote",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="CII_D22B_INVOICE",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.CII,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("CII_D22B_INVOICE",),
+        required_parser_ids=("cii_invoice",),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+    RulesetDefinition(
+        ruleset_id="FACTURX_CII",
+        kind="SPECIFIC",
+        syntaxes=(SyntaxType.CII,),
+        document_types=(DocumentType.INVOICE,),
+        compatible_profile_ids=("FACTURX_CII",),
+        required_parser_ids=("facturx_extractor", "cii_invoice"),
+        required_model_types=("Invoice",),
+        implementation_ids=(),
+        code_list_refs=(),
+        normative_source_refs=(),
+        order=20,
+        enabled=False,
+    ),
+)
+
+_RULESETS_BY_ID: dict[str, RulesetDefinition] = {r.ruleset_id: r for r in _RULESETS}
+
+
+def get_ruleset(ruleset_id: str) -> RulesetDefinition:
+    ruleset = _RULESETS_BY_ID.get(ruleset_id)
+    if ruleset is None:
+        raise KeyError("RULESET_NOT_REGISTERED")
+    return ruleset
+
+
+def list_rulesets() -> tuple[RulesetDefinition, ...]:
+    return _RULESETS
+
+
+def validate_ruleset_registry() -> None:
+    """Vérifie unicité/cohérence des rulesets déclarés. Lève ValueError au premier défaut."""
+    if len(_RULESETS) != 14:
+        raise ValueError("RULESET_REGISTRY_COUNT_INVALID")
+
+    seen_ids: set[str] = set()
+    for ruleset in _RULESETS:
+        if ruleset.ruleset_id in seen_ids:
+            raise ValueError("RULESET_ID_DUPLICATE")
+        seen_ids.add(ruleset.ruleset_id)
+
+        if not ruleset.syntaxes:
+            raise ValueError("RULESET_SYNTAXES_REQUIRED")
+        if not ruleset.document_types:
+            raise ValueError("RULESET_DOCUMENT_TYPES_REQUIRED")
+        if not ruleset.compatible_profile_ids:
+            raise ValueError("RULESET_COMPATIBLE_PROFILES_REQUIRED")
+
+        if ruleset.ruleset_id == "AIFE_BASE_INVOICE_V3_19":
+            if not ruleset.enabled or len(ruleset.implementation_ids) != 19:
+                raise ValueError("AIFE_BASE_INVOICE_V3_19_MUST_HAVE_19_RULES")
+        else:
+            if ruleset.enabled and not ruleset.implementation_ids:
+                raise ValueError("ENABLED_RULESET_WITHOUT_IMPLEMENTATION")

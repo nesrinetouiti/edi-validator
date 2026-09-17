@@ -1,0 +1,151 @@
+# tests/test_resource_inventory.py
+# Tests de l'inventaire de ressources (R4) : ResourceDescriptor / ResourceInventory
+# du registre canonique §9.2, chargement CSV et rejets contrôlés.
+
+import csv
+from pathlib import Path
+
+import pytest
+
+from profiles.registry import (
+    ResourceDescriptor,
+    ResourceInventory,
+    compute_sha256,
+    load_resource_inventory,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+INVOICE_XSD = "schemas/F1BASE_UBL-invoice-2.1.xsd"
+CREDITNOTE_XSD = "schemas/F1BASE_UBL-CreditNote-2.1.xsd"
+
+
+def test_load_resource_inventory_from_default_csv():
+    inventory = load_resource_inventory()
+    assert set(inventory.resources) == {
+        "AIFE_BASE_INVOICE_SCHEMA",
+        "AIFE_BASE_CREDITNOTE_SCHEMA",
+    }
+    assert inventory.resources["AIFE_BASE_INVOICE_SCHEMA"].enabled is True
+    assert inventory.resources["AIFE_BASE_CREDITNOTE_SCHEMA"].enabled is False
+
+
+def test_resource_hash_is_verified():
+    real_hash = compute_sha256(PROJECT_ROOT / INVOICE_XSD)
+    descriptor = ResourceDescriptor(
+        resource_id="R1",
+        logical_ref="R1",
+        relative_path=INVOICE_XSD,
+        sha256=real_hash,
+        version="2.1",
+        source_ref=None,
+        enabled=True,
+    )
+    validated_path = descriptor.validate(PROJECT_ROOT)
+    assert validated_path.is_file()
+
+
+def test_resource_hash_mismatch_is_rejected():
+    descriptor = ResourceDescriptor(
+        resource_id="R1",
+        logical_ref="R1",
+        relative_path=INVOICE_XSD,
+        sha256="0" * 64,
+        version="2.1",
+        source_ref=None,
+        enabled=True,
+    )
+    with pytest.raises(ValueError, match="RESOURCE_HASH_MISMATCH"):
+        descriptor.validate(PROJECT_ROOT)
+
+
+def test_resource_hash_invalid_format_is_rejected():
+    descriptor = ResourceDescriptor(
+        resource_id="R1",
+        logical_ref="R1",
+        relative_path=INVOICE_XSD,
+        sha256="not-a-hash",
+        version="2.1",
+        source_ref=None,
+        enabled=True,
+    )
+    with pytest.raises(ValueError, match="RESOURCE_HASH_INVALID"):
+        descriptor.validate(PROJECT_ROOT)
+
+
+def test_resource_path_outside_project_is_rejected():
+    descriptor = ResourceDescriptor(
+        resource_id="R1",
+        logical_ref="R1",
+        relative_path="../outside.xsd",
+        sha256="0" * 64,
+        version=None,
+        source_ref=None,
+        enabled=True,
+    )
+    with pytest.raises(ValueError, match="RESOURCE_PATH_OUTSIDE_PROJECT"):
+        descriptor.validate(PROJECT_ROOT)
+
+
+def test_resource_missing_file_is_rejected():
+    descriptor = ResourceDescriptor(
+        resource_id="R1",
+        logical_ref="R1",
+        relative_path="schemas/does_not_exist.xsd",
+        sha256="0" * 64,
+        version=None,
+        source_ref=None,
+        enabled=True,
+    )
+    with pytest.raises(FileNotFoundError, match="RESOURCE_FILE_MISSING"):
+        descriptor.validate(PROJECT_ROOT)
+
+
+def test_get_enabled_raises_for_disabled_resource():
+    inventory = load_resource_inventory()
+    with pytest.raises(ValueError, match="RESOURCE_NOT_ENABLED"):
+        inventory.get_enabled("AIFE_BASE_CREDITNOTE_SCHEMA")
+
+
+def test_get_enabled_raises_for_unknown_resource():
+    inventory = ResourceInventory(resources={})
+    with pytest.raises(KeyError, match="RESOURCE_NOT_DECLARED"):
+        inventory.get_enabled("NOT_A_REAL_RESOURCE")
+
+
+def test_get_enabled_returns_active_resource():
+    inventory = load_resource_inventory()
+    resource = inventory.get_enabled("AIFE_BASE_INVOICE_SCHEMA")
+    assert resource.relative_path == INVOICE_XSD
+
+
+def test_resources_inventory_csv_has_no_absolute_path():
+    csv_path = PROJECT_ROOT / "resources" / "resources_inventory.csv"
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            path = row["relative_path"]
+            assert not Path(path).is_absolute()
+            assert not Path(path).drive
+
+
+def test_load_resource_inventory_rejects_absolute_path(tmp_path):
+    real_hash = compute_sha256(PROJECT_ROOT / INVOICE_XSD)
+    bad_csv = tmp_path / "bad_inventory.csv"
+    bad_csv.write_text(
+        "resource_id,logical_ref,relative_path,sha256,version,source_ref,enabled\n"
+        f"R1,R1,C:/Windows/absolute.xsd,{real_hash},2.1,,true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="RESOURCE_PATH_ABSOLUTE_REJECTED"):
+        load_resource_inventory(bad_csv)
+
+
+def test_load_resource_inventory_rejects_duplicate_resource_id(tmp_path):
+    real_hash = compute_sha256(PROJECT_ROOT / INVOICE_XSD)
+    bad_csv = tmp_path / "dup_inventory.csv"
+    row = f"R1,R1,{INVOICE_XSD},{real_hash},2.1,,true\n"
+    bad_csv.write_text(
+        "resource_id,logical_ref,relative_path,sha256,version,source_ref,enabled\n" + row + row,
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="RESOURCE_ID_DUPLICATE"):
+        load_resource_inventory(bad_csv)
