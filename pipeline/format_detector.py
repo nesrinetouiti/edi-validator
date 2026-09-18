@@ -1,16 +1,32 @@
 # pipeline/format_detector.py
 # Étape 2 du pipeline — détection automatique du format du fichier
+#
+# Façade legacy (R5) : les valeurs et la forme historiques de detect_format()
+# sont conservées ; le chemin XML délègue à la détection prudente typée de
+# profiles/detector.py (detect_document) et convertit uniquement les faits
+# syntaxiques établis (UBL/CII/inconnu). Le libellé legacy FORMAT_CII reste
+# historique et ne prouve jamais SyntaxVersion.CII_D22B. La branche PDF
+# historique (PyMuPDF/fitz, heuristique transitoire « factur-x.xml ») est
+# préservée telle quelle : elle ne prouve ni CII embarqué exploitable, ni
+# PDF/A-3, ni le profil FACTURX_CII.
 
 import os
-from lxml import etree
+from pathlib import Path
+
+from pipeline.input_handler import InputError
+from profiles.detector import (
+    CII_NAMESPACE,
+    UBL_CREDITNOTE_NAMESPACE,
+    UBL_INVOICE_NAMESPACE,
+    detect_document,
+)
+from profiles.models import SyntaxType
 
 
 # --- Namespaces de référence ---
 # Ces namespaces permettent d'identifier le format sans ambiguïté.
-
-UBL_INVOICE_NAMESPACE = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
-UBL_CREDITNOTE_NAMESPACE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
-CII_NAMESPACE = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+# Définis canoniquement dans profiles/detector.py et réexportés ici pour
+# compatibilité (UBL_INVOICE_NAMESPACE, UBL_CREDITNOTE_NAMESPACE, CII_NAMESPACE).
 
 # Nom obligatoire du fichier XML embarqué dans un Factur-X
 FACTURX_EMBEDDED_FILENAME = "factur-x.xml"
@@ -72,33 +88,24 @@ def detect_format(filepath: str) -> str:
 
 def _detect_xml_format(filepath: str) -> str:
     """
-    Détecte le format d'un fichier XML en lisant son élément racine.
+    Détecte le format d'un fichier XML via la détection prudente typée
+    (profiles/detector.py) : lecture sécurisée minimale (resolve_entities=False,
+    no_network=True, DOCTYPE rejeté) puis conversion legacy des seuls faits
+    syntaxiques établis. Aucun resolved_profile_id n'est exigé : un UBL au
+    profil inconnu reste FORMAT_UBL.
     """
-    parser = etree.XMLParser(
-        resolve_entities=False,
-        no_network=True
-    )
-
     try:
-        tree = etree.parse(filepath, parser)
-    except etree.XMLSyntaxError as e:
+        detection = detect_document(Path(filepath))
+    except InputError as e:
+        # Contrat d'erreur de la façade préservé à sa frontière, cause conservée.
         raise FormatDetectionError(
-            f"Impossible de lire le XML pour détecter le format : {str(e)}"
-        )
+            f"Impossible de lire le XML pour détecter le format : {e.message}"
+        ) from e
 
-    root = tree.getroot()
-
-    # L'élément racine en lxml a la forme '{namespace}LocalName'
-    # On extrait les deux parties séparément.
-    tag = root.tag  # exemple : '{urn:oasis:...Invoice-2}Invoice'
-
-    if tag == f"{{{UBL_INVOICE_NAMESPACE}}}Invoice":
+    if detection.syntax is SyntaxType.UBL:
         return FORMAT_UBL
 
-    if tag == f"{{{UBL_CREDITNOTE_NAMESPACE}}}CreditNote":
-        return FORMAT_UBL
-
-    if tag == f"{{{CII_NAMESPACE}}}CrossIndustryInvoice":
+    if detection.syntax is SyntaxType.CII:
         return FORMAT_CII
 
     # Cas où le namespace n'est pas reconnu
@@ -127,13 +134,16 @@ def _detect_pdf_format(filepath: str) -> str:
             f"Impossible d'ouvrir le PDF : {str(e)}"
         )
 
-    # Chercher factur-x.xml dans les pièces jointes
-    for i in range(doc.embfile_count()):
-        info = doc.embfile_info(i)
-        filename = info.get("filename", "").lower()
-        if filename == FACTURX_EMBEDDED_FILENAME:
-            doc.close()
-            return FORMAT_FACTURX
+    # Chercher factur-x.xml dans les pièces jointes.
+    # Heuristique historique transitoire : le seul nom de la pièce jointe ne
+    # prouve ni un CII embarqué exploitable, ni PDF/A-3, ni le profil FACTURX_CII.
+    try:
+        for i in range(doc.embfile_count()):
+            info = doc.embfile_info(i)
+            filename = info.get("filename", "").lower()
+            if filename == FACTURX_EMBEDDED_FILENAME:
+                return FORMAT_FACTURX
+    finally:
+        doc.close()
 
-    doc.close()
     return FORMAT_PDF_OCR
