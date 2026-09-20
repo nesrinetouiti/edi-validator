@@ -1,170 +1,203 @@
 # pipeline/validator.py
-# Orchestrateur du pipeline complet de validation
-# Correction : XSD validé AVANT parse_ubl pour gérer CreditNote proprement
+# Orchestrateur canonique du pipeline (R9) : un seul moteur d'exécution,
+# validate_document(...), et une façade legacy validate_invoice(...) qui lui
+# délègue avec un contexte de service explicite.
+#
+# Ordre du moteur (guide §1.1, R9 D.1) :
+#   check_file → détection minimale sûre (R5) → resolve_schema (R6)
+#   → validation XSD réelle (arrêt immédiat si échec) → plafond du profil
+#   → resolve_parser (R7) → appel du binding parser → resolve_rulesets (R8)
+#   → dispatch_rules (R9) → generate_report (point d'écriture unique).
+#
+# Mode prudent (service_context=None) : un profil inconnu ou non résolu n'entraîne
+# ni XSD implicite, ni parser, ni règle ; la raison stable est portée dans le
+# rapport et la compliance interne reste NOT_EVALUATED.
+#
+# Façade legacy validate_invoice : le service historique « AIFE BASE Invoice »
+# est une cible de validation explicitement demandée par l'appelant
+# (ValidationTargetContext, profiles/resolution_context.py). Elle est
+# distinguée des faits détectés : la DetectionResult réelle (profil None,
+# version UNKNOWN, aucun marqueur ajouté) est transmise telle quelle aux
+# resolvers R6/R8, qui reçoivent la cible séparément ; aucune DetectionResult
+# secondaire n'est construite. La cible n'est jamais une qualification
+# normative du document ni un fallback du mode prudent, et n'écrase jamais un
+# profil positivement résolu par R5.
 
-from typing import Optional
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Mapping, Optional
+
 from lxml import etree
 
-from pipeline.input_handler import check_file, InputError
-from pipeline.format_detector import detect_format, FormatDetectionError, FORMAT_UBL
-from parsers.ubl_parser import parse_ubl
-from pipeline.xsd_validator import validate_xsd
-from pipeline.rules_validator import validate_rules
+from pipeline.format_detector import (
+    FORMAT_CII,
+    FORMAT_UBL,
+    FORMAT_UNKNOWN,
+    FormatDetectionError,
+    detect_format,
+)
+from pipeline.input_handler import InputError, check_file
+from pipeline.parser_resolver import PARSER_BINDINGS, resolve_parser
 from pipeline.report_generator import generate_report
+from pipeline.rules_validator import RulesValidationResult
+from pipeline.schema_resolver import resolve_schema
+from pipeline.xsd_validator import XsdValidationResult, validate_xsd
+from profiles.detector import inspect_document, resolve_profile
+from profiles.models import (
+    ComplianceStatus,
+    DetectionResult,
+    DocumentType,
+    ParserResolution,
+    ProcessingStatus,
+    ProfileDefinition,
+    RulesetDefinition,
+    RulesetResolution,
+    SchemaResolution,
+    SyntaxType,
+    ValidationLevel,
+    XsdStatus,
+)
+from profiles.registry import ResourceInventory, list_profiles, load_resource_inventory
+from profiles.resolution_context import ValidationTargetContext
+from rules.dispatcher import (
+    DispatchError,
+    RuleValidationResult,
+    available_code_list_ids,
+    dispatch_rules,
+)
+from rules.ruleset_registry import list_rulesets
+from rules.ruleset_resolver import resolve_rulesets
+
+# Racine fixe du projet : le XSD sélectionné est toujours ancré ici, jamais
+# relatif au répertoire courant.
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Étapes tracées (noms stables, internes à la trace).
+STEP_CHECK_FILE = "check_file"
+STEP_DETECTION = "detect_document"
+STEP_LEGACY_FORMAT_GATE = "legacy_format_gate"
+STEP_LEGACY_DOCUMENT_TYPE_GATE = "legacy_document_type_gate"
+STEP_INVENTORY = "load_resource_inventory"
+STEP_SCHEMA_RESOLUTION = "resolve_schema"
+STEP_XSD = "validate_xsd"
+STEP_PARSER_RESOLUTION = "resolve_parser"
+STEP_PARSE = "parse"
+STEP_RULESET_RESOLUTION = "resolve_rulesets"
+STEP_DISPATCH = "dispatch_rules"
+STEP_REPORT = "generate_report"
+
+# Provenance du profil appliqué.
+PROFILE_SOURCE_NONE = "NONE"
+PROFILE_SOURCE_DETECTION = "DETECTION"
+PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT = "LEGACY_SERVICE_CONTEXT"
+
+# Raisons d'arrêt propres à l'orchestrateur (les autres raisons sont les valeurs
+# de DetectionReason / ResolutionReason).
+STOP_MAX_VALIDATION_LEVEL_REACHED = "MAX_VALIDATION_LEVEL_REACHED"
+STOP_TECHNICAL_FAILURE = "TECHNICAL_FAILURE"
+
+# Plafonds déclarés (max_validation_level) : ce qu'un profil autorise au plus.
+# Le niveau réellement atteint n'est jamais déduit du plafond.
+_LEVELS_WITHOUT_XSD = frozenset({ValidationLevel.NOT_STARTED, ValidationLevel.DETECTION_ONLY})
+_LEVELS_WITHOUT_PARSER = frozenset({ValidationLevel.XSD_ONLY})
+_LEVELS_WITHOUT_RULES = frozenset({ValidationLevel.PARSED})
 
 
-def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
-    """
-    Pipeline complet de validation d'une facture électronique.
+# ============================================================
+# Cible de service legacy — explicite, jamais déduite
+# ============================================================
 
-    Étapes :
-      1. Input Handler   — vérification préliminaire du fichier
-      2. Format Detector — détection UBL / CII / Factur-X
-      3. Validation XSD  — niveau 1 syntaxique (AVANT le parsing)
-                           détecte CreditNote → UNSUPPORTED_DOCUMENT_TYPE
-                           arrête le pipeline si erreur
-      4. Parser UBL      — extraction des Business Terms
-                           uniquement si XSD valide ET document_type == Invoice
-      5. Règles métier   — niveau 2 sémantique (collecte exhaustive)
-      6. Rapport JSON    — génération du rapport final
-    """
+# Service historique de validate_invoice : AIFE BASE Invoice (bundle V3_19).
+# Seule l'identité du profil est portée ; syntaxe, version, type, schéma et
+# rulesets proviennent du registry R4.
+LEGACY_AIFE_BASE_INVOICE_SERVICE = ValidationTargetContext(profile_id="AIFE_BASE_UBL_INVOICE")
 
-    invoice_id    = None
-    format_det    = None
-    document_type = None
-    xsd_used      = None
 
-    # ============================================================
-    # ÉTAPE 1 — Input Handler
-    # ============================================================
-    try:
-        filepath = check_file(filepath)
-    except InputError as e:
-        return generate_report(
-            invoice_id=None,
-            format_detected=None,
-            input_error=e,
-            output_dir=output_dir
-        )
+# ============================================================
+# Trace d'exécution — locale à un appel, jamais globale
+# ============================================================
 
-    # ============================================================
-    # ÉTAPE 2 — Détection du format
-    # ============================================================
-    try:
-        format_det = detect_format(filepath)
-    except FormatDetectionError as e:
-        err = InputError(code="IRR_TYPE", message=str(e.message))
-        return generate_report(
-            invoice_id=None,
-            format_detected=None,
-            input_error=err,
-            output_dir=output_dir
-        )
+@dataclass(frozen=True)
+class TechnicalFailure:
+    """Défaillance technique contrôlée à une frontière du moteur. `cause` est
+    conservée en mémoire (jamais sérialisée) ; aucun chemin absolu public."""
 
-    # Format non supporté (CII, Factur-X, etc.)
-    if format_det != FORMAT_UBL:
-        err = InputError(
-            code="IRR_TYPE",
-            message=(
-                f"Format '{format_det}' détecté. "
-                "Seul UBL 2.1 est supporté en Phase 1. "
-                "CII D22B et Factur-X seront ajoutés en Phase 2."
-            )
-        )
-        return generate_report(
-            invoice_id=None,
-            format_detected=format_det,
-            input_error=err,
-            output_dir=output_dir
-        )
+    step: str
+    exception_type: str
+    cause: BaseException
+    ruleset_id: str | None = None
+    implementation_id: str | None = None
 
-    # ============================================================
-    # ÉTAPE 3 — Validation XSD AVANT le parsing
-    # Raison : CreditNote doit retourner UNSUPPORTED_DOCUMENT_TYPE
-    # et non IRR_TYPE depuis le parser UBL.
-    # ============================================================
-    xsd_result    = validate_xsd(filepath)
-    document_type = xsd_result.document_type
-    xsd_used      = xsd_result.xsd_used
 
-    if xsd_result.has_errors():
-        # Arrêt du pipeline — CreditNote, Unknown, ou Invoice mal formée
-        # Tentative d'extraction légère de cbc:ID pour enrichir le rapport.
-        # Ne lance pas parse_ubl(), ne lance pas validate_rules().
-        invoice_id = _extract_id_light(filepath)
-        return generate_report(
-            invoice_id=invoice_id,
-            format_detected=format_det,
-            input_error=None,
-            xsd_result=xsd_result,
-            output_dir=output_dir,
-            document_type=document_type,
-            xsd_used=xsd_used,
-        )
+@dataclass
+class ExecutionTrace:
+    """Faits réellement exécutés pour un document (préparation R10)."""
 
-    # ============================================================
-    # ÉTAPE 4 — Parsing UBL
-    # Uniquement si XSD valide ET document_type == "Invoice"
-    # Un CreditNote valide XSD (si XSD dispo) ne serait pas parsé ici
-    # ============================================================
-    if document_type != "Invoice":
-        err = InputError(
-            code="IRR_TYPE",
-            message=(
-                f"Type de document '{document_type}' non supporté "
-                "pour la validation métier. "
-                "Seul le type Invoice est pris en charge."
-            )
-        )
-        return generate_report(
-            invoice_id=None,
-            format_detected=format_det,
-            input_error=err,
-            output_dir=output_dir,
-            document_type=document_type,
-            xsd_used=xsd_used,
-        )
+    service_context: ValidationTargetContext | None = None
+    executed_steps: list[str] = field(default_factory=list)
+    input_error: InputError | None = None
+    legacy_format: str | None = None
+    detection: DetectionResult | None = None
+    profile_source: str = PROFILE_SOURCE_NONE
+    profile: ProfileDefinition | None = None
+    resolution_input: DetectionResult | None = None
+    schema_resolution: SchemaResolution | None = None
+    xsd_status: XsdStatus = XsdStatus.NOT_RUN
+    xsd_used: str | None = None
+    xsd_result: XsdValidationResult | None = None
+    parser_resolution: ParserResolution | None = None
+    parser_used: str | None = None
+    model_type: str | None = None
+    ruleset_resolution: RulesetResolution | None = None
+    rule_result: RuleValidationResult | None = None
+    technical_failure: TechnicalFailure | None = None
+    stop_reason: str | None = None
+    processing_status: ProcessingStatus | None = None
+    compliance_status: ComplianceStatus | None = None
+    validation_level: ValidationLevel | None = None
 
-    try:
-        invoice    = parse_ubl(filepath)
-        invoice_id = invoice.invoice_id
-    except Exception as e:
-        err = InputError(
-            code="IRR_TYPE",
-            message=f"Erreur de parsing UBL : {str(e)}"
-        )
-        return generate_report(
-            invoice_id=None,
-            format_detected=format_det,
-            input_error=err,
-            output_dir=output_dir,
-            document_type=document_type,
-            xsd_used=xsd_used,
-        )
+    def step(self, name: str) -> None:
+        self.executed_steps.append(name)
 
-    # ============================================================
-    # ÉTAPE 5 — Validation métier (19 règles)
-    # ============================================================
-    rules_result = validate_rules(invoice)
+    @property
+    def profile_id(self) -> str | None:
+        return self.profile.profile_id if self.profile is not None else None
 
-    # ============================================================
-    # ÉTAPE 6 — Rapport JSON final
-    # ============================================================
-    return generate_report(
-        invoice_id=invoice_id,
-        format_detected=format_det,
-        input_error=None,
-        xsd_result=xsd_result,
-        rules_result=rules_result,
-        anomaly_score=None,
-        output_dir=output_dir,
-        document_type=document_type,
-        xsd_used=xsd_used,
-    )
+    @property
+    def ruleset_used(self) -> tuple[str, ...]:
+        """Rulesets réellement achevés (jamais seulement résolus)."""
+        return self.rule_result.executed_rulesets if self.rule_result is not None else ()
 
-# ------------------------------------------------------------------ #
-#  Helper privé — extraction légère de cbc:ID
-# ------------------------------------------------------------------ #
+
+@dataclass(frozen=True)
+class DocumentValidation:
+    report: dict
+    trace: ExecutionTrace
+
+
+# ============================================================
+# Helpers privés
+# ============================================================
+
+def _legacy_format_label(detection: DetectionResult) -> str:
+    """Libellé legacy dérivé des seuls faits syntaxiques (même mapping que
+    pipeline/format_detector.py::_detect_xml_format, sans seconde lecture)."""
+    if detection.syntax is SyntaxType.UBL:
+        return FORMAT_UBL
+    if detection.syntax is SyntaxType.CII:
+        return FORMAT_CII
+    return FORMAT_UNKNOWN
+
+
+def _detection_level(detection: DetectionResult | None) -> ValidationLevel:
+    if detection is None:
+        return ValidationLevel.NOT_STARTED
+    if detection.syntax is not SyntaxType.UNKNOWN or detection.document_type is not DocumentType.UNKNOWN:
+        return ValidationLevel.DETECTION_ONLY
+    return ValidationLevel.NOT_STARTED
+
 
 def _extract_id_light(filepath: str) -> Optional[str]:
     """
@@ -174,8 +207,8 @@ def _extract_id_light(filepath: str) -> Optional[str]:
     avec l'identifiant du document, même quand la validation a échoué.
 
     Conditions strictes — cette fonction :
-      - ne lance PAS parse_ubl()
-      - ne lance PAS validate_rules()
+      - ne lance PAS le parser métier
+      - ne lance PAS les règles métier
       - ne considère PAS le document comme valide
       - extrait UNIQUEMENT cbc:ID (premier enfant direct de la racine)
       - retourne None silencieusement si toute erreur survient
@@ -204,3 +237,588 @@ def _extract_id_light(filepath: str) -> Optional[str]:
     except Exception:
         pass
     return None
+
+
+def _finish(
+    trace: ExecutionTrace,
+    *,
+    output_dir: str,
+    processing_status: ProcessingStatus,
+    compliance_status: ComplianceStatus,
+    validation_level: ValidationLevel,
+    stop_reason: str | None,
+    invoice_id: Optional[str] = None,
+    format_detected: Optional[str] = None,
+    input_error: Optional[InputError] = None,
+    xsd_result: Optional[XsdValidationResult] = None,
+    rules_result: Optional[RulesValidationResult] = None,
+    document_type: Optional[str] = None,
+    xsd_used: Optional[str] = None,
+) -> DocumentValidation:
+    """Point d'écriture unique du rapport : toute sortie du moteur passe ici."""
+    trace.processing_status = processing_status
+    trace.compliance_status = compliance_status
+    trace.validation_level = validation_level
+    trace.stop_reason = stop_reason
+    if input_error is not None:
+        trace.input_error = input_error
+    trace.step(STEP_REPORT)
+    report = generate_report(
+        invoice_id=invoice_id,
+        format_detected=format_detected,
+        input_error=input_error,
+        xsd_result=xsd_result,
+        rules_result=rules_result,
+        anomaly_score=None,
+        output_dir=output_dir,
+        document_type=document_type,
+        xsd_used=xsd_used,
+    )
+    return DocumentValidation(report=report, trace=trace)
+
+
+def _technical_failure(
+    trace: ExecutionTrace,
+    step: str,
+    exc: BaseException,
+    *,
+    ruleset_id: str | None = None,
+    implementation_id: str | None = None,
+) -> InputError:
+    """Enregistre la cause dans la trace et construit l'erreur publique sans
+    chemin interne (seul le type d'exception et l'étape sont publiés)."""
+    trace.technical_failure = TechnicalFailure(
+        step=step,
+        exception_type=type(exc).__name__,
+        cause=exc,
+        ruleset_id=ruleset_id,
+        implementation_id=implementation_id,
+    )
+    detail = f" ({implementation_id})" if implementation_id else ""
+    return InputError(
+        code=STOP_TECHNICAL_FAILURE,
+        message=(
+            f"Défaillance technique lors de l'étape '{step}'{detail} : "
+            f"{type(exc).__name__}. La validation n'a pas pu être conclue."
+        ),
+    )
+
+
+def _refusal_error(reason: str, message: str) -> InputError:
+    return InputError(code=reason, message=message)
+
+
+# ============================================================
+# Moteur unique
+# ============================================================
+
+def validate_document(
+    filepath: str,
+    *,
+    output_dir: str = "reports/json",
+    service_context: ValidationTargetContext | None = None,
+    registry: Mapping[str, ProfileDefinition] | None = None,
+    inventory: ResourceInventory | None = None,
+    ruleset_registry: Mapping[str, RulesetDefinition] | None = None,
+    project_root: Path | None = None,
+) -> DocumentValidation:
+    """Pipeline canonique multiprofil (une seule chaîne, un seul rapport).
+
+    `registry`, `inventory`, `ruleset_registry` et `project_root` ne servent
+    qu'à l'injection de fixtures synthétiques par les tests ; par défaut les
+    registries R4 réels et la racine fixe du projet sont utilisés.
+    """
+    if service_context is not None and not isinstance(service_context, ValidationTargetContext):
+        raise ValueError("SERVICE_CONTEXT_INVALID")
+    trace = ExecutionTrace(service_context=service_context)
+    root = _PROJECT_ROOT if project_root is None else Path(project_root)
+
+    # ---- 1. Input Handler --------------------------------------------------
+    trace.step(STEP_CHECK_FILE)
+    try:
+        accepted = check_file(filepath)
+    except InputError as e:
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.INPUT_REJECTED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.NOT_STARTED,
+            stop_reason=e.code,
+            invoice_id=None, format_detected=None, input_error=e,
+        )
+
+    # ---- 2. Détection minimale sûre (R5) + libellé legacy ------------------
+    trace.step(STEP_DETECTION)
+    is_pdf = Path(accepted).suffix.lower() == ".pdf"
+    try:
+        # Branche PDF historique (fitz) inchangée pour le libellé legacy ; la
+        # détection typée d'un PDF ne prouve ni CII embarqué ni PDF/A-3.
+        legacy_format = detect_format(accepted) if is_pdf else None
+        # detect_document(path) == resolve_profile(inspect_document(path)) ;
+        # la forme développée permet seulement l'injection de fixtures.
+        detection = resolve_profile(
+            inspect_document(Path(accepted)),
+            profiles=None if registry is None else registry.values(),
+            inventory=inventory, project_root=project_root,
+        )
+        if not is_pdf:
+            legacy_format = _legacy_format_label(detection)
+    except FormatDetectionError as e:
+        err = InputError(code="IRR_TYPE", message=str(e.message))
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.INPUT_REJECTED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.NOT_STARTED,
+            stop_reason=err.code, invoice_id=None, format_detected=None, input_error=err,
+        )
+    except InputError as e:
+        # Contrat legacy de la façade de détection (message historique conservé).
+        err = InputError(
+            code="IRR_TYPE",
+            message=f"Impossible de lire le XML pour détecter le format : {e.message}",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.INPUT_REJECTED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.NOT_STARTED,
+            stop_reason=err.code, invoice_id=None, format_detected=None, input_error=err,
+        )
+    trace.detection = detection
+    trace.legacy_format = legacy_format
+
+    profiles_by_id: Mapping[str, ProfileDefinition] = (
+        {p.profile_id: p for p in list_profiles()} if registry is None else registry
+    )
+
+    # ---- 3. Profil applicable : détection réelle ou cible de service explicite
+    # La DetectionResult réelle est la seule entrée de résolution transmise aux
+    # resolvers ; la cible explicite leur est passée séparément
+    # (resolution_context). Aucune DetectionResult secondaire n'est construite.
+    trace.resolution_input = detection
+    target_context: ValidationTargetContext | None = None
+    profile: ProfileDefinition | None = None
+    if service_context is None:
+        if detection.resolved_profile_id is not None:
+            candidate = profiles_by_id.get(detection.resolved_profile_id)
+            if isinstance(candidate, ProfileDefinition):
+                profile = candidate
+                trace.profile_source = PROFILE_SOURCE_DETECTION
+    else:
+        service_profile = profiles_by_id.get(service_context.profile_id)
+        if not isinstance(service_profile, ProfileDefinition):
+            raise ValueError("SERVICE_CONTEXT_PROFILE_UNKNOWN")
+
+        # Gate legacy 1 : le service historique ne traite que le format UBL.
+        if legacy_format != FORMAT_UBL:
+            trace.step(STEP_LEGACY_FORMAT_GATE)
+            err = InputError(
+                code="IRR_TYPE",
+                message=(
+                    f"Format '{legacy_format}' détecté. "
+                    "Seul UBL 2.1 est supporté en Phase 1. "
+                    "CII D22B et Factur-X seront ajoutés en Phase 2."
+                ),
+            )
+            return _finish(
+                trace, output_dir=output_dir,
+                processing_status=ProcessingStatus.UNKNOWN_PROFILE,
+                compliance_status=ComplianceStatus.NOT_EVALUATED,
+                validation_level=_detection_level(detection),
+                stop_reason=err.code, invoice_id=None,
+                format_detected=legacy_format, input_error=err,
+            )
+
+        if (
+            detection.resolved_profile_id is None
+            and detection.document_type is not service_profile.document_type
+        ):
+            # Gate legacy 2 : type documentaire hors service (UBL CreditNote,
+            # aucun profil résolu) — comportement historique via validate_xsd
+            # sans xsd_path : retour UNSUPPORTED_DOCUMENT_TYPE, aucun schéma
+            # exécuté (garde technique si un XSD avait été exécuté).
+            trace.step(STEP_LEGACY_DOCUMENT_TYPE_GATE)
+            xsd_result = validate_xsd(accepted)
+            if xsd_result.xsd_used is not None or not xsd_result.has_errors():
+                raise ValueError("LEGACY_DOCUMENT_TYPE_GATE_EXECUTED_XSD")
+            trace.xsd_result = xsd_result
+            return _finish(
+                trace, output_dir=output_dir,
+                processing_status=ProcessingStatus.UNKNOWN_PROFILE,
+                compliance_status=ComplianceStatus.NOT_EVALUATED,
+                validation_level=_detection_level(detection),
+                stop_reason="UNSUPPORTED_DOCUMENT_TYPE",
+                invoice_id=_extract_id_light(accepted), format_detected=legacy_format,
+                input_error=None, xsd_result=xsd_result,
+                document_type=xsd_result.document_type, xsd_used=None,
+            )
+        # Cible explicite : le profil applicable reste la cible demandée, que
+        # les faits réels soient compatibles ou en conflit (autre profil
+        # positivement résolu, version observée connue et différente). La
+        # détection reste inchangée et est transmise telle quelle ; la cible
+        # est passée séparément à R6, autorité du refus. Aucun fallback AUTO.
+        trace.profile_source = PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
+        profile = service_profile
+        target_context = service_context
+    trace.profile = profile
+
+    # ---- 3 bis. Plafond déclaré NOT_STARTED / DETECTION_ONLY : aucune
+    # résolution de schéma, aucun XSD, parser ni règle ; niveau réellement
+    # atteint = détection.
+    if profile is not None and profile.max_validation_level in _LEVELS_WITHOUT_XSD:
+        err = _refusal_error(
+            STOP_MAX_VALIDATION_LEVEL_REACHED,
+            f"Le profil '{profile.profile_id}' est déclaré au niveau maximal "
+            f"{profile.max_validation_level.value} : aucune validation XSD ni règle "
+            f"métier n'a été exécutée (conformité non évaluée).",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.COMPLETED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=_detection_level(detection),
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err,
+        )
+
+    # ---- 4. Schema Resolver (R6) — frontières techniques contrôlées --------
+    try:
+        if inventory is None:
+            trace.step(STEP_INVENTORY)
+            resource_inventory = load_resource_inventory()
+        else:
+            resource_inventory = inventory
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_INVENTORY, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=_detection_level(detection),
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err,
+        )
+    trace.step(STEP_SCHEMA_RESOLUTION)
+    try:
+        schema_resolution = resolve_schema(
+            detection, profiles_by_id, resource_inventory,
+            project_root=project_root, resolution_context=target_context,
+        )
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_SCHEMA_RESOLUTION, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=_detection_level(detection),
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err,
+        )
+    trace.schema_resolution = schema_resolution
+
+    if not schema_resolution.supported or schema_resolution.xsd_path is None:
+        reason = (schema_resolution.reason.value if schema_resolution.reason is not None
+                  else "UNKNOWN_PROFILE")
+        if trace.profile is None:
+            detection_reason = detection.reason.value if detection.reason is not None else reason
+            err = _refusal_error(
+                detection_reason,
+                f"Aucun profil de validation n'a pu être établi pour ce document "
+                f"(raison : {detection_reason}). Aucune validation XSD ni règle métier "
+                f"n'a été exécutée.",
+            )
+            processing = ProcessingStatus.UNKNOWN_PROFILE
+        else:
+            err = _refusal_error(
+                reason,
+                f"Le profil '{trace.profile.profile_id}' ne dispose d'aucun schéma XSD "
+                f"exécutable pour ce document (raison : {reason}). Aucune validation "
+                f"XSD ni règle métier n'a été exécutée.",
+            )
+            processing = ProcessingStatus.UNSUPPORTED_PROFILE
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=processing,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=_detection_level(detection),
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err,
+        )
+    if profile is None:
+        raise ValueError("SCHEMA_RESOLVED_WITHOUT_PROFILE")
+
+    # ---- 5. Validation XSD réelle, chemin explicite ancré sur la racine ----
+    trace.step(STEP_XSD)
+    xsd_file = root / schema_resolution.xsd_path
+    try:
+        xsd_result = validate_xsd(accepted, xsd_path=str(xsd_file))
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_XSD, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=_detection_level(detection),
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err,
+        )
+    trace.xsd_result = xsd_result
+    if xsd_result.xsd_used is not None and xsd_result.xsd_used != xsd_file.name:
+        raise ValueError("XSD_USED_MISMATCH")
+    trace.xsd_used = xsd_result.xsd_used
+    document_type = xsd_result.document_type
+
+    if xsd_result.has_errors():
+        # Arrêt immédiat : ni parser métier, ni règle. Extraction légère de l'ID.
+        trace.xsd_status = XsdStatus.FAILED if xsd_result.xsd_used is not None else XsdStatus.NOT_RUN
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.COMPLETED,
+            compliance_status=(
+                ComplianceStatus.NON_COMPLIANT if trace.xsd_status is XsdStatus.FAILED
+                else ComplianceStatus.NOT_EVALUATED
+            ),
+            validation_level=(
+                ValidationLevel.XSD_ONLY if trace.xsd_status is XsdStatus.FAILED
+                else _detection_level(detection)
+            ),
+            stop_reason="IRR_SYNTAX" if trace.xsd_status is XsdStatus.FAILED else "UNSUPPORTED_DOCUMENT_TYPE",
+            invoice_id=_extract_id_light(accepted), format_detected=legacy_format,
+            input_error=None, xsd_result=xsd_result,
+            document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    trace.xsd_status = XsdStatus.PASSED
+
+    # ---- 6. Plafond déclaré XSD_ONLY : arrêt après le résultat XSD réel,
+    # aucun parser/ruleset/règle ; la réussite XSD ne vaut pas conformité.
+    if profile.max_validation_level in _LEVELS_WITHOUT_PARSER:
+        err = _refusal_error(
+            STOP_MAX_VALIDATION_LEVEL_REACHED,
+            f"Validation XSD réussie. Le profil '{profile.profile_id}' est déclaré au "
+            f"niveau maximal {profile.max_validation_level.value} : aucune règle métier "
+            f"n'a été évaluée (conformité non évaluée).",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.COMPLETED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.XSD_ONLY,
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+
+    # ---- 7. Parser Resolver (R7) puis binding réel -------------------------
+    # R7 reçoit les capacités du profil/schéma résolu par R6 (syntaxe et type
+    # du profil, version du schéma sélectionné) : sur le chemin de détection
+    # elles sont égales aux faits R5 (R6 l'a vérifié) ; sur cible explicite,
+    # la version est celle du schéma/cible, jamais une version « détectée ».
+    trace.step(STEP_PARSER_RESOLUTION)
+    try:
+        parser_resolution = resolve_parser(
+            syntax=profile.syntax,
+            syntax_version=schema_resolution.syntax_version,
+            document_type=profile.document_type,
+        )
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_PARSER_RESOLUTION, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.XSD_ONLY,
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    trace.parser_resolution = parser_resolution
+    binding = PARSER_BINDINGS.get(parser_resolution.parser_id) if parser_resolution.parser_id else None
+    if not parser_resolution.supported or binding is None or not callable(binding):
+        reason = parser_resolution.reason.value if parser_resolution.reason is not None else "PARSER_NOT_AVAILABLE"
+        err = _refusal_error(
+            reason,
+            f"Validation XSD réussie, mais aucun parser métier n'est disponible pour ce "
+            f"document (raison : {reason}). Aucune règle métier n'a été évaluée.",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.UNSUPPORTED_PROFILE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.XSD_ONLY,
+            stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+
+    trace.step(STEP_PARSE)
+    try:
+        model = binding(accepted)
+    except Exception as e:
+        if trace.profile_source == PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT:
+            # Service legacy uniquement : message historique exact exigé par
+            # l'oracle V3 (limite connue : str(e) publié) ; cause dans la trace.
+            trace.technical_failure = TechnicalFailure(
+                step=STEP_PARSE, exception_type=type(e).__name__, cause=e
+            )
+            err = InputError(
+                code="IRR_TYPE",
+                message=f"Erreur de parsing UBL : {str(e)}"
+            )
+        else:
+            # Mode prudent : erreur publique contrôlée, str(e) jamais publié.
+            err = _technical_failure(trace, STEP_PARSE, e)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.XSD_ONLY,
+            stop_reason=STOP_TECHNICAL_FAILURE, invoice_id=None, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    trace.parser_used = parser_resolution.parser_id
+    trace.model_type = type(model).__name__ if model is not None else None
+    invoice_id = getattr(model, "invoice_id", None)
+
+    # ---- 7 bis. Plafond déclaré PARSED : arrêt après parsing réussi, aucune
+    # résolution de ruleset ni dispatch ; conformité non évaluée.
+    if profile.max_validation_level in _LEVELS_WITHOUT_RULES:
+        err = _refusal_error(
+            STOP_MAX_VALIDATION_LEVEL_REACHED,
+            f"Validation XSD et lecture du document réussies. Le profil "
+            f"'{profile.profile_id}' est déclaré au niveau maximal "
+            f"{profile.max_validation_level.value} : aucune règle métier n'a été "
+            f"évaluée (conformité non évaluée).",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.COMPLETED,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.PARSED,
+            stop_reason=err.code, invoice_id=invoice_id, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+
+    # ---- 8. Ruleset Resolver (R8) — frontière technique contrôlée ----------
+    trace.step(STEP_RULESET_RESOLUTION)
+    try:
+        rulesets_by_id: Mapping[str, RulesetDefinition] = (
+            {r.ruleset_id: r for r in list_rulesets()} if ruleset_registry is None else ruleset_registry
+        )
+        ruleset_resolution = resolve_rulesets(
+            profile=profile,
+            detection=detection,
+            parser_resolution=parser_resolution,
+            ruleset_registry=rulesets_by_id,
+            model_type=trace.model_type,
+            available_code_lists=available_code_list_ids(),
+            resolution_context=target_context,
+        )
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_RULESET_RESOLUTION, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.PARSED,
+            stop_reason=err.code, invoice_id=invoice_id, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    trace.ruleset_resolution = ruleset_resolution
+    if not ruleset_resolution.supported:
+        reason = (ruleset_resolution.reason.value if ruleset_resolution.reason is not None
+                  else "RULESET_NOT_IMPLEMENTED")
+        err = _refusal_error(
+            reason,
+            f"Validation XSD et lecture du document réussies, mais aucun ruleset métier "
+            f"n'est exécutable pour le profil '{profile.profile_id}' (raison : {reason}). "
+            f"Aucune règle métier n'a été évaluée.",
+        )
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.UNSUPPORTED_PROFILE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.PARSED,
+            stop_reason=err.code, invoice_id=invoice_id, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+
+    # ---- 9. Dispatcher (R9) ------------------------------------------------
+    # Contrat public R9 à deux paramètres : registry R4 et bindings fermés du
+    # dispatcher (un ruleset_registry synthétique injecté ici ne sert qu'à la
+    # résolution ; le dispatch reste canonique).
+    trace.step(STEP_DISPATCH)
+    try:
+        rule_result = dispatch_rules(model, ruleset_resolution)
+    except DispatchError as exc:
+        trace.rule_result = exc.partial
+        err = _technical_failure(
+            trace, STEP_DISPATCH, exc.__cause__ if exc.__cause__ is not None else exc,
+            ruleset_id=exc.ruleset_id, implementation_id=exc.implementation_id,
+        )
+        partial = exc.partial if exc.partial.executed_rulesets else None
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.PARSED,
+            stop_reason=err.code, invoice_id=invoice_id, format_detected=legacy_format,
+            input_error=err,
+            rules_result=RulesValidationResult(errors=list(partial.errors)) if partial else None,
+            document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    except Exception as exc:
+        err = _technical_failure(trace, STEP_DISPATCH, exc)
+        return _finish(
+            trace, output_dir=output_dir,
+            processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+            compliance_status=ComplianceStatus.NOT_EVALUATED,
+            validation_level=ValidationLevel.PARSED,
+            stop_reason=err.code, invoice_id=invoice_id, format_detected=legacy_format,
+            input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
+        )
+    trace.rule_result = rule_result
+
+    # ---- 10. Rapport (une seule écriture) ----------------------------------
+    rules_result = RulesValidationResult(errors=list(rule_result.errors))
+    level = (
+        ValidationLevel.FULL_PIPELINE
+        if profile.max_validation_level is ValidationLevel.FULL_PIPELINE
+        else ValidationLevel.SEMANTIC_RULES
+    )
+    return _finish(
+        trace, output_dir=output_dir,
+        processing_status=ProcessingStatus.COMPLETED,
+        compliance_status=(
+            ComplianceStatus.NON_COMPLIANT if rule_result.errors else ComplianceStatus.COMPLIANT
+        ),
+        validation_level=level,
+        stop_reason=None, invoice_id=invoice_id, format_detected=legacy_format,
+        input_error=None, xsd_result=xsd_result, rules_result=rules_result,
+        document_type=document_type, xsd_used=xsd_result.xsd_used,
+    )
+
+
+# ============================================================
+# Façade legacy — délègue au moteur unique avec le service explicite
+# ============================================================
+
+def validate_invoice(filepath: str, output_dir: str = "reports/json") -> dict:
+    """
+    Pipeline complet de validation d'une facture électronique (service
+    historique AIFE BASE Invoice). Façade legacy : délègue intégralement à
+    validate_document(...) avec le contexte de service explicite
+    LEGACY_AIFE_BASE_INVOICE_SERVICE et retourne le rapport legacy.
+
+    Étapes réellement exécutées (moteur unique) :
+      1. Input Handler   — vérification préliminaire du fichier
+      2. Détection       — conteneur / syntaxe / type (R5) et libellé de format
+      3. Résolution XSD  — schéma autorisé du service (R6)
+      4. Validation XSD  — niveau 1 syntaxique (AVANT le parsing)
+                           arrête le pipeline si erreur
+      5. Parser          — binding résolu (R7), uniquement si XSD valide
+      6. Règles métier   — rulesets résolus (R8) et dispatchés (R9)
+      7. Rapport JSON    — génération du rapport final
+    """
+    return validate_document(
+        filepath,
+        output_dir=output_dir,
+        service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE,
+    ).report

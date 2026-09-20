@@ -32,6 +32,7 @@ from profiles.models import (
     SyntaxVersion,
 )
 from profiles.registry import UNKNOWN_OUTCOME_CODES, ResourceInventory
+from profiles.resolution_context import ValidationTargetContext, is_target_compatible
 
 # Racine fixe du projet, indépendante du répertoire courant.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +86,7 @@ def resolve_schema(
     inventory: ResourceInventory,
     *,
     project_root: Path | None = None,
+    resolution_context: ValidationTargetContext | None = None,
 ) -> SchemaResolution:
     """Sélectionne le XSD local autorisé pour le profil résolu par la détection.
 
@@ -98,6 +100,19 @@ def resolve_schema(
 
     `project_root` ne sert qu'aux tests (racine synthétique) ; par défaut la
     racine fixe du projet est utilisée, indépendamment du répertoire courant.
+
+    `resolution_context` (optionnel, keyword-only) : cible de validation
+    explicitement demandée par l'appelant (ValidationTargetContext). Sans
+    contexte, le comportement ci-dessus est strictement inchangé. Avec contexte,
+    le profil cible est lu dans `registry` et confronté à la DetectionResult
+    RÉELLE, jamais modifiée : un conflit connu (conteneur, syntaxe, type, version
+    observée connue, autre profil positivement résolu) est un refus contrôlé ;
+    seuls `syntax_version == UNKNOWN` et `resolved_profile_id is None` peuvent
+    être complétés par la cible. Une cible absente du registry est une erreur
+    d'usage (ValueError), jamais un fallback. Les contrôles d'éligibilité, de
+    ressource, d'activation, de présence et de hash restent identiques. Sur
+    succès, `syntax_version` est celle du schéma/cible sélectionné (issue du
+    ProfileDefinition), pas une version prétendument détectée.
     """
     if not isinstance(detection, DetectionResult):
         raise ValueError("DETECTION_RESULT_REQUIRED")
@@ -105,19 +120,43 @@ def resolve_schema(
         raise ValueError("PROFILE_REGISTRY_MAPPING_REQUIRED")
     if not isinstance(inventory, ResourceInventory):
         raise ValueError("RESOURCE_INVENTORY_REQUIRED")
+    if resolution_context is not None and not isinstance(resolution_context, ValidationTargetContext):
+        raise ValueError("RESOLUTION_CONTEXT_INVALID")
 
     observed_version = detection.syntax_version
-    profile_id = detection.resolved_profile_id
 
-    # 1. Aucun profil résolu, outcome technique ou identifiant inconnu du
-    #    registry : aucun XSD métier implicite.
-    if profile_id is None or profile_id in UNKNOWN_OUTCOME_CODES:
-        return _refused(ResolutionReason.UNKNOWN_PROFILE, syntax_version=observed_version)
-    profile = registry.get(profile_id)
-    if profile is None:
-        return _refused(ResolutionReason.UNKNOWN_PROFILE, syntax_version=observed_version)
-    if not isinstance(profile, ProfileDefinition) or profile.profile_id != profile_id:
-        raise ValueError("PROFILE_REGISTRY_ENTRY_INVALID")
+    if resolution_context is None:
+        profile_id = detection.resolved_profile_id
+
+        # 1. Aucun profil résolu, outcome technique ou identifiant inconnu du
+        #    registry : aucun XSD métier implicite.
+        if profile_id is None or profile_id in UNKNOWN_OUTCOME_CODES:
+            return _refused(ResolutionReason.UNKNOWN_PROFILE, syntax_version=observed_version)
+        profile = registry.get(profile_id)
+        if profile is None:
+            return _refused(ResolutionReason.UNKNOWN_PROFILE, syntax_version=observed_version)
+        if not isinstance(profile, ProfileDefinition) or profile.profile_id != profile_id:
+            raise ValueError("PROFILE_REGISTRY_ENTRY_INVALID")
+    else:
+        # 1'. Cible explicite : profil lu dans le registry (erreur d'usage si
+        #     absent), DetectionResult réelle inchangée ; un autre profil
+        #     positivement résolu par R5 n'est jamais écrasé par la cible.
+        profile_id = resolution_context.profile_id
+        if profile_id in UNKNOWN_OUTCOME_CODES:
+            raise ValueError("TARGET_PROFILE_INVALID")
+        profile = registry.get(profile_id)
+        if profile is None:
+            raise ValueError("TARGET_PROFILE_UNKNOWN")
+        if not isinstance(profile, ProfileDefinition) or profile.profile_id != profile_id:
+            raise ValueError("PROFILE_REGISTRY_ENTRY_INVALID")
+        if (
+            detection.resolved_profile_id is not None
+            and detection.resolved_profile_id != profile_id
+        ):
+            return _refused(
+                ResolutionReason.UNSUPPORTED_PROFILE,
+                syntax_version=observed_version, schema_ref=profile.schema_ref or None,
+            )
 
     schema_ref = profile.schema_ref or None
 
@@ -144,15 +183,21 @@ def resolve_schema(
             ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED,
             syntax_version=observed_version, schema_ref=schema_ref,
         )
-    if (
-        observed_version is SyntaxVersion.UNKNOWN
-        or profile.syntax_version is SyntaxVersion.UNKNOWN
-    ):
+    if profile.syntax_version is SyntaxVersion.UNKNOWN:
         return _refused(
             ResolutionReason.SYNTAX_VERSION_UNKNOWN,
             syntax_version=observed_version, schema_ref=schema_ref,
         )
-    if profile.syntax_version is not observed_version:
+    if observed_version is SyntaxVersion.UNKNOWN:
+        # Sans cible explicite, une version observée UNKNOWN n'est jamais
+        # convertie ; avec cible explicite, elle est le seul inconnu (avec le
+        # profil) que la cible complète, la DetectionResult restant inchangée.
+        if resolution_context is None or not is_target_compatible(detection, profile):
+            return _refused(
+                ResolutionReason.SYNTAX_VERSION_UNKNOWN,
+                syntax_version=observed_version, schema_ref=schema_ref,
+            )
+    elif profile.syntax_version is not observed_version:
         return _refused(
             ResolutionReason.UNSUPPORTED_PROFILE,
             syntax_version=observed_version, schema_ref=schema_ref,
@@ -200,11 +245,13 @@ def resolve_schema(
         )
         return _refused(reason, syntax_version=observed_version, schema_ref=schema_ref)
 
-    # 5. Sélection autorisée : chemin relatif interne, version observée.
+    # 5. Sélection autorisée : chemin relatif interne ; version observée (chemin
+    #    de détection, égale à celle du profil) ou version du schéma/cible
+    #    sélectionné (cible explicite), jamais une version « détectée » inventée.
     return SchemaResolution(
         schema_ref=schema_ref,
         xsd_path=_normalized_relative_path(descriptor.relative_path),
-        syntax_version=observed_version,
+        syntax_version=observed_version if resolution_context is None else profile.syntax_version,
         supported=True,
         reason=ResolutionReason.OK,
     )

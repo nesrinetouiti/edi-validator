@@ -8,7 +8,7 @@ import itertools
 import json
 import os
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -23,8 +23,8 @@ from pipeline.parser_resolver import (
     PARSER_ID_UBL_INVOICE,
     resolve_parser,
 )
-from pipeline.rules_validator import validate_rules
 from pipeline.validator import validate_invoice
+from rules.dispatcher import dispatch_rules
 from profiles.models import (
     DocumentType,
     ParserResolution,
@@ -99,7 +99,12 @@ def test_unknown_parser_reason():
 
 def test_parser_not_called_when_xsd_failed(tmp_path):
     """Pipeline réel existant : le validateur XSD est atteint et échoue, le parser
-    n'est jamais appelé. Le fichier passe check_file et la détection de format."""
+    n'est jamais appelé. Le fichier passe check_file et la détection de format.
+
+    Depuis R9, le parser est appelé via le binding résolu
+    (pipeline.parser_resolver.PARSER_BINDINGS["ubl_invoice"]) et les règles via
+    pipeline.validator.dispatch_rules : les espions ciblent ces points d'appel
+    réels (pipeline.validator n'importe plus parse_ubl ni validate_rules)."""
     real_validate_xsd = xsd_validator.validate_xsd
     captured = {}
 
@@ -108,9 +113,10 @@ def test_parser_not_called_when_xsd_failed(tmp_path):
         captured["result"] = result
         return result
 
+    parse_spy = MagicMock(name="ubl_invoice_binding")
     with patch("pipeline.validator.validate_xsd", side_effect=spy_validate_xsd) as xsd_spy, \
-         patch("pipeline.validator.parse_ubl") as parse_spy, \
-         patch("pipeline.validator.validate_rules") as rules_spy:
+         patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: parse_spy}), \
+         patch("pipeline.validator.dispatch_rules") as rules_spy:
         rapport = validate_invoice(str(DATA_INVALID / "erreur_xsd.xml"), output_dir=str(tmp_path))
 
     assert xsd_spy.call_count == 1
@@ -126,9 +132,10 @@ def test_parser_not_called_when_xsd_failed(tmp_path):
     # le parser réel est appelé exactement une fois (espions enveloppants, sans
     # remplacer le comportement réel du pipeline).
     captured.clear()
+    parse_spy = MagicMock(name="ubl_invoice_binding", wraps=parse_ubl)
     with patch("pipeline.validator.validate_xsd", side_effect=spy_validate_xsd) as xsd_spy, \
-         patch("pipeline.validator.parse_ubl", wraps=parse_ubl) as parse_spy, \
-         patch("pipeline.validator.validate_rules", wraps=validate_rules) as rules_spy:
+         patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: parse_spy}), \
+         patch("pipeline.validator.dispatch_rules", wraps=dispatch_rules) as rules_spy:
         rapport_ok = validate_invoice(str(DATA_VALID / "ubl_valide_complet.xml"), output_dir=str(tmp_path))
     assert xsd_spy.call_count == 1
     assert not captured["result"].has_errors()

@@ -1,0 +1,335 @@
+# rules/dispatcher.py
+# Dispatcher (R9) : exécution des seuls rulesets résolus comme exécutables.
+#
+# dispatch_rules(model, resolution) -> RuleValidationResult
+#
+# Le dispatcher n'exécute que les identifiants de `resolution.executable_rulesets`
+# d'une RulesetResolution supportée et cohérente (R8). Il lit les définitions dans
+# le registry canonique R4 (rules/ruleset_registry.py), résout chaque
+# `implementation_id` dans un binding statique fermé vers les fonctions
+# historiques de rules/business_rules.py (corps et noms inchangés), déduplique
+# de façon stable les ruleset_id puis les implementation_id sur l'ensemble d'un
+# appel, conserve chaque RuleError tel que retourné (ordre, message,
+# recommandation, données) et trace les rulesets/implémentations effectivement
+# achevés, même sans violation.
+#
+# Il ne fait jamais : parsing, validation XSD, lecture de fichier, réseau,
+# Schematron, import dynamique, mutation du modèle, ni substitution d'un bundle
+# par défaut. Un refus (résolution non supportée, tuple vide) n'appelle aucune
+# fonction métier. Une exception levée par une règle n'est pas convertie en
+# violation métier : elle remonte comme DispatchError, cause conservée, avec le
+# résultat partiel limité aux rulesets entièrement achevés (conservation
+# atomique par ruleset). Une incohérence de configuration détectée avant toute
+# exécution lève ValueError (code stable) sans qu'aucune règle ne soit appelée.
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from types import MappingProxyType
+from typing import Any, Callable, Collection, List, Mapping, Sequence
+
+from profiles.models import ResolutionReason, RulesetDefinition, RulesetResolution
+from rules import business_rules
+from rules.business_rules import (
+    RuleError,
+    check_br1, check_br2, check_br3, check_br5,
+    check_br_s9,
+    check_g1_01, check_g1_05, check_g1_07,
+    check_g1_09, check_g1_10, check_g1_14, check_g1_24,
+    check_g1_36, check_g2_01, check_g2_31,
+    check_g1_12, check_g1_15, check_g1_16, check_g6_25,
+)
+from rules.ruleset_registry import list_rulesets
+
+
+# ============================================================
+# Résultat typé — guide §9.2 (définition unique, absente ailleurs du dépôt)
+# ============================================================
+
+@dataclass(frozen=True)
+class RuleValidationResult:
+    """Résultat d'exécution du dispatcher.
+
+    - errors : chaque RuleError retourné par les implémentations exécutées, dans
+      l'ordre d'exécution, sans doublon dû à une implémentation partagée ;
+    - executed_rulesets : rulesets entièrement achevés, ordre de résolution ;
+    - executed_implementation_ids : implémentations physiquement appelées et
+      achevées, chacune une seule fois par appel du dispatcher.
+    """
+
+    errors: tuple[RuleError, ...]
+    executed_rulesets: tuple[str, ...]
+    executed_implementation_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for field in fields(self):
+            if not isinstance(getattr(self, field.name), tuple):
+                raise ValueError("TUPLE_FIELD_REQUIRED")
+
+
+EMPTY_RESULT = RuleValidationResult(errors=(), executed_rulesets=(), executed_implementation_ids=())
+
+
+class DispatchError(RuntimeError):
+    """Défaillance technique pendant l'exécution d'une implémentation.
+
+    `code` : code stable ; `ruleset_id` / `implementation_id` : point d'échec ;
+    `partial` : résultat des seuls rulesets entièrement achevés avant l'échec
+    (conservation atomique par ruleset) ; la cause originale est chaînée
+    (`__cause__`) et n'est jamais reformulée en violation métier.
+    """
+
+    def __init__(
+        self,
+        code: str,
+        *,
+        ruleset_id: str,
+        implementation_id: str,
+        partial: RuleValidationResult,
+    ) -> None:
+        super().__init__(code)
+        self.code = code
+        self.ruleset_id = ruleset_id
+        self.implementation_id = implementation_id
+        self.partial = partial
+
+
+# ============================================================
+# Bindings fermés — implementation_id -> fonction historique (ordre canonique)
+# ============================================================
+# Même ordre que pipeline/rules_validator.py::validate_rules et que
+# rules/ruleset_registry.py::_AIFE_BASE_INVOICE_V3_19_RULE_IDS. Les corps des
+# fonctions ne sont ni copiés ni modifiés : seules leurs références sont liées.
+
+RuleImplementation = Callable[[Any], List[RuleError]]
+
+IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
+    # Partie 1 — présence obligatoire + calcul TVA
+    "BR-1": check_br1,
+    "BR-2": check_br2,
+    "BR-3": check_br3,
+    "BR-5": check_br5,
+    "BR-S-9": check_br_s9,
+    # Partie 2 — formats et valeurs
+    "G1.01": check_g1_01,
+    "G1.05": check_g1_05,
+    "G1.07": check_g1_07,
+    "G1.09": check_g1_09,
+    "G1.10": check_g1_10,
+    "G1.14": check_g1_14,
+    "G1.24": check_g1_24,
+    # Partie 3 — formats avancés + règles moyennes
+    "G1.36": check_g1_36,
+    "G2.01": check_g2_01,
+    "G2.31": check_g2_31,
+    "G1.12": check_g1_12,
+    "G1.15": check_g1_15,
+    "G1.16": check_g1_16,
+    "G6.25": check_g6_25,
+})
+
+# Code lists réellement disponibles pour le bundle historique : ce sont les
+# constantes de rules/business_rules.py effectivement importées et exécutées
+# par G1.01 (ALLOWED_INVOICE_TYPES), G1.24 (ALLOWED_TAX_RATES) et G2.31
+# (ALLOWED_TAX_CATEGORIES). Mapping fermé id -> objet réel ; aucune ressource
+# CSV, aucun descripteur physique, aucune liste normative nouvellement qualifiée.
+AVAILABLE_CODE_LISTS: Mapping[str, Collection] = MappingProxyType({
+    "ALLOWED_INVOICE_TYPES": business_rules.ALLOWED_INVOICE_TYPES,
+    "ALLOWED_TAX_RATES": business_rules.ALLOWED_TAX_RATES,
+    "ALLOWED_TAX_CATEGORIES": business_rules.ALLOWED_TAX_CATEGORIES,
+})
+
+
+def available_code_list_ids() -> tuple[str, ...]:
+    """Identifiants des code lists dont l'objet réel est lié ci-dessus."""
+    return tuple(AVAILABLE_CODE_LISTS)
+
+
+# Sentinel privé : distingue une clé absente d'une valeur présente invalide.
+_MISSING = object()
+
+
+def _real_registry() -> dict[str, RulesetDefinition]:
+    return {ruleset.ruleset_id: ruleset for ruleset in list_rulesets()}
+
+
+def _validate_rule_errors(produced: Any) -> list[RuleError]:
+    """Une implémentation doit retourner une séquence (non chaîne) de RuleError."""
+    if isinstance(produced, (str, bytes)) or not isinstance(produced, Sequence):
+        raise TypeError("RULE_RESULT_INVALID")
+    validated: list[RuleError] = []
+    for item in produced:
+        if not isinstance(item, RuleError):
+            raise TypeError("RULE_RESULT_INVALID")
+        validated.append(item)
+    return validated
+
+
+# ============================================================
+# Plan d'exécution — validé intégralement avant tout appel métier
+# ============================================================
+
+def _build_plan(
+    model: Any,
+    resolution: RulesetResolution,
+    registry: Mapping[str, RulesetDefinition],
+    bindings: Mapping[str, RuleImplementation],
+) -> list[tuple[str, tuple[str, ...]]]:
+    declared = set(resolution.declared_rulesets)
+    model_type = type(model).__name__
+    seen_rulesets: set[str] = set()
+    seen_implementations: set[str] = set()
+    plan: list[tuple[str, tuple[str, ...]]] = []
+
+    for ruleset_id in resolution.executable_rulesets:
+        if not isinstance(ruleset_id, str) or not ruleset_id:
+            raise ValueError("EXECUTABLE_RULESET_ID_INVALID")
+        if ruleset_id in seen_rulesets:
+            continue  # déduplication stable des ruleset_id (première occurrence)
+        seen_rulesets.add(ruleset_id)
+        if ruleset_id not in declared:
+            raise ValueError("EXECUTABLE_RULESET_NOT_DECLARED")
+
+        definition = registry.get(ruleset_id, _MISSING)
+        if definition is _MISSING:
+            raise ValueError("RULESET_DEFINITION_MISSING")
+        if not isinstance(definition, RulesetDefinition) or definition.ruleset_id != ruleset_id:
+            raise ValueError("RULESET_DEFINITION_INVALID")
+        if not definition.enabled or not definition.implementation_ids:
+            raise ValueError("RULESET_NOT_EXECUTABLE")
+        if definition.required_model_types and model_type not in definition.required_model_types:
+            raise ValueError("MODEL_TYPE_INCOMPATIBLE")
+
+        implementations: list[str] = []
+        for implementation_id in definition.implementation_ids:
+            if not isinstance(implementation_id, str) or not implementation_id:
+                raise ValueError("IMPLEMENTATION_ID_INVALID")
+            binding = bindings.get(implementation_id)
+            if binding is None or not callable(binding):
+                raise ValueError("IMPLEMENTATION_NOT_BOUND")
+            if implementation_id in seen_implementations:
+                # Implémentation partagée : sa contribution (erreurs, exécution)
+                # provient du premier ruleset qui l'a exécutée dans cet appel ;
+                # aucune seconde exécution physique, aucun double comptage.
+                continue
+            seen_implementations.add(implementation_id)
+            implementations.append(implementation_id)
+        plan.append((ruleset_id, tuple(implementations)))
+    return plan
+
+
+# ============================================================
+# Dispatch
+# ============================================================
+
+def _check_resolution_consistency(resolution: RulesetResolution) -> bool:
+    """Frontière d'exécution : les invariants R8 (`supported=True` <=>
+    `executable_rulesets` non vide <=> `reason=OK`) sont revérifiés avant tout
+    appel métier. Retourne True si le dispatch doit se poursuivre, False pour un
+    refus cohérent ; lève ValueError pour toute résolution structurellement
+    incohérente (construite directement, jamais issue de resolve_rulesets)."""
+    if not isinstance(resolution.supported, bool):
+        raise ValueError("RULESET_RESOLUTION_INCONSISTENT")
+    if resolution.reason is not None and not isinstance(resolution.reason, ResolutionReason):
+        raise ValueError("RULESET_RESOLUTION_INCONSISTENT")
+    has_executable = bool(resolution.executable_rulesets)
+    if resolution.supported != has_executable:
+        raise ValueError("RULESET_RESOLUTION_INCONSISTENT")
+    if resolution.supported:
+        if resolution.reason is not ResolutionReason.OK:
+            raise ValueError("RULESET_RESOLUTION_INCONSISTENT")
+        return True
+    if resolution.reason is None or resolution.reason is ResolutionReason.OK:
+        raise ValueError("RULESET_RESOLUTION_INCONSISTENT")
+    return False
+
+
+def _dispatch_rules(
+    model: Any,
+    resolution: RulesetResolution,
+    *,
+    ruleset_registry: Mapping[str, RulesetDefinition],
+    implementation_bindings: Mapping[str, RuleImplementation],
+) -> RuleValidationResult:
+    """Moteur interne du dispatcher. Les mappings sont explicites afin que les
+    tests puissent injecter des rulesets/bindings synthétiques ; le chemin de
+    production (`dispatch_rules`) fournit toujours le registry R4 réel et les
+    bindings fermés. Aucun second dispatcher, aucun import dynamique."""
+    if not isinstance(resolution, RulesetResolution):
+        raise ValueError("RULESET_RESOLUTION_REQUIRED")
+    if isinstance(ruleset_registry, (str, bytes)) or not isinstance(ruleset_registry, Mapping):
+        raise ValueError("RULESET_REGISTRY_MAPPING_REQUIRED")
+    if (
+        isinstance(implementation_bindings, (str, bytes))
+        or not isinstance(implementation_bindings, Mapping)
+    ):
+        raise ValueError("IMPLEMENTATION_BINDINGS_MAPPING_REQUIRED")
+
+    # Refus contrôlé (résolution cohérente non supportée) : aucune fonction
+    # métier, aucun bundle par défaut. Toute incohérence structurelle est
+    # rejetée ici, avant le plan.
+    if not _check_resolution_consistency(resolution):
+        return EMPTY_RESULT
+
+    registry = ruleset_registry
+    bindings = implementation_bindings
+
+    plan = _build_plan(model, resolution, registry, bindings)
+
+    errors: list[RuleError] = []
+    executed_rulesets: list[str] = []
+    executed_implementations: list[str] = []
+    # Point de conservation atomique : état après le dernier ruleset achevé.
+    committed_errors = 0
+    committed_implementations = 0
+
+    def _partial() -> RuleValidationResult:
+        return RuleValidationResult(
+            errors=tuple(errors[:committed_errors]),
+            executed_rulesets=tuple(executed_rulesets),
+            executed_implementation_ids=tuple(executed_implementations[:committed_implementations]),
+        )
+
+    for ruleset_id, implementations in plan:
+        for implementation_id in implementations:
+            try:
+                produced = bindings[implementation_id](model)
+            except Exception as exc:
+                raise DispatchError(
+                    "RULE_IMPLEMENTATION_FAILED",
+                    ruleset_id=ruleset_id,
+                    implementation_id=implementation_id,
+                    partial=_partial(),
+                ) from exc
+            try:
+                validated = _validate_rule_errors(produced)
+            except TypeError as exc:
+                raise DispatchError(
+                    "RULE_RESULT_INVALID",
+                    ruleset_id=ruleset_id,
+                    implementation_id=implementation_id,
+                    partial=_partial(),
+                ) from exc
+            errors.extend(validated)
+            executed_implementations.append(implementation_id)
+        executed_rulesets.append(ruleset_id)
+        committed_errors = len(errors)
+        committed_implementations = len(executed_implementations)
+
+    return RuleValidationResult(
+        errors=tuple(errors),
+        executed_rulesets=tuple(executed_rulesets),
+        executed_implementation_ids=tuple(executed_implementations),
+    )
+
+
+def dispatch_rules(model: Any, resolution: RulesetResolution) -> RuleValidationResult:
+    """Contrat public R9 (guide R9 D.1) : exécute une fois chaque implémentation
+    des rulesets exécutables résolus, avec le registry canonique R4 et les
+    bindings fermés de ce module. Seul point d'appel du chemin de production."""
+    return _dispatch_rules(
+        model,
+        resolution,
+        ruleset_registry=_real_registry(),
+        implementation_bindings=IMPLEMENTATION_BINDINGS,
+    )

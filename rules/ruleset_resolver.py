@@ -45,6 +45,7 @@ from profiles.models import (
     RulesetDefinition,
     RulesetResolution,
 )
+from profiles.resolution_context import ValidationTargetContext
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -180,11 +181,23 @@ def resolve_rulesets(
     ruleset_registry: Mapping[str, RulesetDefinition],
     model_type: str | None,
     available_code_lists: Collection[str],
+    resolution_context: ValidationTargetContext | None = None,
 ) -> RulesetResolution:
     """Calcule `executable_rulesets` comme l'intersection ordonnée entre les
     identifiants déclarés par le profil et les définitions du mapping fourni
     qui sont activées, implémentées et compatibles avec les capacités
-    explicitement fournies (guide §2.3 points 9–12, §2.7 contrôle 4)."""
+    explicitement fournies (guide §2.3 points 9–12, §2.7 contrôle 4).
+
+    `resolution_context` (optionnel, keyword-only) : cible de validation
+    explicitement demandée (ValidationTargetContext). Sans contexte, le
+    comportement est strictement inchangé. Avec contexte, `profile` doit être
+    la cible demandée (sinon erreur d'usage), la DetectionResult réelle est
+    reçue telle quelle : `resolved_profile_id is None` n'est alors pas un
+    refus, mais un profil positivement résolu différent reste un conflit ;
+    syntaxe/type détectés doivent rester compatibles ; parser, modèle, code
+    lists, activation et implémentations restent obligatoires ;
+    `declared_rulesets` reste l'autorité, aucun bundle par défaut.
+    """
     if not isinstance(detection, DetectionResult):
         raise ValueError("DETECTION_RESULT_REQUIRED")
     if not isinstance(parser_resolution, ParserResolution):
@@ -195,10 +208,18 @@ def resolve_rulesets(
         raise ValueError("PROFILE_DEFINITION_REQUIRED")
     if model_type is not None and not isinstance(model_type, str):
         raise ValueError("MODEL_TYPE_INVALID")
+    if resolution_context is not None and not isinstance(resolution_context, ValidationTargetContext):
+        raise ValueError("RESOLUTION_CONTEXT_INVALID")
+    if resolution_context is not None and (
+        profile is None or profile.profile_id != resolution_context.profile_id
+    ):
+        raise ValueError("TARGET_PROFILE_MISMATCH")
     code_lists = _normalize_code_lists(available_code_lists)
 
     # 1. Unknown : aucune candidature, aucune substitution (jamais BASE/generic).
-    if profile is None or detection.resolved_profile_id is None:
+    #    Avec cible explicite, l'absence de profil résolu par R5 est complétée
+    #    par la cible sans modifier la détection.
+    if profile is None or (detection.resolved_profile_id is None and resolution_context is None):
         return RulesetResolution(
             declared_rulesets=(),
             executable_rulesets=(),
@@ -217,9 +238,25 @@ def resolve_rulesets(
             reason=ResolutionReason.UNSUPPORTED_PROFILE,
         )
 
+    # 2'. Cible explicite : un profil PLANNED n'est jamais activé par la seule
+    #     demande d'un service (déclaration conservée, rien d'exécutable). Sans
+    #     contexte, PLANNED garde son traitement historique (gates des définitions).
+    if resolution_context is not None and profile.profile_status is ProfileStatus.PLANNED:
+        return RulesetResolution(
+            declared_rulesets=declared,
+            executable_rulesets=(),
+            supported=False,
+            reason=ResolutionReason.UNSUPPORTED_PROFILE,
+        )
+
     # 3. Cohérence profil / détection : aucun fallback, aucune version inventée.
+    #    Un profil positivement résolu différent de la cible est un conflit,
+    #    même avec cible explicite.
+    profile_coherent = detection.resolved_profile_id == profile.profile_id or (
+        resolution_context is not None and detection.resolved_profile_id is None
+    )
     if (
-        detection.resolved_profile_id != profile.profile_id
+        not profile_coherent
         or detection.syntax is not profile.syntax
         or detection.document_type is not profile.document_type
     ):

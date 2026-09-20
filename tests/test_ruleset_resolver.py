@@ -160,9 +160,14 @@ def _assert_empty(result, reason, declared=()):
 
 def test_signature_is_keyword_only_and_result_has_four_fields():
     parameters = inspect.signature(resolve_rulesets).parameters
+    # Correctif contractuel R9 : `resolution_context` optionnel (keyword-only,
+    # défaut None) ajouté en fin de signature ; les six paramètres R8 sont inchangés.
     assert list(parameters) == ["profile", "detection", "parser_resolution", "ruleset_registry",
-                                "model_type", "available_code_lists"]
+                                "model_type", "available_code_lists", "resolution_context"]
     assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters.values())
+    assert parameters["resolution_context"].default is None
+    assert all(p.default is inspect.Parameter.empty for name, p in parameters.items()
+               if name != "resolution_context")
     with pytest.raises(TypeError):
         resolve_rulesets(None, _detection(None), _parser(), {}, None, ())  # type: ignore[misc]
     result = _resolve(None)
@@ -592,7 +597,8 @@ def test_resolver_module_has_no_forbidden_imports_or_dynamic_code():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
-    assert imported == {"__future__", "logging", "collections.abc", "typing", "profiles.models"}
+    assert imported == {"__future__", "logging", "collections.abc", "typing", "profiles.models",
+                        "profiles.resolution_context"}
     forbidden_modules = {"rules.business_rules", "rules.dispatcher", "rules.ruleset_registry",
                          "pipeline.validator", "pipeline.report_generator", "pipeline.rules_validator",
                          "parsers", "socket", "urllib", "importlib", "lxml", "xmlschema"}
@@ -656,3 +662,122 @@ def test_registry_absent_key_and_none_value_are_distinct():
     with pytest.raises(ValueError) as mismatch_error:
         _resolve(profile, registry={"SYNTH_RULESET": _ruleset(ruleset_id="OTHER_ID")})
     assert str(mismatch_error.value) == "RULESET_REGISTRY_ID_MISMATCH"
+
+
+# ============================================================
+# Cible de validation explicite (correctif contractuel R9) — extension
+# backward-compatible : sans contexte, tout ce qui précède est inchangé.
+# ============================================================
+
+from profiles.detector import detect_document  # noqa: E402
+from profiles.resolution_context import ValidationTargetContext  # noqa: E402
+
+AIFE_TARGET = ValidationTargetContext(profile_id="AIFE_BASE_UBL_INVOICE")
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+def _resolve_with_target(profile, detection, *, target=AIFE_TARGET, parser=None, registry=None,
+                         model_type="Invoice", code_lists=BASELINE_CODE_LISTS):
+    return resolve_rulesets(
+        profile=profile, detection=detection,
+        parser_resolution=parser if parser is not None else _parser(),
+        ruleset_registry=registry if registry is not None else _real_registry(),
+        model_type=model_type, available_code_lists=code_lists,
+        resolution_context=target,
+    )
+
+
+def test_target_context_resolves_baseline_from_real_detection_without_fabrication():
+    """Détection R5 réelle (profil None, version UNKNOWN) + cible AIFE explicite +
+    parser UBL Invoice réellement supporté + modèle/code lists : le bundle
+    baseline déclaré est résolu sans construire de DetectionResult."""
+    detection = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
+    snapshot = DetectionResult(**{f: getattr(detection, f) for f in detection.__dataclass_fields__})
+    result = _resolve_with_target(get_profile("AIFE_BASE_UBL_INVOICE"), detection)
+    assert result == RulesetResolution((BASELINE,), (BASELINE,), True, ResolutionReason.OK)
+    assert detection == snapshot  # jamais mutée ni reconstruite
+    # Sans contexte, la même détection réelle reste unknown (comportement R8 inchangé).
+    assert _resolve(get_profile("AIFE_BASE_UBL_INVOICE"), detection=detection,
+                    code_lists=BASELINE_CODE_LISTS).reason is ResolutionReason.UNKNOWN_PROFILE
+
+
+def test_target_context_conflicts_and_gates():
+    profile = get_profile("AIFE_BASE_UBL_INVOICE")
+    real = _detection(None, version=SyntaxVersion.UNKNOWN)
+    # Autre profil positivement résolu : conflit, jamais écrasé par la cible.
+    other = _detection("PEPPOL_BIS_UBL_INVOICE", version=SyntaxVersion.UNKNOWN)
+    _assert_empty(_resolve_with_target(profile, other), ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    # Syntaxe / type détectés incompatibles : refus.
+    _assert_empty(_resolve_with_target(profile, _detection(None, syntax=SyntaxType.CII, version=SyntaxVersion.UNKNOWN)),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    _assert_empty(_resolve_with_target(profile, _detection(None, document_type=DocumentType.CREDIT_NOTE,
+                                                           version=SyntaxVersion.UNKNOWN)),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    # Parser, modèle, code lists restent obligatoires.
+    _assert_empty(_resolve_with_target(profile, real, parser=_parser(supported=False)),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    _assert_empty(_resolve_with_target(profile, real, model_type="CreditNote"),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    _assert_empty(_resolve_with_target(profile, real, code_lists=BASELINE_CODE_LISTS[:-1]),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    # Ruleset absent/désactivé : non implémenté ; aucune injection de bundle par défaut.
+    registry = dict(_real_registry())
+    registry[BASELINE] = _ruleset(ruleset_id=BASELINE, compatible_profile_ids=("AIFE_BASE_UBL_INVOICE",),
+                                  enabled=False)
+    _assert_empty(_resolve_with_target(profile, real, registry=registry),
+                  ResolutionReason.RULESET_NOT_IMPLEMENTED, (BASELINE,))
+    peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    peppol_result = _resolve_with_target(peppol, real, target=ValidationTargetContext("PEPPOL_BIS_UBL_INVOICE"))
+    assert peppol_result.executable_rulesets == () and BASELINE not in peppol_result.declared_rulesets
+    # UNSUPPORTED reste refusé.
+    unsupported = _profile(profile_status=ProfileStatus.UNSUPPORTED, declared_rulesets=("SYNTH_RULESET",))
+    _assert_empty(_resolve_with_target(unsupported, _detection(None, version=SyntaxVersion.UNKNOWN),
+                                       target=ValidationTargetContext("SYNTH_UBL_INVOICE"),
+                                       registry={"SYNTH_RULESET": _ruleset()}, code_lists=()),
+                  ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
+
+
+def test_target_context_never_activates_planned_profile_while_auto_is_unchanged():
+    """Cible explicite + PLANNED : refus UNSUPPORTED_PROFILE même avec ruleset
+    activé/implémenté, parser, modèle et code lists compatibles. Sans contexte,
+    le traitement historique de PLANNED (gates des définitions) est inchangé."""
+    planned = _profile(profile_status=ProfileStatus.PLANNED, declared_rulesets=("SYNTH_RULESET",))
+    registry = {"SYNTH_RULESET": _ruleset(code_list_refs=("CL_A",))}
+    target = ValidationTargetContext("SYNTH_UBL_INVOICE")
+    real = _detection(None, version=SyntaxVersion.UNKNOWN)
+    with_target = _resolve_with_target(planned, real, target=target, parser=_parser("ubl_invoice"),
+                                       registry=registry, model_type="Invoice", code_lists=("CL_A",))
+    _assert_empty(with_target, ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
+    # Même avec une détection cohérente du profil PLANNED, la cible ne l'active pas.
+    with_target_resolved = _resolve_with_target(planned, _detection_for(planned), target=target,
+                                                registry=registry, code_lists=("CL_A",))
+    _assert_empty(with_target_resolved, ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
+    # AUTO (resolution_context=None) : comportement historique conservé.
+    auto = _resolve(planned, registry=registry, code_lists=("CL_A",))
+    assert auto.executable_rulesets == ("SYNTH_RULESET",) and auto.reason is ResolutionReason.OK
+    # UNSUPPORTED : refus inchangé dans les deux modes.
+    unsupported = _profile(profile_status=ProfileStatus.UNSUPPORTED, declared_rulesets=("SYNTH_RULESET",))
+    _assert_empty(_resolve(unsupported, registry=registry, code_lists=("CL_A",)),
+                  ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
+    _assert_empty(_resolve_with_target(unsupported, real, target=target, registry=registry, code_lists=("CL_A",)),
+                  ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
+    # Registry réel : Peppol (PLANNED) sous cible explicite → UNSUPPORTED_PROFILE, jamais le bundle BASE.
+    peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    real_peppol = _resolve_with_target(peppol, real, target=ValidationTargetContext(peppol.profile_id))
+    _assert_empty(real_peppol, ResolutionReason.UNSUPPORTED_PROFILE, peppol.declared_rulesets)
+    assert BASELINE not in real_peppol.declared_rulesets
+
+
+def test_target_context_misuse_raises():
+    profile = get_profile("AIFE_BASE_UBL_INVOICE")
+    real = _detection(None, version=SyntaxVersion.UNKNOWN)
+    with pytest.raises(ValueError) as wrong_type:
+        _resolve_with_target(profile, real, target="AIFE_BASE_UBL_INVOICE")  # type: ignore[arg-type]
+    assert str(wrong_type.value) == "RESOLUTION_CONTEXT_INVALID"
+    with pytest.raises(ValueError) as mismatch:
+        _resolve_with_target(get_profile("AIFE_FULL_UBL_INVOICE"), real)
+    assert str(mismatch.value) == "TARGET_PROFILE_MISMATCH"
+    with pytest.raises(ValueError) as none_profile:
+        _resolve_with_target(None, real)
+    assert str(none_profile.value) == "TARGET_PROFILE_MISMATCH"

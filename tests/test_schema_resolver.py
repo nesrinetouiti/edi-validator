@@ -485,3 +485,134 @@ def test_invalid_inputs_raise_instead_of_guessing():
     with pytest.raises(ValueError) as unexpected:
         resolve_schema(_detection(), _registry(), broken_inventory)
     assert str(unexpected.value) == "UNEXPECTED_CODE"
+
+
+# ============================================================
+# Cible de validation explicite (correctif contractuel R9) — extension
+# backward-compatible : sans contexte, tout ce qui précède est inchangé.
+# ============================================================
+
+import inspect  # noqa: E402
+
+from profiles.resolution_context import ValidationTargetContext  # noqa: E402
+
+AIFE_TARGET = ValidationTargetContext(profile_id="AIFE_BASE_UBL_INVOICE")
+
+
+def _real_detection(**overrides):
+    """DetectionResult telle que R5 la produit pour tout document réel :
+    profil None, version UNKNOWN ; faits structurants réels."""
+    values = {"resolved_profile_id": None, "syntax_version": SyntaxVersion.UNKNOWN,
+              "reason": DetectionReason.UNKNOWN_PROFILE}
+    values.update(overrides)
+    return _detection(**values)
+
+
+def test_signature_extension_is_keyword_only_and_optional():
+    parameters = inspect.signature(resolve_schema).parameters
+    assert list(parameters) == ["detection", "registry", "inventory", "project_root", "resolution_context"]
+    assert parameters["resolution_context"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameters["resolution_context"].default is None
+    assert parameters["project_root"].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_target_selects_aife_schema_from_real_detection_without_modifying_it():
+    registry, inventory = _registry(), load_resource_inventory()
+    detection = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
+    snapshot = _detection(**{f: getattr(detection, f) for f in detection.__dataclass_fields__})
+    result = resolve_schema(detection, registry, inventory, resolution_context=AIFE_TARGET)
+    assert result == SchemaResolution(
+        schema_ref="AIFE_BASE_INVOICE_SCHEMA",
+        xsd_path="schemas/F1BASE_UBL-invoice-2.1.xsd",
+        syntax_version=SyntaxVersion.UBL_2_1,  # version du schéma/cible (registry), pas une version détectée
+        supported=True,
+        reason=ResolutionReason.OK,
+    )
+    assert detection == snapshot
+    # Sans contexte, la même détection réelle reste unknown (R6 inchangé).
+    _assert_refused(resolve_schema(detection, registry, inventory), ResolutionReason.UNKNOWN_PROFILE)
+    # Synthétique équivalent : seuls version UNKNOWN et profil None sont complétés.
+    assert resolve_schema(_real_detection(), registry, inventory, resolution_context=AIFE_TARGET).supported is True
+
+
+def test_target_refusals_on_known_conflicts_and_eligibility():
+    registry, inventory = _registry(), load_resource_inventory()
+    # Version observée connue et différente : refus.
+    _assert_refused(resolve_schema(_real_detection(syntax_version=SyntaxVersion.CII_D22B), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    # Syntaxe / type / conteneur incompatibles ou inconnus : refus, jamais complétés par la cible.
+    _assert_refused(resolve_schema(_real_detection(syntax=SyntaxType.CII), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    _assert_refused(resolve_schema(_real_detection(syntax=SyntaxType.UNKNOWN), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    _assert_refused(resolve_schema(_real_detection(document_type=DocumentType.CREDIT_NOTE), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    _assert_refused(resolve_schema(_real_detection(document_type=DocumentType.UNKNOWN), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    _assert_refused(resolve_schema(_real_detection(container_format=ContainerFormat.UNKNOWN), registry, inventory,
+                                   resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    # Autre profil positivement résolu : la cible ne l'écrase jamais.
+    _assert_refused(resolve_schema(_real_detection(resolved_profile_id="PEPPOL_BIS_UBL_INVOICE", reason=None),
+                                   registry, inventory, resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    # PLANNED / UNSUPPORTED restent refusés ; ressource désactivée idem.
+    _assert_refused(resolve_schema(_real_detection(), registry, inventory,
+                                   resolution_context=ValidationTargetContext("PEPPOL_BIS_UBL_INVOICE")),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="PEPPOL_BIS_INVOICE_SCHEMA")
+    unsupported = _profile(profile_status=ProfileStatus.UNSUPPORTED, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    _assert_refused(resolve_schema(_real_detection(), {"SYNTH_PROFILE": unsupported}, inventory,
+                                   resolution_context=ValidationTargetContext("SYNTH_PROFILE")),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    cn_profile = registry["AIFE_BASE_UBL_CREDITNOTE"]
+    _assert_refused(resolve_schema(_real_detection(document_type=DocumentType.CREDIT_NOTE), registry, inventory,
+                                   resolution_context=ValidationTargetContext(cn_profile.profile_id)),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_CREDITNOTE_SCHEMA")
+    # Version déclarée UNKNOWN par la cible : rien à compléter, refus inchangé.
+    _assert_refused(resolve_schema(_real_detection(container_format=ContainerFormat.FACTURX_PDF_A3,
+                                                   syntax=SyntaxType.CII), registry, inventory,
+                                   resolution_context=ValidationTargetContext("FACTURX_CII")),
+                    ResolutionReason.SYNTAX_VERSION_UNKNOWN, schema_ref="FACTURX_CII_SCHEMA")
+
+
+def test_target_keeps_resource_and_hash_gates(tmp_path):
+    profile = _profile()
+    target = ValidationTargetContext("SYNTH_PROFILE")
+    root, missing = _synth_root(tmp_path, present=False)
+    _assert_refused(resolve_schema(_real_detection(), {"SYNTH_PROFILE": profile}, missing, project_root=root,
+                                   resolution_context=target),
+                    ResolutionReason.SCHEMA_FILE_MISSING, schema_ref="SYNTH_SCHEMA")
+    root, disabled = _synth_root(tmp_path, enabled=False)
+    _assert_refused(resolve_schema(_real_detection(), {"SYNTH_PROFILE": profile}, disabled, project_root=root,
+                                   resolution_context=target),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="SYNTH_SCHEMA")
+    root, wrong_hash = _synth_root(tmp_path, sha256="0" * 64)
+    _assert_refused(resolve_schema(_real_detection(), {"SYNTH_PROFILE": profile}, wrong_hash, project_root=root,
+                                   resolution_context=target),
+                    ResolutionReason.SCHEMA_HASH_MISMATCH, schema_ref="SYNTH_SCHEMA")
+    root, valid = _synth_root(tmp_path)
+    ok = resolve_schema(_real_detection(), {"SYNTH_PROFILE": profile}, valid, project_root=root,
+                        resolution_context=target)
+    assert ok == SchemaResolution("SYNTH_SCHEMA", "schemas/synthetic.xsd", SyntaxVersion.UBL_2_1,
+                                  True, ResolutionReason.OK)
+
+
+def test_target_misuse_raises_instead_of_fallback():
+    registry, inventory = _registry(), load_resource_inventory()
+    with pytest.raises(ValueError) as unknown:
+        resolve_schema(_real_detection(), registry, inventory,
+                       resolution_context=ValidationTargetContext("NOT_A_PROFILE"))
+    assert str(unknown.value) == "TARGET_PROFILE_UNKNOWN"
+    with pytest.raises(ValueError) as outcome:
+        resolve_schema(_real_detection(), registry, inventory,
+                       resolution_context=ValidationTargetContext("UNKNOWN_UBL_PROFILE"))
+    assert str(outcome.value) == "TARGET_PROFILE_INVALID"
+    with pytest.raises(ValueError) as wrong_type:
+        resolve_schema(_real_detection(), registry, inventory, resolution_context="AIFE_BASE_UBL_INVOICE")  # type: ignore[arg-type]
+    assert str(wrong_type.value) == "RESOLUTION_CONTEXT_INVALID"

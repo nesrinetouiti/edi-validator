@@ -141,11 +141,15 @@ def test_pipeline_rapport_fichier_json_sauvegarde():
 # CAS 7 : Entités DTD au niveau du pipeline complet
 # ============================================================
 # Preuve que le pipeline produit toujours un rapport 251 contrôlé, sans
-# exception, et que parse_ubl() / validate_rules() ne sont jamais appelés
-# après un rejet DOCTYPE. Les mocks patchent les noms tels qu'importés dans
-# pipeline.validator (et non leurs modules d'origine).
+# exception, et que le parser / les règles ne sont jamais appelés après un
+# rejet DOCTYPE. Depuis R9, les mocks ciblent les points d'appel réels du
+# moteur unique : le binding parser résolu (PARSER_BINDINGS["ubl_invoice"])
+# et pipeline.validator.dispatch_rules (pipeline.validator n'importe plus
+# parse_ubl ni validate_rules).
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from pipeline.parser_resolver import PARSER_BINDINGS, PARSER_ID_UBL_INVOICE
 
 
 def test_pipeline_entite_externe_locale_rapport_controle(tmp_path):
@@ -163,8 +167,9 @@ def test_pipeline_entite_externe_locale_rapport_controle(tmp_path):
     chemin = tmp_path / "entite_externe_locale.xml"
     chemin.write_text(contenu, encoding="utf-8")
 
-    with patch("pipeline.validator.parse_ubl") as mock_parse, \
-         patch("pipeline.validator.validate_rules") as mock_rules:
+    mock_parse = MagicMock(name="ubl_invoice_binding")
+    with patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: mock_parse}), \
+         patch("pipeline.validator.dispatch_rules") as mock_rules:
         rapport = validate_invoice(str(chemin), output_dir=OUTPUT_DIR)
 
     assert rapport["statut"] == "REJETEE"
@@ -190,8 +195,9 @@ def test_pipeline_entite_externe_reseau_rapport_controle(tmp_path):
     chemin = tmp_path / "entite_externe_reseau.xml"
     chemin.write_text(contenu, encoding="utf-8")
 
-    with patch("pipeline.validator.parse_ubl") as mock_parse, \
-         patch("pipeline.validator.validate_rules") as mock_rules:
+    mock_parse = MagicMock(name="ubl_invoice_binding")
+    with patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: mock_parse}), \
+         patch("pipeline.validator.dispatch_rules") as mock_rules:
         rapport = validate_invoice(str(chemin), output_dir=OUTPUT_DIR)
 
     assert rapport["statut"] == "REJETEE"
@@ -216,10 +222,11 @@ def test_pipeline_sources_validation_erreur_xsd_uniquement():
     """
     Une erreur XSD pure ne doit déclarer QUE la source XSD dans
     sources_validation — ni règles métier ni norme sémantique, puisque
-    parse_ubl() et validate_rules() ne sont jamais exécutés.
+    le parser et les règles ne sont jamais exécutés.
     """
-    with patch("pipeline.validator.parse_ubl") as mock_parse, \
-         patch("pipeline.validator.validate_rules") as mock_rules:
+    mock_parse = MagicMock(name="ubl_invoice_binding")
+    with patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: mock_parse}), \
+         patch("pipeline.validator.dispatch_rules") as mock_rules:
         rapport = validate_invoice(
             os.path.join(DATA_INVALID, "erreur_xsd.xml"),
             output_dir=OUTPUT_DIR
@@ -263,12 +270,13 @@ def test_pipeline_sources_validation_echec_parser_apres_xsd_valide(tmp_path):
     """
     Cas complémentaire : le parser métier échoue après une validation XSD
     réussie. sources_validation doit déclarer UNIQUEMENT la source XSD
-    (le XSD a réellement été exécuté avec succès ; validate_rules() n'est
-    jamais appelé). Le signal utilisé est xsd_used, pas la simple présence
+    (le XSD a réellement été exécuté avec succès ; les règles ne sont
+    jamais appelées). Le signal utilisé est xsd_used, pas la simple présence
     d'un input_error.
     """
-    with patch("pipeline.validator.parse_ubl", side_effect=RuntimeError("erreur test")) as mock_parse, \
-         patch("pipeline.validator.validate_rules") as mock_rules:
+    mock_parse = MagicMock(name="ubl_invoice_binding", side_effect=RuntimeError("erreur test"))
+    with patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: mock_parse}), \
+         patch("pipeline.validator.dispatch_rules") as mock_rules:
         rapport = validate_invoice(
             os.path.join(DATA_VALID, "ubl_valide_complet.xml"),
             output_dir=str(tmp_path)
