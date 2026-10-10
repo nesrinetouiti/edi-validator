@@ -273,6 +273,7 @@ def _finish(
         output_dir=output_dir,
         document_type=document_type,
         xsd_used=xsd_used,
+        execution_trace=trace,
     )
     return DocumentValidation(report=report, trace=trace)
 

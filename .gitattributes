@@ -1,0 +1,41 @@
+# Octets des fixtures de l'oracle V3 : conserver les empreintes capturees.
+/tests/fixtures/report_v3_baseline.json -text
+"/data/valid/ubl_valide_complet.xml" text eol=crlf
+"/tests/fixtures/valid_ubl.xml" text eol=crlf
+"/data/a10_tests/valid/ubl_valid_01_standard.xml" text eol=crlf
+"/data/a10_tests/valid/ubl_valid_02_avoir.xml" text eol=crlf
+"/data/a10_tests/valid/ubl_valid_03_devise_usd.xml" text eol=crlf
+"/data/a10_tests/valid/ubl_valid_04_invoice_lines (2).xml" -text
+"/data/a10_tests/valid/ubl_valid_05_totals_allowance (2).xml" -text
+"/data/invalid/erreur_metier_tva.xml" text eol=crlf
+"/data/invalid/erreur_metier_date.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_01_tva_incorrecte.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_02_date_future.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_03_type_invalide.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_04_taux_tva_invalide.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_06_multiple_errors.xml" text eol=crlf
+"/data/invalid/erreur_xsd.xml" text eol=crlf
+"/tests/fixtures/invalid_syntax.xml" text eol=crlf
+"/data/a10_tests/invalid/ubl_invalid_05_xsd_balise_manquante.xml" text eol=crlf
+"/tests/fixtures/empty.xml" -text
+"/tests/fixtures/not_xml_content.xml" -text
+"/tests/fixtures/malformed.xml" text eol=crlf
+"/tests/fixtures/malformed_syntax.xml" -text
+"/tests/fixtures/forbidden_char.xml" -text
+"/tests/fixtures/wrong_extension.txt" -text
+"/data/invalid/ubl_invalid_00_empty.xml" -text
+"/data/a10_tests/invalid/ubl_invalid_07_malformed_xml.xml" -text
+"/data/a10_tests/invalid/ubl_invalid_08_not_xml_content.xml" -text
+"/data/a10_tests/invalid/ubl_invalid_09_bad_encoding.xml" -text
+"/tests/fixtures/creditnote_ubl.xml" text eol=crlf
+"/data/real_cases/peppol/unsupported/base-creditnote-correction.xml" -text
+"/tests/fixtures/valid_cii.xml" text eol=crlf
+"/tests/fixtures/unknown_format.xml" text eol=crlf
+"/data/a10_tests/external/peppol_ubl_example_01.xml" text eol=crlf
+"/data/real_cases/peppol/valid/base-example.xml" -text
+"/data/real_cases/peppol/edge/base-negative-inv-correction.xml" -text
+
+# Schemas controles par SHA-256 : aucune conversion des octets qualifies.
+/schemas/F1BASE_UBL-invoice-2.1.xsd -text
+/schemas/F1BASE_UBL-CreditNote-2.1.xsd -text
+/schemas/common/UBL-CoreComponentParameters-2.1.xsd -text

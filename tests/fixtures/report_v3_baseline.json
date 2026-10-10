@@ -1,0 +1,1640 @@
+{
+  "oracle": "report_v3_baseline",
+  "captured_from_commit": "4bc101aaa2ae565fe379b64b9b7ae010e5ca1455",
+  "captured_via": "pipeline.validator.validate_invoice(path, output_dir=<tmp>) on unmodified V3 code",
+  "normalization": {
+    "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+    "_filepath": "removed (in-memory only, depends on output_dir and clock)"
+  },
+  "invariant": "Immutable after capture: expected values are never regenerated from modified code.",
+  "cases": [
+    {
+      "case_id": "valid_ubl_valide_complet",
+      "category": "ACCEPTED",
+      "input_path": "data/valid/ubl_valide_complet.xml",
+      "input_sha256": "50b5c5e07d79d95bccefcdbb229b750acbaa7dd0903476bc9f648c2586d23418",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-001",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_fixture_valid_ubl",
+      "category": "ACCEPTED",
+      "input_path": "tests/fixtures/valid_ubl.xml",
+      "input_sha256": "4e26d36d785703a6b7bb1bcc5c6e9e3e7a13021ccd61bc77f2ab72b0d393b747",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-001",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_a10_01_standard",
+      "category": "ACCEPTED",
+      "input_path": "data/a10_tests/valid/ubl_valid_01_standard.xml",
+      "input_sha256": "fbd4ba1a0d1a8da7294e1e21d8aaf988a06a516be120d89ebcb875cfe4a1c3b8",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-0042",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_a10_02_avoir",
+      "category": "ACCEPTED",
+      "input_path": "data/a10_tests/valid/ubl_valid_02_avoir.xml",
+      "input_sha256": "42ae48322acef3acee3b388549d849d3739c4a23631b82bcd3f2d49c12b2644f",
+      "mock": null,
+      "report": {
+        "facture_id": "AV-2026-0007",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_a10_03_devise_usd",
+      "category": "ACCEPTED",
+      "input_path": "data/a10_tests/valid/ubl_valid_03_devise_usd.xml",
+      "input_sha256": "018a08e6d3a5b745b76ce39fbce9f0589cb74ccbd2fc788c461565fc20740fc5",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-0099",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_a10_04_invoice_lines",
+      "category": "ACCEPTED",
+      "input_path": "data/a10_tests/valid/ubl_valid_04_invoice_lines (2).xml",
+      "input_sha256": "ec7027270d531a5944f6c0600467604f5c9c18036fe70aedfcbc1d3d79bd254f",
+      "mock": null,
+      "report": {
+        "facture_id": "INV-2025-0004",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "valid_a10_05_totals_allowance",
+      "category": "ACCEPTED",
+      "input_path": "data/a10_tests/valid/ubl_valid_05_totals_allowance (2).xml",
+      "input_sha256": "4231f5f07263a6ffe2a9b908ecb3a8bb1aac64712285fcf404764b853d95eff1",
+      "mock": null,
+      "report": {
+        "facture_id": "INV-2025-0005",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "ACCEPTEE",
+        "code_statut": 250,
+        "nb_erreurs": 0,
+        "erreurs": [],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_erreur_metier_tva",
+      "category": "RULES_REJECTED",
+      "input_path": "data/invalid/erreur_metier_tva.xml",
+      "input_sha256": "b1698e5edbcaec883fe6cd8a62166b5216c87f0e6b6a85220f59086bc8f7ce2d",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-002",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "BR-S-9",
+            "champ_bt": "BT-117",
+            "nom_champ": "Montant de TVA (ventilation)",
+            "balise_xml": "cbc:TaxAmount (TaxSubtotal)",
+            "valeur_recue": "205.0",
+            "ligne": 30,
+            "colonne": null,
+            "message": "Montant de TVA (BT-117) incorrect dans la ventilation 1 (BG-23). Valeur déclarée : 205.00 €. Valeur calculée : 200.00 €. Base taxable (BT-116) : 1000.00 €. Taux de TVA (BT-119) : 20 %.",
+            "recommandation": "Corriger le montant de TVA en appliquant la formule : BT-117 = BT-116 × BT-119 / 100. Calcul détaillé : 1000.00 × 20 / 100 = 200.00 €.",
+            "valeur_attendue": "200.0"
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_erreur_metier_date",
+      "category": "RULES_REJECTED",
+      "input_path": "data/invalid/erreur_metier_date.xml",
+      "input_sha256": "50a6465387636a43c2b62a89176ad45b747424813751c23b3611d1ef010742bb",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-003",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.07",
+            "champ_bt": "BT-2",
+            "nom_champ": "Date d'émission",
+            "balise_xml": "cbc:IssueDate",
+            "valeur_recue": "2099-06-01",
+            "ligne": 10,
+            "colonne": null,
+            "message": "La date d'émission (BT-2) '2099-06-01' est postérieure à la date de validation (2026-09-19). Une facture ne peut pas avoir une date future.",
+            "recommandation": "Corriger la date d'émission (BT-2) au format YYYY-MM-DD avec une valeur antérieure ou égale à la date du jour."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_a10_01_tva_incorrecte",
+      "category": "RULES_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_01_tva_incorrecte.xml",
+      "input_sha256": "b8bf83e7f68498fad51c7383418f58d685f8c13fea11e24c57cc3f0f1655bb7d",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR01",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "BR-S-9",
+            "champ_bt": "BT-117",
+            "nom_champ": "Montant de TVA (ventilation)",
+            "balise_xml": "cbc:TaxAmount (TaxSubtotal)",
+            "valeur_recue": "350.0",
+            "ligne": 32,
+            "colonne": null,
+            "message": "Montant de TVA (BT-117) incorrect dans la ventilation 1 (BG-23). Valeur déclarée : 350.00 €. Valeur calculée : 400.00 €. Base taxable (BT-116) : 2000.00 €. Taux de TVA (BT-119) : 20 %.",
+            "recommandation": "Corriger le montant de TVA en appliquant la formule : BT-117 = BT-116 × BT-119 / 100. Calcul détaillé : 2000.00 × 20 / 100 = 400.00 €.",
+            "valeur_attendue": "400.0"
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_a10_02_date_future",
+      "category": "RULES_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_02_date_future.xml",
+      "input_sha256": "9937ab81d46e820f569ca40b7f66891eb1383b3cfcbd086e922f52043ef0107c",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR02",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.07",
+            "champ_bt": "BT-2",
+            "nom_champ": "Date d'émission",
+            "balise_xml": "cbc:IssueDate",
+            "valeur_recue": "2099-12-31",
+            "ligne": 9,
+            "colonne": null,
+            "message": "La date d'émission (BT-2) '2099-12-31' est postérieure à la date de validation (2026-09-19). Une facture ne peut pas avoir une date future.",
+            "recommandation": "Corriger la date d'émission (BT-2) au format YYYY-MM-DD avec une valeur antérieure ou égale à la date du jour."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_a10_03_type_invalide",
+      "category": "RULES_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_03_type_invalide.xml",
+      "input_sha256": "efe7a78b3ae67fc6e4b3c2c932edeb0aaa8d300597c785e9d7c2d18036623f54",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR03",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.01",
+            "champ_bt": "BT-3",
+            "nom_champ": "Type de facture",
+            "balise_xml": "cbc:InvoiceTypeCode",
+            "valeur_recue": "999",
+            "ligne": 10,
+            "colonne": null,
+            "message": "Le type de facture '999' n'est pas dans la liste officielle autorisée par l'AIFE.",
+            "recommandation": "Utiliser un code de document autorisé par l’AIFE v3.1 (règle G1.01). Codes courants : • 380 (facture commerciale) • 381 (avoir) • 384 (facture rectificative) • 386 (acompte) La liste complète est disponible dans les spécifications AIFE v3.1."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_a10_04_taux_tva_invalide",
+      "category": "RULES_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_04_taux_tva_invalide.xml",
+      "input_sha256": "4face70a99bb39be287faf29f0615a28f66b6ab5ddbbaf8b1c7234c39d00d157",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR04",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.24",
+            "champ_bt": "BT-119",
+            "nom_champ": "Taux de TVA",
+            "balise_xml": "cbc:Percent",
+            "valeur_recue": "15.0",
+            "ligne": 32,
+            "colonne": null,
+            "message": "Le taux de TVA '15' n'est pas autorisé par le barème fiscal applicable au profil AIFE BASE.",
+            "recommandation": "Utiliser un taux autorisé par l'AIFE v3.1, Annexe 7, règle G1.24. Taux courants : 0 %, 2.1 %, 5.5 %, 10 %, 20 %. La liste complète est disponible dans les spécifications AIFE v3.1."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "rules_a10_06_multiple_errors",
+      "category": "RULES_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_06_multiple_errors.xml",
+      "input_sha256": "79c51469bf7d99933a2558ef1b5f3d923325b5af08449104378a81b499b160c5",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR06",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 3,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "BR-S-9",
+            "champ_bt": "BT-117",
+            "nom_champ": "Montant de TVA (ventilation)",
+            "balise_xml": "cbc:TaxAmount (TaxSubtotal)",
+            "valeur_recue": "99.0",
+            "ligne": 38,
+            "colonne": null,
+            "message": "Montant de TVA (BT-117) incorrect dans la ventilation 1 (BG-23). Valeur déclarée : 99.00 €. Valeur calculée : 200.00 €. Base taxable (BT-116) : 1000.00 €. Taux de TVA (BT-119) : 20 %.",
+            "recommandation": "Corriger le montant de TVA en appliquant la formule : BT-117 = BT-116 × BT-119 / 100. Calcul détaillé : 1000.00 × 20 / 100 = 200.00 €.",
+            "valeur_attendue": "200.0"
+          },
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.01",
+            "champ_bt": "BT-3",
+            "nom_champ": "Type de facture",
+            "balise_xml": "cbc:InvoiceTypeCode",
+            "valeur_recue": "999",
+            "ligne": 11,
+            "colonne": null,
+            "message": "Le type de facture '999' n'est pas dans la liste officielle autorisée par l'AIFE.",
+            "recommandation": "Utiliser un code de document autorisé par l’AIFE v3.1 (règle G1.01). Codes courants : • 380 (facture commerciale) • 381 (avoir) • 384 (facture rectificative) • 386 (acompte) La liste complète est disponible dans les spécifications AIFE v3.1."
+          },
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.07",
+            "champ_bt": "BT-2",
+            "nom_champ": "Date d'émission",
+            "balise_xml": "cbc:IssueDate",
+            "valeur_recue": "2099-12-31",
+            "ligne": 9,
+            "colonne": null,
+            "message": "La date d'émission (BT-2) '2099-12-31' est postérieure à la date de validation (2026-09-19). Une facture ne peut pas avoir une date future.",
+            "recommandation": "Corriger la date d'émission (BT-2) au format YYYY-MM-DD avec une valeur antérieure ou égale à la date du jour."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "xsd_erreur_xsd",
+      "category": "XSD_REJECTED",
+      "input_path": "data/invalid/erreur_xsd.xml",
+      "input_sha256": "190ed02144c0333bf9af980b099d5e33a9cd9d491d3ca30aa2e27b60c3f85753",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-ERR",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 11,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:DocumentCurrencyCode. Balise trouvée : cac:AccountingSupplierParty. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Ajouter ou repositionner cbc:DocumentCurrencyCode à l'emplacement attendu avant cac:AccountingSupplierParty."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    },
+    {
+      "case_id": "xsd_fixture_invalid_syntax",
+      "category": "XSD_REJECTED",
+      "input_path": "tests/fixtures/invalid_syntax.xml",
+      "input_sha256": "190ed02144c0333bf9af980b099d5e33a9cd9d491d3ca30aa2e27b60c3f85753",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2024-ERR",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 11,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:DocumentCurrencyCode. Balise trouvée : cac:AccountingSupplierParty. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Ajouter ou repositionner cbc:DocumentCurrencyCode à l'emplacement attendu avant cac:AccountingSupplierParty."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    },
+    {
+      "case_id": "xsd_a10_05_balise_manquante",
+      "category": "XSD_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_05_xsd_balise_manquante.xml",
+      "input_sha256": "9a010cca23d9305cbd4c57454dbfa7df660d4eb9c66c1828cf013c9c870a9604",
+      "mock": null,
+      "report": {
+        "facture_id": "FAC-2026-ERR05",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 11,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:DocumentCurrencyCode. Balise trouvée : cac:AccountingSupplierParty. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Ajouter ou repositionner cbc:DocumentCurrencyCode à l'emplacement attendu avant cac:AccountingSupplierParty."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    },
+    {
+      "case_id": "input_fixture_empty",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/empty.xml",
+      "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_EMPTY_FILE",
+            "regle": "IRR_EMPTY_FILE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Le document transmis ne contient aucune donnée exploitable. Aucune validation n'a pu être réalisée.",
+            "recommandation": "Vérifier que l'export XML a été généré correctement, puis transmettre un fichier contenant une facture UBL valide."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_fixture_not_xml_content",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/not_xml_content.xml",
+      "input_sha256": "fdeba6865bd803047911986c2e56eb94ecd03a6697783a700a2185aacb66398e",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_NOT_XML",
+            "regle": "IRR_NOT_XML",
+            "ligne": null,
+            "colonne": null,
+            "message": "Le fichier transmis ne contient pas un document XML valide.",
+            "recommandation": "Transmettre un fichier XML bien formé contenant une facture UBL 2.1."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_fixture_malformed",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/malformed.xml",
+      "input_sha256": "c388808a370baf523b9c2d7b0a9e4dfd7a616a0037c01bc5c20b1768cca60cf5",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_XML_MALFORMED",
+            "regle": "IRR_XML_MALFORMED",
+            "ligne": 3,
+            "colonne": 10,
+            "message": "Le document XML est mal formé à la ligne 3, colonne 10.",
+            "recommandation": "Corriger le document XML conformément au message indiqué, puis vérifier sa syntaxe et supprimer toute construction XML signalée comme non autorisée."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_fixture_malformed_syntax",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/malformed_syntax.xml",
+      "input_sha256": "8b2c2d0af9cb25871e72dd9369ce76ba9566341e1f64b553e2832ea7fd5962fb",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_XML_MALFORMED",
+            "regle": "IRR_XML_MALFORMED",
+            "ligne": 4,
+            "colonne": 1,
+            "message": "Le document XML est mal formé à la ligne 4, colonne 1.",
+            "recommandation": "Corriger le document XML conformément au message indiqué, puis vérifier sa syntaxe et supprimer toute construction XML signalée comme non autorisée."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_fixture_forbidden_char",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/forbidden_char.xml",
+      "input_sha256": "d611a8ee5e899f2140fbe1f1c114ce0048d821555c14671b06bfce1b62b4c78d",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_XML_INVALID_CHAR",
+            "regle": "IRR_XML_INVALID_CHAR",
+            "ligne": 3,
+            "colonne": 95,
+            "message": "Le document XML contient un caractère interdit à la ligne 3, colonne 95.",
+            "recommandation": "Vérifier la zone indiquée dans le message, supprimer les caractères non autorisés, puis exporter à nouveau le document en UTF-8."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_fixture_wrong_extension",
+      "category": "INPUT_REJECTED",
+      "input_path": "tests/fixtures/wrong_extension.txt",
+      "input_sha256": "2b6fa9e7e8e0ef1ea62a496f4d4ce6ec9bbaebb997cb1494f427f7f460396969",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_TYPE",
+            "regle": "IRR_TYPE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Extension '.txt' non acceptée. Extensions autorisées : .pdf, .xml",
+            "recommandation": "Vérifier que le fichier est bien encodé en UTF-8 et que l'extension est .xml ou .pdf."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_invalid_00_empty",
+      "category": "INPUT_REJECTED",
+      "input_path": "data/invalid/ubl_invalid_00_empty.xml",
+      "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_EMPTY_FILE",
+            "regle": "IRR_EMPTY_FILE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Le document transmis ne contient aucune donnée exploitable. Aucune validation n'a pu être réalisée.",
+            "recommandation": "Vérifier que l'export XML a été généré correctement, puis transmettre un fichier contenant une facture UBL valide."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_a10_07_malformed_xml",
+      "category": "INPUT_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_07_malformed_xml.xml",
+      "input_sha256": "80f597d3bff92cee574f6a44c9e91157a0e398c9998e31a68c59b26c41a1d7e7",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_XML_MALFORMED",
+            "regle": "IRR_XML_MALFORMED",
+            "ligne": 5,
+            "colonne": 3,
+            "message": "Le document XML est mal formé à la ligne 5, colonne 3.",
+            "recommandation": "Corriger le document XML conformément au message indiqué, puis vérifier sa syntaxe et supprimer toute construction XML signalée comme non autorisée."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_a10_08_not_xml_content",
+      "category": "INPUT_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_08_not_xml_content.xml",
+      "input_sha256": "2d20dd37648fc65f1ac05724ea9eb71284787bbe1acbcad7c476a1e84093c1ed",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_NOT_XML",
+            "regle": "IRR_NOT_XML",
+            "ligne": null,
+            "colonne": null,
+            "message": "Le fichier transmis ne contient pas un document XML valide.",
+            "recommandation": "Transmettre un fichier XML bien formé contenant une facture UBL 2.1."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_a10_09_bad_encoding",
+      "category": "INPUT_REJECTED",
+      "input_path": "data/a10_tests/invalid/ubl_invalid_09_bad_encoding.xml",
+      "input_sha256": "cea510c48e0dcd3ba2dc70b08d2eaf59b79cd05768ab737f7e9ad3589f35f7bc",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_XML_INVALID_CHAR",
+            "regle": "IRR_XML_INVALID_CHAR",
+            "ligne": 6,
+            "colonne": 28,
+            "message": "Le document XML contient un caractère interdit à la ligne 6, colonne 28.",
+            "recommandation": "Vérifier la zone indiquée dans le message, supprimer les caractères non autorisés, puis exporter à nouveau le document en UTF-8."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "input_nonexistent_path",
+      "category": "INPUT_REJECTED",
+      "input_path": "fichier_qui_nexiste_pas.xml",
+      "input_sha256": null,
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "INCONNU",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_EMPTY_FILE",
+            "regle": "IRR_EMPTY_FILE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Le fichier transmis est introuvable. Aucune validation n'a pu être réalisée.",
+            "recommandation": "Vérifier que l'export XML a été généré correctement, puis transmettre un fichier contenant une facture UBL valide."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "unsupported_fixture_creditnote_ubl",
+      "category": "UNSUPPORTED_TYPE",
+      "input_path": "tests/fixtures/creditnote_ubl.xml",
+      "input_sha256": "69c221700fe36ef2135a4d7fa5078ba6d477863572ce5292f018a9ad80213ab9",
+      "mock": null,
+      "report": {
+        "facture_id": "AV-2026-001",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "CreditNote",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": null,
+        "profil": "UNSUPPORTED",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "DETECTION FORMAT",
+            "code": "UNSUPPORTED_DOCUMENT_TYPE",
+            "regle": "UNSUPPORTED_DOCUMENT_TYPE",
+            "chemin": "/CreditNote",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "Le type de document 'CreditNote' (avoir) est détecté mais n’est pas pris en charge dans cette version du validateur. Seuls les documents de type 'Invoice' (factures) sont supportés.",
+            "recommandation": "Transmettre un document UBL de type Invoice ou utiliser une version du validateur compatible avec CreditNote."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "unsupported_peppol_creditnote",
+      "category": "UNSUPPORTED_TYPE",
+      "input_path": "data/real_cases/peppol/unsupported/base-creditnote-correction.xml",
+      "input_sha256": "75ccf756138c7665d47949fe0d2ce97876d7420dbfa75b618a3fcd5b56b189b2",
+      "mock": null,
+      "report": {
+        "facture_id": "Snippet1",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "CreditNote",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": null,
+        "profil": "UNSUPPORTED",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "DETECTION FORMAT",
+            "code": "UNSUPPORTED_DOCUMENT_TYPE",
+            "regle": "UNSUPPORTED_DOCUMENT_TYPE",
+            "chemin": "/CreditNote",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "Le type de document 'CreditNote' (avoir) est détecté mais n’est pas pris en charge dans cette version du validateur. Seuls les documents de type 'Invoice' (factures) sont supportés.",
+            "recommandation": "Transmettre un document UBL de type Invoice ou utiliser une version du validateur compatible avec CreditNote."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "unsupported_fixture_valid_cii",
+      "category": "UNSUPPORTED_FORMAT",
+      "input_path": "tests/fixtures/valid_cii.xml",
+      "input_sha256": "f6a421b5b21417a5f7603b97e3b1ccc1fc95d39d4b807248a7f53b1c4992e5c2",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "CII D22B",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_TYPE",
+            "regle": "IRR_TYPE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Format 'CII D22B' détecté. Seul UBL 2.1 est supporté en Phase 1. CII D22B et Factur-X seront ajoutés en Phase 2.",
+            "recommandation": "Vérifier que le fichier est bien encodé en UTF-8 et que l'extension est .xml ou .pdf."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "unsupported_fixture_unknown_format",
+      "category": "UNSUPPORTED_FORMAT",
+      "input_path": "tests/fixtures/unknown_format.xml",
+      "input_sha256": "ae082890ee5b1da50092de288d07146b0f4ad3df7e7b2aa6b6d9795d19bb7a11",
+      "mock": null,
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "INCONNU",
+        "format_detecte": "UNKNOWN",
+        "xsd_used": null,
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_TYPE",
+            "regle": "IRR_TYPE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Format 'UNKNOWN' détecté. Seul UBL 2.1 est supporté en Phase 1. CII D22B et Factur-X seront ajoutés en Phase 2.",
+            "recommandation": "Vérifier que le fichier est bien encodé en UTF-8 et que l'extension est .xml ou .pdf."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {}
+      }
+    },
+    {
+      "case_id": "legacy_service_peppol_a10_external_01",
+      "category": "LEGACY_SERVICE_ON_PEPPOL_INPUT",
+      "input_path": "data/a10_tests/external/peppol_ubl_example_01.xml",
+      "input_sha256": "b10b7b77975a2a27ca2e9f0d6c91b6a574eb4785f85f7ffa6157d606df145b4d",
+      "mock": null,
+      "report": {
+        "facture_id": "Snippet1",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "REGLE METIER",
+            "code": "REJ_SEMAN",
+            "regle": "G1.24",
+            "champ_bt": "BT-119",
+            "nom_champ": "Taux de TVA",
+            "balise_xml": "cbc:Percent",
+            "valeur_recue": "19.0",
+            "ligne": 36,
+            "colonne": null,
+            "message": "Le taux de TVA '19' n'est pas autorisé par le barème fiscal applicable au profil AIFE BASE.",
+            "recommandation": "Utiliser un taux autorisé par l'AIFE v3.1, Annexe 7, règle G1.24. Taux courants : 0 %, 2.1 %, 5.5 %, 10 %, 20 %. La liste complète est disponible dans les spécifications AIFE v3.1."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)",
+          "regles_metier": "Annexe 7 — Regles de gestion V1.8 (AIFE v3.1)",
+          "norme_semantique": "EN16931-1 (CEN, 2017)"
+        }
+      }
+    },
+    {
+      "case_id": "legacy_service_peppol_base_example",
+      "category": "LEGACY_SERVICE_ON_PEPPOL_INPUT",
+      "input_path": "data/real_cases/peppol/valid/base-example.xml",
+      "input_sha256": "1b7cc3ff1834c8963f2c93f30f171b58002cbf0b2c52dc8765e7e83aebb9f7c9",
+      "mock": null,
+      "report": {
+        "facture_id": "Snippet1",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 19,
+        "erreurs": [
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:CompanyID. Balise trouvée : cbc:RegistrationName. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity.",
+            "recommandation": "Ajouter ou repositionner cbc:CompanyID à l'emplacement attendu avant cbc:RegistrationName."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:EndpointID n’est pas attendue à cet emplacement. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc vendeur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PartyName n’est pas attendue à cet emplacement. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc vendeur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:CompanyID. Balise trouvée : cbc:RegistrationName. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity.",
+            "recommandation": "Ajouter ou repositionner cbc:CompanyID à l'emplacement attendu avant cbc:RegistrationName."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:EndpointID n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PartyName n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:Contact n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:Delivery",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:DeliveryLocation n’est pas attendue à cet emplacement. Bloc concerné : Livraison. Chemin : /Invoice/cac:Delivery.",
+            "recommandation": "Vérifier la structure de la zone Livraison : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:Delivery",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:DeliveryParty n’est pas attendue à cet emplacement. Bloc concerné : Livraison. Chemin : /Invoice/cac:Delivery.",
+            "recommandation": "Vérifier la structure de la zone Livraison : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:LineExtensionAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:TaxInclusiveAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:ChargeTotalAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:PayableAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 12,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cac:AccountingSupplierParty. Balise trouvée : cbc:AccountingCost. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Ajouter ou repositionner cac:AccountingSupplierParty à l'emplacement attendu avant cbc:AccountingCost."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 13,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:BuyerReference n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 99,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PaymentMeans n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 110,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PaymentTerms n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 113,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:AllowanceCharge n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 147,
+            "colonne": null,
+            "occurrences": 2,
+            "message": "La balise cac:InvoiceLine n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    },
+    {
+      "case_id": "legacy_service_peppol_negative_inv",
+      "category": "LEGACY_SERVICE_ON_PEPPOL_INPUT",
+      "input_path": "data/real_cases/peppol/edge/base-negative-inv-correction.xml",
+      "input_sha256": "000781ee8cb7794a140bb1308f7f7a2c9ded3623571b4297aef38423971ab5a4",
+      "mock": null,
+      "report": {
+        "facture_id": "Correction1",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "BASE",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 19,
+        "erreurs": [
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:CompanyID. Balise trouvée : cbc:RegistrationName. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity.",
+            "recommandation": "Ajouter ou repositionner cbc:CompanyID à l'emplacement attendu avant cbc:RegistrationName."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:EndpointID n’est pas attendue à cet emplacement. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc vendeur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingSupplierParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PartyName n’est pas attendue à cet emplacement. Bloc concerné : Bloc vendeur. Chemin : /Invoice/cac:AccountingSupplierParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc vendeur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cbc:CompanyID. Balise trouvée : cbc:RegistrationName. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity.",
+            "recommandation": "Ajouter ou repositionner cbc:CompanyID à l'emplacement attendu avant cbc:RegistrationName."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:EndpointID n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PartyName n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:AccountingCustomerParty/cac:Party",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:Contact n’est pas attendue à cet emplacement. Bloc concerné : Bloc acheteur. Chemin : /Invoice/cac:AccountingCustomerParty/cac:Party.",
+            "recommandation": "Vérifier la structure de la zone Bloc acheteur : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:Delivery",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:DeliveryLocation n’est pas attendue à cet emplacement. Bloc concerné : Livraison. Chemin : /Invoice/cac:Delivery.",
+            "recommandation": "Vérifier la structure de la zone Livraison : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:Delivery",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:DeliveryParty n’est pas attendue à cet emplacement. Bloc concerné : Livraison. Chemin : /Invoice/cac:Delivery.",
+            "recommandation": "Vérifier la structure de la zone Livraison : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:LineExtensionAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:TaxInclusiveAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:ChargeTotalAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice/cac:LegalMonetaryTotal",
+            "ligne": null,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:PayableAmount n’est pas attendue à cet emplacement. Bloc concerné : Totaux de la facture. Chemin : /Invoice/cac:LegalMonetaryTotal.",
+            "recommandation": "Vérifier la structure de la zone Totaux de la facture : la balise indiquée semble non autorisée ou mal placée à cet emplacement selon le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 12,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La structure du document ne respecte pas l’ordre attendu par le profil AIFE BASE. Balise attendue : cac:AccountingSupplierParty. Balise trouvée : cbc:AccountingCost. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Ajouter ou repositionner cac:AccountingSupplierParty à l'emplacement attendu avant cbc:AccountingCost."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 13,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cbc:BuyerReference n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 104,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PaymentMeans n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 115,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:PaymentTerms n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 118,
+            "colonne": null,
+            "occurrences": 1,
+            "message": "La balise cac:AllowanceCharge n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          },
+          {
+            "niveau": "SYNTAXIQUE XSD",
+            "code": "IRR_SYNTAX",
+            "regle": "IRR_SYNTAX",
+            "chemin": "/Invoice",
+            "ligne": 152,
+            "colonne": null,
+            "occurrences": 2,
+            "message": "La balise cac:InvoiceLine n’est pas attendue à cet emplacement. Bloc concerné : Informations générales. Chemin : /Invoice.",
+            "recommandation": "Déplacer ou supprimer la balise indiquée selon la structure attendue par le profil AIFE BASE."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    },
+    {
+      "case_id": "mocked_parser_failure_after_xsd",
+      "category": "PARSER_FAILURE_AFTER_XSD",
+      "input_path": "data/valid/ubl_valide_complet.xml",
+      "input_sha256": "50b5c5e07d79d95bccefcdbb229b750acbaa7dd0903476bc9f648c2586d23418",
+      "mock": {
+        "v3_patch_target": "pipeline.validator.parse_ubl",
+        "side_effect": "RuntimeError('erreur test')"
+      },
+      "report": {
+        "facture_id": "INCONNU",
+        "date_validation": "<DATE_VALIDATION_NORMALIZED>",
+        "document_type": "Invoice",
+        "format_detecte": "UBL 2.1",
+        "xsd_used": "F1BASE_UBL-invoice-2.1.xsd",
+        "profil": "INCONNU",
+        "statut": "REJETEE",
+        "code_statut": 251,
+        "nb_erreurs": 1,
+        "erreurs": [
+          {
+            "niveau": "CONTROLE ENTREE",
+            "code": "IRR_TYPE",
+            "regle": "IRR_TYPE",
+            "ligne": null,
+            "colonne": null,
+            "message": "Erreur de parsing UBL : erreur test",
+            "recommandation": "Vérifier que le fichier est bien encodé en UTF-8 et que l'extension est .xml ou .pdf."
+          }
+        ],
+        "score_anomalie": null,
+        "interpretation_anomalie": null,
+        "sources_validation": {
+          "xsd": "F1BASE_UBL-invoice-2.1.xsd (specifications AIFE v3.1)"
+        }
+      }
+    }
+  ]
+}

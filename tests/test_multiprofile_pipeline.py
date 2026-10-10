@@ -909,7 +909,8 @@ def test_legacy_service_never_overrides_a_positively_detected_other_profile(monk
     assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
     assert trace.validation_level is ValidationLevel.DETECTION_ONLY
     assert trace.xsd_status is XsdStatus.NOT_RUN and trace.ruleset_used == ()
-    assert result.report["code_statut"] == 251 and result.report["profil"] == "INCONNU"
+    # Projection R10 : refus UNSUPPORTED_PROFILE → libellé legacy "UNSUPPORTED" (§9.7).
+    assert result.report["code_statut"] == 251 and result.report["profil"] == "UNSUPPORTED"
     assert [e["code"] for e in result.report["erreurs"]] == ["UNSUPPORTED_PROFILE"]
     assert result.report["xsd_used"] is None and result.report["sources_validation"] == {}
 
@@ -996,10 +997,24 @@ def test_technical_misuse_of_service_context_raises():
 # Oracle V3 et sécurité
 # ============================================================
 
-def test_v3_oracle_is_preserved_by_the_legacy_facade(tmp_path):
+def test_v3_oracle_is_preserved_by_the_legacy_facade(tmp_path, monkeypatch):
     oracle = json.loads(ORACLE_PATH.read_text(encoding="utf-8"))
     assert oracle["captured_from_commit"] == "4bc101aaa2ae565fe379b64b9b7ae010e5ca1455"
     assert len(oracle["cases"]) == 36
+    # Horloge figée à la date de capture de l'oracle (2026-09-19) : le message
+    # historique de G1.07 embarque `date.today()` ; il est comparé exactement,
+    # sans normalisation, avec la même date que lors de la capture.
+    import datetime as _datetime
+    from rules import business_rules as _business_rules
+
+    class _FrozenDate(_datetime.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 9, 19)
+
+    monkeypatch.setattr(_business_rules, "date", _FrozenDate)
+    assert any("(2026-09-19)" in e["message"] for c in oracle["cases"] for e in c["report"]["erreurs"]
+               if e.get("regle") == "G1.07")
     for case in oracle["cases"]:
         path = PROJECT_ROOT / case["input_path"]
         if case["input_sha256"] is not None:
@@ -1014,8 +1029,22 @@ def test_v3_oracle_is_preserved_by_the_legacy_facade(tmp_path):
             assert case["mock"]["v3_patch_target"] == "pipeline.validator.parse_ubl"
             with patch.dict(PARSER_BINDINGS, {PARSER_ID_UBL_INVOICE: MagicMock(side_effect=RuntimeError("erreur test"))}):
                 report = validate_invoice(target, output_dir=str(tmp_path))
-        assert _normalize(report) == case["report"], case["case_id"]
-        assert list(report.keys())[:-1] == list(case["report"].keys())
+        # Migration R10 : snapshot V3 identique hors champs additifs autorisés.
+        # Projection legacy (13 clés, valeurs et ordre relatif) strictement
+        # identique à l'oracle ; les seules clés supplémentaires (hors
+        # `_filepath`, mémoire seulement) sont les champs additifs R10.
+        legacy_keys = list(case["report"].keys())
+        legacy_projection = {key: report[key] for key in legacy_keys}
+        assert _normalize(legacy_projection) == case["report"], case["case_id"]
+        public_keys = [key for key in report if key != "_filepath"]
+        # Ordre relatif des clés legacy conservé ; ensemble public = legacy ∪ 11
+        # clés additives R10 (aucune position absolue imposée aux nouvelles clés).
+        assert [key for key in public_keys if key in legacy_keys] == legacy_keys, case["case_id"]
+        assert set(public_keys) == set(legacy_keys) | {
+            "container_format", "syntax", "syntax_version", "profile_id", "profile_status",
+            "max_validation_level", "validation_level", "xsd_status", "ruleset_used",
+            "processing_status", "compliance_status",
+        }, case["case_id"]
 
 
 def test_dtd_xxe_rejected_before_any_step_without_network(monkeypatch, tmp_path):
@@ -1328,4 +1357,17 @@ def test_legacy_parser_exception_keeps_exact_historical_message(monkeypatch, tmp
     assert result.trace.technical_failure.cause is boom
     oracle = json.loads(ORACLE_PATH.read_text(encoding="utf-8"))
     case = next(c for c in oracle["cases"] if c["case_id"] == "mocked_parser_failure_after_xsd")
-    assert _normalize(result.report) == case["report"]
+    # Migration R10 : projection legacy == oracle V3 ; champs additifs R10 fidèles
+    # à l'exécution (échec parser après XSD réussi).
+    legacy_projection = {key: result.report[key] for key in case["report"].keys()}
+    assert _normalize(legacy_projection) == case["report"]
+    assert result.report["code_statut"] == 251 and result.report["statut"] == "REJETEE"
+    assert result.report["processing_status"] == "TECHNICAL_FAILURE"
+    assert result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.report["xsd_status"] == "PASSED"
+    assert result.report["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+    assert result.report["validation_level"] == "XSD_ONLY"
+    assert result.report["ruleset_used"] == []
+    # Version publiée = version résolue par R6 (UBL_2_1), détection R5 inchangée (UNKNOWN).
+    assert result.report["syntax_version"] == "UBL_2_1"
+    assert result.trace.detection.syntax_version is SyntaxVersion.UNKNOWN
