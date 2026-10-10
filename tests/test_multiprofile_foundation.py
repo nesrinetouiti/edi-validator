@@ -1,0 +1,386 @@
+# tests/test_multiprofile_foundation.py
+# Tests R11 — stabilisation de la fondation multiprofils (guide R11 A–L,
+# R11-V4-CLOSURE D/H, §9.9) : matrice explicite de 17 scénarios documentaires,
+# 14 PROFILE (les 14 ProfileDefinition du registry réel) + 3 OUTCOME (les trois
+# outcomes techniques non enregistrables), chacun relié au registry réel, à
+# l'inventaire de ressources, aux bindings parser, aux resolvers R6/R7/R8 et à
+# la route réellement exécutée par le moteur R9 (cible explicite pour les
+# profils, mode prudent pour les outcomes), sans activer aucun profil, sans
+# monkeypatch de détection et sans registry synthétique.
+#
+# Ces tests complètent les preuves existantes (resolvers par profil, routes
+# unknown, matrice des 11 chemins de rapport, dispatcher) sans les dupliquer :
+# ils apportent la preuve manquante d'un parcours de bout en bout de chaque
+# profil déclaré et de chaque outcome, et le scan runtime consolidé. Un profil
+# PLANNED correctement refusé est un résultat attendu, pas une activation.
+
+import io
+import re
+import tokenize
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+import pipeline.validator as validator
+from pipeline.parser_resolver import PARSER_BINDINGS, resolve_parser
+from pipeline.schema_resolver import resolve_schema
+from pipeline.validator import validate_document
+from profiles.detector import detect_document
+from profiles.models import (
+    ComplianceStatus,
+    ContainerFormat,
+    DocumentType,
+    ProcessingStatus,
+    ProfileStatus,
+    ResolutionReason,
+    SyntaxType,
+    SyntaxVersion,
+    ValidationLevel,
+    XsdStatus,
+)
+from profiles.registry import UNKNOWN_OUTCOME_CODES, get_profile, list_profiles, load_resource_inventory
+from profiles.resolution_context import ValidationTargetContext
+from rules.dispatcher import available_code_list_ids
+from rules.ruleset_registry import list_rulesets
+from rules.ruleset_resolver import resolve_rulesets
+from tests.test_multiprofile_pipeline import BASELINE, BASELINE_RULE_IDS, _Spies
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
+DOC_UBL_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+DOC_UBL_CREDITNOTE = FIXTURES / "creditnote_ubl.xml"
+DOC_CII = FIXTURES / "valid_cii.xml"
+DOC_UNKNOWN = FIXTURES / "unknown_format.xml"
+PEPPOL = PROJECT_ROOT / "data" / "real_cases" / "peppol"
+
+
+@dataclass(frozen=True)
+class Expected:
+    """Attentes d'une ligne de la matrice : route de bout en bout sous cible
+    explicite et projection du rapport (processing, compliance, niveau atteint,
+    XSD, rulesets achevés, raison d'arrêt, libellé legacy, codes d'erreur)."""
+
+    processing: str
+    compliance: str
+    level: str
+    xsd: str
+    ruleset_used: list
+    stop_reason: str
+    profil: str
+    error_codes: list
+
+
+# Refus R6 d'un profil PLANNED sous cible explicite (UBL) : aucune étape aval.
+PLANNED_UBL = Expected("UNSUPPORTED_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
+                       "UNSUPPORTED_PROFILE", "UNSUPPORTED", ["UNSUPPORTED_PROFILE"])
+# Document CII sous cible explicite : gate legacy de format (service UBL seulement),
+# avant toute résolution de schéma.
+CII_LEGACY_GATE = Expected("UNKNOWN_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
+                           "IRR_TYPE", "INCONNU", ["IRR_TYPE"])
+# Seul profil activé (PARTIALLY_SUPPORTED) : pipeline complet.
+AIFE_FULL = Expected("COMPLETED", "COMPLIANT", "FULL_PIPELINE", "PASSED", [BASELINE], "", "BASE", [])
+
+
+@dataclass(frozen=True)
+class ProfileRow:
+    document: Path            # document réel de même syntaxe/type (jamais un marqueur fabriqué)
+    status: ProfileStatus
+    ceiling: ValidationLevel
+    resource: str             # "enabled" | "declared_disabled" | "absent" (inventaire réel)
+    parser_id: str | None     # identifiant résolu par R7 pour (syntaxe, version, type) du profil
+    parser_reason: ResolutionReason
+    r6_reason: ResolutionReason
+    r8_reason: ResolutionReason
+    e2e: Expected
+
+
+def _ubl_invoice_planned():
+    return ProfileRow(DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
+                      "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
+                      ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL)
+
+
+def _ubl_creditnote_planned(ceiling=ValidationLevel.FULL_PIPELINE, resource="absent"):
+    return ProfileRow(DOC_UBL_CREDITNOTE, ProfileStatus.PLANNED, ceiling, resource,
+                      None, ResolutionReason.PARSER_NOT_AVAILABLE, ResolutionReason.UNSUPPORTED_PROFILE,
+                      ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL)
+
+
+PROFILE_ROWS = {
+    "AIFE_BASE_UBL_INVOICE": ProfileRow(
+        DOC_UBL_INVOICE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.FULL_PIPELINE, "enabled",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.OK, ResolutionReason.OK, AIFE_FULL),
+    "AIFE_BASE_UBL_CREDITNOTE": _ubl_creditnote_planned(resource="declared_disabled"),
+    "AIFE_FULL_UBL_INVOICE": _ubl_invoice_planned(),
+    "AIFE_FULL_UBL_CREDITNOTE": _ubl_creditnote_planned(),
+    "EN16931_CORE_UBL_INVOICE": ProfileRow(
+        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.SEMANTIC_RULES, "absent",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
+        ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
+    "EN16931_CORE_UBL_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.SEMANTIC_RULES),
+    "PEPPOL_BIS_UBL_INVOICE": _ubl_invoice_planned(),
+    "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),
+    "OASIS_UBL_INVOICE": ProfileRow(
+        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
+        ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
+    "OASIS_UBL_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.XSD_ONLY),
+    "CII_D22B_INVOICE": ProfileRow(
+        DOC_CII, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
+        None, ResolutionReason.PARSER_NOT_AVAILABLE, ResolutionReason.UNSUPPORTED_PROFILE,
+        ResolutionReason.UNSUPPORTED_PROFILE, CII_LEGACY_GATE),
+    "FACTURX_CII": ProfileRow(
+        DOC_CII, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
+        None, ResolutionReason.SYNTAX_VERSION_UNKNOWN, ResolutionReason.UNSUPPORTED_PROFILE,
+        ResolutionReason.UNSUPPORTED_PROFILE, CII_LEGACY_GATE),
+    "UBL_GENERIC_INVOICE": ProfileRow(
+        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
+        ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
+    "UBL_GENERIC_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.XSD_ONLY),
+}
+
+# Outcomes techniques (mode prudent, détection R5 réelle) : outcome, document,
+# syntaxe, type, niveau atteint, libellé legacy de format.
+OUTCOME_ROWS = [
+    ("UNKNOWN_UBL_PROFILE", DOC_UBL_INVOICE, SyntaxType.UBL, DocumentType.INVOICE, "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_UBL_PROFILE", DOC_UBL_CREDITNOTE, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_UBL_PROFILE", PEPPOL / "valid" / "base-example.xml", SyntaxType.UBL, DocumentType.INVOICE,
+     "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_UBL_PROFILE", PEPPOL / "edge" / "base-negative-inv-correction.xml", SyntaxType.UBL,
+     DocumentType.INVOICE, "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_UBL_PROFILE", PEPPOL / "unsupported" / "base-creditnote-correction.xml", SyntaxType.UBL,
+     DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_CII_PROFILE", DOC_CII, SyntaxType.CII, DocumentType.INVOICE, "DETECTION_ONLY", "CII D22B"),
+    ("UNKNOWN_PROFILE", DOC_UNKNOWN, SyntaxType.UNKNOWN, DocumentType.UNKNOWN, "NOT_STARTED", "UNKNOWN"),
+]
+
+RUNTIME_MODULE_DIRS = ("pipeline", "profiles", "rules", "parsers", "models", "api")
+FORBIDDEN_RUNTIME_PATTERNS = {
+    "schema_used": re.compile(r"schema_used"),
+    "schematron_engine": re.compile(r"schematron|svrl", re.IGNORECASE),
+    "personal_path": re.compile(r"GIGABYTE|[A-Za-z]:\\Users|/home/|/Users/"),
+}
+
+
+def _projection(result):
+    report, trace = result.report, result.trace
+    return Expected(
+        report["processing_status"], report["compliance_status"], report["validation_level"],
+        report["xsd_status"], report["ruleset_used"], trace.stop_reason or "", report["profil"],
+        [e["code"] for e in report["erreurs"]],
+    )
+
+
+# ============================================================
+# 17 scénarios distincts : 14 PROFILE + 3 OUTCOME
+# ============================================================
+
+def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
+    registry_ids = [p.profile_id for p in list_profiles()]
+    assert len(registry_ids) == 14 and set(PROFILE_ROWS) == set(registry_ids)
+    assert len(UNKNOWN_OUTCOME_CODES) == 3 and not set(UNKNOWN_OUTCOME_CODES) & set(registry_ids)
+    assert {row[0] for row in OUTCOME_ROWS} == set(UNKNOWN_OUTCOME_CODES)
+    assert len(set(PROFILE_ROWS) | set(UNKNOWN_OUTCOME_CODES)) == 17
+    for outcome in UNKNOWN_OUTCOME_CODES:
+        with pytest.raises(KeyError):
+            get_profile(outcome)
+    statuses = [row.status for row in PROFILE_ROWS.values()]
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 1 and statuses.count(ProfileStatus.PLANNED) == 13
+    assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
+    assert len({r.ruleset_id for r in list_rulesets()}) == 14
+
+
+# ============================================================
+# Lignes PROFILE : registry réel, inventaire, bindings, resolvers R6/R7/R8
+# ============================================================
+
+@pytest.mark.parametrize("profile_id", list(PROFILE_ROWS), ids=list(PROFILE_ROWS))
+def test_profile_row_registry_resources_and_resolvers(profile_id):
+    row = PROFILE_ROWS[profile_id]
+    profile = get_profile(profile_id)
+    assert profile.profile_status is row.status and profile.max_validation_level is row.ceiling
+    assert profile.schema_ref and profile.container_format is not ContainerFormat.UNKNOWN
+    # Inventaire réel : seule la ressource AIFE BASE Invoice est activée ; le
+    # XSD CreditNote AIFE est déclaré mais inactif ; les autres schémas ne sont
+    # pas déclarés (présence disque ≠ activation ; aucune ressource inventée).
+    inventory = load_resource_inventory()
+    descriptor = inventory.resources.get(profile.schema_ref)
+    observed_resource = ("absent" if descriptor is None
+                         else "enabled" if descriptor.enabled else "declared_disabled")
+    assert observed_resource == row.resource, profile_id
+    # R7 sur les capacités déclarées du profil : seul `ubl_invoice` est lié.
+    parser = resolve_parser(syntax=profile.syntax, syntax_version=profile.syntax_version,
+                            document_type=profile.document_type)
+    assert parser.parser_id == row.parser_id and parser.reason is row.parser_reason, profile_id
+    assert parser.supported is (row.parser_reason is ResolutionReason.OK)
+    if parser.supported:
+        assert callable(PARSER_BINDINGS.get(parser.parser_id))
+    # Détection R5 réelle du document de même syntaxe/type : aucun profil
+    # résolu, version UNKNOWN ; la cible explicite n'y change rien.
+    detection = detect_document(row.document)
+    assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
+    assert detection.syntax is profile.syntax and detection.document_type is profile.document_type
+    context = ValidationTargetContext(profile_id=profile_id)
+    registry = {p.profile_id: p for p in list_profiles()}
+    schema = resolve_schema(detection, registry, inventory, resolution_context=context)
+    assert schema.reason is row.r6_reason and schema.supported is (row.r6_reason is ResolutionReason.OK), profile_id
+    assert (schema.xsd_path == "schemas/F1BASE_UBL-invoice-2.1.xsd") is schema.supported
+    rulesets = resolve_rulesets(
+        profile=profile, detection=detection, parser_resolution=parser,
+        ruleset_registry={r.ruleset_id: r for r in list_rulesets()},
+        model_type="CreditNote" if profile.document_type is DocumentType.CREDIT_NOTE else "Invoice",
+        available_code_lists=available_code_list_ids(), resolution_context=context,
+    )
+    assert rulesets.reason is row.r8_reason and rulesets.declared_rulesets == profile.declared_rulesets
+    assert rulesets.executable_rulesets == ((BASELINE,) if row.r8_reason is ResolutionReason.OK else ())
+    assert (BASELINE in rulesets.executable_rulesets) is (profile_id == "AIFE_BASE_UBL_INVOICE")
+
+
+@pytest.mark.parametrize("profile_id", list(PROFILE_ROWS), ids=list(PROFILE_ROWS))
+def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, profile_id):
+    """Route réelle du moteur R9 sous cible explicite : seul le profil activé
+    atteint son niveau maximal ; chaque profil PLANNED est refusé avant XSD
+    (R6) ou par la gate legacy de format (documents CII), sans XSD, parser,
+    résolution de rulesets ni règle."""
+    row = PROFILE_ROWS[profile_id]
+    profile = get_profile(profile_id)
+    spies = _Spies(monkeypatch)
+    result = validate_document(str(row.document), output_dir=str(tmp_path),
+                               service_context=ValidationTargetContext(profile_id=profile_id))
+    trace, report = result.trace, result.report
+    assert _projection(result) == row.e2e, profile_id
+    # La cible explicite n'est attribuée qu'après les gates legacy : un document
+    # CII est refusé par la gate de format avant toute attribution de profil.
+    expected_source = (validator.PROFILE_SOURCE_NONE if row.e2e is CII_LEGACY_GATE
+                       else validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT)
+    assert trace.profile_source == expected_source and trace.service_context.profile_id == profile_id
+    assert trace.detection.resolved_profile_id is None
+    assert report["code_statut"] == (250 if row.e2e is AIFE_FULL else 251)
+    assert report["nb_erreurs"] == len(row.e2e.error_codes)
+    activated = row.e2e is AIFE_FULL
+    assert (trace.validation_level is profile.max_validation_level) is activated, profile_id
+    assert (trace.profile is not None and report["profile_id"] == profile_id) is (row.e2e is not CII_LEGACY_GATE)
+    if row.e2e is CII_LEGACY_GATE:
+        # Gate legacy de format : aucune résolution R6 n'a eu lieu.
+        assert trace.schema_resolution is None and trace.profile is None
+        assert spies.count("resolve_schema") == 0
+    elif not activated:
+        assert trace.schema_resolution is not None and trace.schema_resolution.supported is False
+        assert trace.schema_resolution.reason is row.r6_reason and trace.schema_resolution.xsd_path is None
+        assert report["max_validation_level"] == profile.max_validation_level.value
+        # Résolution R6 refusée : la version publiée reste la version observée
+        # (UNKNOWN), jamais celle d'une résolution refusée ni de la cible.
+        assert report["profile_status"] == "PLANNED" and report["syntax_version"] == "UNKNOWN"
+    assert spies.count("validate_xsd") == (1 if activated else 0)
+    assert spies.count("parse_ubl") == (1 if activated else 0)
+    assert spies.count("resolve_rulesets") == (1 if activated else 0)
+    assert spies.count("dispatch_rules") == (1 if activated else 0)
+    assert spies.rule_counts() == {rid: (1 if activated else 0) for rid in BASELINE_RULE_IDS}
+    assert trace.ruleset_used == ((BASELINE,) if activated else ())
+    assert report["xsd_used"] == ("F1BASE_UBL-invoice-2.1.xsd" if activated else None)
+    assert report["sources_validation"] == ({} if not activated else report["sources_validation"])
+    assert trace.parser_resolution is None or activated
+    assert trace.technical_failure is None
+
+
+# ============================================================
+# Lignes OUTCOME : mode prudent, détection R5 réelle, aucun profil
+# ============================================================
+
+@pytest.mark.parametrize("outcome, document, syntax, document_type, level, legacy_format", OUTCOME_ROWS,
+                         ids=[f"{row[0]}:{row[1].name}" for row in OUTCOME_ROWS])
+def test_outcome_row_in_prudent_mode(monkeypatch, tmp_path, outcome, document, syntax, document_type, level,
+                                     legacy_format):
+    assert outcome in UNKNOWN_OUTCOME_CODES
+    spies = _Spies(monkeypatch)
+    result = validate_document(str(document), output_dir=str(tmp_path))
+    trace, report = result.trace, result.report
+    assert trace.detection.syntax is syntax and trace.detection.document_type is document_type
+    assert trace.detection.resolved_profile_id is None and trace.detection.syntax_version is SyntaxVersion.UNKNOWN
+    assert trace.profile is None and trace.profile_source == validator.PROFILE_SOURCE_NONE
+    assert trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
+    assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+    assert trace.validation_level.value == level and trace.xsd_status is XsdStatus.NOT_RUN
+    # R6 réellement consulté en mode prudent : refus UNKNOWN_PROFILE, aucun XSD implicite.
+    assert spies.count("resolve_schema") == 1
+    assert trace.schema_resolution.supported is False
+    assert trace.schema_resolution.reason is ResolutionReason.UNKNOWN_PROFILE
+    assert trace.schema_resolution.xsd_path is None
+    assert spies.count("validate_xsd") == 0 and spies.count("parse_ubl") == 0
+    assert spies.count("resolve_parser") == 0 and spies.count("resolve_rulesets") == 0
+    assert spies.count("dispatch_rules") == 0 and all(n == 0 for n in spies.rule_counts().values())
+    assert trace.ruleset_used == () and trace.parser_resolution is None and trace.ruleset_resolution is None
+    assert report["profil"] == "INCONNU" and report["code_statut"] == 251 and report["profile_id"] is None
+    assert report["processing_status"] == "UNKNOWN_PROFILE" and report["compliance_status"] == "NOT_EVALUATED"
+    assert report["validation_level"] == level and report["xsd_status"] == "NOT_RUN"
+    assert report["xsd_used"] is None and report["ruleset_used"] == [] and report["sources_validation"] == {}
+    assert report["syntax"] == syntax.value and report["syntax_version"] == "UNKNOWN"
+    assert report["format_detecte"] == legacy_format
+    assert [e["code"] for e in report["erreurs"]] == [trace.detection.reason.value]
+
+
+# ============================================================
+# Critères mesurables R11 : 0 route interdite sur la matrice complète
+# ============================================================
+
+def test_no_forbidden_routing_across_the_whole_matrix(monkeypatch, tmp_path):
+    """Sur les 14 profils sous cible explicite et les 7 documents des outcomes :
+    le bundle AIFE BASE n'est exécuté que pour AIFE_BASE_UBL_INVOICE (une fois
+    par document), aucun XSD/parser/règle pour les autres lignes, aucun
+    `ruleset_used` ailleurs, aucune règle AIFE sur Peppol/FULL/CreditNote/CII."""
+    spies = _Spies(monkeypatch)
+    executed = {}
+    for profile_id, row in PROFILE_ROWS.items():
+        result = validate_document(str(row.document), output_dir=str(tmp_path / profile_id),
+                                   service_context=ValidationTargetContext(profile_id=profile_id))
+        executed[profile_id] = result.trace.ruleset_used
+    for index, (outcome, document, *_rest) in enumerate(OUTCOME_ROWS):
+        result = validate_document(str(document), output_dir=str(tmp_path / f"{outcome}_{index}"))
+        executed[f"{outcome}:{document.name}"] = result.trace.ruleset_used
+    assert executed["AIFE_BASE_UBL_INVOICE"] == (BASELINE,)
+    assert all(used == () for key, used in executed.items() if key != "AIFE_BASE_UBL_INVOICE")
+    assert spies.count("validate_xsd") == 1 and spies.count("parse_ubl") == 1
+    assert spies.count("dispatch_rules") == 1 and spies.rule_counts() == {rid: 1 for rid in BASELINE_RULE_IDS}
+    assert spies.count("resolve_schema") == 12 + len(OUTCOME_ROWS)  # 14 profils − 2 documents CII (gate legacy)
+
+
+# ============================================================
+# Scan runtime consolidé : aucun usage interdit dans le code de production
+# ============================================================
+
+def _runtime_modules():
+    modules = sorted(PROJECT_ROOT.glob("*.py"))
+    for directory in RUNTIME_MODULE_DIRS:
+        modules.extend(sorted((PROJECT_ROOT / directory).rglob("*.py")))
+    return modules
+
+
+def _code_tokens(source):
+    """Jetons de code (noms, opérateurs, littéraux courts) : les commentaires et
+    les chaînes à triple guillemets (docstrings, textes) sont des mentions
+    documentaires, pas des usages runtime."""
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            continue
+        if token.type == tokenize.STRING and token.string.lstrip("rRbBuUfF").startswith(('"""', "'''")):
+            continue
+        yield token.string
+
+
+def test_runtime_modules_have_no_schema_used_schematron_or_personal_paths():
+    modules = _runtime_modules()
+    assert len(modules) >= 20 and any(m.name == "validator.py" for m in modules)
+    offenders = {}
+    for module in modules:
+        code = " ".join(_code_tokens(module.read_text(encoding="utf-8")))
+        for name, pattern in FORBIDDEN_RUNTIME_PATTERNS.items():
+            if pattern.search(code):
+                offenders.setdefault(module.relative_to(PROJECT_ROOT).as_posix(), []).append(name)
+    assert offenders == {}, offenders
+    # Les artefacts Schematron ne sont ni importés ni exécutés : aucun moteur
+    # Schematron, aucun flux SVRL dans les dépendances runtime des modules.
+    for module in modules:
+        source = module.read_text(encoding="utf-8")
+        assert "isoschematron" not in source and "lxml.isoschematron" not in source, module.name
