@@ -7,6 +7,12 @@ from datetime import date
 import re
 
 from models.invoice import Invoice
+from messages.message_templates import (
+    LEGACY_BR_S9_TEMPLATE_ID,
+    LEGACY_G1_01_TEMPLATE_ID,
+    LEGACY_G1_07_TEMPLATE_ID,
+    PILOT_REGISTRY,
+)
 
 
 # ============================================================
@@ -166,6 +172,13 @@ def check_br_s9(invoice: Invoice) -> List[RuleError]:
         difference = abs(tva - expected)
 
         if difference > 0.01:
+            rendered = PILOT_REGISTRY.render(LEGACY_BR_S9_TEMPLATE_ID, {
+                "ventilation": i + 1,
+                "tva": tva,
+                "expected": expected,
+                "base": base,
+                "taux": taux,
+            })
             errors.append(RuleError(
                 rule_id="BR-S-9",
                 bt="BT-117",
@@ -173,18 +186,8 @@ def check_br_s9(invoice: Invoice) -> List[RuleError]:
                 xml_tag="cbc:TaxAmount (TaxSubtotal)",
                 received_value=str(tva),
                 expected_value=str(expected),
-                message=(
-                    f"Montant de TVA (BT-117) incorrect dans la ventilation {i+1} (BG-23). "
-                    f"Valeur déclarée : {tva:.2f} €. "
-                    f"Valeur calculée : {expected:.2f} €. "
-                    f"Base taxable (BT-116) : {base:.2f} €. "
-                    f"Taux de TVA (BT-119) : {taux:g} %."
-                ),
-                recommendation=(
-                    "Corriger le montant de TVA en appliquant la formule : "
-                    "BT-117 = BT-116 × BT-119 / 100. "
-                    f"Calcul détaillé : {base:.2f} × {taux:g} / 100 = {expected:.2f} €."
-                ),
+                message=rendered.message,
+                recommendation=rendered.recommendation,
                 line=line_tva,
             ))
     return errors
@@ -200,25 +203,17 @@ def check_g1_01(invoice: Invoice) -> List[RuleError]:
     if invoice.invoice_type_code is None:
         return errors
     if invoice.invoice_type_code not in ALLOWED_INVOICE_TYPES:
+        rendered = PILOT_REGISTRY.render(LEGACY_G1_01_TEMPLATE_ID, {
+            "invoice_type_code": invoice.invoice_type_code,
+        })
         errors.append(RuleError(
             rule_id="G1.01",
             bt="BT-3",
             field_name="Type de facture",
             xml_tag="cbc:InvoiceTypeCode",
             received_value=invoice.invoice_type_code,
-            message=(
-                f"Le type de facture '{invoice.invoice_type_code}' "
-                f"n'est pas dans la liste officielle autorisée par l'AIFE."
-            ),
-            recommendation=(
-                "Utiliser un code de document autorisé par l\u2019AIFE v3.1 (règle G1.01). "
-                "Codes courants : "
-                "\u2022 380 (facture commerciale) "
-                "\u2022 381 (avoir) "
-                "\u2022 384 (facture rectificative) "
-                "\u2022 386 (acompte) "
-                "La liste complète est disponible dans les spécifications AIFE v3.1."
-            ),
+            message=rendered.message,
+            recommendation=rendered.recommendation,
             line=_line(invoice, "invoice_type_code"),
         ))
     return errors
@@ -313,19 +308,16 @@ def check_g1_07(invoice: Invoice) -> List[RuleError]:
 
     today = date.today()
     if issue > today:
+        rendered = PILOT_REGISTRY.render(LEGACY_G1_07_TEMPLATE_ID, {
+            "issue_date": invoice.issue_date,
+            "validation_date": today,
+        })
         errors.append(RuleError(
             rule_id="G1.07", bt="BT-2",
             field_name="Date d'émission", xml_tag="cbc:IssueDate",
             received_value=invoice.issue_date,
-            message=(
-                f"La date d'émission (BT-2) '{invoice.issue_date}' est postérieure "
-                f"à la date de validation ({today.isoformat()}). "
-                f"Une facture ne peut pas avoir une date future."
-            ),
-            recommendation=(
-                "Corriger la date d'émission (BT-2) au format YYYY-MM-DD "
-                "avec une valeur antérieure ou égale à la date du jour."
-            ),
+            message=rendered.message,
+            recommendation=rendered.recommendation,
             line=_line(invoice, "issue_date"),
         ))
     return errors
