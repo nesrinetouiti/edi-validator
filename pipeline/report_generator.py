@@ -968,6 +968,14 @@ def generate_report(
     if _multiprofile is not None:
         report.update(_multiprofile)
 
+    # R14 : mention de portée partielle, additive, uniquement pour les profils
+    # dont le périmètre de règles livré est partiel et déclaré comme tel. Le
+    # rapport du service historique AIFE n'est jamais concerné.
+    if _context is not None:
+        _scope_notice = _partial_scope_notice(_context, execution_trace)
+        if _scope_notice is not None:
+            report[PARTIAL_SCOPE_KEY] = _scope_notice
+
     os.makedirs(output_dir, exist_ok=True)
     filename = _build_filename(invoice_id, status_code)
     filepath = os.path.join(output_dir, filename)
@@ -977,6 +985,88 @@ def generate_report(
 
     report["_filepath"] = filepath
     return report
+
+
+# ============================================================
+# R14 — portée partielle de la validation (clé additive `portee_validation`)
+# ============================================================
+# Profils dont les règles livrées ne couvrent qu'une partie de leur référentiel.
+# Table fermée : profil -> libellé du référentiel. Le code 250/251 et le libellé
+# de statut restent ceux du contrat existant ; cette mention empêche de lire un
+# résultat positif comme une conformité intégrale.
+PARTIAL_SCOPE_KEY = "portee_validation"
+PARTIAL_SCOPE_PROFILES = {"EN16931_CORE_UBL_CREDITNOTE": "EN 16931"}
+
+_SCOPE_MOTIF_LABELS = {
+    "CONTEXTE_ABSENT": "l'élément concerné par la règle est absent du document",
+    "VALEURS_MULTIPLES": (
+        "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être "
+        "évaluée sans ambiguïté"
+    ),
+    "PRECONDITION_ABSENTE": (
+        "une donnée nécessaire au contrôle est absente ou illisible dans le document"
+    ),
+}
+
+
+def _partial_scope_notice(context: "_ExecutionContext", execution_trace: Any) -> Optional[dict]:
+    """Mention de portée partielle et décompte exact des règles pour un profil
+    de PARTIAL_SCOPE_PROFILES ; None pour tout autre profil (rapport inchangé).
+    Les compteurs proviennent du résumé de portée réel de la trace : aucune
+    règle non exécutée n'est comptée comme évaluée."""
+    profile = context.profile
+    if profile is None or profile.profile_id not in PARTIAL_SCOPE_PROFILES:
+        return None
+    referential = PARTIAL_SCOPE_PROFILES[profile.profile_id]
+    scope = getattr(execution_trace, "rule_scope", None) if context.executed_rulesets else None
+
+    called = len(scope.called) if scope is not None else 0
+    evaluated = len(scope.evaluated) if scope is not None else 0
+    not_applicable = list(scope.not_applicable) if scope is not None else []
+    not_evaluable = list(scope.not_evaluable) if scope is not None else []
+    violated = list(scope.violated) if scope is not None else []
+    violations = scope.violation_count if scope is not None else 0
+
+    if scope is None:
+        if context.xsd_status is XsdStatus.FAILED:
+            mention = (
+                "Le contrôle de structure (XSD) a échoué : aucune règle métier n'a été "
+                f"évaluée. La conformité à {referential} n'a pas été établie."
+            )
+        else:
+            mention = (
+                "Aucune règle métier n'a été évaluée pour ce document. "
+                f"La conformité à {referential} n'a pas été établie."
+            )
+    elif violations:
+        mention = (
+            f"{violations} violation(s) détectée(s) sur les {evaluated} règle(s) évaluée(s) du "
+            "périmètre actuellement pris en charge. Ce périmètre est partiel : l'absence "
+            f"d'autre anomalie au regard de {referential} n'est pas établie."
+        )
+    else:
+        mention = (
+            "Contrôles réalisés avec succès sur le périmètre actuellement pris en charge "
+            f"({evaluated} règle(s) évaluée(s)). La conformité complète à {referential} "
+            "n'a pas été établie."
+        )
+    return {
+        "couverture": "PARTIELLE",
+        "referentiel": referential,
+        "mention": mention,
+        "regles_appelees": called,
+        "regles_applicables": called - len(not_applicable),
+        "regles_evaluees": evaluated,
+        "regles_non_evaluees": len(not_applicable) + len(not_evaluable),
+        "regles_en_violation": len(violated),
+        "violations": violations,
+        "detail_non_evaluees": [
+            {"regle": rule_id, "statut": status, "motif": motif,
+             "explication": _SCOPE_MOTIF_LABELS.get(motif, "")}
+            for status, entries in (("NON_APPLICABLE", not_applicable), ("NON_EVALUABLE", not_evaluable))
+            for rule_id, motif in entries
+        ],
+    }
 
 
 def _build_filename(invoice_id: Optional[str], status_code: int) -> str:

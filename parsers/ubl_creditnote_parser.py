@@ -36,6 +36,9 @@ NS = {
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
 }
 _CREDITNOTE_ROOT = f"{{{NS_CREDITNOTE}}}CreditNote"
+# Espaces au sens XML / XPath normalize-space() : #x20, #x9, #xD, #xA. Les
+# espaces Unicode non XML (U+00A0, etc.) sont des caracteres de la valeur.
+XML_WHITESPACE = " \t\r\n"
 
 
 class CreditNoteParsingError(Exception):
@@ -52,12 +55,13 @@ def _first(element, xpath: str):
 
 
 def _text(element, xpath: str) -> Optional[str]:
-    """Texte de la première occurrence, espaces de bord retirés ; None si
-    l'élément est absent ou vide."""
+    """Texte de la première occurrence, espaces XML de bord retirés ; None si
+    l'élément est absent ou vide. Seuls les espaces XML sont retirés (même
+    notion que normalize-space) : un espace insécable reste une valeur."""
     node = _first(element, xpath)
     if node is None or node.text is None:
         return None
-    value = node.text.strip()
+    value = node.text.strip(XML_WHITESPACE)
     return value or None
 
 
@@ -138,6 +142,10 @@ def _party(node) -> Optional[CreditNoteParty]:
     return CreditNoteParty(
         name=_text(node, "cac:PartyName/cbc:Name"),
         registration_name=_text(node, "cac:PartyLegalEntity/cbc:RegistrationName"),
+        registration_names=[
+            value.text or ""
+            for value in node.xpath("cac:PartyLegalEntity/cbc:RegistrationName", namespaces=NS)
+        ],
         company_id=_text(node, "cac:PartyLegalEntity/cbc:CompanyID"),
         vat_identifiers=[
             value.text.strip()

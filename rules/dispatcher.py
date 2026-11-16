@@ -333,6 +333,69 @@ def _dispatch_rules(
     )
 
 
+# ============================================================
+# Portée d'évaluation (R14) — règles appelées / évaluées / non évaluées
+# ============================================================
+
+@dataclass(frozen=True)
+class RuleScopeSummary:
+    """Portée réelle des règles exécutées pour un document, par identifiant
+    officiel de règle. `called` : règles appelées ; `evaluated` : règles dont
+    la condition a réellement été évaluée ; `not_applicable` : règles dont le
+    contexte est absent du document ; `not_evaluable` : (règle, motif) lorsque
+    l'assertion officielle ne peut pas être évaluée sans ambiguïté ;
+    `violated` : règles ayant émis au moins une violation."""
+
+    called: tuple[str, ...]
+    evaluated: tuple[str, ...]
+    not_applicable: tuple[tuple[str, str], ...]
+    not_evaluable: tuple[tuple[str, str], ...]
+    violated: tuple[str, ...]
+    violation_count: int
+
+
+def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeSummary | None:
+    """Résume la portée des implémentations exécutées qui déclarent un statut
+    de portée (module rules.common.en16931_creditnote). Retourne None si aucune
+    implémentation exécutée n'en déclare (bundle historique AIFE : aucun résumé,
+    rapport inchangé). Ne réexécute aucune règle : seuls les prédicats de
+    portée, déjà utilisés par les règles elles-mêmes, sont consultés."""
+    if not isinstance(result, RuleValidationResult):
+        raise ValueError("RULE_VALIDATION_RESULT_REQUIRED")
+    rule_ids = en16931_creditnote.RULE_ID_BY_IMPLEMENTATION
+    scoped = [i for i in result.executed_implementation_ids if i in rule_ids]
+    if not scoped:
+        return None
+    evaluated: list[str] = []
+    not_applicable: list[tuple[str, str]] = []
+    not_evaluable: list[tuple[str, str]] = []
+    for implementation_id in scoped:
+        status, motif = en16931_creditnote.evaluation_scope(implementation_id, model)
+        rule_id = rule_ids[implementation_id]
+        if status == en16931_creditnote.SCOPE_EVALUATED:
+            evaluated.append(rule_id)
+        elif status == en16931_creditnote.SCOPE_NOT_APPLICABLE:
+            not_applicable.append((rule_id, motif or ""))
+        elif status == en16931_creditnote.SCOPE_NOT_EVALUABLE:
+            not_evaluable.append((rule_id, motif or ""))
+        else:
+            raise ValueError("RULE_SCOPE_STATUS_INVALID")
+    called = tuple(rule_ids[i] for i in scoped)
+    scoped_rule_ids = set(called)
+    violations = [e.rule_id for e in result.errors if e.rule_id in scoped_rule_ids]
+    if set(violations) - set(evaluated):
+        # Une règle non évaluée ne peut pas avoir émis de violation.
+        raise ValueError("RULE_SCOPE_INCONSISTENT")
+    return RuleScopeSummary(
+        called=called,
+        evaluated=tuple(evaluated),
+        not_applicable=tuple(not_applicable),
+        not_evaluable=tuple(not_evaluable),
+        violated=tuple(dict.fromkeys(violations)),
+        violation_count=len(violations),
+    )
+
+
 def dispatch_rules(model: Any, resolution: RulesetResolution) -> RuleValidationResult:
     """Contrat public R9 (guide R9 D.1) : exécute une fois chaque implémentation
     des rulesets exécutables résolus, avec le registry canonique R4 et les

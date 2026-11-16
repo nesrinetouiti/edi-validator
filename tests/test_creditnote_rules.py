@@ -65,6 +65,10 @@ FIXTURE_VIOLATIONS = [
     ("cn_en16931_valide_ubl_2_1.xml", []),
     ("cn_en16931_multi_taux_remises_devises.xml", []),
     ("cn_r14_adresse_acheteur_sans_pays.xml", []),
+    ("cn_r14_br02_numero_espace_insecable.xml", []),
+    ("cn_r14_br06_deux_entites_un_seul_nom.xml", []),
+    ("cn_r14_br06_deux_noms_legaux.xml", []),
+    ("cn_r14_br02_numero_espaces_xml.xml", ["BR-02"]),
     ("cn_r14_br02_numero_vide.xml", ["BR-02"]),
     ("cn_r14_br04_type_absent.xml", ["BR-04"]),
     ("cn_r14_br05_devise_absente.xml", ["BR-05"]),
@@ -83,8 +87,8 @@ FIXTURE_VIOLATIONS = [
 
 def _party(**overrides) -> CreditNoteParty:
     values = dict(
-        name="Exemple", registration_name="Exemple SAS", country_code="FR", source_line=20,
-        postal_address_present=True, postal_address_line=25,
+        name="Exemple", registration_name="Exemple SAS", registration_names=["Exemple SAS"],
+        country_code="FR", source_line=20, postal_address_present=True, postal_address_line=25,
     )
     values.update(overrides)
     return CreditNoteParty(**values)
@@ -317,21 +321,21 @@ def test_header_rule_accepts_any_non_blank_value(value):
 
 @pytest.mark.parametrize("rule_id, side, bt", [("BR-06", "seller", "BT-27"), ("BR-07", "buyer", "BT-44")])
 def test_party_name_rule(rule_id, side, bt):
-    for value in (None, "", "  "):
-        party = _party(registration_name=value, source_line=33)
+    for names in ([], [""], ["  "]):
+        party = _party(registration_names=names, source_line=33)
         errors = CHECKS[rule_id](_credit_note(**{side: party}))
         assert [e.rule_id for e in errors] == [rule_id]
         assert errors[0].bt == bt and errors[0].line == 33
         assert "cac:PartyLegalEntity/cbc:RegistrationName" in errors[0].recommendation
     # Le nom commercial (cac:PartyName) ne remplace pas le nom légal exigé.
-    party = _party(name="Nom commercial", registration_name=None)
+    party = _party(name="Nom commercial", registration_names=[])
     assert [e.rule_id for e in CHECKS[rule_id](_credit_note(**{side: party}))] == [rule_id]
     # Partie absente : la règle est violée, sans ligne inventée.
     errors = CHECKS[rule_id](_credit_note(**{side: None}))
     assert [e.rule_id for e in errors] == [rule_id] and errors[0].line is None
     # L'autre partie n'est pas concernée.
     other = "BR-07" if rule_id == "BR-06" else "BR-06"
-    assert CHECKS[other](_credit_note(**{side: _party(registration_name=None)})) == []
+    assert CHECKS[other](_credit_note(**{side: _party(registration_names=[])})) == []
 
 
 @pytest.mark.parametrize("rule_id, side, bg", [("BR-08", "seller", "BG-5"), ("BR-10", "buyer", "BG-8")])
@@ -699,3 +703,318 @@ def test_aife_19_rules_and_messages_are_untouched(tmp_path):
         assert IMPLEMENTATION_BINDINGS[implementation_id].__module__ == business_rules.__name__
     report = validate_invoice(str(DATA_INVOICE), output_dir=str(tmp_path))
     assert report["code_statut"] == 250 and report["ruleset_used"] == [BASELINE]
+
+
+# ============================================================
+# Corrections du lot 1 — normalize-space, noms légaux multiples
+# ============================================================
+
+XML_BLANKS = [" ", "\t", "\r", "\n", " \t\r\n ", ""]
+NON_XML_SPACES = [" ", " ", "   ", "　", "﻿"]
+
+
+@pytest.mark.parametrize("value", XML_BLANKS, ids=["x20", "x9", "xD", "xA", "mix", "vide"])
+def test_blank_means_xpath_normalize_space_empty(value):
+    """Les quatre espaces XML (#x20, #x9, #xD, #xA) sont les seuls ignorés."""
+    for rule_id, field, *_rest in HEADER_CASES:
+        assert [e.rule_id for e in CHECKS[rule_id](_credit_note(**{field: value}))] == [rule_id]
+    assert [e.rule_id for e in CHECKS["BR-09"](_credit_note(seller=_party(country_code=value)))] == ["BR-09"]
+    assert [e.rule_id for e in CHECKS["BR-06"](_credit_note(seller=_party(registration_names=[value])))] == ["BR-06"]
+
+
+@pytest.mark.parametrize("value", NON_XML_SPACES, ids=["nbsp", "em", "nbsp-sp-nbsp", "ideographic", "bom"])
+def test_non_xml_unicode_space_is_a_value_not_a_blank(value):
+    """U+00A0 et les autres espaces Unicode non XML ne sont pas retirés par
+    normalize-space : la valeur n'est pas vide, la règle de présence n'est pas
+    violée (str.strip() sans argument donnerait le résultat inverse)."""
+    assert value.strip() == "" or value == "﻿"          # ce que ferait Python par défaut
+    for rule_id, field, *_rest in HEADER_CASES:
+        assert CHECKS[rule_id](_credit_note(**{field: value})) == []
+    assert CHECKS["BR-09"](_credit_note(seller=_party(country_code=value))) == []
+    assert CHECKS["BR-06"](_credit_note(seller=_party(registration_names=[value]))) == []
+
+
+def test_parser_strips_only_xml_whitespace(tmp_path):
+    xml_blank = parse_ubl_creditnote(str(FIX / "cn_r14_br02_numero_espaces_xml.xml"))
+    assert xml_blank.credit_note_id is None
+    nbsp = parse_ubl_creditnote(str(FIX / "cn_r14_br02_numero_espace_insecable.xml"))
+    assert nbsp.credit_note_id == " "
+    # Dans le vrai pipeline : les espaces XML violent BR-02, l'espace insécable non.
+    assert _rules(_run("cn_r14_br02_numero_espaces_xml.xml", tmp_path).report) == ["BR-02"]
+    report = _run("cn_r14_br02_numero_espace_insecable.xml", tmp_path).report
+    assert _rules(report) == [] and report["compliance_status"] == "COMPLIANT"
+
+
+def test_parser_keeps_every_legal_name_occurrence():
+    one = parse_ubl_creditnote(str(FIX / "cn_r14_br06_deux_entites_un_seul_nom.xml"))
+    assert one.seller.registration_names == ["Fournisseur Exemple SAS"]
+    two = parse_ubl_creditnote(str(FIX / "cn_r14_br06_deux_noms_legaux.xml"))
+    assert two.seller.registration_names == ["", "Fournisseur Exemple SAS"]
+    assert two.buyer.registration_names == ["Client Exemple SARL"]
+    none = parse_ubl_creditnote(str(FIX / "cn_r14_br06_nom_vendeur_absent.xml"))
+    assert none.seller.registration_names == []
+    assert CreditNoteParty().registration_names is None
+
+
+@pytest.mark.parametrize("rule_id, side, impl", [
+    ("BR-06", "seller", "EN16931-CN.BR-06"), ("BR-07", "buyer", "EN16931-CN.BR-07")])
+def test_legal_name_follows_the_official_assertion_on_multiple_occurrences(rule_id, side, impl):
+    def outcome(names):
+        model = _credit_note(**{side: _party(registration_names=names)})
+        return [e.rule_id for e in CHECKS[rule_id](model)], cn_rules.evaluation_scope(impl, model)
+
+    evaluated = (cn_rules.SCOPE_EVALUATED, None)
+    not_evaluable = (cn_rules.SCOPE_NOT_EVALUABLE, cn_rules.MOTIF_MULTIPLE_VALUES)
+    assert outcome([]) == ([rule_id], evaluated)                     # aucun nom
+    assert outcome([""]) == ([rule_id], evaluated)                   # un nom vide
+    assert outcome(["Exemple SAS"]) == ([], evaluated)               # un nom renseigné
+    # Plusieurs valeurs : l'assertion officielle (normalize-space sur une
+    # séquence) n'est pas évaluable ; aucune occurrence n'est choisie, aucune
+    # violation n'est émise, la règle est déclarée NON ÉVALUABLE.
+    assert outcome(["", "Exemple SAS"]) == ([], not_evaluable)
+    assert outcome(["Exemple SAS", ""]) == ([], not_evaluable)
+    assert outcome(["A", "B"]) == ([], not_evaluable)
+    assert outcome(["", ""]) == ([], not_evaluable)
+    undetermined = _credit_note(**{side: _party(registration_names=None)})
+    with pytest.raises(ValueError, match="REGISTRATION_NAMES_UNDETERMINED"):
+        CHECKS[rule_id](undetermined)
+
+
+def test_evaluation_scope_statuses():
+    model = _credit_note()
+    for implementation_id in LOT_IMPLEMENTATION_IDS:
+        assert cn_rules.evaluation_scope(implementation_id, model) == (cn_rules.SCOPE_EVALUATED, None)
+    absent = _credit_note(seller=_party(postal_address_present=False, postal_address_line=None, country_code=None))
+    assert cn_rules.evaluation_scope("EN16931-CN.BR-09", absent) == (
+        cn_rules.SCOPE_NOT_APPLICABLE, cn_rules.MOTIF_CONTEXT_ABSENT)
+    assert cn_rules.evaluation_scope("EN16931-CN.BR-08", absent) == (cn_rules.SCOPE_EVALUATED, None)
+    with pytest.raises(KeyError):
+        cn_rules.evaluation_scope("BR-1", model)
+    with pytest.raises(TypeError):
+        cn_rules.evaluation_scope("EN16931-CN.BR-02", parse_ubl(str(DATA_INVOICE)))
+
+
+# ============================================================
+# Portée partielle publiée (clé additive `portee_validation`)
+# ============================================================
+
+N_RULES = len(LOT_RULE_IDS)
+
+
+def _scope(report):
+    return report["portee_validation"]
+
+
+def test_partial_scope_notice_on_a_document_without_violation(tmp_path):
+    report = _run("cn_en16931_valide.xml", tmp_path).report
+    scope = _scope(report)
+    assert report["code_statut"] == 250 and report["compliance_status"] == "COMPLIANT"
+    assert scope["couverture"] == "PARTIELLE" and scope["referentiel"] == "EN 16931"
+    assert scope["mention"] == (
+        "Contrôles réalisés avec succès sur le périmètre actuellement pris en charge "
+        f"({N_RULES} règle(s) évaluée(s)). La conformité complète à EN 16931 n'a pas été établie."
+    )
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES,) * 3
+    assert scope["regles_non_evaluees"] == 0 and scope["regles_en_violation"] == 0 and scope["violations"] == 0
+    assert scope["detail_non_evaluees"] == []
+    written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+    assert written["portee_validation"] == scope
+
+
+def test_partial_scope_notice_with_violations(tmp_path):
+    report = _run("cn_r14_erreurs_metier_multiples.xml", tmp_path).report
+    scope = _scope(report)
+    assert report["code_statut"] == 251 and report["compliance_status"] == "NON_COMPLIANT"
+    violated = _rules(report)
+    assert scope["violations"] == len(violated) and scope["regles_en_violation"] == len(set(violated))
+    assert scope["mention"].startswith(f"{len(violated)} violation(s) détectée(s) sur les ")
+    assert "Ce périmètre est partiel" in scope["mention"]
+    assert "n'est pas établie" in scope["mention"] and "succès" not in scope["mention"]
+    # BR-08 violée (adresse du vendeur absente) → BR-09 non applicable.
+    assert {"regle": "BR-09", "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT",
+            "explication": "l'élément concerné par la règle est absent du document"} in scope["detail_non_evaluees"]
+    assert scope["regles_appelees"] == N_RULES
+    assert scope["regles_evaluees"] == N_RULES - scope["regles_non_evaluees"]
+    assert scope["regles_applicables"] == N_RULES - sum(
+        1 for d in scope["detail_non_evaluees"] if d["statut"] == "NON_APPLICABLE")
+
+
+def test_partial_scope_counts_a_not_evaluable_rule_separately(tmp_path):
+    report = _run("cn_r14_br06_deux_noms_legaux.xml", tmp_path).report
+    scope = _scope(report)
+    assert _rules(report) == []                                   # aucune violation émise…
+    detail = [d for d in scope["detail_non_evaluees"] if d["regle"] == "BR-06"]
+    assert detail == [{
+        "regle": "BR-06", "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
+        "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être "
+                       "évaluée sans ambiguïté"}]
+    # …mais BR-06 n'est jamais comptée comme évaluée.
+    assert scope["regles_appelees"] == N_RULES and scope["regles_evaluees"] == N_RULES - 1
+    assert scope["regles_applicables"] == N_RULES and scope["regles_non_evaluees"] == 1
+    assert f"({N_RULES - 1} règle(s) évaluée(s))" in scope["mention"]
+    trace = _run("cn_r14_br06_deux_noms_legaux.xml", tmp_path).trace
+    assert trace.rule_scope.not_evaluable == (("BR-06", "VALEURS_MULTIPLES"),)
+    assert "BR-06" in trace.rule_scope.called and "BR-06" not in trace.rule_scope.evaluated
+
+
+def test_partial_scope_notice_never_reports_evaluated_rules_when_none_ran(monkeypatch, tmp_path):
+    zero = {"regles_appelees": 0, "regles_applicables": 0, "regles_evaluees": 0,
+            "regles_non_evaluees": 0, "regles_en_violation": 0, "violations": 0}
+
+    def counts(scope):
+        return {key: scope[key] for key in zero}
+
+    xsd = _scope(_run("cn_en16931_erreur_xsd_balise_manquante.xml", tmp_path / "x").report)
+    assert counts(xsd) == zero
+    assert xsd["mention"] == ("Le contrôle de structure (XSD) a échoué : aucune règle métier n'a été évaluée. "
+                              "La conformité à EN 16931 n'a pas été établie.")
+    v20 = _run("cn_en16931_ubl_2_0.xml", tmp_path / "v").report
+    assert counts(_scope(v20)) == zero and v20["compliance_status"] == "NOT_EVALUATED"
+    assert _scope(v20)["mention"] == ("Aucune règle métier n'a été évaluée pour ce document. "
+                                      "La conformité à EN 16931 n'a pas été établie.")
+    refused = _scope(_run("cn_en16931_ubl_espaces_2_1.xml", tmp_path / "r").report)
+    assert counts(refused) == zero and "Aucune règle métier" in refused["mention"]
+
+    def boom(model):
+        raise RuntimeError("x")
+
+    bindings = dict(IMPLEMENTATION_BINDINGS)
+    bindings["EN16931-CN.BR-10"] = boom
+    monkeypatch.setattr(dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+    failed = _run("cn_r14_br04_type_absent.xml", tmp_path / "t").report
+    assert failed["processing_status"] == "TECHNICAL_FAILURE" and failed["compliance_status"] == "NOT_EVALUATED"
+    assert counts(_scope(failed)) == zero and "succès" not in _scope(failed)["mention"]
+
+
+def test_partial_scope_notice_is_absent_outside_the_partial_profile(tmp_path):
+    unknown = _run("cn_marqueur_absent.xml", tmp_path / "u").report
+    assert "portee_validation" not in unknown
+    legacy = validate_invoice(str(DATA_INVOICE), output_dir=str(tmp_path / "l"))
+    assert "portee_validation" not in legacy and legacy["code_statut"] == 250
+    aife = validate_document(str(DATA_INVOICE), output_dir=str(tmp_path / "a"),
+                             service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
+    assert "portee_validation" not in aife.report and aife.trace.rule_scope is None
+    legacy_cn = validate_invoice(str(FIX / "cn_en16931_valide.xml"), output_dir=str(tmp_path / "c"))
+    assert "portee_validation" not in legacy_cn
+
+
+def test_summarize_rule_scope_contract():
+    from rules.dispatcher import RuleValidationResult, summarize_rule_scope
+
+    model = _credit_note(credit_note_type_code=None)
+    result = dispatch_rules(model, _resolution(RULESET))
+    summary = summarize_rule_scope(model, result)
+    assert summary.called == LOT_RULE_IDS and summary.evaluated == LOT_RULE_IDS
+    assert summary.violated == ("BR-04",) and summary.violation_count == 1
+    assert summary.not_applicable == () and summary.not_evaluable == ()
+    # Bundle historique : aucun résumé (rapport AIFE inchangé).
+    invoice = parse_ubl(str(DATA_INVOICE))
+    assert summarize_rule_scope(invoice, dispatch_rules(invoice, _resolution(BASELINE))) is None
+    # Incohérence : une violation attribuée à une règle non évaluée est refusée.
+    absent = _credit_note(seller=_party(postal_address_present=False, postal_address_line=None, country_code=None))
+    forged = RuleValidationResult(
+        errors=(RuleError(rule_id="BR-09"),), executed_rulesets=(RULESET,),
+        executed_implementation_ids=LOT_IMPLEMENTATION_IDS)
+    with pytest.raises(ValueError, match="RULE_SCOPE_INCONSISTENT"):
+        summarize_rule_scope(absent, forged)
+
+
+# ============================================================
+# Règles interceptées par la détection ou le XSD (registre)
+# ============================================================
+
+INTERCEPTED_RULES = ("BR-01", "BR-03", "BR-15", "BR-16", "BR-31", "BR-36", "BR-41", "BR-46", "BR-49", "BR-55")
+
+
+def _intercepted_register():
+    import csv
+
+    with (FIX / "REGISTRE_REGLES_INTERCEPTEES.csv").open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def test_intercepted_rules_register_is_complete_and_never_implemented():
+    rows = _intercepted_register()
+    assert tuple(row["regle"] for row in rows) == INTERCEPTED_RULES
+    implemented = {rule_id for _i, rule_id, _c, _f in cn_rules.IMPLEMENTATIONS}
+    assert not implemented & set(INTERCEPTED_RULES)
+    for row in rows:
+        assert row["statut_regle"] == "VERIFIED documentaire / NOT_IMPLEMENTED / NOT_EXECUTED"
+        assert row["couche_interceptante"] in ("DETECTION", "XSD") and row["regles_metier_executees"] == "aucune"
+        assert (FIX / row["fixture"]).is_file() and row["mutation"] and row["assertion_officielle"]
+
+
+@pytest.mark.parametrize("rule_id", INTERCEPTED_RULES)
+def test_intercepted_rule_is_stopped_upstream_and_never_emitted(monkeypatch, tmp_path, rule_id):
+    """Chaque mutation violant l'assertion officielle est arrêtée avant les
+    règles métier : c'est une interception structurelle, pas une évaluation
+    métier de la règle (qui n'est ni exécutée ni émise)."""
+    row = {r["regle"]: r for r in _intercepted_register()}[rule_id]
+    spies = RuleSpies(monkeypatch)
+    result = _run(row["fixture"], tmp_path)
+    trace, report = result.trace, result.report
+    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert report["ruleset_used"] == [] and trace.rule_result is None and trace.rule_scope is None
+    assert rule_id not in _rules(report)
+    assert all(e["niveau"] != "REGLE METIER" for e in report["erreurs"])
+    assert report["code_statut"] == 251
+    assert report["erreurs"][0]["code"] == row["code_observe"]
+    assert report["erreurs"][0]["message"] == row["message_observe"]
+    assert report["validation_level"] == row["niveau_atteint"]
+    assert report["xsd_status"] == row["xsd_status"]
+    assert report["processing_status"] == row["processing_status"]
+    assert report["compliance_status"] == row["compliance_status"]
+    if row["couche_interceptante"] == "XSD":
+        assert trace.detection.resolved_profile_id == PROFILE_ID
+        assert trace.xsd_status is XsdStatus.FAILED and spies.count("creditnote_parser") == 0
+        assert report["erreurs"][0]["niveau"] == "SYNTAXIQUE XSD"
+        assert "aucune règle métier n'a été évaluée" in report["portee_validation"]["mention"]
+    else:
+        assert trace.detection.resolved_profile_id is None and spies.count("xsd") == 0
+        assert report["compliance_status"] == "NOT_EVALUATED" and "portee_validation" not in report
+
+
+# ============================================================
+# Profils PLANNED : jamais activés par le pipeline
+# ============================================================
+
+PLANNED_CREDITNOTE_PROFILES = ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE")
+
+
+@pytest.mark.parametrize("planned", PLANNED_CREDITNOTE_PROFILES)
+def test_planned_profile_is_never_activated_by_an_explicit_target(monkeypatch, tmp_path, planned):
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_en16931_valide.xml", tmp_path, service_context=ValidationTargetContext(profile_id=planned))
+    assert spies.count("xsd") == 0 and spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.trace.selected_profile_id is None
+
+
+@pytest.mark.parametrize("planned", PLANNED_CREDITNOTE_PROFILES)
+def test_planned_profile_is_never_activated_by_a_fabricated_detection(monkeypatch, tmp_path, planned):
+    """Même si la détection désignait (à tort) un profil PLANNED, le pipeline ne
+    sélectionne aucun schéma pour lui et n'exécute aucune règle."""
+    real_resolve = validator.resolve_profile
+
+    def fabricated(observation, **kwargs):
+        return dataclasses.replace(real_resolve(observation, **kwargs), resolved_profile_id=planned)
+
+    monkeypatch.setattr(validator, "resolve_profile", fabricated)
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_en16931_valide.xml", tmp_path)
+    assert result.trace.detection.resolved_profile_id == planned
+    assert spies.count("xsd") == 0 and spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.report["code_statut"] == 251
+
+
+def test_automatic_detection_only_resolves_activated_profiles():
+    from profiles.detector import detect_document
+
+    activated = {p.profile_id for p in list_profiles()
+                 if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
+    assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID}
+    for path in sorted(FIX.glob("cn_*.xml")):
+        if path.name == "cn_xml_malforme.xml":
+            continue
+        assert detect_document(path).resolved_profile_id in (None, PROFILE_ID), path.name

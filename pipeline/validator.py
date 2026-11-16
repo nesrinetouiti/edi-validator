@@ -80,9 +80,11 @@ from profiles.resolution_context import (
 )
 from rules.dispatcher import (
     DispatchError,
+    RuleScopeSummary,
     RuleValidationResult,
     available_code_list_ids,
     dispatch_rules,
+    summarize_rule_scope,
 )
 from rules.ruleset_registry import list_rulesets
 from rules.ruleset_resolver import resolve_rulesets
@@ -173,6 +175,9 @@ class ExecutionTrace:
     model_type: str | None = None
     ruleset_resolution: RulesetResolution | None = None
     rule_result: RuleValidationResult | None = None
+    # R14 : portée réelle des règles exécutées (appelées / évaluées / non
+    # évaluées / en violation). None pour le bundle historique AIFE.
+    rule_scope: RuleScopeSummary | None = None
     technical_failure: TechnicalFailure | None = None
     stop_reason: str | None = None
     processing_status: ProcessingStatus | None = None
@@ -1016,6 +1021,7 @@ def validate_document(
     trace.step(STEP_DISPATCH)
     try:
         rule_result = dispatch_rules(model, ruleset_resolution)
+        rule_scope = summarize_rule_scope(model, rule_result)
     except DispatchError as exc:
         trace.rule_result = exc.partial
         err = _technical_failure(
@@ -1044,6 +1050,7 @@ def validate_document(
             input_error=err, document_type=document_type, xsd_used=xsd_result.xsd_used,
         )
     trace.rule_result = rule_result
+    trace.rule_scope = rule_scope
 
     # ---- 10. Rapport (une seule écriture) ----------------------------------
     rules_result = RulesValidationResult(errors=list(rule_result.errors))

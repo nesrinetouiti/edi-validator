@@ -46,6 +46,10 @@ class CreditNoteParty:
 
     name: Optional[str] = None                 # cac:PartyName/cbc:Name
     registration_name: Optional[str] = None    # BT-27 / BT-44
+    # R14 : texte brut de CHAQUE cac:PartyLegalEntity/cbc:RegistrationName, dans
+    # l'ordre du document (une partie peut porter plusieurs entites legales).
+    # None = non determine (modele non rempli par le parser), jamais « aucun ».
+    registration_names: Optional[List[str]] = None
     company_id: Optional[str] = None           # BT-30 / BT-47 (PartyLegalEntity/CompanyID)
     vat_identifiers: List[str] = field(default_factory=list)   # PartyTaxScheme/CompanyID (toutes occurrences)
     endpoint_id: Optional[str] = None          # BT-34 / BT-49
