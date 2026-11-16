@@ -75,6 +75,8 @@ MARKER_ID = "MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT"
 DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
 BASELINE_RULESET = "AIFE_BASE_INVOICE_V3_19"
+# 22 fixtures R13 + fixtures du lot 1 de R14 (cn_r14_*.xml).
+EXPECTED_FIXTURE_COUNT = 22 + 10
 
 
 class Spies:
@@ -108,6 +110,19 @@ def _codes(report):
     return [error["code"] for error in report["erreurs"]]
 
 
+def _registry_with_parsed_ceiling():
+    """Registre réel où seul le plafond du profil CreditNote est ramené à
+    PARSED (état livré par R13). Depuis R14 lot 1 le plafond réel est
+    SEMANTIC_RULES ; les tests de la capacité technique R13 (arrêt au plafond
+    PARSED, conformité non évaluée) gardent leurs assertions d'origine sous ce
+    registre injecté. Le comportement réel avec règles est couvert par
+    tests/test_creditnote_rules.py."""
+    registry = {p.profile_id: p for p in list_profiles()}
+    registry[PROFILE_ID] = dataclasses.replace(
+        registry[PROFILE_ID], max_validation_level=ValidationLevel.PARSED)
+    return registry
+
+
 # ============================================================
 # C1 — ressource XSD OASIS : fermeture, hachages, isolement des XSD AIFE
 # ============================================================
@@ -134,11 +149,14 @@ def test_c1_oasis_closure_is_inventoried_hashed_and_isolated_from_aife_schemas()
 def test_c5_profile_status_ceiling_markers_and_default_off_rulesets():
     profile = get_profile(PROFILE_ID)
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert profile.max_validation_level is ValidationLevel.PARSED
+    # R14 lot 1 : plafond SEMANTIC_RULES et ruleset activé avec les 8
+    # implémentations du lot (R13 : plafond PARSED, ruleset désactivé et vide).
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert profile.required_marker_ids == (MARKER_ID,)
     assert profile.declared_rulesets == ("EN16931_CORE_CREDITNOTE",)
     ruleset = {r.ruleset_id: r for r in list_rulesets()}["EN16931_CORE_CREDITNOTE"]
-    assert ruleset.enabled is False and ruleset.implementation_ids == ()
+    assert ruleset.enabled is True and len(ruleset.implementation_ids) == 8
+    assert all(i.startswith("EN16931-CN.") for i in ruleset.implementation_ids)
     # INC-6 : AIFE CreditNote jamais activé ni substitué.
     assert get_profile("AIFE_BASE_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED
     assert [p.profile_id for p in list_profiles() if p.profile_status is ProfileStatus.SUPPORTED] == []
@@ -161,7 +179,7 @@ def test_closed_enumerations_are_unchanged():
 
 def test_ubl_creditnote(monkeypatch, tmp_path):
     spies = Spies(monkeypatch)
-    result = _run("cn_en16931_valide.xml", tmp_path)
+    result = _run("cn_en16931_valide.xml", tmp_path, registry=_registry_with_parsed_ceiling())
     trace = result.trace
     # P2 : détection positive par le marqueur exact ; version observée jamais fabriquée.
     assert trace.detection.resolved_profile_id == PROFILE_ID
@@ -187,7 +205,7 @@ def test_ubl_creditnote(monkeypatch, tmp_path):
 
 
 def test_creditnote_xsd_valid(tmp_path):
-    result = _run("cn_en16931_valide.xml", tmp_path)
+    result = _run("cn_en16931_valide.xml", tmp_path, registry=_registry_with_parsed_ceiling())
     trace, report = result.trace, result.report
     assert trace.schema_resolution.supported is True and trace.schema_resolution.reason is ResolutionReason.OK
     assert trace.schema_resolution.schema_ref == "EN16931_UBL_CREDITNOTE_SCHEMA"
@@ -264,16 +282,22 @@ def test_no_invoice_rules(monkeypatch, tmp_path):
     spies = Spies(monkeypatch)
     result = _run("cn_en16931_multi_taux_remises_devises.xml", tmp_path)
     trace = result.trace
-    assert spies.count("resolve_rulesets") == 0 and spies.count("dispatch_rules") == 0
-    assert trace.ruleset_resolution is None and trace.rule_result is None
-    assert trace.ruleset_used == () and result.report["ruleset_used"] == []
-    assert validator.STEP_RULESET_RESOLUTION not in trace.executed_steps
-    assert validator.STEP_DISPATCH not in trace.executed_steps
+    # R14 lot 1 : le ruleset CreditNote s'exécute (R13 : aucune résolution ni
+    # dispatch). Invariant conservé et renforcé : aucun ruleset ni aucune
+    # implémentation Invoice / AIFE n'est exécuté sur un avoir.
+    assert spies.count("resolve_rulesets") == 1 and spies.count("dispatch_rules") == 1
+    assert trace.ruleset_used == ("EN16931_CORE_CREDITNOTE",)
+    assert result.report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE"]
+    assert trace.rule_result.executed_rulesets == ("EN16931_CORE_CREDITNOTE",)
+    assert all(i.startswith("EN16931-CN.") for i in trace.rule_result.executed_implementation_ids)
+    historical = {r.ruleset_id: r for r in list_rulesets()}[BASELINE_RULESET].implementation_ids
+    assert not set(historical) & set(trace.rule_result.executed_implementation_ids)
+    assert spies.count("invoice_parser") == 0
     assert BASELINE_RULESET not in json.dumps(result.report, ensure_ascii=False)
 
 
 def test_report_parsed_not_evaluated(tmp_path):
-    result = _run("cn_en16931_valide.xml", tmp_path)
+    result = _run("cn_en16931_valide.xml", tmp_path, registry=_registry_with_parsed_ceiling())
     report = result.report
     assert report["processing_status"] == "COMPLETED"
     assert report["validation_level"] == "PARSED"
@@ -322,7 +346,7 @@ UV_MATRIX = [
 def test_ublversionid_three_separate_verdicts(monkeypatch, tmp_path, uv, name, classification, schema_selected,
                                               ruleset_allowed, refusal):
     spies = Spies(monkeypatch)
-    result = _run(name, tmp_path)
+    result = _run(name, tmp_path, registry=_registry_with_parsed_ceiling())
     trace, report = result.trace, result.report
     policy = trace.ubl_version_policy
     assert trace.detection.resolved_profile_id == PROFILE_ID
@@ -430,14 +454,18 @@ def test_version_2_0_never_executes_rules_even_when_xsd_passes(monkeypatch, tmp_
     assert _codes(result.report) == ["RULESET_INCOMPATIBLE"] and result.report["ruleset_used"] == []
 
 
-def test_version_2_1_reaches_the_ruleset_resolver_but_nothing_is_executable_before_r14(monkeypatch, tmp_path):
+def test_version_2_1_reaches_the_ruleset_resolver_and_runs_the_creditnote_ruleset(monkeypatch, tmp_path):
+    # R14 lot 1 (avant : « nothing_is_executable_before_r14 », aucun dispatch,
+    # RULESET_NOT_IMPLEMENTED). Le ruleset est maintenant exécutable.
     spies = Spies(monkeypatch)
-    result = _run("cn_en16931_valide_ubl_2_1.xml", tmp_path, registry=_registry_with_rules_ceiling())
+    result = _run("cn_en16931_valide_ubl_2_1.xml", tmp_path)
     trace = result.trace
-    assert spies.count("resolve_rulesets") == 1 and spies.count("dispatch_rules") == 0
-    assert trace.ruleset_resolution.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert trace.ruleset_resolution.executable_rulesets == () and result.report["ruleset_used"] == []
-    assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+    assert spies.count("resolve_rulesets") == 1 and spies.count("dispatch_rules") == 1
+    assert trace.ruleset_resolution.reason is ResolutionReason.OK
+    assert trace.ruleset_resolution.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
+    assert result.report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE"]
+    assert trace.validation_level is ValidationLevel.SEMANTIC_RULES
+    assert trace.compliance_status is ComplianceStatus.COMPLIANT
 
 
 # ============================================================
@@ -508,7 +536,8 @@ def test_explicit_target_confirmed_by_markers(monkeypatch, tmp_path):
     assert trace.profile_source != validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
     # Une cible utilisateur n'est jamais remplacée par un contexte interne.
     assert trace.internal_target_context is None
-    assert trace.validation_level is ValidationLevel.PARSED and spies.count("creditnote_parser") == 1
+    # R14 lot 1 : niveau SEMANTIC_RULES (R13 : PARSED).
+    assert trace.validation_level is ValidationLevel.SEMANTIC_RULES and spies.count("creditnote_parser") == 1
     assert spies.count("legacy_xsd") == 0
 
 
@@ -592,7 +621,9 @@ def test_g04_ruleset_resolver_profile_coherence_under_explicit_target():
     unrecognised = resolve(detect_document(FIX / "cn_marqueur_absent.xml"), profile, "CreditNote")
     assert unrecognised.reason is ResolutionReason.RULESET_INCOMPATIBLE and unrecognised.executable_rulesets == ()
     recognised = resolve(detect_document(FIX / "cn_en16931_valide.xml"), profile, "CreditNote")
-    assert recognised.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED and recognised.executable_rulesets == ()
+    # R14 lot 1 : profil reconnu → ruleset exécutable (R13 : RULESET_NOT_IMPLEMENTED).
+    assert recognised.reason is ResolutionReason.OK
+    assert recognised.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
     # Profil sans marqueur requis : comportement antérieur inchangé.
     aife = resolve(detect_document(DATA_INVOICE), get_profile("AIFE_BASE_UBL_INVOICE"), "Invoice")
     assert aife.reason is ResolutionReason.OK and aife.executable_rulesets == (BASELINE_RULESET,)
@@ -790,13 +821,20 @@ def test_fixture_catalogue_matches_the_files_and_the_observed_outcomes(tmp_path)
     with (FIX / "CATALOGUE_FIXTURES_CREDITNOTE.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert {row["fixture"] for row in rows} == {path.name for path in FIX.glob("cn_*.xml")}
-    assert len(rows) == 22
+    assert len(rows) == EXPECTED_FIXTURE_COUNT
     for row in rows:
         assert row["profil_vise"] == PROFILE_ID and row["resultat_attendu"] and row["erreurs_introduites"]
         report = _run(row["fixture"], tmp_path).report
         expected = row["resultat_attendu"]
+        rules_executed = False
         if "XSD PASSED" in expected:
-            assert report["validation_level"] == "PARSED" and report["xsd_status"] == "PASSED", row["fixture"]
+            # R14 lot 1 : règles exécutées sauf version 2.0 déclarée (R13 : PARSED partout).
+            rules_executed = "regles executees" in expected
+            assert report["xsd_status"] == "PASSED", row["fixture"]
+            assert report["validation_level"] == ("SEMANTIC_RULES" if rules_executed else "PARSED"), row["fixture"]
+            if rules_executed:
+                violations = sorted({e["regle"] for e in report["erreurs"]})
+                assert violations == sorted(filter(None, row["regles_violees"].split(" "))), row["fixture"]
         elif "XSD FAILED" in expected:
             assert report["xsd_status"] == "FAILED" and report["compliance_status"] == "NON_COMPLIANT", row["fixture"]
         elif "AVANT le XSD" in expected:
@@ -805,4 +843,4 @@ def test_fixture_catalogue_matches_the_files_and_the_observed_outcomes(tmp_path)
             assert report["processing_status"] == "UNKNOWN_PROFILE", row["fixture"]
         else:
             assert report["processing_status"] == "INPUT_REJECTED", row["fixture"]
-        assert report["ruleset_used"] == [], row["fixture"]
+        assert report["ruleset_used"] == (["EN16931_CORE_CREDITNOTE"] if rules_executed else []), row["fixture"]

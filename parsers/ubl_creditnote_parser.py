@@ -132,6 +132,9 @@ def _party(node) -> Optional[CreditNoteParty]:
     if node is None:
         return None
     endpoint = _first(node, "cbc:EndpointID")
+    # R14 : la présence de l'adresse est conservée indépendamment du code pays
+    # (adresse absente ≠ adresse présente sans pays).
+    postal_address = _first(node, "cac:PostalAddress")
     return CreditNoteParty(
         name=_text(node, "cac:PartyName/cbc:Name"),
         registration_name=_text(node, "cac:PartyLegalEntity/cbc:RegistrationName"),
@@ -145,6 +148,8 @@ def _party(node) -> Optional[CreditNoteParty]:
         endpoint_scheme_id=(endpoint.get("schemeID") if endpoint is not None else None),
         country_code=_text(node, "cac:PostalAddress/cac:Country/cbc:IdentificationCode"),
         source_line=_line(node),
+        postal_address_present=postal_address is not None,
+        postal_address_line=_line(postal_address),
     )
 
 

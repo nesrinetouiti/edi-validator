@@ -376,10 +376,12 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         document_type=DocumentType.CREDIT_NOTE,
         schema_ref="EN16931_UBL_CREDITNOTE_SCHEMA",
         declared_rulesets=("EN16931_CORE_CREDITNOTE",),
-        # R13 : support technique livré jusqu'au parsing (plafond PARSED) ;
-        # aucune règle métier avant R14 (ruleset déclaré, non exécutable).
+        # R13 : support technique livré jusqu'au parsing. R14, lot 1 : le
+        # ruleset EN16931_CORE_CREDITNOTE exécute un premier lot de règles ;
+        # plafond SEMANTIC_RULES. Support partiel : jamais SUPPORTED, la
+        # conformité publiée ne porte que sur les règles réellement exécutées.
         profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
-        max_validation_level=ValidationLevel.PARSED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
         required_marker_ids=(EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER_ID,),
         detection_markers=(_EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER,),
         normative_source_refs=(

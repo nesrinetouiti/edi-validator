@@ -886,7 +886,12 @@ def test_constants_and_rule_error_unchanged():
 
 
 def test_dispatcher_bindings_unchanged():
-    assert tuple(IMPLEMENTATION_BINDINGS) == CANONICAL_IMPLEMENTATION_IDS
+    # R14 : les 19 liaisons historiques restent les premières, dans le même
+    # ordre et vers les mêmes fonctions ; les liaisons ajoutées sont exactement
+    # celles du lot CreditNote (aucune autre).
+    from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as creditnote_ids
+    assert tuple(IMPLEMENTATION_BINDINGS)[:19] == CANONICAL_IMPLEMENTATION_IDS
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     assert dispatcher.available_code_list_ids() == (

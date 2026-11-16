@@ -1,0 +1,701 @@
+# tests/test_creditnote_rules.py
+# R14, lot 1 — règles EN 16931 de l'avoir UBL (ruleset EN16931_CORE_CREDITNOTE) :
+# BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10.
+#
+# Couvre : chaque règle appelée directement (valide, violation, absent/vide,
+# non applicable, précondition indéterminée), message et recommandation, modèle
+# et parser (trois états de l'adresse postale), composition et traçabilité,
+# exécution dans le vrai pipeline (ordre, déduplication, ruleset_used, rapport),
+# isolement Invoice / CreditNote / AIFE, frontières BR-01 et BR-03, et le fait
+# qu'une défaillance technique n'est jamais rendue comme une violation métier.
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import json
+from pathlib import Path
+
+import pytest
+
+from messages import message_templates as mt
+from models.credit_note import CreditNote, CreditNoteParty
+from parsers.ubl_creditnote_parser import parse_ubl_creditnote
+from parsers.ubl_parser import parse_ubl
+from pipeline import validator
+from pipeline.parser_resolver import PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_UBL_INVOICE
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document, validate_invoice
+from profiles.models import (
+    ComplianceStatus,
+    ProcessingStatus,
+    ProfileStatus,
+    ResolutionReason,
+    RulesetResolution,
+    ValidationLevel,
+    XsdStatus,
+)
+from profiles.registry import get_profile, list_profiles
+from profiles.resolution_context import ValidationTargetContext
+from rules import business_rules, dispatcher
+from rules.business_rules import RuleError
+from rules.common import en16931_creditnote as cn_rules
+from rules.dispatcher import IMPLEMENTATION_BINDINGS, DispatchError, dispatch_rules
+from rules.ruleset_registry import get_ruleset, list_rulesets
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FIX = PROJECT_ROOT / "tests" / "fixtures" / "creditnote"
+DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
+RULESET = "EN16931_CORE_CREDITNOTE"
+BASELINE = "AIFE_BASE_INVOICE_V3_19"
+
+LOT_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10")
+LOT_IMPLEMENTATION_IDS = tuple("EN16931-CN." + rule_id for rule_id in LOT_RULE_IDS)
+# coverage_id du référentiel V1.2.5 (MATRICE_Q9_FINALE.csv), recopiés ici pour
+# que le test ne dépende pas d'un fichier documentaire non versionné.
+LOT_COVERAGE = {
+    "BR-02": "COV-CN-02", "BR-04": "COV-CN-03", "BR-05": "COV-CN-04", "BR-06": "COV-CN-05",
+    "BR-07": "COV-CN-06", "BR-08": "COV-CN-05", "BR-09": "COV-CN-05", "BR-10": "COV-CN-06",
+}
+CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
+
+# fixture -> règles violées attendues (dans l'ordre d'exécution)
+FIXTURE_VIOLATIONS = [
+    ("cn_en16931_valide.xml", []),
+    ("cn_en16931_valide_ubl_2_1.xml", []),
+    ("cn_en16931_multi_taux_remises_devises.xml", []),
+    ("cn_r14_adresse_acheteur_sans_pays.xml", []),
+    ("cn_r14_br02_numero_vide.xml", ["BR-02"]),
+    ("cn_r14_br04_type_absent.xml", ["BR-04"]),
+    ("cn_r14_br05_devise_absente.xml", ["BR-05"]),
+    ("cn_r14_br06_nom_vendeur_absent.xml", ["BR-06"]),
+    ("cn_r14_br07_nom_acheteur_vide.xml", ["BR-07"]),
+    ("cn_r14_br08_adresse_vendeur_absente.xml", ["BR-08"]),
+    ("cn_r14_br09_pays_vendeur_absent.xml", ["BR-09"]),
+    ("cn_r14_br10_adresse_acheteur_absente.xml", ["BR-10"]),
+    ("cn_r14_erreurs_metier_multiples.xml", ["BR-04", "BR-05", "BR-07", "BR-08", "BR-10"]),
+]
+
+
+# ============================================================
+# Outils
+# ============================================================
+
+def _party(**overrides) -> CreditNoteParty:
+    values = dict(
+        name="Exemple", registration_name="Exemple SAS", country_code="FR", source_line=20,
+        postal_address_present=True, postal_address_line=25,
+    )
+    values.update(overrides)
+    return CreditNoteParty(**values)
+
+
+def _credit_note(**overrides) -> CreditNote:
+    values = dict(
+        credit_note_id="AV-1", issue_date="2026-03-15", credit_note_type_code="381",
+        document_currency_code="EUR", customization_id="urn:cen.eu:en16931:2017",
+        seller=_party(), buyer=_party(source_line=46, postal_address_line=51),
+        xml_lines={"credit_note_id": 7, "credit_note_type_code": 9, "document_currency_code": 11},
+    )
+    values.update(overrides)
+    return CreditNote(**values)
+
+
+def _run(name, tmp_path, **kwargs):
+    return validate_document(str(FIX / name), output_dir=str(tmp_path), **kwargs)
+
+
+def _rules(report):
+    return [error["regle"] for error in report["erreurs"]]
+
+
+class RuleSpies:
+    """Compte les appels réels de chaque implémentation liée au dispatcher et
+    des étapes sensibles (comportement réel conservé)."""
+
+    def __init__(self, monkeypatch):
+        self.order = []
+        self.rule_calls = {implementation_id: 0 for implementation_id in IMPLEMENTATION_BINDINGS}
+        self.calls = {}
+        bindings = {}
+        for implementation_id, function in IMPLEMENTATION_BINDINGS.items():
+            def make(fn, key):
+                def spy(model):
+                    self.rule_calls[key] += 1
+                    self.order.append("rule:" + key)
+                    return fn(model)
+                return spy
+            bindings[implementation_id] = make(function, implementation_id)
+        monkeypatch.setattr(dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+
+        def wrap(name, real):
+            def spy(*args, **kwargs):
+                self.calls[name] = self.calls.get(name, 0) + 1
+                self.order.append(name)
+                return real(*args, **kwargs)
+            return spy
+
+        monkeypatch.setattr(validator, "_validate_selected_xsd", wrap("xsd", validator._validate_selected_xsd))
+        monkeypatch.setattr(validator, "resolve_rulesets", wrap("resolve_rulesets", validator.resolve_rulesets))
+        monkeypatch.setattr(validator, "dispatch_rules", wrap("dispatch_rules", validator.dispatch_rules))
+        monkeypatch.setitem(PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE, wrap("creditnote_parser", parse_ubl_creditnote))
+        monkeypatch.setitem(PARSER_BINDINGS, PARSER_ID_UBL_INVOICE, wrap("invoice_parser", parse_ubl))
+
+    def count(self, name):
+        return self.calls.get(name, 0)
+
+    def called(self):
+        return tuple(key for key, count in self.rule_calls.items() if count)
+
+
+# ============================================================
+# Composition, traçabilité et compteurs
+# ============================================================
+
+def test_lot_composition_is_closed_ordered_and_traceable():
+    assert tuple(rule_id for _i, rule_id, _c, _f in cn_rules.IMPLEMENTATIONS) == LOT_RULE_IDS
+    assert cn_rules.IMPLEMENTATION_IDS == LOT_IMPLEMENTATION_IDS
+    assert get_ruleset(RULESET).implementation_ids == LOT_IMPLEMENTATION_IDS
+    for implementation_id, rule_id, coverage_id, function in cn_rules.IMPLEMENTATIONS:
+        assert IMPLEMENTATION_BINDINGS[implementation_id] is function
+        assert function.__module__ == cn_rules.__name__
+        assert coverage_id == LOT_COVERAGE[rule_id]
+    # Huit règles, cinq couvertures distinctes : aucun double comptage.
+    assert sorted(set(LOT_COVERAGE.values())) == [
+        "COV-CN-02", "COV-CN-03", "COV-CN-04", "COV-CN-05", "COV-CN-06"]
+    # BR-01 et BR-03 restent hors lot (frontières : détection et XSD).
+    assert not {"BR-01", "BR-03"} & set(LOT_RULE_IDS)
+    assert not hasattr(cn_rules, "check_cn_br_01") and not hasattr(cn_rules, "check_cn_br_03")
+
+
+def test_ruleset_definition_is_partial_creditnote_only_and_sourced():
+    ruleset = get_ruleset(RULESET)
+    assert ruleset.enabled is True and ruleset.kind == "COMMON"
+    assert ruleset.required_model_types == ("CreditNote",)
+    assert ruleset.required_parser_ids == ("ubl_creditnote",)
+    assert ruleset.code_list_refs == ()
+    assert ruleset.normative_source_refs == (cn_rules.SOURCE_REF,)
+    # Les 19 implémentations historiques ne sont pas réutilisées par ce ruleset.
+    assert not set(ruleset.implementation_ids) & set(get_ruleset(BASELINE).implementation_ids)
+    assert len(get_ruleset(BASELINE).implementation_ids) == 19
+    # Aucun autre ruleset activé par ce lot.
+    assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == [BASELINE, RULESET]
+
+
+def test_profile_stays_partially_supported_never_supported():
+    profile = get_profile(PROFILE_ID)
+    assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
+    assert [p.profile_id for p in list_profiles() if p.profile_status is ProfileStatus.SUPPORTED] == []
+    for other in ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE"):
+        assert get_profile(other).profile_status is ProfileStatus.PLANNED
+
+
+# ============================================================
+# Templates (ajout ; pilotes R12 inchangés)
+# ============================================================
+
+def test_templates_are_added_without_touching_the_r12_pilots():
+    assert mt.PILOT_REGISTRY.template_ids() == ("legacy.BR-S-9", "legacy.G1.01", "legacy.G1.07")
+    assert len(mt.PILOT_TEMPLATES) == 3
+    assert mt.EN16931_REGISTRY.template_ids() == tuple(sorted("en16931." + r for r in LOT_RULE_IDS))
+    for template in mt.EN16931_CREDITNOTE_TEMPLATES:
+        assert template.message_type == "BUSINESS"
+        assert template.required_placeholders == frozenset({"rule_id", "document_label", "xpath"})
+        assert template.recommendation_pattern and "ne pas inventer de valeur" in template.recommendation_pattern
+
+
+def test_template_render_is_exact_and_fails_closed():
+    rendered = mt.EN16931_REGISTRY.render("en16931.BR-09", {
+        "rule_id": "BR-09", "document_label": "l'avoir", "xpath": "/cn:CreditNote/x"})
+    assert rendered.message == (
+        "[BR-09] le code pays de l'adresse du vendeur (BT-40) est obligatoire : "
+        "l'élément est absent ou vide dans l'avoir (PostalAddress/Country)."
+    )
+    assert rendered.recommendation == (
+        "Renseigner le code pays de l'adresse du vendeur (BT-40) à l'emplacement /cn:CreditNote/x "
+        "avec la valeur attendue par votre système de facturation ; ne pas inventer de valeur."
+    )
+    # L'assertion officielle de BR-08 / BR-10 porte sur l'existence : « absent ».
+    for rule_id in ("BR-08", "BR-10"):
+        pattern = mt.EN16931_REGISTRY.get_template("en16931." + rule_id).message_pattern
+        assert "l'élément est absent dans" in pattern and "absent ou vide" not in pattern
+    with pytest.raises(mt.TemplateRenderError):
+        mt.EN16931_REGISTRY.render("en16931.BR-09", {"rule_id": "BR-09", "document_label": "l'avoir"})
+    with pytest.raises(mt.TemplateRenderError):
+        mt.EN16931_REGISTRY.render("en16931.BR-01", {"rule_id": "BR-01", "document_label": "x", "xpath": "y"})
+
+
+# ============================================================
+# Modèle et parser : trois états de l'adresse postale
+# ============================================================
+
+def test_parser_distinguishes_absent_address_from_address_without_country():
+    complete = parse_ubl_creditnote(str(FIX / "cn_en16931_valide.xml"))
+    assert complete.seller.postal_address_present is True and complete.seller.country_code == "FR"
+    assert complete.buyer.postal_address_present is True and complete.buyer.country_code == "FR"
+    assert isinstance(complete.seller.postal_address_line, int)
+    assert complete.buyer.postal_address_line > complete.seller.postal_address_line
+
+    absent = parse_ubl_creditnote(str(FIX / "cn_r14_br08_adresse_vendeur_absente.xml"))
+    assert absent.seller.postal_address_present is False
+    assert absent.seller.postal_address_line is None and absent.seller.country_code is None
+    assert absent.buyer.postal_address_present is True
+
+    without_country = parse_ubl_creditnote(str(FIX / "cn_r14_br09_pays_vendeur_absent.xml"))
+    assert without_country.seller.postal_address_present is True
+    assert isinstance(without_country.seller.postal_address_line, int)
+    assert without_country.seller.country_code is None
+    # Les deux états, autrefois indistincts (country_code None), sont séparés.
+    assert absent.seller.country_code == without_country.seller.country_code
+    assert absent.seller.postal_address_present != without_country.seller.postal_address_present
+
+
+def test_model_default_presence_is_undetermined_not_absent():
+    assert CreditNoteParty().postal_address_present is None
+    assert CreditNoteParty().postal_address_line is None
+
+
+def test_parser_extension_preserves_the_r13_fields():
+    credit_note = parse_ubl_creditnote(str(FIX / "cn_en16931_valide.xml"))
+    assert credit_note.credit_note_id == "AV-2026-0042" and credit_note.credit_note_type_code == "381"
+    assert credit_note.document_currency_code == "EUR"
+    assert credit_note.seller.registration_name == "Fournisseur Exemple SAS"
+    assert credit_note.buyer.registration_name == "Client Exemple SARL"
+    assert credit_note.seller.vat_identifiers == ["FR12345678901"]
+    assert credit_note.customization_id == "urn:cen.eu:en16931:2017"
+    assert {f.name for f in dataclasses.fields(CreditNoteParty)} >= {
+        "name", "registration_name", "company_id", "vat_identifiers", "endpoint_id",
+        "endpoint_scheme_id", "country_code", "source_line"}
+
+
+# ============================================================
+# Règles appelées directement
+# ============================================================
+
+def test_valid_model_produces_no_violation_and_is_not_mutated():
+    model = _credit_note()
+    snapshot = copy.deepcopy(model)
+    for rule_id in LOT_RULE_IDS:
+        assert CHECKS[rule_id](model) == [], rule_id
+    assert model == snapshot
+
+
+HEADER_CASES = [
+    ("BR-02", "credit_note_id", "BT-1", "cbc:ID", 7),
+    ("BR-04", "credit_note_type_code", "BT-3", "cbc:CreditNoteTypeCode", 9),
+    ("BR-05", "document_currency_code", "BT-5", "cbc:DocumentCurrencyCode", 11),
+]
+
+
+@pytest.mark.parametrize("rule_id, field, bt, tag, line", HEADER_CASES, ids=[c[0] for c in HEADER_CASES])
+@pytest.mark.parametrize("value", [None, "", "   ", "\t\n "], ids=["absent", "vide", "espaces", "blancs"])
+def test_header_rule_violation(rule_id, field, bt, tag, line, value):
+    errors = CHECKS[rule_id](_credit_note(**{field: value}))
+    assert len(errors) == 1
+    error = errors[0]
+    assert isinstance(error, RuleError)
+    assert (error.code, error.rule_id, error.bt, error.xml_tag, error.line) == ("REJ_SEMAN", rule_id, bt, tag, line)
+    assert error.received_value is None and error.expected_value is None
+    assert error.message.startswith(f"[{rule_id}] ") and f"({bt})" in error.message
+    assert "est obligatoire" in error.message and "dans l'avoir" in error.message
+    assert "facture" not in error.message and "AIFE" not in error.message
+    assert f"/cn:CreditNote/{tag}" in error.recommendation
+    assert "ne pas inventer de valeur" in error.recommendation
+    # Les autres règles d'en-tête ne sont pas déclenchées par ce défaut.
+    for other, *_rest in HEADER_CASES:
+        if other != rule_id:
+            assert CHECKS[other](_credit_note(**{field: value})) == []
+
+
+@pytest.mark.parametrize("value", ["AV-1", " AV-1 ", "0", "-"], ids=["simple", "bords", "zero", "tiret"])
+def test_header_rule_accepts_any_non_blank_value(value):
+    # Présence uniquement : aucune règle du lot ne juge le format ou la valeur.
+    for rule_id, field, *_rest in HEADER_CASES:
+        assert CHECKS[rule_id](_credit_note(**{field: value})) == []
+
+
+@pytest.mark.parametrize("rule_id, side, bt", [("BR-06", "seller", "BT-27"), ("BR-07", "buyer", "BT-44")])
+def test_party_name_rule(rule_id, side, bt):
+    for value in (None, "", "  "):
+        party = _party(registration_name=value, source_line=33)
+        errors = CHECKS[rule_id](_credit_note(**{side: party}))
+        assert [e.rule_id for e in errors] == [rule_id]
+        assert errors[0].bt == bt and errors[0].line == 33
+        assert "cac:PartyLegalEntity/cbc:RegistrationName" in errors[0].recommendation
+    # Le nom commercial (cac:PartyName) ne remplace pas le nom légal exigé.
+    party = _party(name="Nom commercial", registration_name=None)
+    assert [e.rule_id for e in CHECKS[rule_id](_credit_note(**{side: party}))] == [rule_id]
+    # Partie absente : la règle est violée, sans ligne inventée.
+    errors = CHECKS[rule_id](_credit_note(**{side: None}))
+    assert [e.rule_id for e in errors] == [rule_id] and errors[0].line is None
+    # L'autre partie n'est pas concernée.
+    other = "BR-07" if rule_id == "BR-06" else "BR-06"
+    assert CHECKS[other](_credit_note(**{side: _party(registration_name=None)})) == []
+
+
+@pytest.mark.parametrize("rule_id, side, bg", [("BR-08", "seller", "BG-5"), ("BR-10", "buyer", "BG-8")])
+def test_postal_address_presence_rule(rule_id, side, bg):
+    # 1. adresse absente → violation
+    absent = _party(postal_address_present=False, postal_address_line=None, country_code=None, source_line=40)
+    errors = CHECKS[rule_id](_credit_note(**{side: absent}))
+    assert [e.rule_id for e in errors] == [rule_id]
+    assert errors[0].bt == bg and errors[0].xml_tag == "cac:PostalAddress" and errors[0].line == 40
+    assert "l'élément est absent dans l'avoir" in errors[0].message
+    # 2. adresse présente sans code pays → la présence est satisfaite
+    without_country = _party(postal_address_present=True, country_code=None)
+    assert CHECKS[rule_id](_credit_note(**{side: without_country})) == []
+    # 3. adresse présente avec code pays
+    assert CHECKS[rule_id](_credit_note(**{side: _party()})) == []
+    # Partie absente : aucune adresse.
+    assert [e.rule_id for e in CHECKS[rule_id](_credit_note(**{side: None}))] == [rule_id]
+
+
+def test_br09_applies_only_to_a_present_seller_address():
+    check = CHECKS["BR-09"]
+    for value in (None, "", " "):
+        errors = check(_credit_note(seller=_party(country_code=value, postal_address_line=27)))
+        assert [e.rule_id for e in errors] == ["BR-09"]
+        assert errors[0].bt == "BT-40" and errors[0].line == 27
+        assert "cac:PostalAddress/cac:Country/cbc:IdentificationCode" in errors[0].recommendation
+    # Non applicable : adresse du vendeur absente (signalée par BR-08, pas par BR-09).
+    absent = _party(postal_address_present=False, postal_address_line=None, country_code=None)
+    assert check(_credit_note(seller=absent)) == []
+    assert [e.rule_id for e in CHECKS["BR-08"](_credit_note(seller=absent))] == ["BR-08"]
+    assert check(_credit_note(seller=None)) == []
+    # Le code pays de l'acheteur n'est pas l'objet de BR-09 (BR-11, hors lot).
+    assert check(_credit_note(buyer=_party(country_code=None))) == []
+    # La règle vérifie la présence, pas l'appartenance à une liste de codes.
+    assert check(_credit_note(seller=_party(country_code="ZZ"))) == []
+
+
+@pytest.mark.parametrize("rule_id, side", [("BR-08", "seller"), ("BR-09", "seller"), ("BR-10", "buyer")])
+def test_undetermined_address_presence_is_a_technical_precondition_failure(rule_id, side):
+    undetermined = _party(postal_address_present=None)
+    with pytest.raises(ValueError, match="POSTAL_ADDRESS_PRESENCE_UNDETERMINED"):
+        CHECKS[rule_id](_credit_note(**{side: undetermined}))
+
+
+@pytest.mark.parametrize("rule_id", LOT_RULE_IDS)
+def test_rule_refuses_a_model_that_is_not_a_credit_note(rule_id):
+    invoice = parse_ubl(str(DATA_INVOICE))
+    with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):
+        CHECKS[rule_id](invoice)
+    with pytest.raises(TypeError):
+        CHECKS[rule_id](None)
+
+
+def test_rules_module_reads_only_the_model():
+    source = Path(cn_rules.__file__).read_text(encoding="utf-8")
+    for forbidden in ("lxml", "etree", "open(", "xpath(", "requests", "urllib", "importlib", "eval(", "exec("):
+        assert forbidden not in source, forbidden
+
+
+# ============================================================
+# Dispatcher
+# ============================================================
+
+def _resolution(*rulesets):
+    return RulesetResolution(
+        declared_rulesets=tuple(rulesets), executable_rulesets=tuple(rulesets),
+        supported=True, reason=ResolutionReason.OK)
+
+
+def test_dispatch_executes_the_lot_once_in_order():
+    result = dispatch_rules(_credit_note(), _resolution(RULESET))
+    assert result.errors == ()
+    assert result.executed_rulesets == (RULESET,)
+    assert result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+
+
+def test_shared_implementation_is_executed_once(monkeypatch):
+    """Une implémentation partagée par deux rulesets n'est appelée qu'une fois
+    et ses violations ne sont pas dupliquées (préparation de la réutilisation
+    R16 / R20 du même ensemble CreditNote)."""
+    spies = RuleSpies(monkeypatch)
+    registry = {r.ruleset_id: r for r in list_rulesets()}
+    registry["SYNTH_SECOND_CN"] = dataclasses.replace(
+        registry[RULESET], ruleset_id="SYNTH_SECOND_CN",
+        implementation_ids=("EN16931-CN.BR-04", "EN16931-CN.BR-02"), order=20)
+    model = _credit_note(credit_note_type_code=None)
+    result = dispatcher._dispatch_rules(
+        model, _resolution(RULESET, "SYNTH_SECOND_CN", RULESET),
+        ruleset_registry=registry, implementation_bindings=dispatcher.IMPLEMENTATION_BINDINGS)
+    assert result.executed_rulesets == (RULESET, "SYNTH_SECOND_CN")
+    assert result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert all(spies.rule_calls[i] == 1 for i in LOT_IMPLEMENTATION_IDS)
+    assert [e.rule_id for e in result.errors] == ["BR-04"]
+
+
+def test_invoice_rule_never_creditnote(monkeypatch, tmp_path):
+    """Aucune règle Invoice / AIFE sur un avoir, aucune règle CreditNote sur une facture."""
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_r14_erreurs_metier_multiples.xml", tmp_path)
+    assert spies.called() == LOT_IMPLEMENTATION_IDS
+    assert all(spies.rule_calls[i] == 0 for i in get_ruleset(BASELINE).implementation_ids)
+    assert result.trace.ruleset_used == (RULESET,) and spies.count("invoice_parser") == 0
+    assert BASELINE not in json.dumps(result.report, ensure_ascii=False)
+
+    spies = RuleSpies(monkeypatch)
+    invoice = validate_document(str(DATA_INVOICE), output_dir=str(tmp_path / "inv"),
+                                service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
+    assert spies.called() == get_ruleset(BASELINE).implementation_ids
+    assert all(spies.rule_calls[i] == 0 for i in LOT_IMPLEMENTATION_IDS)
+    assert invoice.trace.ruleset_used == (BASELINE,) and spies.count("creditnote_parser") == 0
+    assert invoice.report["code_statut"] == 250
+
+    # Garde du dispatcher : le ruleset CreditNote refuse un modèle Invoice et
+    # le bundle historique refuse un modèle CreditNote, avant tout appel.
+    with pytest.raises(ValueError, match="MODEL_TYPE_INCOMPATIBLE"):
+        dispatch_rules(parse_ubl(str(DATA_INVOICE)), _resolution(RULESET))
+    with pytest.raises(ValueError, match="MODEL_TYPE_INCOMPATIBLE"):
+        dispatch_rules(_credit_note(), _resolution(BASELINE))
+
+
+def test_legacy_invoice_service_answer_to_a_credit_note_is_unchanged(monkeypatch, tmp_path):
+    spies = RuleSpies(monkeypatch)
+    report = validate_invoice(str(FIX / "cn_en16931_valide.xml"), output_dir=str(tmp_path))
+    assert report["code_statut"] == 251
+    assert [e["code"] for e in report["erreurs"]] == ["UNSUPPORTED_DOCUMENT_TYPE"]
+    assert spies.called() == () and spies.count("dispatch_rules") == 0
+
+
+# ============================================================
+# Pipeline réel
+# ============================================================
+
+def test_creditnote_rules_after_creditnote_parser(monkeypatch, tmp_path):
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_en16931_valide.xml", tmp_path)
+    trace = result.trace
+    steps = [s for s in spies.order if not s.startswith("rule:")]
+    assert steps == ["xsd", "creditnote_parser", "resolve_rulesets", "dispatch_rules"]
+    assert [s[5:] for s in spies.order if s.startswith("rule:")] == list(LOT_IMPLEMENTATION_IDS)
+    assert spies.order.index("creditnote_parser") < spies.order.index("rule:EN16931-CN.BR-02")
+    assert trace.executed_steps == [
+        validator.STEP_CHECK_FILE, validator.STEP_DETECTION, validator.STEP_INVENTORY,
+        validator.STEP_SCHEMA_RESOLUTION, validator.STEP_XSD, validator.STEP_PARSER_RESOLUTION,
+        validator.STEP_PARSE, validator.STEP_RULESET_RESOLUTION, validator.STEP_DISPATCH,
+        validator.STEP_REPORT,
+    ]
+    assert trace.model_type == "CreditNote" and trace.parser_used == PARSER_ID_UBL_CREDITNOTE
+
+
+def test_ruleset_used_exact(tmp_path):
+    result = _run("cn_en16931_valide.xml", tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.ruleset_used == (RULESET,) and report["ruleset_used"] == [RULESET]
+    assert trace.rule_result.executed_rulesets == (RULESET,)
+    assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert report["sources_validation"] == {
+        "xsd": "UBL-CreditNote-2.1.xsd", "regles_metier": "Rulesets exécutés : " + RULESET}
+    assert "Schematron" not in json.dumps(report, ensure_ascii=False)
+    written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+    assert written["ruleset_used"] == [RULESET] and "_filepath" not in written
+
+
+def test_valid_credit_note_statuses_are_scoped_to_the_executed_rules(tmp_path):
+    result = _run("cn_en16931_valide.xml", tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.processing_status is ProcessingStatus.COMPLETED
+    assert trace.validation_level is ValidationLevel.SEMANTIC_RULES
+    assert trace.compliance_status is ComplianceStatus.COMPLIANT
+    assert trace.xsd_status is XsdStatus.PASSED and trace.technical_failure is None
+    assert report["code_statut"] == 250 and report["erreurs"] == [] and report["nb_erreurs"] == 0
+    # Support partiel publié : jamais SUPPORTED, jamais FULL_PIPELINE.
+    assert report["profile_status"] == "PARTIALLY_SUPPORTED"
+    assert report["max_validation_level"] == "SEMANTIC_RULES"
+    assert report["validation_level"] == "SEMANTIC_RULES"
+    assert report["profile_id"] == PROFILE_ID and report["document_type"] == "CreditNote"
+    assert report["facture_id"] == "AV-2026-0042"
+
+
+@pytest.mark.parametrize("name, expected", FIXTURE_VIOLATIONS, ids=[row[0] for row in FIXTURE_VIOLATIONS])
+def test_fixture_violations_through_the_real_pipeline(tmp_path, name, expected):
+    result = _run(name, tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.xsd_status is XsdStatus.PASSED
+    assert _rules(report) == expected
+    assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert report["ruleset_used"] == [RULESET]
+    assert report["compliance_status"] == ("NON_COMPLIANT" if expected else "COMPLIANT")
+    assert report["code_statut"] == (251 if expected else 250)
+    assert report["processing_status"] == "COMPLETED" and report["validation_level"] == "SEMANTIC_RULES"
+    for entry in report["erreurs"]:
+        assert entry["niveau"] == "REGLE METIER" and entry["code"] == "REJ_SEMAN"
+        assert entry["message"].startswith(f"[{entry['regle']}] ")
+        assert entry["recommandation"].startswith("Renseigner ")
+        assert "/cn:CreditNote" in entry["recommandation"]
+        assert "facture" not in entry["message"] and "AIFE" not in entry["message"]
+        assert entry["valeur_recue"] is None
+
+
+def test_violation_location_is_reported_when_reliable(tmp_path):
+    lines = {e["regle"]: e["ligne"] for e in _run("cn_r14_erreurs_metier_multiples.xml", tmp_path).report["erreurs"]}
+    # Élément d'en-tête absent : aucune ligne inventée.
+    assert lines["BR-04"] is None and lines["BR-05"] is None
+    # Parties : ligne de l'élément cac:Party réellement lu.
+    assert isinstance(lines["BR-07"], int) and isinstance(lines["BR-08"], int) and isinstance(lines["BR-10"], int)
+    assert lines["BR-08"] < lines["BR-10"]
+    blank_id = _run("cn_r14_br02_numero_vide.xml", tmp_path).report["erreurs"][0]
+    assert blank_id["regle"] == "BR-02" and blank_id["ligne"] == 7
+    no_country = _run("cn_r14_br09_pays_vendeur_absent.xml", tmp_path).report["erreurs"][0]
+    assert no_country["regle"] == "BR-09" and isinstance(no_country["ligne"], int)
+
+
+def test_no_rule_after_an_xsd_failure(monkeypatch, tmp_path):
+    spies = RuleSpies(monkeypatch)
+    for name in ("cn_en16931_erreur_xsd_balise_manquante.xml", "cn_en16931_erreurs_xsd_multiples.xml"):
+        result = _run(name, tmp_path)
+        assert result.trace.xsd_status is XsdStatus.FAILED
+        assert result.report["ruleset_used"] == [] and result.trace.rule_result is None
+        assert all(e["niveau"] != "REGLE METIER" for e in result.report["erreurs"])
+    assert spies.count("creditnote_parser") == 0 and spies.count("dispatch_rules") == 0
+    assert spies.called() == ()
+
+
+def test_declared_version_2_0_never_runs_the_ruleset(monkeypatch, tmp_path):
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_en16931_ubl_2_0.xml", tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.xsd_status is XsdStatus.PASSED and trace.model_type == "CreditNote"
+    assert spies.count("resolve_rulesets") == 0 and spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert trace.ruleset_resolution.reason is ResolutionReason.RULESET_INCOMPATIBLE
+    assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
+    assert trace.validation_level is ValidationLevel.PARSED
+    assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+    assert report["ruleset_used"] == [] and report["code_statut"] == 251
+    entry = report["erreurs"][0]
+    assert entry["code"] == "RULESET_INCOMPATIBLE" and entry["niveau"] != "REGLE METIER"
+    assert "version UBL 2.0" in entry["message"] and "conformité non évaluée" in entry["message"]
+    assert "déclarez la version 2.1" in entry["message"]
+    assert "n'est pas en cause" in entry["recommandation"]
+    assert entry["recommandation"] != "Corriger le fichier et soumettre à nouveau."
+
+
+@pytest.mark.parametrize("name", [
+    "cn_marqueur_absent.xml", "cn_marqueur_vide.xml", "cn_marqueur_peppol.xml", "cn_marqueur_duplique.xml",
+])
+def test_br01_boundary_unrecognised_document_never_reaches_the_rules(monkeypatch, tmp_path, name):
+    """Frontière BR-01 : sans le marqueur exact, le profil n'est pas reconnu ;
+    aucune règle métier n'est exécutée et BR-01 n'est jamais émise."""
+    spies = RuleSpies(monkeypatch)
+    result = _run(name, tmp_path)
+    assert result.trace.detection.resolved_profile_id is None
+    assert spies.count("xsd") == 0 and spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert "BR-01" not in _rules(result.report)
+
+
+def test_br03_boundary_missing_issue_date_is_rejected_by_the_xsd(monkeypatch, tmp_path):
+    """Frontière BR-03 : cbc:IssueDate absent ou vide échoue au XSD ; la règle
+    métier n'est ni exécutée ni émise."""
+    spies = RuleSpies(monkeypatch)
+    base = (FIX / "cn_en16931_valide.xml").read_text(encoding="utf-8")
+    line = "  <cbc:IssueDate>2026-03-15</cbc:IssueDate>\n"
+    assert base.count(line) == 1
+    for label, replacement in (("absent", ""), ("vide", "  <cbc:IssueDate></cbc:IssueDate>\n")):
+        path = tmp_path / f"cn_issue_date_{label}.xml"
+        path.write_text(base.replace(line, replacement), encoding="utf-8")
+        result = validate_document(str(path), output_dir=str(tmp_path / label))
+        assert result.trace.detection.resolved_profile_id == PROFILE_ID
+        assert result.trace.xsd_status is XsdStatus.FAILED, label
+        assert result.report["ruleset_used"] == [] and "BR-03" not in _rules(result.report)
+    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
+
+
+def test_ruleset_activation_gate(monkeypatch, tmp_path):
+    """Le ruleset ne s'exécute que s'il est activé, implémenté, déclaré par le
+    profil reconnu et compatible ; sinon aucune règle, conformité non évaluée."""
+    real = {r.ruleset_id: r for r in list_rulesets()}
+
+    # 1. Ruleset désactivé : refus RULESET_NOT_IMPLEMENTED, aucun dispatch.
+    spies = RuleSpies(monkeypatch)
+    disabled = dict(real)
+    disabled[RULESET] = dataclasses.replace(real[RULESET], enabled=False)
+    result = _run("cn_en16931_valide.xml", tmp_path / "a", ruleset_registry=disabled)
+    assert result.trace.ruleset_resolution.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
+    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.report["code_statut"] == 251
+
+    # 2. Ruleset activé mais sans implémentation : même refus.
+    empty = dict(real)
+    empty[RULESET] = dataclasses.replace(real[RULESET], implementation_ids=())
+    result = _run("cn_en16931_valide.xml", tmp_path / "b", ruleset_registry=empty)
+    assert result.trace.ruleset_resolution.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
+    assert result.report["ruleset_used"] == []
+
+    # 3. Profil au plafond PARSED : arrêt avant toute résolution de ruleset.
+    spies = RuleSpies(monkeypatch)
+    parsed = {p.profile_id: p for p in list_profiles()}
+    parsed[PROFILE_ID] = dataclasses.replace(parsed[PROFILE_ID], max_validation_level=ValidationLevel.PARSED)
+    result = _run("cn_en16931_valide.xml", tmp_path / "c", registry=parsed)
+    assert spies.count("resolve_rulesets") == 0 and spies.called() == ()
+    assert result.report["compliance_status"] == "NOT_EVALUATED" and result.report["ruleset_used"] == []
+
+    # 4. Cible explicite vers un profil CreditNote PLANNED : jamais activé.
+    spies = RuleSpies(monkeypatch)
+    for planned in ("AIFE_BASE_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE"):
+        result = _run("cn_en16931_valide.xml", tmp_path / planned,
+                      service_context=ValidationTargetContext(profile_id=planned))
+        assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
+
+    # 5. Implémentation déclarée mais non liée : erreur de configuration, aucune règle appelée.
+    unbound = dict(real)
+    unbound[RULESET] = dataclasses.replace(real[RULESET], implementation_ids=("EN16931-CN.BR-99",))
+    with pytest.raises(ValueError, match="IMPLEMENTATION_NOT_BOUND"):
+        dispatcher._dispatch_rules(
+            _credit_note(), _resolution(RULESET), ruleset_registry=unbound,
+            implementation_bindings=IMPLEMENTATION_BINDINGS)
+
+
+def test_technical_failure_in_a_rule_is_never_a_business_violation(monkeypatch, tmp_path):
+    def boom(model):
+        raise RuntimeError("detail interne /chemin/secret")
+
+    bindings = dict(IMPLEMENTATION_BINDINGS)
+    bindings["EN16931-CN.BR-06"] = boom
+    monkeypatch.setattr(dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+    result = _run("cn_r14_br04_type_absent.xml", tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.processing_status is ProcessingStatus.TECHNICAL_FAILURE
+    assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+    assert trace.validation_level is ValidationLevel.PARSED
+    # Conservation atomique : le ruleset inachevé n'est pas publié, la violation
+    # BR-04 déjà calculée n'est pas présentée comme un résultat.
+    assert report["ruleset_used"] == [] and trace.ruleset_used == ()
+    assert [e["code"] for e in report["erreurs"]] == ["TECHNICAL_FAILURE"]
+    assert all(e["niveau"] != "REGLE METIER" for e in report["erreurs"])
+    assert "BR-04" not in _rules(report)
+    assert "Aucune correction du document n'est demandée" in report["erreurs"][0]["recommandation"]
+    assert report["code_statut"] == 251
+    assert "secret" not in json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
+
+
+def test_undetermined_precondition_through_the_pipeline_is_a_technical_failure(monkeypatch, tmp_path):
+    def parser_without_presence(filepath):
+        model = parse_ubl_creditnote(filepath)
+        model.seller.postal_address_present = None
+        return model
+
+    monkeypatch.setitem(PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE, parser_without_presence)
+    result = _run("cn_en16931_valide.xml", tmp_path)
+    assert result.trace.processing_status is ProcessingStatus.TECHNICAL_FAILURE
+    assert result.trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+    assert result.trace.technical_failure is not None
+    assert result.report["ruleset_used"] == []
+    assert all(e["niveau"] != "REGLE METIER" for e in result.report["erreurs"])
+    with pytest.raises(DispatchError) as raised:
+        dispatch_rules(_credit_note(seller=_party(postal_address_present=None)), _resolution(RULESET))
+    assert raised.value.implementation_id == "EN16931-CN.BR-08"
+    assert raised.value.partial.executed_rulesets == () and raised.value.partial.errors == ()
+
+
+def test_aife_19_rules_and_messages_are_untouched(tmp_path):
+    assert tuple(IMPLEMENTATION_BINDINGS)[:19] == get_ruleset(BASELINE).implementation_ids
+    for implementation_id in get_ruleset(BASELINE).implementation_ids:
+        assert IMPLEMENTATION_BINDINGS[implementation_id].__module__ == business_rules.__name__
+    report = validate_invoice(str(DATA_INVOICE), output_dir=str(tmp_path))
+    assert report["code_statut"] == 250 and report["ruleset_used"] == [BASELINE]

@@ -979,12 +979,27 @@ def validate_document(
     if not ruleset_resolution.supported:
         reason = (ruleset_resolution.reason.value if ruleset_resolution.reason is not None
                   else "RULESET_NOT_IMPLEMENTED")
-        err = _refusal_error(
-            reason,
-            f"Validation XSD et lecture du document réussies, mais aucun ruleset métier "
-            f"n'est exécutable pour le profil '{profile.profile_id}' (raison : {reason}). "
-            f"Aucune règle métier n'a été évaluée.",
-        )
+        if version_policy is not None and not version_policy.ruleset_execution_allowed:
+            # R14 / HD-P02-04 (b) : le refus vient de la version déclarée, pas
+            # d'un défaut du document ni d'un ruleset manquant ; le message le
+            # dit et indique la correction.
+            err = _refusal_error(
+                reason,
+                f"Validation XSD et lecture du document réussies. Le document déclare la "
+                f"version UBL 2.0 (cbc:UBLVersionID) : sa structure a été contrôlée avec le "
+                f"schéma UBL 2.1, mais les règles métier du profil '{profile.profile_id}' ne "
+                f"sont pas exécutées pour un document déclaré en version 2.0 (raison : "
+                f"{reason}). Aucune règle métier n'a été évaluée (conformité non évaluée). "
+                f"Pour obtenir le contrôle des règles métier, déclarez la version 2.1 dans "
+                f"cbc:UBLVersionID ou supprimez cet élément facultatif.",
+            )
+        else:
+            err = _refusal_error(
+                reason,
+                f"Validation XSD et lecture du document réussies, mais aucun ruleset métier "
+                f"n'est exécutable pour le profil '{profile.profile_id}' (raison : {reason}). "
+                f"Aucune règle métier n'a été évaluée.",
+            )
         return _finish(
             trace, output_dir=output_dir,
             processing_status=ProcessingStatus.UNSUPPORTED_PROFILE,

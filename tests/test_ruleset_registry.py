@@ -49,8 +49,21 @@ def test_aife_base_invoice_v3_19_has_exactly_nineteen_rules():
 
 
 def test_only_baseline_ruleset_is_enabled_during_foundation():
+    # R14 lot 1 : EN16931_CORE_CREDITNOTE est le seul autre ruleset activé,
+    # avec exactement les 8 implémentations du lot ; les 12 autres restent
+    # désactivés et vides.
     for ruleset in list_rulesets():
         if ruleset.ruleset_id == "AIFE_BASE_INVOICE_V3_19":
+            continue
+        if ruleset.ruleset_id == "EN16931_CORE_CREDITNOTE":
+            assert ruleset.enabled is True
+            assert ruleset.implementation_ids == (
+                "EN16931-CN.BR-02", "EN16931-CN.BR-04", "EN16931-CN.BR-05", "EN16931-CN.BR-06",
+                "EN16931-CN.BR-07", "EN16931-CN.BR-08", "EN16931-CN.BR-09", "EN16931-CN.BR-10",
+            )
+            assert ruleset.document_types == (models.DocumentType.CREDIT_NOTE,)
+            assert ruleset.required_model_types == ("CreditNote",)
+            assert ruleset.code_list_refs == ()
             continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()

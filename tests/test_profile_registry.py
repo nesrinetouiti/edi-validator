@@ -810,12 +810,13 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     ]
     planned = [p.profile_id for p in profiles if p.profile_status is ProfileStatus.PLANNED]
     assert supported == []
-    # R13 : EN16931_CORE_UBL_CREDITNOTE est livré techniquement (plafond PARSED,
-    # aucune règle) ; avant R13 seul AIFE_BASE_UBL_INVOICE était activé (13 PLANNED).
+    # R13 : EN16931_CORE_UBL_CREDITNOTE est livré techniquement ; avant R13 seul
+    # AIFE_BASE_UBL_INVOICE était activé (13 PLANNED). R14 lot 1 : son plafond
+    # passe de PARSED à SEMANTIC_RULES (premier lot de règles) ; jamais SUPPORTED.
     assert partially_supported == ["AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE"]
     assert len(planned) == 12
     credit_note = get_profile("EN16931_CORE_UBL_CREDITNOTE")
-    assert credit_note.max_validation_level is ValidationLevel.PARSED
+    assert credit_note.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert get_profile("AIFE_BASE_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED
 
 

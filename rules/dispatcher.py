@@ -39,6 +39,7 @@ from rules.business_rules import (
     check_g1_36, check_g2_01, check_g2_31,
     check_g1_12, check_g1_15, check_g1_16, check_g6_25,
 )
+from rules.common import en16931_creditnote
 from rules.ruleset_registry import list_rulesets
 
 
@@ -126,6 +127,15 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
     "G1.15": check_g1_15,
     "G1.16": check_g1_16,
     "G6.25": check_g6_25,
+    # R14, lot 1 — EN16931_CORE_CREDITNOTE (rules/common/en16931_creditnote.py).
+    # Identifiants distincts des 19 identifiants historiques ci-dessus : aucune
+    # fonction historique n'est liée à un avoir, aucune fonction d'avoir à une
+    # facture (le ruleset exige en outre le modèle CreditNote).
+    **{
+        implementation_id: implementation
+        for implementation_id, _rule_id, _coverage_id, implementation
+        in en16931_creditnote.IMPLEMENTATIONS
+    },
 })
 
 # Code lists réellement disponibles pour le bundle historique : ce sont les

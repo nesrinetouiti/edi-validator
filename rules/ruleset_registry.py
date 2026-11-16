@@ -17,6 +17,15 @@ _AIFE_BASE_INVOICE_V3_19_RULE_IDS: tuple[str, ...] = (
     "G1.12", "G1.15", "G1.16", "G6.25",
 )
 
+# R14, lot 1 — implémentations du ruleset EN16931_CORE_CREDITNOTE, dans l'ordre
+# d'exécution (fonctions : rules/common/en16931_creditnote.py ; liaison fermée :
+# rules/dispatcher.py). Identifiants distincts des 19 identifiants historiques.
+_EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
+    "EN16931-CN.BR-02", "EN16931-CN.BR-04", "EN16931-CN.BR-05",
+    "EN16931-CN.BR-06", "EN16931-CN.BR-07", "EN16931-CN.BR-08",
+    "EN16931-CN.BR-09", "EN16931-CN.BR-10",
+)
+
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
 _RULESETS: tuple[RulesetDefinition, ...] = (
     RulesetDefinition(
@@ -65,11 +74,14 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         ),
         required_parser_ids=("ubl_creditnote",),
         required_model_types=("CreditNote",),
-        implementation_ids=(),
+        # R14, lot 1 : composition partielle et déclarée comme telle (8 règles
+        # de présence, aucune liste de codes). Ce n'est pas une couverture
+        # exhaustive de la norme EN 16931.
+        implementation_ids=_EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=(),
+        normative_source_refs=("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",),
         order=10,
-        enabled=False,
+        enabled=True,
     ),
     RulesetDefinition(
         ruleset_id="EN16931_CORE_CII_INVOICE",

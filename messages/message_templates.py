@@ -54,6 +54,10 @@ __all__ = [
     "PILOT_TEMPLATES",
     "build_pilot_registry",
     "PILOT_REGISTRY",
+    "en16931_template_id",
+    "EN16931_CREDITNOTE_TEMPLATES",
+    "build_en16931_registry",
+    "EN16931_REGISTRY",
 ]
 
 
@@ -379,3 +383,66 @@ def build_pilot_registry() -> TemplateRegistry:
 
 
 PILOT_REGISTRY: TemplateRegistry = build_pilot_registry()
+
+
+# ============================================================
+# Templates EN 16931 — avoir UBL, R14 lot 1 (ajout ; pilotes inchangés)
+# ============================================================
+# Textes spécifiés par le référentiel V1.2.5
+# (02_PROFILS/EN16931_CORE_UBL_CREDITNOTE/SPEC_TEMPLATES_MESSAGES.csv), un
+# template par règle, identifiant « en16931.<rule_id> ». Registre distinct du
+# registre pilote : PILOT_REGISTRY contient toujours exactement trois templates.
+# Pour BR-08 et BR-10, l'assertion officielle porte sur l'existence de
+# l'élément : le texte dit « absent » (et non « absent ou vide »).
+
+_EN16931_PLACEHOLDERS = frozenset({"rule_id", "document_label", "xpath"})
+
+_EN16931_RECOMMENDATION = (
+    "Renseigner {subject} à l'emplacement {{xpath}} avec la valeur attendue par "
+    "votre système de facturation ; ne pas inventer de valeur."
+)
+
+# (rule_id, objet de la règle, zone du document, formulation du défaut)
+_EN16931_CREDITNOTE_LOT1: tuple[tuple[str, str, str, str], ...] = (
+    ("BR-02", "le numéro de document (BT-1)", "en-tête", "absent ou vide"),
+    ("BR-04", "le code de type de document (BT-3)", "en-tête", "absent ou vide"),
+    ("BR-05", "le code de devise du document (BT-5)", "en-tête", "absent ou vide"),
+    ("BR-06", "le nom du vendeur (BT-27)", "AccountingSupplierParty", "absent ou vide"),
+    ("BR-07", "le nom de l'acheteur (BT-44)", "AccountingCustomerParty", "absent ou vide"),
+    ("BR-08", "l'adresse postale du vendeur (BG-5)", "AccountingSupplierParty", "absent"),
+    ("BR-09", "le code pays de l'adresse du vendeur (BT-40)", "PostalAddress/Country", "absent ou vide"),
+    ("BR-10", "l'adresse postale de l'acheteur (BG-8)", "AccountingCustomerParty", "absent"),
+)
+
+
+def en16931_template_id(rule_id: str) -> str:
+    """Identifiant de template d'une règle EN 16931 (« en16931.BR-02 »)."""
+    return "en16931." + rule_id
+
+
+EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    MessageTemplate(
+        template_id=en16931_template_id(rule_id),
+        message_type="BUSINESS",
+        required_placeholders=_EN16931_PLACEHOLDERS,
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=(
+            "[{rule_id}] " + subject + " est obligatoire : l'élément est " + defect
+            + " dans {document_label} (" + zone + ")."
+        ),
+        recommendation_pattern=_EN16931_RECOMMENDATION.format(subject=subject),
+    )
+    for rule_id, subject, zone, defect in _EN16931_CREDITNOTE_LOT1
+)
+
+
+def build_en16931_registry() -> TemplateRegistry:
+    """Registre des templates EN 16931 livrés (sans I/O, sans réseau)."""
+    registry = TemplateRegistry()
+    for template in EN16931_CREDITNOTE_TEMPLATES:
+        registry.register(template)
+    return registry
+
+
+EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()

@@ -52,6 +52,12 @@ class CreditNoteParty:
     endpoint_scheme_id: Optional[str] = None
     country_code: Optional[str] = None         # BT-40 / BT-55
     source_line: Optional[int] = None
+    # R14 — présence de cac:PostalAddress (BG-5 / BG-8), distincte de son
+    # contenu : True si l'élément existe (même sans code pays), False s'il est
+    # absent, None si le modèle n'a pas été rempli par le parser (présence non
+    # déterminée — jamais interprétée comme une absence).
+    postal_address_present: Optional[bool] = None
+    postal_address_line: Optional[int] = None  # ligne XML de cac:PostalAddress
 
 
 @dataclass

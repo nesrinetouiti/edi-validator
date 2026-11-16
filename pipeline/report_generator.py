@@ -1039,6 +1039,15 @@ def _get_input_recommendation(code: str) -> str:
             "Vérifier que le profil et la version déclarés dans le document sont pris en "
             "charge par cette version du validateur et correspondent au profil demandé."
         ),
+        # R14 : règles métier non exécutées (document lu et structure validée).
+        # Ce n'est pas une violation : la recommandation vise la déclaration de
+        # profil ou de version, jamais le contenu métier.
+        "RULESET_INCOMPATIBLE": (
+            "Le contenu métier du document n'est pas en cause : ses règles métier n'ont "
+            "pas été exécutées. Vérifier le profil et la version déclarés dans le document "
+            "(cbc:CustomizationID et cbc:UBLVersionID pour un document UBL), puis le "
+            "soumettre à nouveau."
+        ),
         "TECHNICAL_FAILURE": (
             "Aucune correction du document n'est demandée : le contrôle n'a pas pu être "
             "mené à son terme pour une raison technique. Relancer la validation ; si le "

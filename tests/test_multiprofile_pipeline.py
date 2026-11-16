@@ -73,6 +73,20 @@ ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASELINE = "AIFE_BASE_INVOICE_V3_19"
+# R14 : implémentations du lot CreditNote liées au dispatcher. Sur une facture,
+# elles ne sont jamais appelées : leur compteur attendu est toujours 0.
+CREDITNOTE_RULE_IDS = (
+    "EN16931-CN.BR-02", "EN16931-CN.BR-04", "EN16931-CN.BR-05", "EN16931-CN.BR-06",
+    "EN16931-CN.BR-07", "EN16931-CN.BR-08", "EN16931-CN.BR-09", "EN16931-CN.BR-10",
+)
+
+
+def expected_rule_counts(baseline_calls):
+    """Compteurs attendus des espions de règles pour un parcours Invoice : les
+    19 règles historiques `baseline_calls` fois, aucune règle CreditNote."""
+    counts = {rid: baseline_calls for rid in BASELINE_RULE_IDS}
+    counts.update({rid: 0 for rid in CREDITNOTE_RULE_IDS})
+    return counts
 BASELINE_RULE_IDS = (
     "BR-1", "BR-2", "BR-3", "BR-5", "BR-S-9",
     "G1.01", "G1.05", "G1.07", "G1.09", "G1.10",
@@ -278,11 +292,18 @@ def test_dispatch_rules_public_signature_is_two_parameters():
 # ============================================================
 
 def test_bindings_are_the_19_historical_functions_in_canonical_order():
-    assert tuple(IMPLEMENTATION_BINDINGS) == BASELINE_RULE_IDS
-    assert tuple(IMPLEMENTATION_BINDINGS) == get_ruleset(BASELINE).implementation_ids
-    for rule_id, function in IMPLEMENTATION_BINDINGS.items():
+    # R14 : les 19 liaisons historiques restent en tête, inchangées ; les
+    # liaisons suivantes sont exactement celles du lot CreditNote, définies
+    # dans leur propre module (jamais dans rules/business_rules.py).
+    assert tuple(IMPLEMENTATION_BINDINGS)[:19] == BASELINE_RULE_IDS
+    assert tuple(IMPLEMENTATION_BINDINGS)[:19] == get_ruleset(BASELINE).implementation_ids
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == CREDITNOTE_RULE_IDS
+    for rule_id in BASELINE_RULE_IDS:
+        function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__
         assert getattr(business_rules, function.__name__) is function
+    for rule_id in CREDITNOTE_RULE_IDS:
+        assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_creditnote'
     with pytest.raises(TypeError):
         IMPLEMENTATION_BINDINGS["BR-1"] = lambda m: []  # type: ignore[index]
 
@@ -399,8 +420,9 @@ def test_dispatcher_module_has_no_io_network_or_dynamic_code():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
+    # R14 : un seul import ajouté, le module de règles CreditNote (rules.common).
     assert imported == {"__future__", "dataclasses", "types", "typing", "profiles.models",
-                        "rules", "rules.business_rules", "rules.ruleset_registry"}
+                        "rules", "rules.business_rules", "rules.common", "rules.ruleset_registry"}
     called = {node.func.id for node in ast.walk(tree)
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     assert not (called & {"open", "eval", "exec", "__import__", "compile"})
@@ -601,7 +623,7 @@ def test_aife_19_once(monkeypatch, tmp_path):
     spies = _Spies(monkeypatch)
     first = validate_document(str(DATA_VALID), output_dir=str(tmp_path),
                               service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
-    assert spies.rule_counts() == {rid: 1 for rid in BASELINE_RULE_IDS}
+    assert spies.rule_counts() == expected_rule_counts(1)
     assert [n[5:] for n in spies.order if n.startswith("rule:")] == list(BASELINE_RULE_IDS)
     assert spies.count("dispatch_rules") == 1
     trace = first.trace
@@ -616,7 +638,7 @@ def test_aife_19_once(monkeypatch, tmp_path):
     # Second document : aucune déduplication globale, 19 règles à nouveau (rejet métier).
     second = validate_document(str(DATA_TVA), output_dir=str(tmp_path),
                                service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
-    assert spies.rule_counts() == {rid: 2 for rid in BASELINE_RULE_IDS}
+    assert spies.rule_counts() == expected_rule_counts(2)
     assert second.trace.ruleset_used == (BASELINE,)
     assert second.trace.compliance_status is ComplianceStatus.NON_COMPLIANT
     assert "BR-S-9" in [e.get("regle") for e in second.report["erreurs"]]
@@ -747,7 +769,7 @@ def test_single_canonical_orchestrator_entrypoint(monkeypatch, tmp_path):
     for step in ("check_file", "inspect_document", "resolve_profile", "resolve_schema", "validate_xsd",
                  "resolve_parser", "parse_ubl", "resolve_rulesets", "dispatch_rules", "generate_report"):
         assert spies.count(step) == 1, step
-    assert all(n == 1 for n in spies.rule_counts().values())
+    assert spies.rule_counts() == expected_rule_counts(1)
     # Aucun alias mort : le validator n'importe plus parse_ubl ni validate_rules ;
     # une seule écriture de rapport dans le module.
     source = Path(validator.__file__).read_text(encoding="utf-8")

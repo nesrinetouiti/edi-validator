@@ -44,7 +44,7 @@ from profiles.resolution_context import ValidationTargetContext
 from rules.dispatcher import available_code_list_ids
 from rules.ruleset_registry import list_rulesets
 from rules.ruleset_resolver import resolve_rulesets
-from tests.test_multiprofile_pipeline import BASELINE, BASELINE_RULE_IDS, _Spies
+from tests.test_multiprofile_pipeline import BASELINE, BASELINE_RULE_IDS, _Spies, expected_rule_counts
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
@@ -111,8 +111,8 @@ def _ubl_creditnote_planned(ceiling=ValidationLevel.FULL_PIPELINE, resource="abs
                       ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL)
 
 
-# R13 — EN16931 CreditNote livré techniquement (PARTIALLY_SUPPORTED, plafond
-# PARSED, ressource OASIS activée). Sous cible explicite et document qui ne
+# R13 — EN16931 CreditNote livré techniquement (PARTIALLY_SUPPORTED, ressource
+# OASIS activée) ; R14 lot 1 — plafond SEMANTIC_RULES (premier lot de règles). Sous cible explicite et document qui ne
 # déclare pas le profil : la cible ne force jamais le profil (INC-1) — refus R6
 # UNKNOWN_PROFILE, refus R8 RULESET_INCOMPATIBLE, aucune étape aval.
 EN16931_CN_TARGET_NOT_CONFIRMED = Expected(
@@ -132,7 +132,7 @@ PROFILE_ROWS = {
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
     "EN16931_CORE_UBL_CREDITNOTE": ProfileRow(
-        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "PEPPOL_BIS_UBL_INVOICE": _ubl_invoice_planned(),
@@ -297,7 +297,7 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
     assert spies.count("parse_ubl") == (1 if activated else 0)
     assert spies.count("resolve_rulesets") == (1 if activated else 0)
     assert spies.count("dispatch_rules") == (1 if activated else 0)
-    assert spies.rule_counts() == {rid: (1 if activated else 0) for rid in BASELINE_RULE_IDS}
+    assert spies.rule_counts() == expected_rule_counts(1 if activated else 0)
     assert trace.ruleset_used == ((BASELINE,) if activated else ())
     assert report["xsd_used"] == ("F1BASE_UBL-invoice-2.1.xsd" if activated else None)
     assert report["sources_validation"] == ({} if not activated else report["sources_validation"])
@@ -362,7 +362,7 @@ def test_no_forbidden_routing_across_the_whole_matrix(monkeypatch, tmp_path):
     assert executed["AIFE_BASE_UBL_INVOICE"] == (BASELINE,)
     assert all(used == () for key, used in executed.items() if key != "AIFE_BASE_UBL_INVOICE")
     assert spies.count("validate_xsd") == 1 and spies.count("parse_ubl") == 1
-    assert spies.count("dispatch_rules") == 1 and spies.rule_counts() == {rid: 1 for rid in BASELINE_RULE_IDS}
+    assert spies.count("dispatch_rules") == 1 and spies.rule_counts() == expected_rule_counts(1)
     assert spies.count("resolve_schema") == 12 + len(OUTCOME_ROWS)  # 14 profils − 2 documents CII (gate legacy)
 
 

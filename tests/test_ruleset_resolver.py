@@ -224,7 +224,10 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
     assert len(registry) == 14
     # attente R8 par ruleset : exécutable via un profil synthétique le déclarant
     # avec des capacités idéales ? Seul le bundle baseline (enabled + 19 impl).
-    expected_executable = {ruleset_id: ruleset_id == BASELINE for ruleset_id in registry}
+    # R14 lot 1 : EN16931_CORE_CREDITNOTE est le second ruleset exécutable.
+    expected_executable = {
+        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE") for ruleset_id in registry
+    }
     for ruleset_id, definition in registry.items():
         parser, model, code_lists = _best_effort_inputs(definition)
         # profil synthétique compatible : premier profil autorisé par la définition
@@ -241,7 +244,7 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
         if not expected_executable[ruleset_id]:
             assert not definition.enabled or not definition.implementation_ids
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert sum(expected_executable.values()) == 1
+    assert sum(expected_executable.values()) == 2
 
 
 def test_real_fourteen_profiles_with_real_registry():
@@ -255,6 +258,24 @@ def test_real_fourteen_profiles_with_real_registry():
         assert result.declared_rulesets == profile.declared_rulesets
         if profile.profile_id == "AIFE_BASE_UBL_INVOICE":
             assert result.executable_rulesets == (BASELINE,) and result.reason is ResolutionReason.OK
+        elif "EN16931_CORE_CREDITNOTE" in profile.declared_rulesets:
+            # R14 lot 1 : le ruleset commun CreditNote est activé. Appelé
+            # directement, sans cible et avec une détection fabriquée pour le
+            # profil, le résolveur le retient pour les profils qui le
+            # déclarent ; jamais le bundle AIFE historique.
+            assert result.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
+            assert BASELINE not in result.executable_rulesets
+            if profile.profile_status is ProfileStatus.PLANNED:
+                # Garde effective du pipeline : un profil PLANNED n'est jamais
+                # détecté ni sélectionné, et sous cible explicite le résolveur
+                # refuse — rien d'exécutable.
+                targeted = resolve_rulesets(
+                    profile=profile, detection=_detection_for(profile),
+                    parser_resolution=parser, ruleset_registry=registry, model_type=model,
+                    available_code_lists=BASELINE_CODE_LISTS,
+                    resolution_context=ValidationTargetContext(profile_id=profile.profile_id))
+                assert targeted.executable_rulesets == () and targeted.supported is False
+                assert targeted.reason is ResolutionReason.UNSUPPORTED_PROFILE
         else:
             assert result.executable_rulesets == () and result.supported is False
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
@@ -407,7 +428,11 @@ def test_en16931_invoice_not_applied_to_creditnote():
     # Registry réel : le profil CreditNote AIFE BASE ne reçoit aucun ruleset Invoice.
     real = _resolve(get_profile("AIFE_BASE_UBL_CREDITNOTE"), parser=_parser("ubl_creditnote"),
                     model_type="CreditNote", code_lists=BASELINE_CODE_LISTS)
-    assert real.executable_rulesets == ()
+    # R14 lot 1 : seul le ruleset commun CreditNote peut être retenu ; aucun
+    # ruleset Invoice, jamais le bundle AIFE historique.
+    assert real.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
+    assert BASELINE not in real.executable_rulesets
+    assert "EN16931_CORE_INVOICE" not in real.executable_rulesets
     assert BASELINE not in real.declared_rulesets
 
 
