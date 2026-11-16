@@ -285,13 +285,16 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         ("credit_note_id", "cbc:ID"),
         ("issue_date", "cbc:IssueDate"),
         ("credit_note_type_code", "cbc:CreditNoteTypeCode"),
-        ("document_currency_code", "cbc:DocumentCurrencyCode"),
         ("profile_id", "cbc:ProfileID"),
         ("buyer_reference", "cbc:BuyerReference"),
     )
     for name, xpath in header_fields:
         setattr(credit_note, name, _text(root, xpath))
         credit_note.xml_lines[name] = _line(_first(root, xpath))
+
+    # BT-5 : texte brut (None = absent), comparé tel quel par BR-CO-15.
+    credit_note.document_currency_code = _raw_text(root, "cbc:DocumentCurrencyCode")
+    credit_note.xml_lines["document_currency_code"] = _line(_first(root, "cbc:DocumentCurrencyCode"))
 
     # BT-6 : texte brut (None = absent, '' = vide), comparé tel quel par BR-53.
     credit_note.tax_currency_code = _raw_text(root, "cbc:TaxCurrencyCode")
@@ -336,6 +339,16 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         _allowance_charge(node) for node in root.xpath("cac:AllowanceCharge", namespaces=NS)
     ]
     credit_note.monetary_total = _monetary_total(_first(root, "cac:LegalMonetaryTotal"))
+
+    # --- Catégories de TVA où que ce soit dans le document (R14 lot 5, BR-E-01) ---
+    credit_note.tax_category_codes = [
+        (_text_or_empty(node, "cbc:ID"), _text(node, "cac:TaxScheme/cbc:ID"))
+        for node in root.xpath(".//cac:TaxCategory", namespaces=NS)
+    ]
+    credit_note.classified_tax_category_codes = [
+        (_text_or_empty(node, "cbc:ID"), _text(node, "cac:TaxScheme/cbc:ID"))
+        for node in root.xpath(".//cac:ClassifiedTaxCategory", namespaces=NS)
+    ]
 
     # --- Lignes d'avoir ---
     credit_note.lines = [

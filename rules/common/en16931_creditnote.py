@@ -14,6 +14,7 @@
 # Lot 3 : BR-21, BR-22, BR-24, BR-25, BR-26 (lignes d'avoir).
 # Lot 4 : BR-29 (période), BR-53 (devise de TVA), BR-50 (compte de paiement),
 #         UBL-SR-44, UBL-SR-47 (compléments), BR-CL-16, BR-CL-18 (listes de codes).
+# Lot 5 : BR-CO-13, BR-CO-15 (totaux), BR-S-09 (TVA au taux normal), BR-E-01 (exonération).
 # Non implémentées ici (frontières de validation documentées) :
 #   - BR-01 (BT-24) : le marqueur exact cbc:CustomizationID conditionne la
 #     reconnaissance du profil ; un document sans ce marqueur n'atteint jamais
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 import datetime
 import re
+from decimal import ROUND_FLOOR, Decimal
 from typing import Callable, Iterator, List, Optional, Tuple
 
 from messages.message_templates import EN16931_REGISTRY, en16931_template_id
@@ -46,6 +48,7 @@ from models.credit_note import (
     CreditNoteParty,
     CreditNoteTaxSubtotal,
     DocumentPeriod,
+    MonetaryAmount,
     PaymentMeans,
 )
 from rules.business_rules import RuleError
@@ -827,6 +830,247 @@ def check_cn_br_cl_18(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Lot 5 — calculs (BR-CO-13, BR-CO-15, BR-S-09) et cohérence (BR-E-01)
+# ============================================================
+# Arithmétique en Decimal exclusivement ; les montants sont pris tels que
+# déclarés (aucune inversion de signe, aucune valeur absente remplacée par
+# zéro hors des cas prévus par l'assertion). `round(x * 10 * 10) div 100` est
+# l'arrondi XPath fn:round : au plus proche, les demis vers +infini (y compris
+# pour un montant négatif d'avoir). Dans les assertions officielles, un
+# opérande absent rend l'égalité fausse : la règle est alors violée, et le
+# message dit quel opérande manque.
+
+_HALF = Decimal("0.5")
+
+
+def _round2(value: Decimal) -> Decimal:
+    """round(value * 10 * 10) div 100 (fn:round : demis arrondis vers +infini)."""
+    return ((value * 100) + _HALF).to_integral_value(rounding=ROUND_FLOOR) / 100
+
+
+def _decimal_of(amount: Optional[MonetaryAmount]) -> Optional[Decimal]:
+    """Valeur décimale d'un montant du modèle ; None si l'élément est absent.
+    Un montant présent mais illisible ne peut pas survenir après le XSD :
+    c'est une défaillance technique, jamais une violation."""
+    if amount is None:
+        return None
+    if amount.value is None:
+        raise ValueError("AMOUNT_UNREADABLE")
+    return amount.value
+
+
+def _shown(amount: Optional[MonetaryAmount]) -> str:
+    return _normalize_space(amount.raw_text) if amount is not None else "absent"
+
+
+def _shown_or_zero(amount: Optional[MonetaryAmount]) -> str:
+    return _shown(amount) if amount is not None else "0 (non déclaré)"
+
+
+def _missing(pairs) -> str:
+    """Libellés des opérandes absents, pour le message."""
+    return ", ".join(label for label, value in pairs if value is None)
+
+
+def check_cn_br_co_13(model: object) -> List[RuleError]:
+    """BR-CO-13 — contexte cac:LegalMonetaryTotal :
+    BT-109 = round((BT-106 + BT-108 − BT-107) × 100) ÷ 100, les totaux de charges
+    (BT-108) et de remises (BT-107) absents étant omis ; sans aucun des deux,
+    BT-109 = BT-106 exactement."""
+    credit_note = _require_credit_note(model)
+    if _scope_monetary_total(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    total = credit_note.monetary_total
+    exclusive = _decimal_of(total.tax_exclusive_amount)
+    lines = _decimal_of(total.line_extension_amount)
+    charge_value = _decimal_of(total.charge_total_amount)
+    allowance_value = _decimal_of(total.allowance_total_amount)
+    expected: Optional[Decimal] = None
+    if exclusive is None or lines is None:
+        missing = _missing((("le montant total hors TVA (BT-109)", exclusive),
+                            ("la somme des montants nets de lignes (BT-106)", lines)))
+        detail = f"{missing} est absent, le rapprochement ne peut pas être établi"
+    else:
+        if charge_value is None and allowance_value is None:
+            expected = lines
+        else:
+            charges = charge_value if charge_value is not None else Decimal(0)
+            allowances = allowance_value if allowance_value is not None else Decimal(0)
+            expected = _round2(lines + charges - allowances)
+        if exclusive == expected:
+            return []
+        if charge_value is None and allowance_value is None:
+            detail = (
+                f"BT-109 = {_shown(total.tax_exclusive_amount)} alors que la somme des lignes (BT-106) vaut "
+                f"{_shown(total.line_extension_amount)} et qu'aucun total de remises ni de charges n'est déclaré"
+            )
+        else:
+            detail = (
+                f"BT-109 = {_shown(total.tax_exclusive_amount)} alors que la somme des lignes "
+                f"(BT-106) {_shown(total.line_extension_amount)} − remises (BT-107) "
+                f"{_shown_or_zero(total.allowance_total_amount)} + charges (BT-108) "
+                f"{_shown_or_zero(total.charge_total_amount)} = {expected:.2f}"
+            )
+    return [_violation(
+        "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA", xml_tag="cbc:TaxExclusiveAmount",
+        xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, values={"detail": detail},
+        received=_shown(total.tax_exclusive_amount) if total.tax_exclusive_amount is not None else None,
+        expected=f"{expected:.2f}" if expected is not None else None,
+    )]
+
+
+def _scope_br_co_15(credit_note: CreditNote) -> Scope:
+    if credit_note.document_currency_code is None:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_co_15(model: object) -> List[RuleError]:
+    """BR-CO-15 — every $Currency in cbc:DocumentCurrencyCode satisfies
+    (exactement un montant total de TVA dans cette devise) and
+    BT-112 = round((BT-109 + BT-110) × 100) ÷ 100. La devise est comparée telle
+    quelle aux attributs currencyID des cac:TaxTotal de niveau document."""
+    credit_note = _require_credit_note(model)
+    if _scope_br_co_15(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    currency = credit_note.document_currency_code
+    total = credit_note.monetary_total
+    matching = [
+        tax_total.tax_amount for tax_total in credit_note.tax_totals
+        if tax_total.tax_amount is not None and tax_total.tax_amount.currency_id == currency
+    ]
+    inclusive = _decimal_of(total.tax_inclusive_amount) if total is not None else None
+    exclusive = _decimal_of(total.tax_exclusive_amount) if total is not None else None
+    expected: Optional[Decimal] = None
+    if len(matching) != 1:
+        detail = (
+            f"{len(matching)} montant(s) total(aux) de TVA exprimé(s) dans la devise du document "
+            f"« {currency} » (BT-110), un seul est attendu"
+        )
+    elif inclusive is None or exclusive is None:
+        missing = _missing((("le montant total TTC (BT-112)", inclusive),
+                            ("le montant total hors TVA (BT-109)", exclusive)))
+        detail = f"{missing} est absent, le rapprochement ne peut pas être établi"
+    else:
+        tax = _decimal_of(matching[0])
+        expected = _round2(exclusive + tax)
+        if inclusive == expected:
+            return []
+        detail = (
+            f"BT-112 = {_shown(total.tax_inclusive_amount)} alors que le total hors TVA (BT-109) "
+            f"{_shown(total.tax_exclusive_amount)} + TVA (BT-110) {_shown(matching[0])} = {expected:.2f}"
+        )
+    return [_violation(
+        "BR-CO-15", bt="BT-112", field_name="Montant total TTC", xml_tag="cbc:TaxInclusiveAmount",
+        xpath=_XPATH_TOTAL + "/cbc:TaxInclusiveAmount",
+        line=total.source_line if total is not None else None, values={"detail": detail},
+        received=(_shown(total.tax_inclusive_amount)
+                  if total is not None and total.tax_inclusive_amount is not None else None),
+        expected=f"{expected:.2f}" if expected is not None else None,
+    )]
+
+
+def _standard_rated_subtotals(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
+    """Contexte de BR-S-09 : /*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory
+    [normalize-space(cbc:ID) = 'S'][régime VAT]."""
+    return [
+        entry for entry in _subtotals(credit_note)
+        if entry[2].category is not None
+        and _normalize_space(entry[2].category.category_id) == "S"
+        and _is_vat_scheme(entry[2].category.tax_scheme_id)
+    ]
+
+
+def _scope_br_s_09(credit_note: CreditNote) -> Scope:
+    if not _standard_rated_subtotals(credit_note):
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_s_09(model: object) -> List[RuleError]:
+    """BR-S-09 — pour chaque ventilation de catégorie S :
+    |BT-117| − 1 < round(|BT-116| × (BT-119 ÷ 100) × 100) ÷ 100 < |BT-117| + 1.
+    Les valeurs absolues neutralisent le signe des montants d'un avoir."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _standard_rated_subtotals(credit_note):
+        tax = _decimal_of(subtotal.tax_amount)
+        taxable = _decimal_of(subtotal.taxable_amount)
+        rate = subtotal.category.percent
+        if subtotal.category.percent_raw is not None and rate is None:
+            raise ValueError("PERCENT_UNREADABLE")
+        expected: Optional[Decimal] = None
+        if tax is None or taxable is None or rate is None:
+            missing = _missing((("le montant de TVA (BT-117)", tax), ("la base imposable (BT-116)", taxable),
+                                ("le taux de TVA (BT-119)", rate)))
+            detail = f"{missing} est absent, le montant de TVA ne peut pas être vérifié"
+        else:
+            expected = _round2(abs(taxable) * (rate / Decimal(100)))
+            if abs(tax) - 1 < expected and abs(tax) + 1 > expected:
+                continue
+            detail = (
+                f"le montant de TVA (BT-117 = {_shown(subtotal.tax_amount)}) s'écarte de 1 ou plus de la base "
+                f"imposable (BT-116) {_shown(subtotal.taxable_amount)} × taux (BT-119) "
+                f"{_normalize_space(subtotal.category.percent_raw)} % = {expected:.2f}"
+            )
+        errors.append(_violation(
+            "BR-S-09", bt="BT-117", field_name="Montant de TVA de la ventilation", xml_tag="cbc:TaxAmount",
+            xpath=xpath + "/cbc:TaxAmount", line=subtotal.source_line,
+            values={"occurrence": label, "detail": detail},
+            received=_shown(subtotal.tax_amount) if subtotal.tax_amount is not None else None,
+            expected=f"{expected:.2f}" if expected is not None else None,
+        ))
+    return errors
+
+
+def _exempt_categories(credit_note: CreditNote) -> Tuple[bool, int]:
+    """(une catégorie E / VAT existe quelque part dans le document, nombre de
+    ventilations de niveau document de catégorie E / VAT)."""
+    if credit_note.tax_category_codes is None or credit_note.classified_tax_category_codes is None:
+        raise ValueError("TAX_CATEGORY_CODES_UNDETERMINED")
+
+    def is_exempt(code: Optional[str], scheme: Optional[str]) -> bool:
+        return code is not None and _normalize_space(code) == "E" and _is_vat_scheme(scheme)
+
+    anywhere = any(is_exempt(code, scheme) for code, scheme in credit_note.tax_category_codes) or any(
+        is_exempt(code, scheme) for code, scheme in credit_note.classified_tax_category_codes)
+    breakdowns = sum(
+        1 for _xpath, _label, subtotal in _subtotals(credit_note)
+        if subtotal.category is not None
+        and is_exempt(subtotal.category.category_id, subtotal.category.tax_scheme_id)
+    )
+    return anywhere, breakdowns
+
+
+def _scope_br_e_01(credit_note: CreditNote) -> Scope:
+    if not _exempt_categories(credit_note)[0]:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_e_01(model: object) -> List[RuleError]:
+    """BR-E-01 — si une catégorie « exonéré » (E, régime VAT) est déclarée où que
+    ce soit dans le document (ventilation, remise, charge ou article), exactement
+    une ventilation de TVA de niveau document porte la catégorie E."""
+    credit_note = _require_credit_note(model)
+    anywhere, breakdowns = _exempt_categories(credit_note)
+    if not anywhere or breakdowns == 1:
+        return []
+    if breakdowns == 0:
+        detail = ("Des articles, remises ou charges de catégorie « exonéré » (E) sont déclarés mais aucune "
+                  "ventilation de TVA de catégorie E n'est présente")
+    else:
+        detail = (f"{breakdowns} ventilations de TVA de catégorie « exonéré » (E) sont présentes alors "
+                  "qu'une seule est attendue")
+    line = credit_note.tax_totals[0].source_line if credit_note.tax_totals else None
+    return [_violation(
+        "BR-E-01", bt="BT-118", field_name="Ventilation de TVA de catégorie E", xml_tag="cac:TaxSubtotal",
+        xpath=_XPATH_ROOT + "/cac:TaxTotal/cac:TaxSubtotal", line=line, values={"detail": detail},
+        received=str(breakdowns), expected="1",
+    )]
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -863,6 +1107,11 @@ IMPLEMENTATIONS = (
     ("EN16931-CN.UBL-SR-47", "UBL-SR-47", "SYN-CN-03", check_cn_ubl_sr_47),
     ("EN16931-CN.BR-CL-16", "BR-CL-16", None, check_cn_br_cl_16),
     ("EN16931-CN.BR-CL-18", "BR-CL-18", None, check_cn_br_cl_18),
+    # Lot 5
+    ("EN16931-CN.BR-CO-13", "BR-CO-13", "COV-CN-10", check_cn_br_co_13),
+    ("EN16931-CN.BR-CO-15", "BR-CO-15", "COV-CN-12", check_cn_br_co_15),
+    ("EN16931-CN.BR-S-09", "BR-S-09", "COV-CN-14", check_cn_br_s_09),
+    ("EN16931-CN.BR-E-01", "BR-E-01", "COV-CN-22", check_cn_br_e_01),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -890,6 +1139,10 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "EN16931-CN.BR-50": _scope_br_50,
     "EN16931-CN.BR-CL-16": _scope_br_cl_16,
     "EN16931-CN.BR-CL-18": _scope_br_cl_18,
+    "EN16931-CN.BR-CO-13": _scope_monetary_total,
+    "EN16931-CN.BR-CO-15": _scope_br_co_15,
+    "EN16931-CN.BR-S-09": _scope_br_s_09,
+    "EN16931-CN.BR-E-01": _scope_br_e_01,
 }
 
 # Listes de codes réellement exécutées par ce module (identifiant -> valeurs).

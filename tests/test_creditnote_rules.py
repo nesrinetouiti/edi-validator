@@ -54,7 +54,8 @@ LOT2_RULE_IDS = ("BR-12", "BR-13", "BR-14", "BR-45", "BR-47", "BR-48")
 # Toutes les règles livrées, dans l'ordre d'exécution (liste fermée, complétée à chaque lot).
 LOT3_RULE_IDS = ("BR-21", "BR-22", "BR-24", "BR-25", "BR-26")
 LOT4_RULE_IDS = ("BR-29", "BR-53", "BR-50", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18")
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS
+LOT5_RULE_IDS = ("BR-CO-13", "BR-CO-15", "BR-S-09", "BR-E-01")
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS + LOT5_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("EN16931-CN." + rule_id for rule_id in LOT_RULE_IDS)
 # coverage_id du référentiel V1.2.5 (MATRICE_Q9_FINALE.csv), recopiés ici pour
 # que le test ne dépende pas d'un fichier documentaire non versionné.
@@ -68,20 +69,24 @@ LOT_COVERAGE = {
     "BR-29": "COV-CN-24", "BR-53": "COV-CN-25", "BR-50": "COV-CN-23",
     # compléments syntaxiques (SYN-) et listes de codes (sans coverage_id) : hors compteur métier
     "UBL-SR-44": "SYN-CN-02", "UBL-SR-47": "SYN-CN-03", "BR-CL-16": None, "BR-CL-18": None,
+    "BR-CO-13": "COV-CN-10", "BR-CO-15": "COV-CN-12", "BR-S-09": "COV-CN-14", "BR-E-01": "COV-CN-22",
 }
 DELIVERED_COVERAGES = [
     "COV-CN-02", "COV-CN-03", "COV-CN-04", "COV-CN-05", "COV-CN-06",   # lot 1
     "COV-CN-07", "COV-CN-15",                                          # lot 2
     "COV-CN-16",                                                       # lot 3
     "COV-CN-23", "COV-CN-24", "COV-CN-25",                             # lot 4
+    "COV-CN-10", "COV-CN-12", "COV-CN-14", "COV-CN-22",                # lot 5
 ]
 DELIVERED_COMPLEMENTS = ["SYN-CN-02", "SYN-CN-03"]                    # lot 4 : UBL-SR-44, UBL-SR-47
 DELIVERED_CODE_LIST_RULES = ["BR-CL-16", "BR-CL-18"]                  # lot 4
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
 # Règles dont une violation publie la valeur lue dans le document.
-RULES_WITH_RECEIVED_VALUE = {"BR-47", "BR-48", "BR-29", "BR-53", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18"}
+RULES_WITH_RECEIVED_VALUE = {"BR-47", "BR-48", "BR-29", "BR-53", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18",
+                             "BR-CO-13", "BR-CO-15", "BR-S-09", "BR-E-01"}
 # Toute recommandation commence par un verbe d'action.
-RECOMMENDATION_VERBS = ("Renseigner ", "Compléter ", "Corriger ", "Ajouter ", "Unifier ", "Harmoniser ", "Utiliser ")
+RECOMMENDATION_VERBS = ("Renseigner ", "Compléter ", "Corriger ", "Ajouter ", "Unifier ", "Harmoniser ", "Utiliser ",
+                        "Vérifier ", "Recalculer ")
 
 # fixture -> règles violées attendues (dans l'ordre d'exécution)
 FIXTURE_VIOLATIONS = [
@@ -105,14 +110,16 @@ FIXTURE_VIOLATIONS = [
     # Lot 2
     ("cn_r14_br47_code_categorie_vide.xml", []),
     ("cn_r14_br48_categorie_o_sans_taux.xml", []),
-    ("cn_r14_br12_somme_lignes_absente.xml", ["BR-12"]),
-    ("cn_r14_br13_total_ht_absent.xml", ["BR-13"]),
-    ("cn_r14_br14_total_ttc_absent.xml", ["BR-14"]),
-    ("cn_r14_br45_base_imposable_absente.xml", ["BR-45"]),
+    # Depuis le lot 5, un opérande absent viole aussi la règle de calcul qui l'utilise.
+    ("cn_r14_br12_somme_lignes_absente.xml", ["BR-12", "BR-CO-13"]),
+    ("cn_r14_br13_total_ht_absent.xml", ["BR-13", "BR-CO-13", "BR-CO-15"]),
+    ("cn_r14_br14_total_ttc_absent.xml", ["BR-14", "BR-CO-15"]),
+    ("cn_r14_br45_base_imposable_absente.xml", ["BR-45", "BR-S-09"]),
     ("cn_r14_br47_code_categorie_absent.xml", ["BR-47"]),
-    ("cn_r14_br48_taux_absent.xml", ["BR-48"]),
+    ("cn_r14_br48_taux_absent.xml", ["BR-48", "BR-S-09"]),
     ("cn_r14_br47_br48_regime_non_tva.xml", ["BR-47", "BR-48"]),
-    ("cn_r14_lot2_erreurs_multiples.xml", ["BR-12", "BR-14", "BR-45", "BR-48"]),
+    ("cn_r14_lot2_erreurs_multiples.xml",
+     ["BR-12", "BR-14", "BR-45", "BR-48", "BR-CO-13", "BR-CO-15", "BR-S-09"]),
     # Lot 3
     ("cn_r14_lot3_prix_nul.xml", []),
     ("cn_r14_br21_identifiant_ligne_blanc.xml", ["BR-21"]),
@@ -137,6 +144,16 @@ FIXTURE_VIOLATIONS = [
     ("cn_r14_brcl18_categorie_article_hors_liste.xml", ["BR-CL-18"]),
     ("cn_r14_lot4_erreurs_multiples.xml",
      ["BR-29", "BR-53", "BR-50", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18"]),
+    # Lot 5
+    ("cn_r14_brs09_ecart_dans_la_tolerance.xml", []),
+    ("cn_r14_lot5_montants_negatifs.xml", []),
+    ("cn_r14_brco13_total_ht_incoherent.xml", ["BR-CO-13"]),
+    ("cn_r14_brco13_remise_non_deduite.xml", ["BR-CO-13"]),
+    ("cn_r14_brco15_total_ttc_incoherent.xml", ["BR-CO-15"]),
+    ("cn_r14_brco15_deux_totaux_tva_meme_devise.xml", ["BR-CO-15"]),
+    ("cn_r14_brs09_montant_tva_incoherent.xml", ["BR-S-09"]),
+    ("cn_r14_bre01_article_exonere_sans_ventilation.xml", ["BR-E-01"]),
+    ("cn_r14_lot5_erreurs_multiples.xml", ["BR-CO-13", "BR-CO-15", "BR-S-09", "BR-E-01"]),
 ]
 
 
@@ -862,7 +879,7 @@ def test_evaluation_scope_statuses():
 N_RULES = len(LOT_RULE_IDS)
 # Règles sans contexte dans la fixture valide de référence (ni période, ni devise
 # de TVA, ni moyen de paiement) : appelées, non applicables, jamais comptées évaluées.
-NOT_APPLICABLE_ON_VALID = ("BR-29", "BR-53", "BR-50", "BR-CL-16")
+NOT_APPLICABLE_ON_VALID = ("BR-29", "BR-53", "BR-50", "BR-CL-16", "BR-E-01")
 N_EVALUATED_ON_VALID = N_RULES - len(NOT_APPLICABLE_ON_VALID)
 
 
@@ -1223,14 +1240,15 @@ def test_parser_distinguishes_absent_and_empty_category_code():
 
 def test_lot2_multiple_errors_are_all_reported_with_their_location(tmp_path):
     report = _run("cn_r14_lot2_erreurs_multiples.xml", tmp_path).report
-    assert _rules(report) == ["BR-12", "BR-14", "BR-45", "BR-48"]
+    # Lot 5 : les opérandes absents violent aussi BR-CO-13, BR-CO-15 et BR-S-09.
+    assert _rules(report) == ["BR-12", "BR-14", "BR-45", "BR-48", "BR-CO-13", "BR-CO-15", "BR-S-09"]
     by_rule = {e["regle"]: e for e in report["erreurs"]}
     assert "ventilation n° 2 du total de TVA n° 1" in by_rule["BR-45"]["message"]
     assert "ventilation n° 1 du total de TVA n° 1" in by_rule["BR-48"]["message"]
     assert all(isinstance(e["ligne"], int) for e in report["erreurs"])
     assert by_rule["BR-48"]["ligne"] < by_rule["BR-45"]["ligne"] < by_rule["BR-12"]["ligne"]
     scope = report["portee_validation"]
-    assert scope["violations"] == 4 and scope["regles_en_violation"] == 4
+    assert scope["violations"] == 7 and scope["regles_en_violation"] == 7
     assert scope["regles_evaluees"] == N_RULES - scope["regles_non_evaluees"]
 
 
@@ -1564,7 +1582,8 @@ def test_lot4_valid_document_evaluates_payment_and_period_rules(tmp_path):
     report = _run("cn_r14_lot4_virement_et_periode_valides.xml", tmp_path).report
     assert report["code_statut"] == 250 and _rules(report) == []
     not_evaluated = {d["regle"] for d in report["portee_validation"]["detail_non_evaluees"]}
-    assert not_evaluated == {"BR-53"}                             # pas de devise de TVA déclarée
+    # ni devise de TVA déclarée (BR-53), ni catégorie « exonéré » (BR-E-01, lot 5)
+    assert not_evaluated == {"BR-53", "BR-E-01"}
 
 
 def test_lot4_multiple_errors_are_all_reported(tmp_path):
@@ -1583,3 +1602,257 @@ def test_lot4_ambiguous_period_is_published_as_not_evaluated(tmp_path):
     detail = {d["regle"]: d for d in report["portee_validation"]["detail_non_evaluees"]}
     assert detail["BR-29"]["statut"] == "NON_EVALUABLE" and detail["BR-29"]["motif"] == "FUSEAU_HORAIRE_AMBIGU"
     assert "fuseau" in detail["BR-29"]["explication"]
+
+
+# ============================================================
+# Lot 5 — calculs (BR-CO-13, BR-CO-15, BR-S-09) et cohérence (BR-E-01)
+# ============================================================
+
+from decimal import Decimal  # noqa: E402
+
+from models.credit_note import MonetaryAmount  # noqa: E402
+
+
+def _amount(text, currency="EUR"):
+    return MonetaryAmount(raw_text=text, value=Decimal(text), currency_id=currency, source_line=1)
+
+
+def _totals(model, **amounts):
+    for attribute, text in amounts.items():
+        setattr(model.monetary_total, attribute, None if text is None else _amount(text))
+    return model
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("1.234", "1.23"), ("1.235", "1.24"), ("1.2349", "1.23"), ("0.005", "0.01"), ("0.004", "0.00"),
+    # fn:round arrondit les demis vers +infini, y compris pour un montant négatif.
+    ("-0.005", "0.00"), ("-1.235", "-1.23"), ("-1.2351", "-1.24"), ("-1.236", "-1.24"), ("-0.015", "-0.01"),
+    ("200", "200.00"), ("-200.00", "-200.00"),
+])
+def test_round2_is_xpath_round_half_towards_positive_infinity(value, expected):
+    assert cn_rules._round2(Decimal(value)) == Decimal(expected)
+
+
+@pytest.mark.parametrize("lines, allowances, charges, exclusive, violated", [
+    ("200.00", None, None, "200.00", False),          # sans remise ni charge : égalité exacte
+    ("200.00", None, None, "200", False),
+    ("200.00", None, None, "200.01", True),
+    ("200.004", None, None, "200.00", True),          # sans remise ni charge : aucun arrondi
+    ("200.00", "10.00", None, "190.00", False),
+    ("200.00", None, "5.00", "205.00", False),
+    ("200.00", "10.00", "5.00", "195.00", False),
+    ("200.00", "10.00", "5.00", "205.00", True),      # charges et remises inversées
+    ("200.004", "0", None, "200.00", False),          # avec un total déclaré : arrondi à 2 décimales
+    ("200.005", "0", None, "200.01", False),
+    ("200.005", "0", None, "200.00", True),
+    ("-200.00", "-10.00", None, "-190.00", False),    # avoir à montants négatifs : signes conservés
+    ("-200.00", None, None, "200.00", True),
+])
+def test_br_co_13_total_without_vat(lines, allowances, charges, exclusive, violated):
+    model = _totals(_credit_note(), line_extension_amount=lines, allowance_total_amount=allowances,
+                    charge_total_amount=charges, tax_exclusive_amount=exclusive)
+    errors = CHECKS["BR-CO-13"](model)
+    assert [e.rule_id for e in errors] == (["BR-CO-13"] if violated else [])
+    if violated:
+        error = errors[0]
+        assert error.bt == "BT-109" and error.line == model.monetary_total.source_line
+        assert error.received_value == exclusive and error.expected_value is not None
+        assert "est incohérent" in error.message and exclusive in error.message
+        assert "/cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount" in error.recommendation
+
+
+@pytest.mark.parametrize("attribute, label", [
+    ("tax_exclusive_amount", "le montant total hors TVA (BT-109)"),
+    ("line_extension_amount", "la somme des montants nets de lignes (BT-106)"),
+])
+def test_br_co_13_is_violated_when_an_operand_is_absent(attribute, label):
+    """Assertion officielle : xs:decimal d'un élément absent rend l'égalité
+    fausse — la règle est violée, avec un message qui nomme l'opérande absent."""
+    model = _totals(_credit_note(), **{attribute: None})
+    errors = CHECKS["BR-CO-13"](model)
+    assert [e.rule_id for e in errors] == ["BR-CO-13"]
+    assert f"{label} est absent, le rapprochement ne peut pas être établi" in errors[0].message
+    assert errors[0].expected_value is None
+    assert _scope_of("BR-CO-13", model) == EVALUATED
+    without_total = _credit_note(monetary_total=None)
+    assert CHECKS["BR-CO-13"](without_total) == [] and _scope_of("BR-CO-13", without_total) == NOT_APPLICABLE
+
+
+@pytest.mark.parametrize("exclusive, tax, inclusive, violated", [
+    ("200.00", "40.00", "240.00", False), ("200.00", "40.00", "240", False),
+    ("200.00", "40.00", "240.01", True), ("200.00", "40.004", "240.00", False),
+    ("200.00", "40.005", "240.01", False), ("200.00", "40.005", "240.00", True),
+    ("-200.00", "-40.00", "-240.00", False), ("-200.00", "-40.00", "240.00", True),
+    ("200.00", "0", "200.00", False),
+])
+def test_br_co_15_total_with_vat(exclusive, tax, inclusive, violated):
+    model = _totals(_credit_note(), tax_exclusive_amount=exclusive, tax_inclusive_amount=inclusive)
+    model.tax_totals[0].tax_amount = _amount(tax)
+    errors = CHECKS["BR-CO-15"](model)
+    assert [e.rule_id for e in errors] == (["BR-CO-15"] if violated else [])
+    if violated:
+        assert errors[0].bt == "BT-112" and errors[0].received_value == inclusive
+        assert "est incohérent" in errors[0].message
+        assert "/cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount" in errors[0].recommendation
+
+
+def test_br_co_15_requires_exactly_one_tax_total_in_the_document_currency():
+    multi = _multi()                                              # EUR (document) et USD (comptabilisation)
+    assert multi.document_currency_code == "EUR" and CHECKS["BR-CO-15"](multi) == []
+    none = _multi()
+    none.tax_totals = none.tax_totals[1:]                         # seul le total en USD reste
+    errors = CHECKS["BR-CO-15"](none)
+    assert [e.rule_id for e in errors] == ["BR-CO-15"]
+    assert "0 montant(s) total(aux) de TVA" in errors[0].message and "« EUR »" in errors[0].message
+    two = _credit_note()
+    two.tax_totals = two.tax_totals + [dataclasses.replace(two.tax_totals[0])]
+    assert "2 montant(s) total(aux) de TVA" in CHECKS["BR-CO-15"](two)[0].message
+    # Comparaison exacte de la devise avec l'attribut currencyID (aucune normalisation).
+    for raw in ("eur", "EUR ", ""):
+        model = _credit_note(document_currency_code=raw)
+        assert [e.rule_id for e in CHECKS["BR-CO-15"](model)] == ["BR-CO-15"], repr(raw)
+    absent = _credit_note(document_currency_code=None)            # signalé par BR-05
+    assert CHECKS["BR-CO-15"](absent) == [] and _scope_of("BR-CO-15", absent) == NOT_APPLICABLE
+    for attribute, label in (("tax_inclusive_amount", "le montant total TTC (BT-112)"),
+                             ("tax_exclusive_amount", "le montant total hors TVA (BT-109)")):
+        model = _totals(_credit_note(), **{attribute: None})
+        assert f"{label} est absent" in CHECKS["BR-CO-15"](model)[0].message
+
+
+@pytest.mark.parametrize("taxable, rate, tax, violated", [
+    ("200.00", "20", "40.00", False),
+    ("200.00", "20", "40.99", False), ("200.00", "20", "39.01", False),   # écart < 1
+    ("200.00", "20", "41.00", True), ("200.00", "20", "39.00", True),     # écart = 1 : bornes strictes
+    ("200.00", "20", "50.00", True),
+    ("-200.00", "20", "-40.00", False), ("-200.00", "20", "40.00", False),  # valeurs absolues
+    ("200.00", "20", "-40.50", False), ("-200.00", "20", "-50.00", True),
+    ("100.00", "5.5", "5.50", False), ("100.01", "5.5", "5.50", False), ("1000.00", "5.5", "56.10", True),
+    ("200.00", "0", "0.00", False),
+])
+def test_br_s_09_vat_amount_of_a_standard_rated_breakdown(taxable, rate, tax, violated):
+    model = _credit_note()
+    subtotal = model.tax_totals[0].subtotals[0]
+    subtotal.taxable_amount, subtotal.tax_amount = _amount(taxable), _amount(tax)
+    subtotal.category.percent_raw, subtotal.category.percent = rate, Decimal(rate)
+    errors = CHECKS["BR-S-09"](model)
+    assert [e.rule_id for e in errors] == (["BR-S-09"] if violated else [])
+    if violated:
+        error = errors[0]
+        assert error.bt == "BT-117" and error.line == subtotal.source_line and error.received_value == tax
+        assert "catégorie S, ventilation n° 1" in error.message and "s'écarte de 1 ou plus" in error.message
+        assert "/cac:TaxSubtotal[1]/cbc:TaxAmount" in error.recommendation
+
+
+def test_br_s_09_context_and_absent_operands():
+    model = _credit_note()
+    subtotal = model.tax_totals[0].subtotals[0]
+    assert _scope_of("BR-S-09", model) == EVALUATED
+    # Opérande absent : égalité officielle fausse → violation qui nomme l'opérande.
+    subtotal.taxable_amount = None
+    errors = CHECKS["BR-S-09"](model)
+    assert [e.rule_id for e in errors] == ["BR-S-09"] and "la base imposable (BT-116) est absent" in errors[0].message
+    subtotal.taxable_amount = _amount("200.00")
+    subtotal.category.percent_raw, subtotal.category.percent = None, None
+    assert "le taux de TVA (BT-119) est absent" in CHECKS["BR-S-09"](model)[0].message
+    # Hors contexte : catégorie autre que S, régime autre que VAT, « s » minuscule.
+    for code, scheme in (("E", "VAT"), ("S", "GST"), ("s", "VAT"), (None, "VAT"), ("", "VAT")):
+        other = _credit_note()
+        category = other.tax_totals[0].subtotals[0].category
+        category.category_id, category.tax_scheme_id = code, scheme
+        other.tax_totals[0].subtotals[0].tax_amount = _amount("999.00")
+        assert CHECKS["BR-S-09"](other) == [] and _scope_of("BR-S-09", other) == NOT_APPLICABLE
+    spaced = _credit_note()
+    spaced.tax_totals[0].subtotals[0].category.category_id = " S "
+    spaced.tax_totals[0].subtotals[0].tax_amount = _amount("999.00")
+    assert [e.rule_id for e in CHECKS["BR-S-09"](spaced)] == ["BR-S-09"]
+    # Seules les ventilations S sont contrôlées, chacune séparément.
+    multi = _multi()
+    assert CHECKS["BR-S-09"](multi) == []
+    multi.tax_totals[0].subtotals[1].tax_amount = _amount("999.00")       # ventilation non S
+    assert CHECKS["BR-S-09"](multi) == []
+    multi.tax_totals[0].subtotals[0].tax_amount = _amount("999.00")
+    assert "ventilation n° 1 du total de TVA n° 1" in CHECKS["BR-S-09"](multi)[0].message
+
+
+def test_unreadable_amount_is_a_technical_failure_not_a_violation():
+    model = _credit_note()
+    model.monetary_total.tax_exclusive_amount = MonetaryAmount(raw_text="abc", value=None)
+    for rule_id in ("BR-CO-13", "BR-CO-15"):
+        with pytest.raises(ValueError, match="AMOUNT_UNREADABLE"):
+            CHECKS[rule_id](model)
+    other = _credit_note()
+    other.tax_totals[0].subtotals[0].tax_amount = MonetaryAmount(raw_text="abc", value=None)
+    with pytest.raises(ValueError, match="AMOUNT_UNREADABLE"):
+        CHECKS["BR-S-09"](other)
+
+
+def test_br_e_01_exempt_category_requires_exactly_one_exempt_breakdown():
+    check = CHECKS["BR-E-01"]
+    valid = _credit_note()
+    assert check(valid) == [] and _scope_of("BR-E-01", valid) == NOT_APPLICABLE     # aucune catégorie E
+    multi = _multi()                                                                # article E + une ventilation E
+    assert check(multi) == [] and _scope_of("BR-E-01", multi) == EVALUATED
+    # Catégorie E sur un article, sans ventilation E.
+    article = _credit_note(classified_tax_category_codes=[("E", "VAT")])
+    errors = check(article)
+    assert [e.rule_id for e in errors] == ["BR-E-01"] and (errors[0].received_value, errors[0].expected_value) == ("0", "1")
+    assert "aucune ventilation de TVA de catégorie E n'est présente" in errors[0].message
+    # Catégorie E sur une remise ou une charge (cac:TaxCategory ailleurs que dans une ventilation).
+    allowance = _credit_note()
+    allowance.tax_category_codes = allowance.tax_category_codes + [(" E ", "vat")]
+    assert [e.rule_id for e in check(allowance)] == ["BR-E-01"]
+    # Deux ventilations E.
+    two = _multi()
+    exempt = [s for s in two.tax_totals[0].subtotals if s.category.category_id == "E"][0]
+    two.tax_totals[0].subtotals.append(dataclasses.replace(exempt))
+    errors = check(two)
+    assert [e.rule_id for e in errors] == ["BR-E-01"] and "2 ventilations de TVA" in errors[0].message
+    # Hors régime VAT ou autre code : pas une catégorie E au sens de la règle.
+    for code, scheme in (("E", "GST"), ("e", "VAT"), ("EE", "VAT"), (None, "VAT")):
+        other = _credit_note(classified_tax_category_codes=[(code, scheme)])
+        assert check(other) == [] and _scope_of("BR-E-01", other) == NOT_APPLICABLE
+    undetermined = _credit_note(tax_category_codes=None)
+    with pytest.raises(ValueError, match="TAX_CATEGORY_CODES_UNDETERMINED"):
+        check(undetermined)
+
+
+def test_parser_collects_every_tax_category_of_the_document():
+    valid = parse_ubl_creditnote(str(FIX / "cn_en16931_valide.xml"))
+    assert valid.tax_category_codes == [("S", "VAT")] and valid.classified_tax_category_codes == [("S", "VAT")]
+    assert valid.document_currency_code == "EUR"
+    multi = _multi()
+    # deux ventilations + remise et charge de niveau document ; trois articles.
+    assert len(multi.tax_category_codes) == 4 and len(multi.classified_tax_category_codes) == 3
+    assert ("E", "VAT") in multi.tax_category_codes and ("E", "VAT") in multi.classified_tax_category_codes
+    assert CreditNote().tax_category_codes is None and CreditNote().classified_tax_category_codes is None
+    article = parse_ubl_creditnote(str(FIX / "cn_r14_bre01_article_exonere_sans_ventilation.xml"))
+    assert article.classified_tax_category_codes == [("E", "VAT")] and article.tax_category_codes == [("S", "VAT")]
+
+
+def test_lot5_negative_credit_note_amounts_keep_their_sign_and_pass(tmp_path):
+    report = _run("cn_r14_lot5_montants_negatifs.xml", tmp_path).report
+    assert _rules(report) == [] and report["code_statut"] == 250
+    model = parse_ubl_creditnote(str(FIX / "cn_r14_lot5_montants_negatifs.xml"))
+    assert model.monetary_total.tax_inclusive_amount.value == Decimal("-240.00")       # aucune inversion de signe
+    assert model.tax_totals[0].subtotals[0].tax_amount.value == Decimal("-40.00")
+    assert model.lines[0].credited_quantity.value == Decimal("-2")
+
+
+def test_lot5_multiple_errors_are_all_reported(tmp_path):
+    report = _run("cn_r14_lot5_erreurs_multiples.xml", tmp_path).report
+    assert _rules(report) == ["BR-CO-13", "BR-CO-15", "BR-S-09", "BR-E-01"]
+    by_rule = {e["regle"]: e for e in report["erreurs"]}
+    assert by_rule["BR-CO-13"]["valeur_attendue"] == "150.00" and by_rule["BR-CO-13"]["valeur_recue"] == "200.00"
+    assert by_rule["BR-CO-15"]["valeur_attendue"] == "240.00" and by_rule["BR-CO-15"]["valeur_recue"] == "250.00"
+    assert by_rule["BR-S-09"]["valeur_attendue"] == "40.00" and by_rule["BR-S-09"]["valeur_recue"] == "50.00"
+    assert all(isinstance(e["ligne"], int) for e in report["erreurs"])
+    assert report["portee_validation"]["violations"] == 4
+
+
+def test_absent_operand_is_reported_by_the_presence_rule_and_by_the_calculation_rule(tmp_path):
+    report = _run("cn_r14_br13_total_ht_absent.xml", tmp_path).report
+    assert _rules(report) == ["BR-13", "BR-CO-13", "BR-CO-15"]
+    for rule_id in ("BR-CO-13", "BR-CO-15"):
+        entry = [e for e in report["erreurs"] if e["regle"] == rule_id][0]
+        assert "le montant total hors TVA (BT-109) est absent" in entry["message"]
+        assert "valeur_attendue" not in entry                      # aucune valeur recalculée inventée

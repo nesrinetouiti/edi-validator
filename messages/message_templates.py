@@ -542,6 +542,42 @@ _EN16931_SPECIFIC_TEMPLATES += (
     ),
 )
 
+# Lot 5 — calculs et cohérence. `detail` est construit par la règle à partir
+# des montants tels que déclarés et de la valeur recalculée.
+_EN16931_SPECIFIC_TEMPLATES += (
+    _en16931_template(
+        "BR-CO-13", frozenset({"rule_id", "document_label", "xpath", "detail"}),
+        "[{rule_id}] Le montant total hors TVA (BT-109) de {document_label} est incohérent : {detail}.",
+        "Vérifier la somme des lignes (BT-106), le total des remises (BT-107) et le total des charges (BT-108), "
+        "puis corriger le montant total hors TVA (BT-109) ou l'opérande erroné à l'emplacement {xpath} ; "
+        "ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-CO-15", frozenset({"rule_id", "document_label", "xpath", "detail"}),
+        "[{rule_id}] Le montant total TTC (BT-112) de {document_label} est incohérent : {detail}.",
+        "Vérifier le montant total hors TVA (BT-109) et le montant total de TVA dans la devise du document "
+        "(BT-110), puis corriger le montant total TTC (BT-112) ou l'opérande erroné à l'emplacement {xpath} ; "
+        "ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-S-09", frozenset({"rule_id", "document_label", "xpath", "occurrence", "detail"}),
+        "[{rule_id}] Ventilation de TVA au taux normal (catégorie S, {occurrence}) de {document_label} : {detail}.",
+        "Recalculer le montant de TVA de la ventilation (base imposable × taux ÷ 100) et corriger le montant "
+        "de TVA (BT-117) ou ses opérandes à l'emplacement {xpath} ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-E-01", frozenset({"rule_id", "document_label", "xpath", "detail"}),
+        "[{rule_id}] {detail} dans {document_label}.",
+        "Ajouter une seule ventilation de TVA de catégorie E (base imposable, montant de TVA 0, motif "
+        "d'exonération) à l'emplacement {xpath}, ou corriger les catégories de TVA déclarées ; "
+        "ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+)
+
 EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
     _en16931_template(
         rule_id, _EN16931_PRESENCE_REQUIRED,

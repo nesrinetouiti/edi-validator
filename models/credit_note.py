@@ -16,7 +16,7 @@
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -183,7 +183,9 @@ class CreditNote:
     credit_note_id: Optional[str] = None            # BT-1
     issue_date: Optional[str] = None                # BT-2
     credit_note_type_code: Optional[str] = None     # BT-3
-    document_currency_code: Optional[str] = None    # BT-5
+    # BT-5 : texte brut de cbc:DocumentCurrencyCode (None = absent) — BR-CO-15
+    # compare cette valeur telle quelle aux attributs currencyID.
+    document_currency_code: Optional[str] = None
     # BT-6 : texte brut de cbc:TaxCurrencyCode (None = absent, '' = vide) —
     # l'assertion BR-53 compare cette valeur telle quelle aux attributs currencyID.
     tax_currency_code: Optional[str] = None
@@ -203,6 +205,13 @@ class CreditNote:
     billing_references: List[BillingReference] = field(default_factory=list)   # BG-3
     order_reference_id: Optional[str] = None        # BT-13
     period: Optional[DocumentPeriod] = None         # BG-14
+
+    # --- Catégories de TVA déclarées où que ce soit dans le document (R14 lot 5,
+    # BR-E-01 : //cac:TaxCategory et //cac:ClassifiedTaxCategory). Une entrée par
+    # élément : (cbc:ID ou None s'il est absent, cac:TaxScheme/cbc:ID ou None).
+    # None = non déterminé (modèle non rempli par le parser).
+    tax_category_codes: Optional[List[Tuple[Optional[str], Optional[str]]]] = None
+    classified_tax_category_codes: Optional[List[Tuple[Optional[str], Optional[str]]]] = None
 
     # --- Moyens de paiement (R14 lot 4) : None = non déterminé (modèle non
     # rempli par le parser), [] = aucun cac:PaymentMeans dans le document.

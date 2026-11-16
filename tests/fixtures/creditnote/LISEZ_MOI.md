@@ -19,3 +19,24 @@ passent le XSD OASIS UBL 2.1 ; la colonne `regles_violees` du catalogue donne le
 
 BR-01 et BR-03 n'ont pas de fixture « erreur métier » : sans le marqueur exact `cbc:CustomizationID`, le profil n'est pas reconnu
 (fixtures `cn_marqueur_*.xml`) ; un `cbc:IssueDate` absent ou vide est rejeté par le XSD.
+
+## R14, corrections du lot 1 et lots 2 à 5 (données fictives)
+
+Toutes les fixtures `cn_r14_*.xml` et `cn_frontiere_*.xml` sont **dérivées** d'une fixture valide (`cn_en16931_valide.xml` ou
+`cn_en16931_multi_taux_remises_devises.xml`) par une mutation ciblée ; aucune donnée réelle. Le catalogue donne, pour chacune, les
+règles attendues (colonne `regles_violees`), vérifiées dans le vrai pipeline par `tests/test_ubl_creditnote.py` et
+`tests/test_creditnote_rules.py`.
+
+- **Corrections du lot 1** : espaces au sens XML et espace insécable (`cn_r14_br02_numero_espace*.xml`), plusieurs
+  `cac:PartyLegalEntity` (`cn_r14_br06_deux_*.xml`).
+- **Frontières** (`cn_frontiere_*.xml`, `REGISTRE_REGLES_INTERCEPTEES.csv`) : une fixture par règle arrêtée par le XSD avant toute
+  règle métier (BR-03, BR-15, BR-16, BR-31, BR-36, BR-41, BR-46, BR-49, BR-55) ; BR-01 est arrêtée par la détection
+  (`cn_marqueur_absent.xml`). Ces règles ne sont jamais exécutées ni émises : le rejet structurel n'est pas une évaluation métier.
+- **Lot 2** (totaux, ventilations de TVA), **lot 3** (lignes d'avoir), **lot 4** (période, devise de TVA, paiement, listes de codes),
+  **lot 5** (calculs, exonération) : une violation isolée par règle, des cas limites sans violation et, par lot, un document à
+  plusieurs violations indépendantes (`cn_r14_lot2_…`, `cn_r14_lot3_…`, `cn_r14_lot4_…`, `cn_r14_lot5_erreurs_multiples.xml`).
+- Depuis le lot 5, un opérande absent viole à la fois la règle de présence et la règle de calcul qui l'utilise (par exemple
+  `cn_r14_br13_total_ht_absent.xml` : BR-13, BR-CO-13 et BR-CO-15), comme dans les assertions officielles.
+
+Exemple officiel CEN `ubl-tc434-creditnote1.xml` (artefacts de validation 1.3.16, EUPL 1.2) : rejoué hors de ce dossier, depuis
+`docs/sources_normatives`, sans être recopié ici.
