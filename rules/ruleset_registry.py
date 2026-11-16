@@ -24,6 +24,9 @@ _EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CN.BR-02", "EN16931-CN.BR-04", "EN16931-CN.BR-05",
     "EN16931-CN.BR-06", "EN16931-CN.BR-07", "EN16931-CN.BR-08",
     "EN16931-CN.BR-09", "EN16931-CN.BR-10",
+    # Lot 2
+    "EN16931-CN.BR-12", "EN16931-CN.BR-13", "EN16931-CN.BR-14",
+    "EN16931-CN.BR-45", "EN16931-CN.BR-47", "EN16931-CN.BR-48",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -74,9 +77,9 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         ),
         required_parser_ids=("ubl_creditnote",),
         required_model_types=("CreditNote",),
-        # R14, lot 1 : composition partielle et déclarée comme telle (8 règles
-        # de présence, aucune liste de codes). Ce n'est pas une couverture
-        # exhaustive de la norme EN 16931.
+        # R14 : composition partielle et déclarée comme telle (lots livrés
+        # ci-dessus). Ce n'est pas une couverture exhaustive de la norme
+        # EN 16931.
         implementation_ids=_EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS,
         code_list_refs=(),
         normative_source_refs=("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",),

@@ -76,7 +76,7 @@ DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
 BASELINE_RULESET = "AIFE_BASE_INVOICE_V3_19"
 # 22 fixtures R13 + fixtures R14 (cn_r14_*.xml, cn_frontiere_*.xml).
-EXPECTED_FIXTURE_COUNT = 22 + 10 + 13  # R13 + lot 1 + corrections du lot 1 (4 limites, 9 frontières XSD)
+EXPECTED_FIXTURE_COUNT = 22 + 10 + 13 + 10  # R13 + lot 1 + corrections du lot 1 + lot 2
 
 
 class Spies:
@@ -155,7 +155,7 @@ def test_c5_profile_status_ceiling_markers_and_default_off_rulesets():
     assert profile.required_marker_ids == (MARKER_ID,)
     assert profile.declared_rulesets == ("EN16931_CORE_CREDITNOTE",)
     ruleset = {r.ruleset_id: r for r in list_rulesets()}["EN16931_CORE_CREDITNOTE"]
-    assert ruleset.enabled is True and len(ruleset.implementation_ids) == 8
+    assert ruleset.enabled is True and len(ruleset.implementation_ids) >= 8
     assert all(i.startswith("EN16931-CN.") for i in ruleset.implementation_ids)
     # INC-6 : AIFE CreditNote jamais activé ni substitué.
     assert get_profile("AIFE_BASE_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED

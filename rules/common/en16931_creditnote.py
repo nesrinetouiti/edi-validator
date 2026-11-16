@@ -10,6 +10,7 @@
 # lecture XML, aucun accès fichier ou réseau, aucune mutation du modèle).
 #
 # Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10.
+# Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-45, BR-47, BR-48 (ventilations de TVA).
 # Non implémentées ici (frontières de validation documentées) :
 #   - BR-01 (BT-24) : le marqueur exact cbc:CustomizationID conditionne la
 #     reconnaissance du profil ; un document sans ce marqueur n'atteint jamais
@@ -31,10 +32,11 @@
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Tuple
+import re
+from typing import Callable, Iterator, List, Optional, Tuple
 
 from messages.message_templates import EN16931_REGISTRY, en16931_template_id
-from models.credit_note import CreditNote, CreditNoteParty
+from models.credit_note import CreditNote, CreditNoteParty, CreditNoteTaxSubtotal
 from rules.business_rules import RuleError
 
 RULESET_ID = "EN16931_CORE_CREDITNOTE"
@@ -54,6 +56,7 @@ _EVALUATED: Scope = (SCOPE_EVALUATED, None)
 
 # Espaces XML (définition de normalize-space) — jamais str.strip() sans argument.
 XML_WHITESPACE = " \t\r\n"
+_XML_WHITESPACE_RUN = re.compile("[ \t\r\n]+")
 
 # Libellé du document dans les messages : fixé par le type du modèle reçu,
 # jamais déduit d'un nom de fichier.
@@ -75,22 +78,32 @@ def _blank(value: Optional[str]) -> bool:
     return value is None or value.strip(XML_WHITESPACE) == ""
 
 
+def _normalize_space(value: Optional[str]) -> str:
+    """Équivalent de normalize-space(x) : espaces XML de bord retirés, suites
+    d'espaces XML internes réduites à un espace ; '' pour une valeur absente."""
+    if value is None:
+        return ""
+    return _XML_WHITESPACE_RUN.sub(" ", value).strip(" ")
+
+
 def _violation(
     rule_id: str, *, bt: str, field_name: str, xml_tag: str, xpath: str, line: Optional[int],
+    values: Optional[dict] = None, received: Optional[str] = None, expected: Optional[str] = None,
 ) -> RuleError:
-    rendered = EN16931_REGISTRY.render(en16931_template_id(rule_id), {
-        "rule_id": rule_id,
-        "document_label": _DOCUMENT_LABEL,
-        "xpath": xpath,
-    })
+    """Construit la violation et rend son message. `values` : valeurs propres
+    au template de la règle (occurrence, cause, opérandes…)."""
+    placeholders = {"rule_id": rule_id, "document_label": _DOCUMENT_LABEL, "xpath": xpath}
+    if values:
+        placeholders.update(values)
+    rendered = EN16931_REGISTRY.render(en16931_template_id(rule_id), placeholders)
     return RuleError(
         code="REJ_SEMAN",
         rule_id=rule_id,
         bt=bt,
         field_name=field_name,
         xml_tag=xml_tag,
-        received_value=None,
-        expected_value=None,
+        received_value=received,
+        expected_value=expected,
         message=rendered.message,
         recommendation=rendered.recommendation or "",
         line=line,
@@ -262,6 +275,160 @@ def check_cn_br_10(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Lot 2 — totaux du document (BR-12 / BR-13 / BR-14)
+# ============================================================
+# Contexte officiel : cac:LegalMonetaryTotal ; assertion exists(cbc:X). Un
+# montant présent mais vide ou illisible est rejeté par le XSD (type décimal) :
+# seule l'absence de l'élément atteint ces règles.
+
+_XPATH_TOTAL = _XPATH_ROOT + "/cac:LegalMonetaryTotal"
+
+
+def _scope_monetary_total(credit_note: CreditNote) -> Scope:
+    if credit_note.monetary_total is None:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def _check_total_presence(model: object, rule_id: str, bt: str, label: str, tag: str,
+                          attribute: str) -> List[RuleError]:
+    credit_note = _require_credit_note(model)
+    if _scope_monetary_total(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    total = credit_note.monetary_total
+    if getattr(total, attribute) is not None:
+        return []
+    return [_violation(
+        rule_id, bt=bt, field_name=label, xml_tag=tag, xpath=_XPATH_TOTAL + "/" + tag,
+        line=total.source_line,
+    )]
+
+
+def check_cn_br_12(model: object) -> List[RuleError]:
+    """BR-12 — exists(cbc:LineExtensionAmount) : somme des montants nets de lignes (BT-106)."""
+    return _check_total_presence(
+        model, "BR-12", "BT-106", "Somme des montants nets de lignes", "cbc:LineExtensionAmount",
+        "line_extension_amount")
+
+
+def check_cn_br_13(model: object) -> List[RuleError]:
+    """BR-13 — exists(cbc:TaxExclusiveAmount) : montant total hors TVA (BT-109)."""
+    return _check_total_presence(
+        model, "BR-13", "BT-109", "Montant total hors TVA", "cbc:TaxExclusiveAmount",
+        "tax_exclusive_amount")
+
+
+def check_cn_br_14(model: object) -> List[RuleError]:
+    """BR-14 — exists(cbc:TaxInclusiveAmount) : montant total TTC (BT-112)."""
+    return _check_total_presence(
+        model, "BR-14", "BT-112", "Montant total TTC", "cbc:TaxInclusiveAmount",
+        "tax_inclusive_amount")
+
+
+# ============================================================
+# Lot 2 — ventilations de TVA (BR-45 / BR-47 / BR-48)
+# ============================================================
+# Contexte officiel : cac:TaxTotal/cac:TaxSubtotal — chaque ventilation de
+# chaque cac:TaxTotal de niveau document (devise du document et, le cas
+# échéant, devise de comptabilisation). Une violation par ventilation fautive.
+# Limite déclarée : un cac:TaxTotal porté par une ligne d'avoir (non prévu par
+# EN 16931) n'est pas lu par le modèle et n'est donc pas contrôlé ici.
+
+def _subtotals(credit_note: CreditNote) -> Iterator[Tuple[str, str, CreditNoteTaxSubtotal]]:
+    """(xpath, libellé d'occurrence, ventilation) pour chaque cac:TaxSubtotal."""
+    several_totals = len(credit_note.tax_totals) > 1
+    for total_index, tax_total in enumerate(credit_note.tax_totals, 1):
+        for index, subtotal in enumerate(tax_total.subtotals, 1):
+            xpath = f"{_XPATH_ROOT}/cac:TaxTotal[{total_index}]/cac:TaxSubtotal[{index}]"
+            label = f"ventilation n° {index}"
+            if several_totals:
+                label += f" du total de TVA n° {total_index}"
+            yield xpath, label, subtotal
+
+
+def _scope_subtotals(credit_note: CreditNote) -> Scope:
+    if not any(tax_total.subtotals for tax_total in credit_note.tax_totals):
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def _is_vat_scheme(scheme_id: Optional[str]) -> bool:
+    """cac:TaxScheme/normalize-space(upper-case(cbc:ID)) = 'VAT'."""
+    return _normalize_space(scheme_id).upper() == "VAT"
+
+
+def _scheme_cause(scheme_id: Optional[str]) -> str:
+    if scheme_id is None:
+        return "la catégorie n'est rattachée à aucun régime de taxe (TaxScheme/ID absent, « VAT » attendu)"
+    return (f"la catégorie n'est pas rattachée au régime de TVA (TaxScheme/ID = « {scheme_id} », "
+            "« VAT » attendu)")
+
+
+def check_cn_br_45(model: object) -> List[RuleError]:
+    """BR-45 — exists(cbc:TaxableAmount) : base imposable de chaque ventilation (BT-116)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _subtotals(credit_note):
+        if subtotal.taxable_amount is None:
+            errors.append(_violation(
+                "BR-45", bt="BT-116", field_name="Base imposable de la ventilation de TVA",
+                xml_tag="cbc:TaxableAmount", xpath=xpath + "/cbc:TaxableAmount",
+                line=subtotal.source_line, values={"occurrence": " — " + label},
+            ))
+    return errors
+
+
+def check_cn_br_47(model: object) -> List[RuleError]:
+    """BR-47 — exists(cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/cbc:ID) :
+    code de catégorie de TVA de chaque ventilation (BT-118). Violée si
+    l'élément cbc:ID est absent, ou si la catégorie n'est pas rattachée au
+    régime « VAT ». Un cbc:ID présent mais vide satisfait l'existence (son
+    contenu relève de la liste de codes, BR-CL-18)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _subtotals(credit_note):
+        category = subtotal.category
+        scheme_id = category.tax_scheme_id if category is not None else None
+        if not _is_vat_scheme(scheme_id):
+            cause, received = _scheme_cause(scheme_id), scheme_id
+        elif category.category_id is None:
+            cause, received = "l'élément TaxCategory/ID est absent", None
+        else:
+            continue
+        errors.append(_violation(
+            "BR-47", bt="BT-118", field_name="Code de catégorie de TVA de la ventilation",
+            xml_tag="cbc:ID", xpath=xpath + "/cac:TaxCategory/cbc:ID",
+            line=subtotal.source_line, values={"occurrence": label, "cause": cause}, received=received,
+        ))
+    return errors
+
+
+def check_cn_br_48(model: object) -> List[RuleError]:
+    """BR-48 — exists(cac:TaxCategory[VAT]/cbc:Percent) or cac:TaxCategory[VAT]/normalize-space(cbc:ID)='O' :
+    taux de TVA de chaque ventilation (BT-119), sauf catégorie O."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _subtotals(credit_note):
+        category = subtotal.category
+        scheme_id = category.tax_scheme_id if category is not None else None
+        if not _is_vat_scheme(scheme_id):
+            cause, received = _scheme_cause(scheme_id), scheme_id
+        elif category.percent_raw is not None or _normalize_space(category.category_id) == "O":
+            continue
+        else:
+            code = _normalize_space(category.category_id)
+            cause = ("l'élément TaxCategory/Percent est absent"
+                     + (f" (catégorie « {code} »)" if code else ""))
+            received = None
+        errors.append(_violation(
+            "BR-48", bt="BT-119", field_name="Taux de TVA de la ventilation",
+            xml_tag="cbc:Percent", xpath=xpath + "/cac:TaxCategory/cbc:Percent",
+            line=subtotal.source_line, values={"occurrence": label, "cause": cause}, received=received,
+        ))
+    return errors
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -277,6 +444,13 @@ IMPLEMENTATIONS = (
     ("EN16931-CN.BR-08", "BR-08", "COV-CN-05", check_cn_br_08),
     ("EN16931-CN.BR-09", "BR-09", "COV-CN-05", check_cn_br_09),
     ("EN16931-CN.BR-10", "BR-10", "COV-CN-06", check_cn_br_10),
+    # Lot 2
+    ("EN16931-CN.BR-12", "BR-12", "COV-CN-07", check_cn_br_12),
+    ("EN16931-CN.BR-13", "BR-13", "COV-CN-07", check_cn_br_13),
+    ("EN16931-CN.BR-14", "BR-14", "COV-CN-07", check_cn_br_14),
+    ("EN16931-CN.BR-45", "BR-45", "COV-CN-15", check_cn_br_45),
+    ("EN16931-CN.BR-47", "BR-47", "COV-CN-15", check_cn_br_47),
+    ("EN16931-CN.BR-48", "BR-48", "COV-CN-15", check_cn_br_48),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -288,6 +462,12 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "EN16931-CN.BR-06": lambda credit_note: _scope_legal_name(credit_note.seller),
     "EN16931-CN.BR-07": lambda credit_note: _scope_legal_name(credit_note.buyer),
     "EN16931-CN.BR-09": _scope_br_09,
+    "EN16931-CN.BR-12": _scope_monetary_total,
+    "EN16931-CN.BR-13": _scope_monetary_total,
+    "EN16931-CN.BR-14": _scope_monetary_total,
+    "EN16931-CN.BR-45": _scope_subtotals,
+    "EN16931-CN.BR-47": _scope_subtotals,
+    "EN16931-CN.BR-48": _scope_subtotals,
 }
 
 

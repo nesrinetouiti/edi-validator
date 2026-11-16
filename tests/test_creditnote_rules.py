@@ -49,15 +49,26 @@ PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 RULESET = "EN16931_CORE_CREDITNOTE"
 BASELINE = "AIFE_BASE_INVOICE_V3_19"
 
-LOT_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10")
+LOT1_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10")
+LOT2_RULE_IDS = ("BR-12", "BR-13", "BR-14", "BR-45", "BR-47", "BR-48")
+# Toutes les règles livrées, dans l'ordre d'exécution (liste fermée, complétée à chaque lot).
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("EN16931-CN." + rule_id for rule_id in LOT_RULE_IDS)
 # coverage_id du référentiel V1.2.5 (MATRICE_Q9_FINALE.csv), recopiés ici pour
 # que le test ne dépende pas d'un fichier documentaire non versionné.
 LOT_COVERAGE = {
     "BR-02": "COV-CN-02", "BR-04": "COV-CN-03", "BR-05": "COV-CN-04", "BR-06": "COV-CN-05",
     "BR-07": "COV-CN-06", "BR-08": "COV-CN-05", "BR-09": "COV-CN-05", "BR-10": "COV-CN-06",
+    "BR-12": "COV-CN-07", "BR-13": "COV-CN-07", "BR-14": "COV-CN-07",
+    "BR-45": "COV-CN-15", "BR-47": "COV-CN-15", "BR-48": "COV-CN-15",
 }
+DELIVERED_COVERAGES = [
+    "COV-CN-02", "COV-CN-03", "COV-CN-04", "COV-CN-05", "COV-CN-06",   # lot 1
+    "COV-CN-07", "COV-CN-15",                                          # lot 2
+]
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
+# Règles dont une violation publie la valeur lue dans le document.
+RULES_WITH_RECEIVED_VALUE = {"BR-47", "BR-48"}
 
 # fixture -> règles violées attendues (dans l'ordre d'exécution)
 FIXTURE_VIOLATIONS = [
@@ -78,6 +89,17 @@ FIXTURE_VIOLATIONS = [
     ("cn_r14_br09_pays_vendeur_absent.xml", ["BR-09"]),
     ("cn_r14_br10_adresse_acheteur_absente.xml", ["BR-10"]),
     ("cn_r14_erreurs_metier_multiples.xml", ["BR-04", "BR-05", "BR-07", "BR-08", "BR-10"]),
+    # Lot 2
+    ("cn_r14_br47_code_categorie_vide.xml", []),
+    ("cn_r14_br48_categorie_o_sans_taux.xml", []),
+    ("cn_r14_br12_somme_lignes_absente.xml", ["BR-12"]),
+    ("cn_r14_br13_total_ht_absent.xml", ["BR-13"]),
+    ("cn_r14_br14_total_ttc_absent.xml", ["BR-14"]),
+    ("cn_r14_br45_base_imposable_absente.xml", ["BR-45"]),
+    ("cn_r14_br47_code_categorie_absent.xml", ["BR-47"]),
+    ("cn_r14_br48_taux_absent.xml", ["BR-48"]),
+    ("cn_r14_br47_br48_regime_non_tva.xml", ["BR-47", "BR-48"]),
+    ("cn_r14_lot2_erreurs_multiples.xml", ["BR-12", "BR-14", "BR-45", "BR-48"]),
 ]
 
 
@@ -95,14 +117,10 @@ def _party(**overrides) -> CreditNoteParty:
 
 
 def _credit_note(**overrides) -> CreditNote:
-    values = dict(
-        credit_note_id="AV-1", issue_date="2026-03-15", credit_note_type_code="381",
-        document_currency_code="EUR", customization_id="urn:cen.eu:en16931:2017",
-        seller=_party(), buyer=_party(source_line=46, postal_address_line=51),
-        xml_lines={"credit_note_id": 7, "credit_note_type_code": 9, "document_currency_code": 11},
-    )
-    values.update(overrides)
-    return CreditNote(**values)
+    """Modèle de référence : l'avoir valide lu par le vrai parser (aucune
+    violation pour les règles livrées), avec les champs remplacés demandés."""
+    base = parse_ubl_creditnote(str(FIX / "cn_en16931_valide.xml"))
+    return dataclasses.replace(base, **overrides)
 
 
 def _run(name, tmp_path, **kwargs):
@@ -164,9 +182,9 @@ def test_lot_composition_is_closed_ordered_and_traceable():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is function
         assert function.__module__ == cn_rules.__name__
         assert coverage_id == LOT_COVERAGE[rule_id]
-    # Huit règles, cinq couvertures distinctes : aucun double comptage.
-    assert sorted(set(LOT_COVERAGE.values())) == [
-        "COV-CN-02", "COV-CN-03", "COV-CN-04", "COV-CN-05", "COV-CN-06"]
+    # Couvertures distinctes livrées : aucun double comptage (liste fermée par lot).
+    assert sorted(set(LOT_COVERAGE.values())) == DELIVERED_COVERAGES
+    assert len(LOT_RULE_IDS) == len(set(LOT_RULE_IDS)) == len(LOT_COVERAGE)
     # BR-01 et BR-03 restent hors lot (frontières : détection et XSD).
     assert not {"BR-01", "BR-03"} & set(LOT_RULE_IDS)
     assert not hasattr(cn_rules, "check_cn_br_01") and not hasattr(cn_rules, "check_cn_br_03")
@@ -205,7 +223,7 @@ def test_templates_are_added_without_touching_the_r12_pilots():
     assert mt.EN16931_REGISTRY.template_ids() == tuple(sorted("en16931." + r for r in LOT_RULE_IDS))
     for template in mt.EN16931_CREDITNOTE_TEMPLATES:
         assert template.message_type == "BUSINESS"
-        assert template.required_placeholders == frozenset({"rule_id", "document_label", "xpath"})
+        assert template.required_placeholders >= frozenset({"rule_id", "document_label", "xpath"})
         assert template.recommendation_pattern and "ne pas inventer de valeur" in template.recommendation_pattern
 
 
@@ -531,7 +549,8 @@ def test_fixture_violations_through_the_real_pipeline(tmp_path, name, expected):
         assert entry["recommandation"].startswith("Renseigner ")
         assert "/cn:CreditNote" in entry["recommandation"]
         assert "facture" not in entry["message"] and "AIFE" not in entry["message"]
-        assert entry["valeur_recue"] is None
+        if entry["regle"] not in RULES_WITH_RECEIVED_VALUE:
+            assert entry["valeur_recue"] is None
 
 
 def test_violation_location_is_reported_when_reliable(tmp_path):
@@ -1018,3 +1037,152 @@ def test_automatic_detection_only_resolves_activated_profiles():
         if path.name == "cn_xml_malforme.xml":
             continue
         assert detect_document(path).resolved_profile_id in (None, PROFILE_ID), path.name
+
+
+# ============================================================
+# Lot 2 — totaux (BR-12 / BR-13 / BR-14) et ventilations de TVA (BR-45 / BR-47 / BR-48)
+# ============================================================
+
+TOTAL_CASES = [
+    ("BR-12", "line_extension_amount", "BT-106", "cbc:LineExtensionAmount"),
+    ("BR-13", "tax_exclusive_amount", "BT-109", "cbc:TaxExclusiveAmount"),
+    ("BR-14", "tax_inclusive_amount", "BT-112", "cbc:TaxInclusiveAmount"),
+]
+SUBTOTAL_RULES = ("BR-45", "BR-47", "BR-48")
+
+
+def _multi():
+    return parse_ubl_creditnote(str(FIX / "cn_en16931_multi_taux_remises_devises.xml"))
+
+
+@pytest.mark.parametrize("rule_id, attribute, bt, tag", TOTAL_CASES, ids=[c[0] for c in TOTAL_CASES])
+def test_total_presence_rule(rule_id, attribute, bt, tag):
+    model = _credit_note()
+    setattr(model.monetary_total, attribute, None)
+    errors = CHECKS[rule_id](model)
+    assert [e.rule_id for e in errors] == [rule_id]
+    error = errors[0]
+    assert (error.bt, error.xml_tag, error.line) == (bt, tag, model.monetary_total.source_line)
+    assert f"({bt})" in error.message and "l'élément est absent dans l'avoir" in error.message
+    assert "absent ou vide" not in error.message
+    assert f"/cn:CreditNote/cac:LegalMonetaryTotal/{tag}" in error.recommendation
+    # Seule la règle du montant manquant est déclenchée.
+    for other, *_rest in TOTAL_CASES:
+        if other != rule_id:
+            assert CHECKS[other](model) == []
+    # Un montant présent, même nul ou négatif, satisfait la règle de présence.
+    for raw in ("0", "0.00", "-240.00"):
+        present = _credit_note()
+        getattr(present.monetary_total, attribute).raw_text = raw
+        assert CHECKS[rule_id](present) == []
+    # Contexte absent (non atteignable après le XSD) : non applicable, aucune violation.
+    without_total = _credit_note(monetary_total=None)
+    assert CHECKS[rule_id](without_total) == []
+    assert cn_rules.evaluation_scope("EN16931-CN." + rule_id, without_total) == (
+        cn_rules.SCOPE_NOT_APPLICABLE, cn_rules.MOTIF_CONTEXT_ABSENT)
+
+
+def test_br45_reports_each_subtotal_without_taxable_amount():
+    model = _multi()
+    assert len(model.tax_totals) == 2 and len(model.tax_totals[0].subtotals) == 2
+    assert CHECKS["BR-45"](model) == []
+    second = model.tax_totals[0].subtotals[1]
+    second.taxable_amount = None
+    errors = CHECKS["BR-45"](model)
+    assert [e.rule_id for e in errors] == ["BR-45"] and errors[0].line == second.source_line
+    assert "ventilation n° 2 du total de TVA n° 1" in errors[0].message
+    assert "/cn:CreditNote/cac:TaxTotal[1]/cac:TaxSubtotal[2]/cbc:TaxableAmount" in errors[0].recommendation
+    model.tax_totals[0].subtotals[0].taxable_amount = None
+    assert len(CHECKS["BR-45"](model)) == 2                       # une violation par ventilation
+    single = _credit_note()
+    single.tax_totals[0].subtotals[0].taxable_amount = None
+    assert "— ventilation n° 1)" in CHECKS["BR-45"](single)[0].message
+    assert "du total de TVA" not in CHECKS["BR-45"](single)[0].message
+
+
+@pytest.mark.parametrize("scheme, is_vat", [
+    ("VAT", True), ("vat", True), (" Vat ", True), ("\tVAT\n", True),
+    ("GST", False), ("V AT", False), ("", False), (None, False), ("VAT\u00a0", False),
+])
+def test_br47_br48_require_a_category_in_the_vat_scheme(scheme, is_vat):
+    model = _credit_note()
+    model.tax_totals[0].subtotals[0].category.tax_scheme_id = scheme
+    for rule_id in ("BR-47", "BR-48"):
+        errors = CHECKS[rule_id](model)
+        assert [e.rule_id for e in errors] == ([] if is_vat else [rule_id])
+        if not is_vat:
+            assert "régime" in errors[0].message and "« VAT » attendu" in errors[0].message
+            assert errors[0].received_value == scheme
+
+
+def test_br47_tests_the_existence_of_the_category_code():
+    model = _credit_note()
+    category = model.tax_totals[0].subtotals[0].category
+    category.category_id = None                                   # élément absent
+    errors = CHECKS["BR-47"](model)
+    assert [e.rule_id for e in errors] == ["BR-47"] and errors[0].bt == "BT-118"
+    assert "l'élément TaxCategory/ID est absent dans l'avoir (ventilation n° 1)" in errors[0].message
+    assert "/cac:TaxSubtotal[1]/cac:TaxCategory/cbc:ID" in errors[0].recommendation
+    for present in ("", "S", "ZZ"):                               # présent, même vide ou inconnu
+        category.category_id = present
+        assert CHECKS["BR-47"](model) == []
+
+
+def test_br48_requires_a_rate_except_for_category_o():
+    model = _credit_note()
+    category = model.tax_totals[0].subtotals[0].category
+    category.percent_raw, category.percent = None, None
+    errors = CHECKS["BR-48"](model)
+    assert [e.rule_id for e in errors] == ["BR-48"] and errors[0].bt == "BT-119"
+    assert "l'élément TaxCategory/Percent est absent (catégorie « S »)" in errors[0].message
+    assert "pour la catégorie O" in errors[0].recommendation
+    for code in ("O", " O ", "\tO"):
+        category.category_id = code
+        assert CHECKS["BR-48"](model) == []
+    for code in ("o", "OO", "", None, "E"):                       # seule la valeur exacte « O » dispense
+        category.category_id = code
+        assert [e.rule_id for e in CHECKS["BR-48"](model)] == ["BR-48"]
+    category.category_id, category.percent_raw = "S", "0"         # un taux nul est un taux présent
+    assert CHECKS["BR-48"](model) == []
+
+
+def test_subtotal_rules_are_not_applicable_without_any_subtotal():
+    model = _credit_note(tax_totals=[])
+    for rule_id in SUBTOTAL_RULES:
+        assert CHECKS[rule_id](model) == []
+        assert cn_rules.evaluation_scope("EN16931-CN." + rule_id, model) == (
+            cn_rules.SCOPE_NOT_APPLICABLE, cn_rules.MOTIF_CONTEXT_ABSENT)
+    # Un total de TVA sans ventilation (devise de comptabilisation) ne crée pas de contexte.
+    multi = _multi()
+    assert multi.tax_totals[1].subtotals == []
+    multi.tax_totals = [multi.tax_totals[1]]
+    assert cn_rules.evaluation_scope("EN16931-CN.BR-45", multi)[0] == cn_rules.SCOPE_NOT_APPLICABLE
+
+
+def test_parser_distinguishes_absent_and_empty_category_code():
+    absent = parse_ubl_creditnote(str(FIX / "cn_r14_br47_code_categorie_absent.xml"))
+    assert absent.tax_totals[0].subtotals[0].category.category_id is None
+    empty = parse_ubl_creditnote(str(FIX / "cn_r14_br47_code_categorie_vide.xml"))
+    assert empty.tax_totals[0].subtotals[0].category.category_id == ""
+    valid = parse_ubl_creditnote(str(FIX / "cn_en16931_valide.xml"))
+    assert valid.tax_totals[0].subtotals[0].category.category_id == "S"
+    assert valid.lines[0].tax_category.category_id == "S"
+
+
+def test_lot2_multiple_errors_are_all_reported_with_their_location(tmp_path):
+    report = _run("cn_r14_lot2_erreurs_multiples.xml", tmp_path).report
+    assert _rules(report) == ["BR-12", "BR-14", "BR-45", "BR-48"]
+    by_rule = {e["regle"]: e for e in report["erreurs"]}
+    assert "ventilation n° 2 du total de TVA n° 1" in by_rule["BR-45"]["message"]
+    assert "ventilation n° 1 du total de TVA n° 1" in by_rule["BR-48"]["message"]
+    assert all(isinstance(e["ligne"], int) for e in report["erreurs"])
+    assert by_rule["BR-48"]["ligne"] < by_rule["BR-45"]["ligne"] < by_rule["BR-12"]["ligne"]
+    scope = report["portee_validation"]
+    assert scope["violations"] == 4 and scope["regles_en_violation"] == 4
+    assert scope["regles_evaluees"] == N_RULES
+
+
+def test_scheme_mismatch_is_reported_by_both_rules_through_the_pipeline(tmp_path):
+    report = _run("cn_r14_br47_br48_regime_non_tva.xml", tmp_path).report
+    assert _rules(report) == ["BR-47", "BR-48"]
+    assert all(e["valeur_recue"] == "GST" for e in report["erreurs"])

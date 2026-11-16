@@ -75,10 +75,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASELINE = "AIFE_BASE_INVOICE_V3_19"
 # R14 : implémentations du lot CreditNote liées au dispatcher. Sur une facture,
 # elles ne sont jamais appelées : leur compteur attendu est toujours 0.
-CREDITNOTE_RULE_IDS = (
-    "EN16931-CN.BR-02", "EN16931-CN.BR-04", "EN16931-CN.BR-05", "EN16931-CN.BR-06",
-    "EN16931-CN.BR-07", "EN16931-CN.BR-08", "EN16931-CN.BR-09", "EN16931-CN.BR-10",
-)
+# La liste fermée et son ordre sont épinglés dans tests/test_ruleset_registry.py et
+# tests/test_creditnote_rules.py ; ici elle est lue dans le module de règles.
+from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as CREDITNOTE_RULE_IDS  # noqa: E402
 
 
 def expected_rule_counts(baseline_calls):

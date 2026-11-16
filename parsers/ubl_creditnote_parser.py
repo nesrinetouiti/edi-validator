@@ -65,6 +65,15 @@ def _text(element, xpath: str) -> Optional[str]:
     return value or None
 
 
+def _text_or_empty(element, xpath: str) -> Optional[str]:
+    """Comme _text, mais distingue l'élément absent (None) de l'élément
+    présent et vide ('') : nécessaire aux assertions exists(...)."""
+    node = _first(element, xpath)
+    if node is None:
+        return None
+    return (node.text or "").strip(XML_WHITESPACE)
+
+
 def _raw_text(element, xpath: str) -> Optional[str]:
     """Texte brut de la première occurrence, sans aucune normalisation
     (chaîne vide pour un élément vide) ; None si l'élément est absent."""
@@ -123,7 +132,9 @@ def _tax_category(node) -> Optional[TaxCategory]:
         return None
     percent_raw = _text(node, "cbc:Percent")
     return TaxCategory(
-        category_id=_text(node, "cbc:ID"),
+        # R14 lot 2 : None = cbc:ID absent ; '' = présent mais vide (BR-47 teste
+        # l'existence de l'élément).
+        category_id=_text_or_empty(node, "cbc:ID"),
         percent_raw=percent_raw,
         percent=_decimal(percent_raw),
         exemption_reason_code=_text(node, "cbc:TaxExemptionReasonCode"),

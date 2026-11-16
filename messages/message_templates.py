@@ -386,16 +386,19 @@ PILOT_REGISTRY: TemplateRegistry = build_pilot_registry()
 
 
 # ============================================================
-# Templates EN 16931 — avoir UBL, R14 lot 1 (ajout ; pilotes inchangés)
+# Templates EN 16931 — avoir UBL, R14 (ajout ; pilotes inchangés)
 # ============================================================
 # Textes spécifiés par le référentiel V1.2.5
 # (02_PROFILS/EN16931_CORE_UBL_CREDITNOTE/SPEC_TEMPLATES_MESSAGES.csv), un
 # template par règle, identifiant « en16931.<rule_id> ». Registre distinct du
 # registre pilote : PILOT_REGISTRY contient toujours exactement trois templates.
-# Pour BR-08 et BR-10, l'assertion officielle porte sur l'existence de
-# l'élément : le texte dit « absent » (et non « absent ou vide »).
+# Lorsque l'assertion officielle porte sur l'existence d'un élément
+# (exists(...)), le texte dit « absent » et non « absent ou vide ».
+# `occurrence` (facultatif) précise l'élément répété concerné (ventilation de
+# TVA, ligne d'avoir) ; il est vide pour une règle d'en-tête.
 
-_EN16931_PLACEHOLDERS = frozenset({"rule_id", "document_label", "xpath"})
+_EN16931_PRESENCE_REQUIRED = frozenset({"rule_id", "document_label", "xpath"})
+_EN16931_OCCURRENCE_DEFAULT: Mapping[str, TemplateScalar] = MappingProxyType({"occurrence": ""})
 
 _EN16931_RECOMMENDATION = (
     "Renseigner {subject} à l'emplacement {{xpath}} avec la valeur attendue par "
@@ -403,7 +406,8 @@ _EN16931_RECOMMENDATION = (
 )
 
 # (rule_id, objet de la règle, zone du document, formulation du défaut)
-_EN16931_CREDITNOTE_LOT1: tuple[tuple[str, str, str, str], ...] = (
+_EN16931_PRESENCE_RULES: tuple[tuple[str, str, str, str], ...] = (
+    # Lot 1 — en-tête et parties
     ("BR-02", "le numéro de document (BT-1)", "en-tête", "absent ou vide"),
     ("BR-04", "le code de type de document (BT-3)", "en-tête", "absent ou vide"),
     ("BR-05", "le code de devise du document (BT-5)", "en-tête", "absent ou vide"),
@@ -412,6 +416,11 @@ _EN16931_CREDITNOTE_LOT1: tuple[tuple[str, str, str, str], ...] = (
     ("BR-08", "l'adresse postale du vendeur (BG-5)", "AccountingSupplierParty", "absent"),
     ("BR-09", "le code pays de l'adresse du vendeur (BT-40)", "PostalAddress/Country", "absent ou vide"),
     ("BR-10", "l'adresse postale de l'acheteur (BG-8)", "AccountingCustomerParty", "absent"),
+    # Lot 2 — totaux et ventilation de TVA
+    ("BR-12", "la somme des montants nets de lignes (BT-106)", "LegalMonetaryTotal/LineExtensionAmount", "absent"),
+    ("BR-13", "le montant total hors TVA (BT-109)", "LegalMonetaryTotal/TaxExclusiveAmount", "absent"),
+    ("BR-14", "le montant total TTC (BT-112)", "LegalMonetaryTotal/TaxInclusiveAmount", "absent"),
+    ("BR-45", "la base imposable de la ventilation TVA (BT-116)", "TaxTotal/TaxSubtotal/TaxableAmount", "absent"),
 )
 
 
@@ -420,21 +429,49 @@ def en16931_template_id(rule_id: str) -> str:
     return "en16931." + rule_id
 
 
-EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
-    MessageTemplate(
+def _en16931_template(rule_id: str, required: frozenset, message: str, recommendation: str,
+                      optional: Mapping[str, TemplateScalar] = _EN16931_OCCURRENCE_DEFAULT) -> MessageTemplate:
+    return MessageTemplate(
         template_id=en16931_template_id(rule_id),
         message_type="BUSINESS",
-        required_placeholders=_EN16931_PLACEHOLDERS,
-        optional_placeholders=frozenset(),
-        optional_defaults=_NO_DEFAULTS,
-        message_pattern=(
-            "[{rule_id}] " + subject + " est obligatoire : l'élément est " + defect
-            + " dans {document_label} (" + zone + ")."
-        ),
-        recommendation_pattern=_EN16931_RECOMMENDATION.format(subject=subject),
+        required_placeholders=required,
+        optional_placeholders=frozenset(optional),
+        optional_defaults=optional,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
     )
-    for rule_id, subject, zone, defect in _EN16931_CREDITNOTE_LOT1
+
+
+_EN16931_SPECIFIC_TEMPLATES: tuple[MessageTemplate, ...] = (
+    # Lot 2 — BR-47 / BR-48 : la cause (élément absent, ou catégorie non
+    # rattachée au régime « VAT ») est fournie par la règle.
+    _en16931_template(
+        "BR-47", frozenset({"rule_id", "document_label", "xpath", "occurrence", "cause"}),
+        "[{rule_id}] le code de catégorie TVA de la ventilation (BT-118) est obligatoire : "
+        "{cause} dans {document_label} ({occurrence}).",
+        "Renseigner le code de catégorie de TVA (TaxCategory/ID) et le régime « VAT » "
+        "(TaxCategory/TaxScheme/ID) de la ventilation à l'emplacement {xpath} ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-48", frozenset({"rule_id", "document_label", "xpath", "occurrence", "cause"}),
+        "[{rule_id}] le taux de TVA de la ventilation (BT-119) est obligatoire, sauf pour la "
+        "catégorie O (hors champ) : {cause} dans {document_label} ({occurrence}).",
+        "Renseigner le taux de TVA (TaxCategory/Percent) de la ventilation à l'emplacement {xpath} ; "
+        "pour la catégorie O (hors champ de la TVA) le taux est omis ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
 )
+
+EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    _en16931_template(
+        rule_id, _EN16931_PRESENCE_REQUIRED,
+        "[{rule_id}] " + subject + " est obligatoire : l'élément est " + defect
+        + " dans {document_label} (" + zone + "{occurrence}).",
+        _EN16931_RECOMMENDATION.format(subject=subject),
+    )
+    for rule_id, subject, zone, defect in _EN16931_PRESENCE_RULES
+) + _EN16931_SPECIFIC_TEMPLATES
 
 
 def build_en16931_registry() -> TemplateRegistry:
