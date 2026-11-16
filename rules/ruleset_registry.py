@@ -30,6 +30,10 @@ _EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     # Lot 3
     "EN16931-CN.BR-21", "EN16931-CN.BR-22", "EN16931-CN.BR-24",
     "EN16931-CN.BR-25", "EN16931-CN.BR-26",
+    # Lot 4
+    "EN16931-CN.BR-29", "EN16931-CN.BR-53", "EN16931-CN.BR-50",
+    "EN16931-CN.UBL-SR-44", "EN16931-CN.UBL-SR-47",
+    "EN16931-CN.BR-CL-16", "EN16931-CN.BR-CL-18",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -84,7 +88,9 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # ci-dessus). Ce n'est pas une couverture exhaustive de la norme
         # EN 16931.
         implementation_ids=_EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS,
-        code_list_refs=(),
+        # Listes de codes des assertions BR-CL-16 et BR-CL-18 (artefacts CEN
+        # 1.3.16), exécutées par rules/common/en16931_creditnote.py.
+        code_list_refs=("EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305"),
         normative_source_refs=("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",),
         order=10,
         enabled=True,

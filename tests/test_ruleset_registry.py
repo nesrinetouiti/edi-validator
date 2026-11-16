@@ -66,10 +66,15 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 # lot 3
                 "EN16931-CN.BR-21", "EN16931-CN.BR-22", "EN16931-CN.BR-24",
                 "EN16931-CN.BR-25", "EN16931-CN.BR-26",
+                # lot 4
+                "EN16931-CN.BR-29", "EN16931-CN.BR-53", "EN16931-CN.BR-50",
+                "EN16931-CN.UBL-SR-44", "EN16931-CN.UBL-SR-47",
+                "EN16931-CN.BR-CL-16", "EN16931-CN.BR-CL-18",
             )
             assert ruleset.document_types == (models.DocumentType.CREDIT_NOTE,)
             assert ruleset.required_model_types == ("CreditNote",)
-            assert ruleset.code_list_refs == ()
+            assert ruleset.code_list_refs == (
+                "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305")
             continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()

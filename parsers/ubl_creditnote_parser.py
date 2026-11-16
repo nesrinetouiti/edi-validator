@@ -26,6 +26,7 @@ from models.credit_note import (
     DocumentPeriod,
     MonetaryAmount,
     MonetaryTotal,
+    PaymentMeans,
     Quantity,
     TaxCategory,
 )
@@ -172,6 +173,18 @@ def _party(node) -> Optional[CreditNoteParty]:
     )
 
 
+def _payment_means(node) -> PaymentMeans:
+    account = _first(node, "cac:PayeeFinancialAccount")
+    return PaymentMeans(
+        code_raw=_raw_text(node, "cbc:PaymentMeansCode"),
+        payment_ids=[value.text or "" for value in node.xpath("cbc:PaymentID", namespaces=NS)],
+        payee_account_present=account is not None,
+        payee_account_id=_raw_text(account, "cbc:ID") if account is not None else None,
+        payee_account_line=_line(account),
+        source_line=_line(node),
+    )
+
+
 def _period(node) -> Optional[DocumentPeriod]:
     if node is None:
         return None
@@ -273,13 +286,16 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         ("issue_date", "cbc:IssueDate"),
         ("credit_note_type_code", "cbc:CreditNoteTypeCode"),
         ("document_currency_code", "cbc:DocumentCurrencyCode"),
-        ("tax_currency_code", "cbc:TaxCurrencyCode"),
         ("profile_id", "cbc:ProfileID"),
         ("buyer_reference", "cbc:BuyerReference"),
     )
     for name, xpath in header_fields:
         setattr(credit_note, name, _text(root, xpath))
         credit_note.xml_lines[name] = _line(_first(root, xpath))
+
+    # BT-6 : texte brut (None = absent, '' = vide), comparé tel quel par BR-53.
+    credit_note.tax_currency_code = _raw_text(root, "cbc:TaxCurrencyCode")
+    credit_note.xml_lines["tax_currency_code"] = _line(_first(root, "cbc:TaxCurrencyCode"))
 
     # BT-24 : texte brut, sans normalisation (marqueur du profil).
     credit_note.customization_id = _raw_text(root, "cbc:CustomizationID")
@@ -308,6 +324,11 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
     ]
     credit_note.order_reference_id = _text(root, "cac:OrderReference/cbc:ID")
     credit_note.period = _period(_first(root, "cac:InvoicePeriod"))
+
+    # --- Moyens de paiement de niveau document (R14 lot 4) ---
+    credit_note.payment_means = [
+        _payment_means(node) for node in root.xpath("cac:PaymentMeans", namespaces=NS)
+    ]
 
     # --- Taxes, remises/charges et totaux de niveau document ---
     credit_note.tax_totals = [_tax_total(node) for node in root.xpath("cac:TaxTotal", namespaces=NS)]

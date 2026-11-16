@@ -1003,6 +1003,13 @@ _SCOPE_MOTIF_LABELS = {
         "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être "
         "évaluée sans ambiguïté"
     ),
+    "FUSEAU_HORAIRE_AMBIGU": (
+        "une seule des deux dates porte un fuseau horaire : leur comparaison dépend du "
+        "fuseau implicite et ne peut pas être évaluée sans ambiguïté"
+    ),
+    "VALEUR_ILLISIBLE": (
+        "une valeur nécessaire au contrôle n'a pas pu être lue dans le document"
+    ),
     "PRECONDITION_ABSENTE": (
         "une donnée nécessaire au contrôle est absente ou illisible dans le document"
     ),

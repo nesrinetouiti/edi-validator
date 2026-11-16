@@ -485,6 +485,63 @@ _EN16931_SPECIFIC_TEMPLATES += tuple(
     for rule_id, subject, defect in _EN16931_LINE_RULES
 )
 
+# Lot 4 — période, devise de TVA, paiement, compléments et listes de codes.
+_EN16931_SPECIFIC_TEMPLATES += (
+    _en16931_template(
+        "BR-29", frozenset({"rule_id", "document_label", "xpath", "period_label", "start_date", "end_date"}),
+        "[{rule_id}] La période de facturation {period_label} est incohérente dans {document_label} : "
+        "la date de fin {end_date} (BT-74) est antérieure à la date de début {start_date} (BT-73).",
+        "Corriger les dates de la période de facturation à l'emplacement {xpath} : la date de fin doit être "
+        "postérieure ou égale à la date de début ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-53", frozenset({"rule_id", "document_label", "xpath", "tax_currency"}),
+        "[{rule_id}] Une devise de TVA « {tax_currency} » (BT-6) est indiquée dans {document_label}, mais aucun "
+        "montant total de TVA exprimé dans cette devise (BT-111) n'est présent.",
+        "Ajouter un montant total de TVA (cac:TaxTotal/cbc:TaxAmount) exprimé dans la devise « {tax_currency} », "
+        "ou retirer cbc:TaxCurrencyCode ({xpath}) s'il n'est pas requis ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-50", frozenset({"rule_id", "document_label", "xpath", "occurrence", "code"}),
+        "[{rule_id}] Un virement est indiqué ({occurrence}, code {code}) avec un compte de paiement sans "
+        "identifiant (BT-84) dans {document_label}.",
+        "Renseigner l'identifiant du compte à créditer (IBAN ou numéro de compte, BT-84) à l'emplacement {xpath}, "
+        "ou retirer le compte de paiement s'il ne s'applique pas ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "UBL-SR-44", frozenset({"rule_id", "document_label", "xpath", "values"}),
+        "[{rule_id}] Plusieurs références de paiement différentes ({values}) sont déclarées dans "
+        "{document_label} : une seule référence de paiement (cbc:PaymentID, BT-83) est admise.",
+        "Unifier la référence de paiement sur tous les moyens de paiement ({xpath}) ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "UBL-SR-47", frozenset({"rule_id", "document_label", "xpath", "values"}),
+        "[{rule_id}] Les codes de moyen de paiement diffèrent ({values}) dans {document_label} : tous les "
+        "moyens de paiement doivent porter le même code (cbc:PaymentMeansCode, BT-81).",
+        "Harmoniser le code de moyen de paiement sur tous les moyens de paiement ({xpath}) ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-CL-16", frozenset({"rule_id", "document_label", "xpath", "occurrence", "code"}),
+        "[{rule_id}] Le code de moyen de paiement « {code} » ({occurrence}) n'appartient pas à la liste de "
+        "codes admise (UNCL4461) dans {document_label}.",
+        "Utiliser un code de la liste UNCL4461 (par exemple 30 pour un virement, 58 pour un virement SEPA) "
+        "à l'emplacement {xpath} ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+    _en16931_template(
+        "BR-CL-18", frozenset({"rule_id", "document_label", "xpath", "line_label", "code"}),
+        "[{rule_id}] {line_label} : le code de catégorie de TVA de l'article « {code} » n'appartient pas à la "
+        "liste de codes admise (UNCL5305 : AE, L, M, E, S, Z, G, O, K, B) dans {document_label}.",
+        "Utiliser un code de catégorie de TVA de cette liste à l'emplacement {xpath} ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    ),
+)
+
 EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
     _en16931_template(
         rule_id, _EN16931_PRESENCE_REQUIRED,

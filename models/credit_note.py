@@ -83,6 +83,19 @@ class DocumentPeriod:
 
 
 @dataclass
+class PaymentMeans:
+    """Un cac:PaymentMeans de niveau document (BG-16) — R14 lot 4. Les valeurs
+    sont conservées telles que déclarées (texte brut, sans normalisation)."""
+
+    code_raw: Optional[str] = None                 # BT-81 cbc:PaymentMeansCode ('' si vide)
+    payment_ids: List[str] = field(default_factory=list)   # BT-83 cbc:PaymentID (toutes occurrences)
+    payee_account_present: bool = False            # cac:PayeeFinancialAccount (BG-17) présent
+    payee_account_id: Optional[str] = None         # BT-84 : None = cbc:ID absent, '' = vide
+    payee_account_line: Optional[int] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
 class TaxCategory:
     category_id: Optional[str] = None          # BT-118 / BT-151 / BT-95 / BT-102
     percent_raw: Optional[str] = None
@@ -171,7 +184,9 @@ class CreditNote:
     issue_date: Optional[str] = None                # BT-2
     credit_note_type_code: Optional[str] = None     # BT-3
     document_currency_code: Optional[str] = None    # BT-5
-    tax_currency_code: Optional[str] = None         # BT-6
+    # BT-6 : texte brut de cbc:TaxCurrencyCode (None = absent, '' = vide) —
+    # l'assertion BR-53 compare cette valeur telle quelle aux attributs currencyID.
+    tax_currency_code: Optional[str] = None
     customization_id: Optional[str] = None          # BT-24 (texte brut, sans normalisation)
     profile_id: Optional[str] = None                # BT-23
     buyer_reference: Optional[str] = None           # BT-10
@@ -188,6 +203,10 @@ class CreditNote:
     billing_references: List[BillingReference] = field(default_factory=list)   # BG-3
     order_reference_id: Optional[str] = None        # BT-13
     period: Optional[DocumentPeriod] = None         # BG-14
+
+    # --- Moyens de paiement (R14 lot 4) : None = non déterminé (modèle non
+    # rempli par le parser), [] = aucun cac:PaymentMeans dans le document.
+    payment_means: Optional[List[PaymentMeans]] = None
 
     # --- Taxes, remises/charges et totaux ---
     tax_totals: List[CreditNoteTaxTotal] = field(default_factory=list)

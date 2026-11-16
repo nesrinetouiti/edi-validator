@@ -308,11 +308,14 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
 
 
 def test_available_code_lists_are_the_executed_constants_only():
-    assert available_code_list_ids() == tuple(get_ruleset(BASELINE).code_list_refs)
+    # R14 lot 4 : les trois listes historiques restent les premières ; les deux
+    # suivantes sont celles du ruleset CreditNote (assertions BR-CL-16 / BR-CL-18).
+    assert available_code_list_ids()[:3] == tuple(get_ruleset(BASELINE).code_list_refs)
+    assert available_code_list_ids()[3:] == tuple(get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs)
     assert AVAILABLE_CODE_LISTS["ALLOWED_INVOICE_TYPES"] is business_rules.ALLOWED_INVOICE_TYPES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_RATES"] is business_rules.ALLOWED_TAX_RATES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_CATEGORIES"] is business_rules.ALLOWED_TAX_CATEGORIES
-    assert len(AVAILABLE_CODE_LISTS) == 3
+    assert len(AVAILABLE_CODE_LISTS) == 5
     with pytest.raises(TypeError):
         AVAILABLE_CODE_LISTS["NEW_LIST"] = set()  # type: ignore[index]
 

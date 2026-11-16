@@ -12,6 +12,8 @@
 # Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10.
 # Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-45, BR-47, BR-48 (ventilations de TVA).
 # Lot 3 : BR-21, BR-22, BR-24, BR-25, BR-26 (lignes d'avoir).
+# Lot 4 : BR-29 (période), BR-53 (devise de TVA), BR-50 (compte de paiement),
+#         UBL-SR-44, UBL-SR-47 (compléments), BR-CL-16, BR-CL-18 (listes de codes).
 # Non implémentées ici (frontières de validation documentées) :
 #   - BR-01 (BT-24) : le marqueur exact cbc:CustomizationID conditionne la
 #     reconnaissance du profil ; un document sans ce marqueur n'atteint jamais
@@ -33,11 +35,19 @@
 
 from __future__ import annotations
 
+import datetime
 import re
 from typing import Callable, Iterator, List, Optional, Tuple
 
 from messages.message_templates import EN16931_REGISTRY, en16931_template_id
-from models.credit_note import CreditNote, CreditNoteLine, CreditNoteParty, CreditNoteTaxSubtotal
+from models.credit_note import (
+    CreditNote,
+    CreditNoteLine,
+    CreditNoteParty,
+    CreditNoteTaxSubtotal,
+    DocumentPeriod,
+    PaymentMeans,
+)
 from rules.business_rules import RuleError
 
 RULESET_ID = "EN16931_CORE_CREDITNOTE"
@@ -51,6 +61,8 @@ SCOPE_NOT_EVALUABLE = "NON_EVALUABLE"
 # Motifs (codes stables) accompagnant un statut autre que ÉVALUÉE.
 MOTIF_CONTEXT_ABSENT = "CONTEXTE_ABSENT"
 MOTIF_MULTIPLE_VALUES = "VALEURS_MULTIPLES"
+MOTIF_AMBIGUOUS_TIMEZONE = "FUSEAU_HORAIRE_AMBIGU"
+MOTIF_UNREADABLE_VALUE = "VALEUR_ILLISIBLE"
 
 Scope = Tuple[str, Optional[str]]
 _EVALUATED: Scope = (SCOPE_EVALUATED, None)
@@ -383,8 +395,8 @@ def check_cn_br_47(model: object) -> List[RuleError]:
     """BR-47 — exists(cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/cbc:ID) :
     code de catégorie de TVA de chaque ventilation (BT-118). Violée si
     l'élément cbc:ID est absent, ou si la catégorie n'est pas rattachée au
-    régime « VAT ». Un cbc:ID présent mais vide satisfait l'existence (son
-    contenu relève de la liste de codes, BR-CL-18)."""
+    régime « VAT ». Un cbc:ID présent mais vide satisfait l'existence (le
+    contenu du code d'une ventilation relève de BR-CL-17, hors périmètre)."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
     for xpath, label, subtotal in _subtotals(credit_note):
@@ -520,6 +532,301 @@ def check_cn_br_26(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Lot 4 — période de facturation (BR-29)
+# ============================================================
+# Contexte officiel : cac:InvoicePeriod (document et lignes). Assertion :
+#   (exists(EndDate) and exists(StartDate) and xs:date(EndDate) >= xs:date(StartDate))
+#   or not(exists(StartDate)) or not(exists(EndDate)).
+# Les dates sont des xs:date valides (garanti par le XSD). La comparaison de
+# deux xs:date dont une seule porte un fuseau horaire dépend du fuseau
+# implicite du moteur : elle n'est pas évaluable sans ambiguïté — la règle est
+# alors déclarée NON ÉVALUABLE et n'émet rien.
+# Limite déclarée : le modèle lit le premier cac:InvoicePeriod du document et
+# de chaque ligne.
+
+_XS_DATE = re.compile(r"(-?)(\d{4,})-(\d{2})-(\d{2})(Z|[+-]\d{2}:\d{2})?")
+
+
+def _xs_date(text: Optional[str]) -> Optional[Tuple[Tuple[int, int, int], Optional[int]]]:
+    """((année, mois, jour), décalage en minutes ou None) d'un xs:date ; None si illisible."""
+    match = _XS_DATE.fullmatch(_normalize_space(text))
+    if match is None:
+        return None
+    sign, year, month, day, zone = match.groups()
+    date = (-int(year) if sign else int(year), int(month), int(day))
+    if zone is None:
+        return date, None
+    if zone == "Z":
+        return date, 0
+    offset = int(zone[1:3]) * 60 + int(zone[4:6])
+    return date, -offset if zone[0] == "-" else offset
+
+
+def _periods(credit_note: CreditNote) -> Iterator[Tuple[str, str, DocumentPeriod]]:
+    """(xpath, libellé, période) pour la période du document puis celle de chaque ligne."""
+    if credit_note.period is not None:
+        yield _XPATH_ROOT + "/cac:InvoicePeriod", "du document", credit_note.period
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if line.period is not None:
+            yield xpath + "/cac:InvoicePeriod", "de la " + label[0].lower() + label[1:], line.period
+
+
+def _period_bounds(period: DocumentPeriod):
+    """None si la période n'a pas ses deux dates ; sinon (début, fin) comparables,
+    ou un motif de non-évaluation (chaîne)."""
+    if period.start_date is None or period.end_date is None:
+        return None
+    start, end = _xs_date(period.start_date), _xs_date(period.end_date)
+    if start is None or end is None:
+        return MOTIF_UNREADABLE_VALUE
+    (start_date, start_zone), (end_date, end_zone) = start, end
+    if (start_zone is None) != (end_zone is None):
+        return MOTIF_AMBIGUOUS_TIMEZONE
+    if start_zone is None:
+        return start_date, end_date
+    try:
+        instants = tuple(
+            datetime.date(*date).toordinal() * 1440 - zone
+            for date, zone in ((start_date, start_zone), (end_date, end_zone)))
+    except ValueError:
+        return MOTIF_UNREADABLE_VALUE
+    return instants
+
+
+def _scope_br_29(credit_note: CreditNote) -> Scope:
+    periods = [period for _xpath, _label, period in _periods(credit_note)]
+    if not periods:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    for period in periods:
+        bounds = _period_bounds(period)
+        if isinstance(bounds, str):
+            return (SCOPE_NOT_EVALUABLE, bounds)
+    return _EVALUATED
+
+
+def check_cn_br_29(model: object) -> List[RuleError]:
+    """BR-29 — la date de fin d'une période de facturation (BT-74 / BT-135) est
+    postérieure ou égale à sa date de début (BT-73 / BT-134)."""
+    credit_note = _require_credit_note(model)
+    if _scope_br_29(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for xpath, label, period in _periods(credit_note):
+        bounds = _period_bounds(period)
+        if bounds is None:
+            continue                                  # une seule date : assertion satisfaite
+        start, end = bounds
+        if end < start:
+            errors.append(_violation(
+                "BR-29", bt="BT-74", field_name="Date de fin de la période de facturation",
+                xml_tag="cbc:EndDate", xpath=xpath, line=period.source_line,
+                values={"period_label": label, "start_date": _normalize_space(period.start_date),
+                        "end_date": _normalize_space(period.end_date)},
+                received=_normalize_space(period.end_date),
+            ))
+    return errors
+
+
+# ============================================================
+# Lot 4 — devise de TVA (BR-53)
+# ============================================================
+# every $taxcurrency in cbc:TaxCurrencyCode satisfies
+#   exists(//cac:TaxTotal/cbc:TaxAmount[@currencyID=$taxcurrency]).
+# La valeur de cbc:TaxCurrencyCode est comparée telle quelle (texte brut) à
+# l'attribut currencyID des montants totaux de TVA. Limite déclarée : seuls
+# les cac:TaxTotal de niveau document sont lus par le modèle.
+
+def _scope_br_53(credit_note: CreditNote) -> Scope:
+    if credit_note.tax_currency_code is None:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_53(model: object) -> List[RuleError]:
+    """BR-53 — si une devise de TVA (BT-6) est indiquée, un montant total de TVA
+    exprimé dans cette devise (BT-111) est présent."""
+    credit_note = _require_credit_note(model)
+    if _scope_br_53(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    currency = credit_note.tax_currency_code
+    amounts = [total.tax_amount for total in credit_note.tax_totals if total.tax_amount is not None]
+    if any(True for amount in amounts if amount.currency_id == currency):
+        return []
+    return [_violation(
+        "BR-53", bt="BT-6", field_name="Devise de comptabilisation de la TVA", xml_tag="cbc:TaxCurrencyCode",
+        xpath=_XPATH_ROOT + "/cbc:TaxCurrencyCode", line=_header_line(credit_note, "tax_currency_code"),
+        values={"tax_currency": currency}, received=currency,
+    )]
+
+
+# ============================================================
+# Lot 4 — moyens de paiement (BR-50, UBL-SR-44, UBL-SR-47, BR-CL-16)
+# ============================================================
+# Les cac:PaymentMeans sont lus au niveau document. Les comparaisons de
+# BR-50, UBL-SR-44 et UBL-SR-47 portent sur les valeurs telles que déclarées
+# (égalité de chaînes, sans normalisation), comme dans les assertions.
+
+_CREDIT_TRANSFER_CODES = ("30", "58")
+
+
+def _payment_means(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
+    """(xpath, libellé, moyen de paiement) pour chaque cac:PaymentMeans."""
+    if credit_note.payment_means is None:
+        raise ValueError("PAYMENT_MEANS_UNDETERMINED")
+    return [
+        (f"{_XPATH_ROOT}/cac:PaymentMeans[{index}]", f"moyen de paiement n° {index}", means)
+        for index, means in enumerate(credit_note.payment_means, 1)
+    ]
+
+
+def _transfer_accounts(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
+    """Contexte de BR-50 : cac:PaymentMeans[code '30' ou '58']/cac:PayeeFinancialAccount."""
+    return [
+        entry for entry in _payment_means(credit_note)
+        if entry[2].code_raw in _CREDIT_TRANSFER_CODES and entry[2].payee_account_present
+    ]
+
+
+def _scope_br_50(credit_note: CreditNote) -> Scope:
+    if not _transfer_accounts(credit_note):
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_50(model: object) -> List[RuleError]:
+    """BR-50 — normalize-space(cbc:ID) != '' pour le compte de paiement (BT-84)
+    d'un virement (code 30 ou 58). Sans cac:PayeeFinancialAccount, la règle
+    n'a pas de contexte (non applicable)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, means in _transfer_accounts(credit_note):
+        if _blank(means.payee_account_id):
+            errors.append(_violation(
+                "BR-50", bt="BT-84", field_name="Identifiant du compte de paiement", xml_tag="cbc:ID",
+                xpath=xpath + "/cac:PayeeFinancialAccount/cbc:ID",
+                line=means.payee_account_line, values={"occurrence": label, "code": means.code_raw},
+            ))
+    return errors
+
+
+def _distinct(values: List[str]) -> List[str]:
+    return list(dict.fromkeys(values))
+
+
+def _quoted(values: List[str]) -> str:
+    return ", ".join(f"« {value} »" for value in values)
+
+
+def check_cn_ubl_sr_44(model: object) -> List[RuleError]:
+    """UBL-SR-44 — count(//cbc:PaymentID[not(preceding::cbc:PaymentID/. = .)]) <= 1 :
+    au plus une référence de paiement distincte (BT-83)."""
+    credit_note = _require_credit_note(model)
+    entries = _payment_means(credit_note)
+    distinct = _distinct([value for _x, _l, means in entries for value in means.payment_ids])
+    if len(distinct) <= 1:
+        return []
+    return [_violation(
+        "UBL-SR-44", bt="BT-83", field_name="Référence de paiement", xml_tag="cbc:PaymentID",
+        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentID",
+        line=entries[0][2].source_line, values={"values": _quoted(distinct)}, received=_quoted(distinct),
+    )]
+
+
+def check_cn_ubl_sr_47(model: object) -> List[RuleError]:
+    """UBL-SR-47 — count(//cbc:PaymentMeansCode[not(preceding::cbc:PaymentMeansCode/. = .)]) <= 1 :
+    tous les moyens de paiement portent le même code (BT-81)."""
+    credit_note = _require_credit_note(model)
+    entries = _payment_means(credit_note)
+    distinct = _distinct([means.code_raw for _x, _l, means in entries if means.code_raw is not None])
+    if len(distinct) <= 1:
+        return []
+    return [_violation(
+        "UBL-SR-47", bt="BT-81", field_name="Code de moyen de paiement", xml_tag="cbc:PaymentMeansCode",
+        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentMeansCode",
+        line=entries[0][2].source_line, values={"values": _quoted(distinct)}, received=_quoted(distinct),
+    )]
+
+
+# ============================================================
+# Lot 4 — listes de codes (BR-CL-16, BR-CL-18)
+# ============================================================
+# Valeurs recopiées à l'identique des assertions BR-CL-16 et BR-CL-18 des
+# artefacts CEN 1.3.16 (EN16931-UBL-validation-preprocessed.sch, EUPL 1.2).
+# L'édition UNTDID correspondante n'est pas établie par ces artefacts
+# (réserve R-CL) : les règles vérifient l'appartenance à la liste de
+# l'assertion 1.3.16, rien de plus.
+# Test officiel : not(contains(normalize-space(.), ' '))
+#                 and contains(' <liste> ', concat(' ', normalize-space(.), ' ')).
+
+CODE_LIST_BR_CL_16_ID = "EN16931_1_3_16_BR_CL_16_UNCL4461"
+CODE_LIST_BR_CL_18_ID = "EN16931_1_3_16_BR_CL_18_UNCL5305"
+
+CODE_LIST_BR_CL_16: frozenset = frozenset(
+    "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 "
+    "31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 "
+    "61 62 63 64 65 66 67 68 69 70 74 75 76 77 78 91 92 93 94 95 96 97 98 ZZZ".split(" ")
+)
+CODE_LIST_BR_CL_18: frozenset = frozenset("AE L M E S Z G O K B".split(" "))
+
+
+def _in_code_list(raw: Optional[str], code_list: frozenset) -> bool:
+    value = _normalize_space(raw)
+    return " " not in value and value in code_list
+
+
+def _scope_br_cl_16(credit_note: CreditNote) -> Scope:
+    if not any(means.code_raw is not None for _x, _l, means in _payment_means(credit_note)):
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_cl_16(model: object) -> List[RuleError]:
+    """BR-CL-16 — contexte cac:PaymentMeans/cbc:PaymentMeansCode : code de la liste UNCL4461."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, means in _payment_means(credit_note):
+        if means.code_raw is None or _in_code_list(means.code_raw, CODE_LIST_BR_CL_16):
+            continue
+        errors.append(_violation(
+            "BR-CL-16", bt="BT-81", field_name="Code de moyen de paiement", xml_tag="cbc:PaymentMeansCode",
+            xpath=xpath + "/cbc:PaymentMeansCode", line=means.source_line,
+            values={"occurrence": label, "code": means.code_raw}, received=means.code_raw,
+        ))
+    return errors
+
+
+def _classified_categories(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteLine]]:
+    """Contexte de BR-CL-18 : cac:ClassifiedTaxCategory/cbc:ID de chaque ligne
+    (premier cac:ClassifiedTaxCategory de l'article — limite déclarée)."""
+    return [
+        entry for entry in _credit_note_lines(credit_note)
+        if entry[2].tax_category is not None and entry[2].tax_category.category_id is not None
+    ]
+
+
+def _scope_br_cl_18(credit_note: CreditNote) -> Scope:
+    if not _classified_categories(credit_note):
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def check_cn_br_cl_18(model: object) -> List[RuleError]:
+    """BR-CL-18 — contexte cac:ClassifiedTaxCategory/cbc:ID : code de la liste UNCL5305."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _classified_categories(credit_note):
+        code = line.tax_category.category_id
+        if _in_code_list(code, CODE_LIST_BR_CL_18):
+            continue
+        errors.append(_violation(
+            "BR-CL-18", bt="BT-151", field_name="Code de catégorie de TVA de l'article", xml_tag="cbc:ID",
+            xpath=xpath + "/cac:Item/cac:ClassifiedTaxCategory/cbc:ID", line=line.source_line,
+            values={"line_label": label, "code": code}, received=code,
+        ))
+    return errors
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -548,6 +855,14 @@ IMPLEMENTATIONS = (
     ("EN16931-CN.BR-24", "BR-24", "COV-CN-16", check_cn_br_24),
     ("EN16931-CN.BR-25", "BR-25", "COV-CN-16", check_cn_br_25),
     ("EN16931-CN.BR-26", "BR-26", "COV-CN-16", check_cn_br_26),
+    # Lot 4 — métier, compléments syntaxiques (SYN-) et listes de codes (sans coverage_id)
+    ("EN16931-CN.BR-29", "BR-29", "COV-CN-24", check_cn_br_29),
+    ("EN16931-CN.BR-53", "BR-53", "COV-CN-25", check_cn_br_53),
+    ("EN16931-CN.BR-50", "BR-50", "COV-CN-23", check_cn_br_50),
+    ("EN16931-CN.UBL-SR-44", "UBL-SR-44", "SYN-CN-02", check_cn_ubl_sr_44),
+    ("EN16931-CN.UBL-SR-47", "UBL-SR-47", "SYN-CN-03", check_cn_ubl_sr_47),
+    ("EN16931-CN.BR-CL-16", "BR-CL-16", None, check_cn_br_cl_16),
+    ("EN16931-CN.BR-CL-18", "BR-CL-18", None, check_cn_br_cl_18),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -570,6 +885,17 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "EN16931-CN.BR-24": _scope_lines,
     "EN16931-CN.BR-25": _scope_lines,
     "EN16931-CN.BR-26": _scope_lines,
+    "EN16931-CN.BR-29": _scope_br_29,
+    "EN16931-CN.BR-53": _scope_br_53,
+    "EN16931-CN.BR-50": _scope_br_50,
+    "EN16931-CN.BR-CL-16": _scope_br_cl_16,
+    "EN16931-CN.BR-CL-18": _scope_br_cl_18,
+}
+
+# Listes de codes réellement exécutées par ce module (identifiant -> valeurs).
+CODE_LISTS = {
+    CODE_LIST_BR_CL_16_ID: CODE_LIST_BR_CL_16,
+    CODE_LIST_BR_CL_18_ID: CODE_LIST_BR_CL_18,
 }
 
 

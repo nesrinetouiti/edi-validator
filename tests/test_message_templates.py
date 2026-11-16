@@ -894,8 +894,13 @@ def test_dispatcher_bindings_unchanged():
     assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
-    assert dispatcher.available_code_list_ids() == (
+    # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
+    # les listes ajoutées sont exactement celles des règles CreditNote BR-CL-16 / BR-CL-18.
+    assert dispatcher.available_code_list_ids()[:3] == (
         "ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES",
+    )
+    assert dispatcher.available_code_list_ids()[3:] == (
+        "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305",
     )
 
 

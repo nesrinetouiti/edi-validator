@@ -147,6 +147,9 @@ AVAILABLE_CODE_LISTS: Mapping[str, Collection] = MappingProxyType({
     "ALLOWED_INVOICE_TYPES": business_rules.ALLOWED_INVOICE_TYPES,
     "ALLOWED_TAX_RATES": business_rules.ALLOWED_TAX_RATES,
     "ALLOWED_TAX_CATEGORIES": business_rules.ALLOWED_TAX_CATEGORIES,
+    # R14 lot 4 — listes des assertions BR-CL-16 / BR-CL-18 (artefacts CEN
+    # 1.3.16), réellement exécutées par rules/common/en16931_creditnote.py.
+    **en16931_creditnote.CODE_LISTS,
 })
 
 
