@@ -14,6 +14,7 @@ import pytest
 
 import pipeline.parser_resolver as parser_resolver
 import pipeline.xsd_validator as xsd_validator
+from parsers.ubl_creditnote_parser import parse_ubl_creditnote
 from parsers.ubl_parser import parse_ubl
 from pipeline.parser_resolver import (
     PARSER_BINDINGS,
@@ -64,12 +65,24 @@ def test_invoice_parser_resolution():
 
 
 def test_creditnote_no_invoice_parser():
+    # R13 : le parser CreditNote est livré (avant R13 : PARSER_NOT_AVAILABLE,
+    # binding None). Un avoir obtient son propre parser, jamais le parser Invoice.
+    result = _resolve(document_type=DocumentType.CREDIT_NOTE)
+    assert result.supported is True and result.reason is ResolutionReason.OK
+    assert result.parser_id == PARSER_ID_UBL_CREDITNOTE
+    assert result.parser_id != PARSER_ID_UBL_INVOICE
+    assert PARSER_COMPATIBILITY[(SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.CREDIT_NOTE)] == PARSER_ID_UBL_CREDITNOTE
+    assert PARSER_BINDINGS[PARSER_ID_UBL_CREDITNOTE] is parse_ubl_creditnote
+    assert PARSER_BINDINGS[PARSER_ID_UBL_CREDITNOTE] is not PARSER_BINDINGS[PARSER_ID_UBL_INVOICE]
+
+
+def test_creditnote_without_binding_is_refused_and_never_falls_back_to_invoice(monkeypatch):
+    # Le refus antérieur reste garanti dès que le binding CreditNote est absent :
+    # aucun repli sur le parser Invoice.
+    monkeypatch.setitem(PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE, None)
     result = _resolve(document_type=DocumentType.CREDIT_NOTE)
     _assert_refused(result, ResolutionReason.PARSER_NOT_AVAILABLE)
     assert result.parser_id != PARSER_ID_UBL_INVOICE
-    # L'identifiant est déclaré dans la table de compatibilité mais sans implémentation.
-    assert PARSER_COMPATIBILITY[(SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.CREDIT_NOTE)] == PARSER_ID_UBL_CREDITNOTE
-    assert PARSER_BINDINGS[PARSER_ID_UBL_CREDITNOTE] is None
 
 
 def test_cii_no_ubl_parser():
@@ -156,7 +169,12 @@ def test_compatibility_matrix_only_ubl_invoice_supported():
         assert (result.supported is True) == (result.reason is ResolutionReason.OK)
         if result.supported:
             supported.append((syntax, version, document_type, result.parser_id))
-    assert supported == [(SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.INVOICE, PARSER_ID_UBL_INVOICE)]
+    # R13 : UBL 2.1 CreditNote est désormais lié à son propre parser ; aucun
+    # autre tuple (CII, versions UNKNOWN) n'est supporté.
+    assert supported == [
+        (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.INVOICE, PARSER_ID_UBL_INVOICE),
+        (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.CREDIT_NOTE, PARSER_ID_UBL_CREDITNOTE),
+    ]
     # Aucune version UNKNOWN dans la table de compatibilité.
     assert all(version is not SyntaxVersion.UNKNOWN for (_, version, _) in PARSER_COMPATIBILITY)
 
@@ -170,8 +188,12 @@ def test_parser_ids_unique_and_bound():
     # Identifiants alignés sur les required_parser_ids déclarés par le registre R4.
     declared = {pid for ruleset in list_rulesets() for pid in ruleset.required_parser_ids}
     assert {PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_CII_INVOICE} <= declared
-    # Seul binding réellement disponible : ubl_invoice.
-    assert [pid for pid, binding in PARSER_BINDINGS.items() if callable(binding)] == [PARSER_ID_UBL_INVOICE]
+    # Bindings réellement disponibles : ubl_invoice et, depuis R13, ubl_creditnote
+    # (le parser CII reste absent).
+    assert [pid for pid, binding in PARSER_BINDINGS.items() if callable(binding)] == [
+        PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE,
+    ]
+    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is None
 
 
 def test_missing_or_non_callable_binding_is_refused(monkeypatch):
@@ -199,14 +221,20 @@ def test_resolution_never_calls_parser(monkeypatch):
 
 
 def test_three_fields_and_serialization_without_callable():
-    for result in (_resolve(), _resolve(document_type=DocumentType.CREDIT_NOTE)):
+    refused_cii = _resolve(syntax=SyntaxType.CII, version=SyntaxVersion.CII_D22B)
+    for result in (_resolve(), _resolve(document_type=DocumentType.CREDIT_NOTE), refused_cii):
         payload = _to_serializable(result)
         assert list(payload.keys()) == ["parser_id", "supported", "reason"]
         assert json.loads(json.dumps(payload)) == payload
         assert all(isinstance(value, (str, bool)) or value is None for value in payload.values())
         assert not any(callable(value) for value in payload.values())
     assert _to_serializable(_resolve()) == {"parser_id": "ubl_invoice", "supported": True, "reason": "OK"}
+    # R13 : CreditNote résolu vers son parser ; la forme d'un refus est
+    # toujours vérifiée sur un tuple sans implémentation (CII).
     assert _to_serializable(_resolve(document_type=DocumentType.CREDIT_NOTE)) == {
+        "parser_id": "ubl_creditnote", "supported": True, "reason": "OK",
+    }
+    assert _to_serializable(refused_cii) == {
         "parser_id": None, "supported": False, "reason": "PARSER_NOT_AVAILABLE",
     }
 
@@ -237,7 +265,9 @@ def test_resolver_has_no_document_access_and_static_bindings():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
-    assert imported == {"__future__", "typing", "parsers.ubl_parser", "profiles.models"}
+    assert imported == {
+        "__future__", "typing", "parsers.ubl_parser", "parsers.ubl_creditnote_parser", "profiles.models",
+    }
     forbidden_calls = {"open", "eval", "exec", "__import__", "import_module"}
     called = {node.func.id for node in ast.walk(tree)
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}

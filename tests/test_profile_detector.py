@@ -267,10 +267,25 @@ def test_detect_ubl_invoice():
 
 
 def test_detect_ubl_creditnote():
+    # R13 (INC-7) : le marqueur exact du profil EN16931 CreditNote est déclaré
+    # au registre. La fixture qui porte ce marqueur est positivement reconnue
+    # (avant R13 : resolved_profile_id None, UNKNOWN_PROFILE). La version
+    # observée reste UNKNOWN : aucune version n'est déduite du profil.
     result = detect_document(FIXTURES_DIR / "creditnote_ubl.xml")
-    _assert_unknown_ubl(result, DocumentType.CREDIT_NOTE)
+    assert result.container_format is ContainerFormat.XML
+    assert result.syntax is SyntaxType.UBL
+    assert result.syntax_version is SyntaxVersion.UNKNOWN
+    assert result.document_type is DocumentType.CREDIT_NOTE
+    assert result.resolved_profile_id == "EN16931_CORE_UBL_CREDITNOTE"
+    assert result.matched_markers == ("MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT",)
+    assert result.reason is None
     assert result.customization_id == "urn:cen.eu:en16931:2017"
     assert result.profile_id_value is None
+    # Un avoir sans identification de profil reste inconnu (attente antérieure
+    # conservée sur un document qui ne déclare aucun profil).
+    unknown = detect_document(FIXTURES_DIR / "creditnote_ubl_sans_profil.xml")
+    _assert_unknown_ubl(unknown, DocumentType.CREDIT_NOTE)
+    assert unknown.customization_id is None and unknown.profile_id_value is None
 
 
 def test_creditnote_root_sets_document_type_but_not_aife_profile(tmp_path):
@@ -560,10 +575,22 @@ def test_false_positives_aife_peppol_oasis_never_resolve(tmp_path):
 def test_real_registry_profiles_have_no_markers_and_never_resolve(tmp_path):
     profiles = list_profiles()
     assert len(profiles) == 14
+    # R13 (INC-7) : seul EN16931_CORE_UBL_CREDITNOTE déclare un marqueur (un
+    # CustomizationID exact, requis). Les 13 autres profils restent sans marqueur.
+    with_markers = [p.profile_id for p in profiles if p.detection_markers or p.required_marker_ids]
+    assert with_markers == ["EN16931_CORE_UBL_CREDITNOTE"]
     for profile in profiles:
-        assert profile.detection_markers == ()
+        if profile.profile_id == "EN16931_CORE_UBL_CREDITNOTE":
+            assert profile.required_marker_ids == ("MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT",)
+            assert [m.marker_id for m in profile.detection_markers] == list(profile.required_marker_ids)
+            marker = profile.detection_markers[0]
+            assert marker.marker_type is MarkerType.CUSTOMIZATION_ID
+            assert marker.match_mode is MarkerMatchMode.EXACT
+            assert marker.value == "urn:cen.eu:en16931:2017"
+        else:
+            assert profile.detection_markers == ()
+            assert profile.required_marker_ids == ()
         assert profile.forbidden_markers == ()
-        assert profile.required_marker_ids == ()
         assert profile.optional_marker_ids == ()
         assert profile.forbidden_marker_ids == ()
         assert profile.composite_marker_expression is None

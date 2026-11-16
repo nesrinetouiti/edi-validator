@@ -211,7 +211,8 @@ def test_production_key_constant_matches_literal_oracle():
 def test_unknown_not_evaluated(tmp_path):
     expectations = {
         DATA_VALID: ("XML", "UBL", "DETECTION_ONLY"),
-        FIXTURES / "creditnote_ubl.xml": ("XML", "UBL", "DETECTION_ONLY"),
+        # R13 : avoir sans profil déclaré (creditnote_ubl.xml est désormais reconnu).
+        FIXTURES / "creditnote_ubl_sans_profil.xml": ("XML", "UBL", "DETECTION_ONLY"),
         FIXTURES / "valid_cii.xml": ("XML", "CII", "DETECTION_ONLY"),
         FIXTURES / "unknown_format.xml": ("XML", "UNKNOWN", "NOT_STARTED"),
     }

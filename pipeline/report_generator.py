@@ -1012,4 +1012,36 @@ def _get_input_recommendation(code: str) -> str:
         "IRR_NOT_XML": (
             "Transmettre un fichier XML bien formé contenant une facture UBL 2.1."
         ),
+        # --- Refus et arrêts du pipeline multiprofil (R13) : recommandation
+        # adaptée à la cause, jamais « corriger le fichier » par défaut lorsque
+        # le document n'est pas en cause.
+        "MAX_VALIDATION_LEVEL_REACHED": (
+            "Aucune correction du document n'est demandée par ce message : le contrôle "
+            "s'est arrêté au niveau prévu pour ce profil. Les vérifications qui n'ont "
+            "pas été réalisées sont indiquées dans le message."
+        ),
+        "UNKNOWN_PROFILE": (
+            "Vérifier que le document déclare un profil pris en charge "
+            "(élément cbc:CustomizationID pour un document UBL) et que ce profil "
+            "correspond au type de document transmis (facture ou avoir)."
+        ),
+        "PROFILE_MARKERS_INSUFFICIENT": (
+            "Vérifier l'identification du profil dans le document : cbc:CustomizationID "
+            "(et cbc:ProfileID le cas échéant) doit être présent une seule fois, "
+            "avec la valeur exacte attendue pour le profil."
+        ),
+        "SYNTAX_VERSION_UNKNOWN": (
+            "Vérifier la version déclarée dans le document (cbc:UBLVersionID pour un "
+            "document UBL) : indiquer exactement la version prise en charge, sans espace, "
+            "ou supprimer cet élément lorsqu'il est facultatif."
+        ),
+        "UNSUPPORTED_PROFILE": (
+            "Vérifier que le profil et la version déclarés dans le document sont pris en "
+            "charge par cette version du validateur et correspondent au profil demandé."
+        ),
+        "TECHNICAL_FAILURE": (
+            "Aucune correction du document n'est demandée : le contrôle n'a pas pu être "
+            "mené à son terme pour une raison technique. Relancer la validation ; si le "
+            "problème persiste, contacter l'administrateur du validateur."
+        ),
     }.get(code, "Corriger le fichier et soumettre à nouveau.")

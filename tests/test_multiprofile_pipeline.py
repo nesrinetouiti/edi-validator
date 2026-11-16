@@ -420,6 +420,10 @@ DATA_VALID = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 DATA_TVA = PROJECT_ROOT / "data" / "invalid" / "erreur_metier_tva.xml"
 DATA_XSD = PROJECT_ROOT / "data" / "invalid" / "erreur_xsd.xml"
 FIXTURE_CREDITNOTE = PROJECT_ROOT / "tests" / "fixtures" / "creditnote_ubl.xml"
+# R13 : creditnote_ubl.xml porte le marqueur exact EN16931 CreditNote et est
+# désormais reconnu ; les routes « profil inconnu » utilisent un avoir qui ne
+# déclare aucun profil.
+FIXTURE_CREDITNOTE_UNKNOWN = PROJECT_ROOT / "tests" / "fixtures" / "creditnote_ubl_sans_profil.xml"
 FIXTURE_CII = PROJECT_ROOT / "tests" / "fixtures" / "valid_cii.xml"
 FIXTURE_UNKNOWN = PROJECT_ROOT / "tests" / "fixtures" / "unknown_format.xml"
 PEPPOL_FILES = (
@@ -652,7 +656,7 @@ def test_peppol_no_aife(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("path, syntax, document_type, expected_format", [
     (DATA_VALID, SyntaxType.UBL, DocumentType.INVOICE, "UBL 2.1"),
-    (FIXTURE_CREDITNOTE, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "UBL 2.1"),
+    (FIXTURE_CREDITNOTE_UNKNOWN, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "UBL 2.1"),
     (FIXTURE_CII, SyntaxType.CII, DocumentType.INVOICE, "CII D22B"),
     (FIXTURE_UNKNOWN, SyntaxType.UNKNOWN, DocumentType.UNKNOWN, "UNKNOWN"),
 ], ids=["ubl_invoice_generic", "ubl_creditnote", "cii", "unknown_root"])

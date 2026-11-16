@@ -43,6 +43,7 @@ from pipeline.parser_resolver import PARSER_BINDINGS, resolve_parser
 from pipeline.report_generator import generate_report
 from pipeline.rules_validator import RulesValidationResult
 from pipeline.schema_resolver import resolve_schema
+from pipeline import xsd_validator as _xsd_engine
 from pipeline.xsd_validator import XsdValidationResult, validate_xsd
 from profiles.detector import inspect_document, resolve_profile
 from profiles.models import (
@@ -52,6 +53,7 @@ from profiles.models import (
     ParserResolution,
     ProcessingStatus,
     ProfileDefinition,
+    ResolutionReason,
     RulesetDefinition,
     RulesetResolution,
     SchemaResolution,
@@ -60,7 +62,22 @@ from profiles.models import (
     XsdStatus,
 )
 from profiles.registry import ResourceInventory, list_profiles, load_resource_inventory
-from profiles.resolution_context import ValidationTargetContext
+from profiles.resolution_context import (
+    INTERNAL_CONTEXT_LABEL,
+    INTERNAL_TARGET_CONTEXT_PROFILE_IDS,
+    TARGET_PROVENANCE_DETECTION,
+    TARGET_PROVENANCE_EXPLICIT_CONFIRMED,
+    UBL_VERSION_DECLARED_2_0,
+    UBL_VERSION_EDGE_WHITESPACE,
+    UBL_VERSION_EMPTY,
+    UBL_VERSION_HIGHER_THAN_2_1,
+    UBL_VERSION_MULTIPLE,
+    UBL_VERSION_POLICY_PROFILE_IDS,
+    UblVersionDeclaration,
+    UblVersionPolicyOutcome,
+    ValidationTargetContext,
+    evaluate_ubl_version_policy,
+)
 from rules.dispatcher import (
     DispatchError,
     RuleValidationResult,
@@ -92,6 +109,10 @@ STEP_REPORT = "generate_report"
 PROFILE_SOURCE_NONE = "NONE"
 PROFILE_SOURCE_DETECTION = "DETECTION"
 PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT = "LEGACY_SERVICE_CONTEXT"
+# R13 : cible explicitement demandée pour un profil à marqueurs requis. Elle
+# n'est jamais étiquetée comme le service historique et ne force jamais le
+# profil : la détection doit l'avoir positivement confirmé.
+PROFILE_SOURCE_EXPLICIT_TARGET = "EXPLICIT_TARGET"
 
 # Raisons d'arrêt propres à l'orchestrateur (les autres raisons sont les valeurs
 # de DetectionReason / ResolutionReason).
@@ -157,6 +178,20 @@ class ExecutionTrace:
     processing_status: ProcessingStatus | None = None
     compliance_status: ComplianceStatus | None = None
     validation_level: ValidationLevel | None = None
+    # R13 / INC-5 — provenance de la cible, jamais confondue : profil détecté
+    # par R5, cible demandée par l'appelant, profil finalement sélectionné
+    # (None si aucun schéma n'a été sélectionné) et provenance de la sélection.
+    detected_profile_id: str | None = None
+    requested_target: str | None = None
+    selected_profile_id: str | None = None
+    target_provenance: str | None = None
+    # Contexte de cible interne créé après détection positive (E1/G-03) :
+    # libellé de trace, pas une valeur d'énumération.
+    internal_target_context: str | None = None
+    # R13 / INC-3 — déclaration brute de cbc:UBLVersionID et décision de la
+    # politique de version (schéma sélectionnable / ruleset exécutable).
+    ubl_version_declaration: UblVersionDeclaration | None = None
+    ubl_version_policy: UblVersionPolicyOutcome | None = None
 
     def step(self, name: str) -> None:
         self.executed_steps.append(name)
@@ -309,6 +344,108 @@ def _refusal_error(reason: str, message: str) -> InputError:
     return InputError(code=reason, message=message)
 
 
+def _document_identifier(model: object) -> Optional[str]:
+    """Identifiant du document pour le rapport, selon le type réel du modèle :
+    numéro de facture (Invoice.invoice_id) ou numéro d'avoir
+    (CreditNote.credit_note_id). Un avoir n'est jamais lu comme une facture."""
+    if model is None:
+        return None
+    if type(model).__name__ == "CreditNote":
+        return getattr(model, "credit_note_id", None)
+    return getattr(model, "invoice_id", None)
+
+
+# Les libellés du validateur XSD ont été rédigés pour le service historique
+# « facture AIFE BASE ». Pour un avoir validé contre le schéma OASIS, ils sont
+# reformulés par cette table fermée (aucune information ajoutée ni retirée) :
+# un message ne doit jamais attribuer un avoir EN 16931 au profil AIFE BASE.
+_CREDITNOTE_WORDING: tuple[tuple[str, str], ...] = (
+    ("selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "selon le schéma UBL 2.1 CreditNote (OASIS)"),
+    ("F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "UBL-CreditNote-2.1.xsd (OASIS UBL 2.1)"),
+    ("du profil AIFE BASE", "du schéma UBL 2.1 CreditNote"),
+    ("le profil AIFE BASE", "le schéma UBL 2.1 CreditNote"),
+    ("la structure Invoice", "la structure CreditNote"),
+    ("lignes de facture", "lignes d’avoir"),
+    ("Ligne de facture", "Ligne d’avoir"),
+    ("ligne de facture", "ligne d’avoir"),
+    ("de la facture", "de l’avoir"),
+    ("la facture", "l’avoir"),
+)
+
+
+def _creditnote_wording(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return text
+    for source, replacement in _CREDITNOTE_WORDING:
+        text = text.replace(source, replacement)
+    return text
+
+
+def _validate_selected_xsd(accepted: str, xsd_file: Path, document_type: DocumentType) -> XsdValidationResult:
+    """Exécute le XSD sélectionné par R6.
+
+    Factures : validate_xsd() historique, inchangé. Avoirs (R13) :
+    validate_xsd() conserve pour toute racine CreditNote son refus historique
+    UNSUPPORTED_DOCUMENT_TYPE (contrat du service legacy, protégé), même avec un
+    schéma explicite ; le schéma sélectionné est donc exécuté ici avec les mêmes
+    composants (cache de schémas, déduplication et mise en forme des erreurs du
+    validateur XSD). Un schéma impossible à charger (fichier ou import absent)
+    est une défaillance technique : l'exception est propagée à l'appelant, elle
+    n'est jamais présentée comme une non-conformité du document.
+    """
+    if document_type is not DocumentType.CREDIT_NOTE:
+        return validate_xsd(accepted, xsd_path=str(xsd_file))
+    result = XsdValidationResult()
+    result.document_type = "CreditNote"
+    result.xsd_used = xsd_file.name
+    schema = _xsd_engine._load_schema(str(xsd_file))
+    raw_errors = list(schema.iter_errors(accepted))
+    if not raw_errors:
+        result.is_valid = True
+        return result
+    try:
+        lxml_root = etree.parse(
+            accepted, etree.XMLParser(resolve_entities=False, no_network=True)
+        ).getroot()
+    except Exception:
+        lxml_root = None
+    result.errors = _xsd_engine._deduplicate_errors(raw_errors, lxml_root)
+    for error in result.errors:
+        error.message = _creditnote_wording(error.message)
+        error.recommendation = _creditnote_wording(error.recommendation)
+        error.zone_metier = _creditnote_wording(error.zone_metier)
+    return result
+
+
+_UBL_VERSION_REFUSAL_DETAILS = {
+    UBL_VERSION_EMPTY: "l'élément cbc:UBLVersionID est présent mais vide",
+    UBL_VERSION_EDGE_WHITESPACE: (
+        "la valeur de cbc:UBLVersionID comporte des espaces avant ou après le numéro de version"
+    ),
+    UBL_VERSION_HIGHER_THAN_2_1: (
+        "la version déclarée dans cbc:UBLVersionID est supérieure à la version 2.1 prise en charge"
+    ),
+    UBL_VERSION_MULTIPLE: "l'élément cbc:UBLVersionID est déclaré plusieurs fois",
+}
+
+
+def _ubl_version_refusal_message(profile_id: str, outcome: UblVersionPolicyOutcome) -> str:
+    """Message destiné à l'utilisateur pour un refus de politique de version.
+    Ce n'est pas une erreur de structure XSD : aucun schéma n'a été exécuté."""
+    detail = _UBL_VERSION_REFUSAL_DETAILS.get(
+        outcome.classification,
+        "la valeur de cbc:UBLVersionID n'est pas un numéro de version UBL reconnu",
+    )
+    declared = " ; ".join(f"« {value} »" for value in outcome.declaration.raw_values)
+    return (
+        f"La version UBL déclarée dans le document n'est pas acceptée pour le profil "
+        f"'{profile_id}' : {detail} (valeur lue : {declared}). "
+        f"Aucune validation XSD ni règle métier n'a été exécutée. "
+        f"Corrigez cbc:UBLVersionID en indiquant exactement 2.1, sans espace, "
+        f"ou supprimez cet élément facultatif."
+    )
+
+
 # ============================================================
 # Moteur unique
 # ============================================================
@@ -357,8 +494,9 @@ def validate_document(
         legacy_format = detect_format(accepted) if is_pdf else None
         # detect_document(path) == resolve_profile(inspect_document(path)) ;
         # la forme développée permet seulement l'injection de fixtures.
+        observation = inspect_document(Path(accepted))
         detection = resolve_profile(
-            inspect_document(Path(accepted)),
+            observation,
             profiles=None if registry is None else registry.values(),
             inventory=inventory, project_root=project_root,
         )
@@ -388,6 +526,9 @@ def validate_document(
         )
     trace.detection = detection
     trace.legacy_format = legacy_format
+    trace.ubl_version_declaration = observation.ubl_version_declaration
+    trace.detected_profile_id = detection.resolved_profile_id
+    trace.requested_target = service_context.profile_id if service_context is not None else None
 
     profiles_by_id: Mapping[str, ProfileDefinition] = (
         {p.profile_id: p for p in list_profiles()} if registry is None else registry
@@ -406,13 +547,30 @@ def validate_document(
             if isinstance(candidate, ProfileDefinition):
                 profile = candidate
                 trace.profile_source = PROFILE_SOURCE_DETECTION
+                trace.target_provenance = TARGET_PROVENANCE_DETECTION
+                if (
+                    candidate.profile_id in INTERNAL_TARGET_CONTEXT_PROFILE_IDS
+                    and candidate.required_marker_ids
+                ):
+                    # R13 / E1 (P3), G-03 : contexte de cible interne confirmé,
+                    # créé uniquement après détection positive par marqueurs et
+                    # en l'absence de cible utilisateur. Même interface que la
+                    # cible explicite ; le résolveur R6 reste l'autorité.
+                    target_context = ValidationTargetContext(profile_id=candidate.profile_id)
+                    trace.internal_target_context = INTERNAL_CONTEXT_LABEL
     else:
         service_profile = profiles_by_id.get(service_context.profile_id)
         if not isinstance(service_profile, ProfileDefinition):
             raise ValueError("SERVICE_CONTEXT_PROFILE_UNKNOWN")
 
+        # R13 / INC-1 : une cible qui déclare des marqueurs requis n'est pas le
+        # service historique. Elle ne passe pas par les gates legacy : le
+        # résolveur R6 la confronte à la détection réelle et refuse avec une
+        # raison typée (type documentaire, profil non reconnu, autre profil).
+        marker_qualified_target = bool(service_profile.required_marker_ids)
+
         # Gate legacy 1 : le service historique ne traite que le format UBL.
-        if legacy_format != FORMAT_UBL:
+        if not marker_qualified_target and legacy_format != FORMAT_UBL:
             trace.step(STEP_LEGACY_FORMAT_GATE)
             err = InputError(
                 code="IRR_TYPE",
@@ -432,11 +590,18 @@ def validate_document(
             )
 
         if (
-            detection.resolved_profile_id is None
+            not marker_qualified_target
             and detection.document_type is not service_profile.document_type
+            and (
+                detection.resolved_profile_id is None
+                or profiles_by_id[detection.resolved_profile_id].document_type
+                is not service_profile.document_type
+            )
         ):
             # Gate legacy 2 : type documentaire hors service (UBL CreditNote,
-            # aucun profil résolu) — comportement historique via validate_xsd
+            # aucun profil résolu, ou — depuis R13 — avoir positivement reconnu
+            # par ses marqueurs : la réponse du service historique « facture »
+            # à un avoir reste inchangée) — comportement historique via validate_xsd
             # sans xsd_path : retour UNSUPPORTED_DOCUMENT_TYPE, aucun schéma
             # exécuté (garde technique si un XSD avait été exécuté).
             trace.step(STEP_LEGACY_DOCUMENT_TYPE_GATE)
@@ -459,7 +624,12 @@ def validate_document(
         # positivement résolu, version observée connue et différente). La
         # détection reste inchangée et est transmise telle quelle ; la cible
         # est passée séparément à R6, autorité du refus. Aucun fallback AUTO.
-        trace.profile_source = PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
+        trace.profile_source = (
+            PROFILE_SOURCE_EXPLICIT_TARGET if marker_qualified_target
+            else PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
+        )
+        if marker_qualified_target and detection.resolved_profile_id == service_profile.profile_id:
+            trace.target_provenance = TARGET_PROVENANCE_EXPLICIT_CONFIRMED
         profile = service_profile
         target_context = service_context
     trace.profile = profile
@@ -501,6 +671,43 @@ def validate_document(
             input_error=err,
         )
     trace.step(STEP_SCHEMA_RESOLUTION)
+
+    # R13 / INC-3, E2 : politique de déclaration de version (HD-P02-04 b),
+    # appliquée avant la résolution du schéma pour un profil positivement
+    # reconnu qui y est soumis. Décision typée, détection jamais modifiée.
+    version_policy: UblVersionPolicyOutcome | None = None
+    if (
+        profile is not None
+        and profile.profile_id in UBL_VERSION_POLICY_PROFILE_IDS
+        and detection.resolved_profile_id == profile.profile_id
+        and observation.ubl_version_declaration is not None
+    ):
+        version_policy = evaluate_ubl_version_policy(observation.ubl_version_declaration)
+        trace.ubl_version_policy = version_policy
+        if not version_policy.schema_selection_allowed:
+            # Refus contrôlé de la sélection : aucun schéma choisi, aucun XSD
+            # exécuté, aucune validation aval ; motif distinct d'un échec XSD.
+            refusal_reason = version_policy.schema_refusal_reason or ResolutionReason.SYNTAX_VERSION_UNKNOWN
+            trace.schema_resolution = SchemaResolution(
+                schema_ref=profile.schema_ref or None,
+                xsd_path=None,
+                syntax_version=detection.syntax_version,
+                supported=False,
+                reason=refusal_reason,
+            )
+            err = _refusal_error(
+                refusal_reason.value,
+                _ubl_version_refusal_message(profile.profile_id, version_policy),
+            )
+            return _finish(
+                trace, output_dir=output_dir,
+                processing_status=ProcessingStatus.UNSUPPORTED_PROFILE,
+                compliance_status=ComplianceStatus.NOT_EVALUATED,
+                validation_level=_detection_level(detection),
+                stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+                input_error=err,
+            )
+
     try:
         schema_resolution = resolve_schema(
             detection, profiles_by_id, resource_inventory,
@@ -530,6 +737,31 @@ def validate_document(
                 f"n'a été exécutée.",
             )
             processing = ProcessingStatus.UNKNOWN_PROFILE
+        elif (
+            trace.profile_source == PROFILE_SOURCE_EXPLICIT_TARGET
+            and detection.resolved_profile_id != trace.profile.profile_id
+        ):
+            # R13 / INC-1 : la cible demandée n'est pas confirmée par le
+            # document ; elle ne force jamais le profil.
+            if detection.resolved_profile_id is not None:
+                observed = (
+                    f"le document a été reconnu comme relevant du profil "
+                    f"'{detection.resolved_profile_id}'"
+                )
+            else:
+                observed = (
+                    "le document ne porte pas l'identification attendue pour ce profil "
+                    "(type de document différent, ou cbc:CustomizationID absent, différent "
+                    "ou déclaré plusieurs fois)"
+                )
+            err = _refusal_error(
+                reason,
+                f"Le profil demandé '{trace.profile.profile_id}' ne peut pas être appliqué à ce "
+                f"document : {observed} (raison : {reason}). Un profil demandé n'est jamais "
+                f"imposé à un document qui ne le déclare pas. Aucune validation XSD ni règle "
+                f"métier n'a été exécutée.",
+            )
+            processing = ProcessingStatus.UNSUPPORTED_PROFILE
         else:
             err = _refusal_error(
                 reason,
@@ -548,12 +780,13 @@ def validate_document(
         )
     if profile is None:
         raise ValueError("SCHEMA_RESOLVED_WITHOUT_PROFILE")
+    trace.selected_profile_id = profile.profile_id
 
     # ---- 5. Validation XSD réelle, chemin explicite ancré sur la racine ----
     trace.step(STEP_XSD)
     xsd_file = root / schema_resolution.xsd_path
     try:
-        xsd_result = validate_xsd(accepted, xsd_path=str(xsd_file))
+        xsd_result = _validate_selected_xsd(accepted, xsd_file, profile.document_type)
     except Exception as exc:
         err = _technical_failure(trace, STEP_XSD, exc)
         return _finish(
@@ -676,17 +909,26 @@ def validate_document(
         )
     trace.parser_used = parser_resolution.parser_id
     trace.model_type = type(model).__name__ if model is not None else None
-    invoice_id = getattr(model, "invoice_id", None)
+    invoice_id = _document_identifier(model)
 
     # ---- 7 bis. Plafond déclaré PARSED : arrêt après parsing réussi, aucune
     # résolution de ruleset ni dispatch ; conformité non évaluée.
     if profile.max_validation_level in _LEVELS_WITHOUT_RULES:
+        version_note = ""
+        if version_policy is not None and version_policy.classification == UBL_VERSION_DECLARED_2_0:
+            # HD-P02-04 (b) : incompatibilité signalée, valeur conservée ; la
+            # structure a été validée, les règles ne s'exécuteront pas.
+            version_note = (
+                " Le document déclare la version UBL 2.0 (cbc:UBLVersionID) : sa structure "
+                "a été contrôlée avec le schéma UBL 2.1, mais les règles métier de ce profil "
+                "ne sont pas exécutées pour un document déclaré en version 2.0."
+            )
         err = _refusal_error(
             STOP_MAX_VALIDATION_LEVEL_REACHED,
             f"Validation XSD et lecture du document réussies. Le profil "
             f"'{profile.profile_id}' est déclaré au niveau maximal "
             f"{profile.max_validation_level.value} : aucune règle métier n'a été "
-            f"évaluée (conformité non évaluée).",
+            f"évaluée (conformité non évaluée).{version_note}",
         )
         return _finish(
             trace, output_dir=output_dir,
@@ -703,15 +945,26 @@ def validate_document(
         rulesets_by_id: Mapping[str, RulesetDefinition] = (
             {r.ruleset_id: r for r in list_rulesets()} if ruleset_registry is None else ruleset_registry
         )
-        ruleset_resolution = resolve_rulesets(
-            profile=profile,
-            detection=detection,
-            parser_resolution=parser_resolution,
-            ruleset_registry=rulesets_by_id,
-            model_type=trace.model_type,
-            available_code_lists=available_code_list_ids(),
-            resolution_context=target_context,
-        )
+        if version_policy is not None and not version_policy.ruleset_execution_allowed:
+            # R13 / INC-3 (HD-P02-04 b) : droit d'exécution refusé par la
+            # déclaration de version (littéral 2.0), décision distincte de la
+            # sélection du schéma et du résultat XSD, tous deux inchangés.
+            ruleset_resolution = RulesetResolution(
+                declared_rulesets=tuple(dict.fromkeys(profile.declared_rulesets)),
+                executable_rulesets=(),
+                supported=False,
+                reason=ResolutionReason.RULESET_INCOMPATIBLE,
+            )
+        else:
+            ruleset_resolution = resolve_rulesets(
+                profile=profile,
+                detection=detection,
+                parser_resolution=parser_resolution,
+                ruleset_registry=rulesets_by_id,
+                model_type=trace.model_type,
+                available_code_lists=available_code_list_ids(),
+                resolution_context=target_context,
+            )
     except Exception as exc:
         err = _technical_failure(trace, STEP_RULESET_RESOLUTION, exc)
         return _finish(

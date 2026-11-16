@@ -287,7 +287,7 @@ def test_fourteen_profiles_matrix():
         "AIFE_FULL_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,      # PLANNED
         "AIFE_FULL_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         "EN16931_CORE_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
-        "EN16931_CORE_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
+        "EN16931_CORE_UBL_CREDITNOTE": ResolutionReason.OK,                  # R13 : PARTIALLY_SUPPORTED, XSD OASIS activé
         "PEPPOL_BIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
@@ -297,6 +297,10 @@ def test_fourteen_profiles_matrix():
         "UBL_GENERIC_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "UBL_GENERIC_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
     }
+    selected_paths = {
+        "AIFE_BASE_UBL_INVOICE": "schemas/F1BASE_UBL-invoice-2.1.xsd",
+        "EN16931_CORE_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
+    }
     assert set(expected) == set(registry) and len(registry) == 14
     for profile_id, reason in expected.items():
         profile = registry[profile_id]
@@ -305,20 +309,31 @@ def test_fourteen_profiles_matrix():
         assert result.supported is (reason is ResolutionReason.OK), profile_id
         assert result.syntax_version is profile.syntax_version, profile_id
         if reason is ResolutionReason.OK:
-            assert result.xsd_path == "schemas/F1BASE_UBL-invoice-2.1.xsd"
+            assert result.xsd_path == selected_paths[profile_id]
         else:
             assert result.xsd_path is None, profile_id
-    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 1
+    # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice).
+    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 2
 
 
 def test_real_r5_detection_composition_selects_no_business_schema():
     registry, inventory = _registry(), load_resource_inventory()
-    for name in ("valid_ubl.xml", "creditnote_ubl.xml", "valid_cii.xml", "unknown_format.xml"):
+    for name in ("valid_ubl.xml", "creditnote_ubl_sans_profil.xml", "valid_cii.xml", "unknown_format.xml"):
         detection = detect_document(FIXTURES_DIR / name)
         assert detection.resolved_profile_id is None
         result = resolve_schema(detection, registry, inventory)
         _assert_refused(result, ResolutionReason.UNKNOWN_PROFILE)
         assert result.syntax_version is SyntaxVersion.UNKNOWN
+    # R13 : la fixture portant le marqueur exact EN16931 CreditNote est reconnue
+    # (avant R13 : non reconnue). Sans contexte de cible, la version observée
+    # UNKNOWN n'est toujours jamais convertie : aucun schéma sélectionné.
+    recognized = detect_document(FIXTURES_DIR / "creditnote_ubl.xml")
+    assert recognized.resolved_profile_id == "EN16931_CORE_UBL_CREDITNOTE"
+    assert recognized.syntax_version is SyntaxVersion.UNKNOWN
+    without_context = resolve_schema(recognized, registry, inventory)
+    assert without_context.supported is False and without_context.xsd_path is None
+    assert without_context.reason is ResolutionReason.SYNTAX_VERSION_UNKNOWN
+    assert without_context.syntax_version is SyntaxVersion.UNKNOWN
 
 
 # ============================================================

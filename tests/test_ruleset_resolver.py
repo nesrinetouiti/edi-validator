@@ -781,3 +781,39 @@ def test_target_context_misuse_raises():
     with pytest.raises(ValueError) as none_profile:
         _resolve_with_target(None, real)
     assert str(none_profile.value) == "TARGET_PROFILE_MISMATCH"
+
+
+# ============================================================
+# R13 / G-04 (INC-1) — clause profile_coherent sous cible explicite
+# ============================================================
+
+def test_g04_explicit_target_with_required_markers_never_completes_unresolved_profile():
+    """Une cible qui déclare des marqueurs requis (EN16931 CreditNote) ne
+    complète jamais un profil que R5 n'a pas reconnu ; un profil sans marqueur
+    requis (AIFE BASE Invoice) garde la complétion historique."""
+    from pathlib import Path
+
+    from pipeline.parser_resolver import resolve_parser
+    from profiles.detector import detect_document
+    from profiles.registry import get_profile
+    from rules.dispatcher import available_code_list_ids
+
+    root = Path(__file__).resolve().parent.parent
+    registry = {r.ruleset_id: r for r in list_rulesets()}
+
+    def resolve(document, profile_id, model_type):
+        profile = get_profile(profile_id)
+        parser = resolve_parser(syntax=profile.syntax, syntax_version=profile.syntax_version,
+                                document_type=profile.document_type)
+        return resolve_rulesets(
+            profile=profile, detection=detect_document(document), parser_resolution=parser,
+            ruleset_registry=registry, model_type=model_type,
+            available_code_lists=available_code_list_ids(),
+            resolution_context=ValidationTargetContext(profile_id=profile_id))
+
+    unrecognised = resolve(root / "tests" / "fixtures" / "creditnote_ubl_sans_profil.xml",
+                           "EN16931_CORE_UBL_CREDITNOTE", "CreditNote")
+    assert unrecognised.supported is False and unrecognised.executable_rulesets == ()
+    assert unrecognised.reason is ResolutionReason.RULESET_INCOMPATIBLE
+    legacy = resolve(root / "data" / "valid" / "ubl_valide_complet.xml", "AIFE_BASE_UBL_INVOICE", "Invoice")
+    assert legacy.supported is True and legacy.reason is ResolutionReason.OK

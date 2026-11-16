@@ -22,7 +22,10 @@ from profiles.models import (
     ContainerFormat,
     DocumentType,
     MarkerCombinationPolicy,
+    MarkerMatchMode,
+    MarkerType,
     ProfileDefinition,
+    ProfileMarkerDefinition,
     ProfileStatus,
     RulesetDefinition,
     SyntaxType,
@@ -268,6 +271,32 @@ PEPPOL_PROFILEID_SOURCE_REF = (
 # urn:peppol:france:billing:non-regulated
 # urn:peppol:bis:billing_with_response
 
+# R13 (HD-P02-08, INC-7) — EN16931 Core UBL CreditNote. XSD : fermeture OASIS
+# UBL 2.1 CreditNote (14 fichiers) copiée sous schemas/oasis_ubl_2_1/, octets
+# identiques au paquet officiel (inventaire). Marqueur : cbc:CustomizationID
+# enfant direct de la racine, valeur exacte, sensible à la casse, sans
+# normalisation (déclaration du validateur CEN 1.3.16 et exemples officiels) ;
+# valeur contractuelle du profil strict de cette V1, pas une preuve universelle
+# EN 16931 (HD-P02-04 g). La racine CreditNote est exigée par la compatibilité
+# de type documentaire ; cbc:ProfileID n'est pas discriminant.
+EN16931_UBL_CREDITNOTE_XSD_SOURCE_REF = (
+    "OASIS_UBL_2.1_os-UBL-2.1/xsd/maindoc/UBL-CreditNote-2.1.xsd"
+    "_sha256_match_official_package"
+)
+EN16931_UBL_CREDITNOTE_MARKER_SOURCE_REF = (
+    "CEN_TC434_EN16931_VALIDATION_1.3.16_buildconfig-ubl.xml_and_official_examples"
+    "_CustomizationID_urn:cen.eu:en16931:2017_EXACT"
+)
+EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER_ID = "MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT"
+_EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
+    marker_id=EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value="urn:cen.eu:en16931:2017",
+    match_mode=MarkerMatchMode.EXACT,
+    source_id="CEN_TC434_EN16931_VALIDATION_UBL",
+    source_version="1.3.16",
+)
+
 
 def _profile(**overrides: object) -> ProfileDefinition:
     values: dict = dict(_NO_MARKERS)
@@ -347,8 +376,16 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         document_type=DocumentType.CREDIT_NOTE,
         schema_ref="EN16931_UBL_CREDITNOTE_SCHEMA",
         declared_rulesets=("EN16931_CORE_CREDITNOTE",),
-        profile_status=ProfileStatus.PLANNED,
-        max_validation_level=ValidationLevel.SEMANTIC_RULES,
+        # R13 : support technique livré jusqu'au parsing (plafond PARSED) ;
+        # aucune règle métier avant R14 (ruleset déclaré, non exécutable).
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.PARSED,
+        required_marker_ids=(EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER_ID,),
+        detection_markers=(_EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER,),
+        normative_source_refs=(
+            EN16931_UBL_CREDITNOTE_XSD_SOURCE_REF,
+            EN16931_UBL_CREDITNOTE_MARKER_SOURCE_REF,
+        ),
     ),
     _profile(
         profile_id="PEPPOL_BIS_UBL_INVOICE",

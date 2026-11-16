@@ -49,7 +49,9 @@ from tests.test_multiprofile_pipeline import BASELINE, BASELINE_RULE_IDS, _Spies
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
 DOC_UBL_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
-DOC_UBL_CREDITNOTE = FIXTURES / "creditnote_ubl.xml"
+# R13 : la matrice utilise un avoir qui ne déclare aucun profil (creditnote_ubl.xml
+# porte le marqueur exact EN16931 CreditNote et est désormais reconnu par R5).
+DOC_UBL_CREDITNOTE = FIXTURES / "creditnote_ubl_sans_profil.xml"
 DOC_CII = FIXTURES / "valid_cii.xml"
 DOC_UNKNOWN = FIXTURES / "unknown_format.xml"
 PEPPOL = PROJECT_ROOT / "data" / "real_cases" / "peppol"
@@ -102,9 +104,20 @@ def _ubl_invoice_planned():
 
 
 def _ubl_creditnote_planned(ceiling=ValidationLevel.FULL_PIPELINE, resource="absent"):
+    # R13 : le parser `ubl_creditnote` est lié pour (UBL, 2.1, CREDIT_NOTE) ;
+    # les profils CreditNote PLANNED restent refusés par R6 et R8.
     return ProfileRow(DOC_UBL_CREDITNOTE, ProfileStatus.PLANNED, ceiling, resource,
-                      None, ResolutionReason.PARSER_NOT_AVAILABLE, ResolutionReason.UNSUPPORTED_PROFILE,
+                      "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
                       ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL)
+
+
+# R13 — EN16931 CreditNote livré techniquement (PARTIALLY_SUPPORTED, plafond
+# PARSED, ressource OASIS activée). Sous cible explicite et document qui ne
+# déclare pas le profil : la cible ne force jamais le profil (INC-1) — refus R6
+# UNKNOWN_PROFILE, refus R8 RULESET_INCOMPATIBLE, aucune étape aval.
+EN16931_CN_TARGET_NOT_CONFIRMED = Expected(
+    "UNSUPPORTED_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
+    "UNKNOWN_PROFILE", "UNSUPPORTED", ["UNKNOWN_PROFILE"])
 
 
 PROFILE_ROWS = {
@@ -118,7 +131,10 @@ PROFILE_ROWS = {
         DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.SEMANTIC_RULES, "absent",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
-    "EN16931_CORE_UBL_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.SEMANTIC_RULES),
+    "EN16931_CORE_UBL_CREDITNOTE": ProfileRow(
+        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
+        ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "PEPPOL_BIS_UBL_INVOICE": _ubl_invoice_planned(),
     "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),
     "OASIS_UBL_INVOICE": ProfileRow(
@@ -187,7 +203,8 @@ def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
         with pytest.raises(KeyError):
             get_profile(outcome)
     statuses = [row.status for row in PROFILE_ROWS.values()]
-    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 1 and statuses.count(ProfileStatus.PLANNED) == 13
+    # R13 : deux profils activés (AIFE BASE Invoice, EN16931 CreditNote) ; avant R13 : 1 et 13.
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 2 and statuses.count(ProfileStatus.PLANNED) == 12
     assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
     assert len({r.ruleset_id for r in list_rulesets()}) == 14
 
@@ -210,7 +227,8 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
     observed_resource = ("absent" if descriptor is None
                          else "enabled" if descriptor.enabled else "declared_disabled")
     assert observed_resource == row.resource, profile_id
-    # R7 sur les capacités déclarées du profil : seul `ubl_invoice` est lié.
+    # R7 sur les capacités déclarées du profil : `ubl_invoice` et, depuis R13,
+    # `ubl_creditnote` sont liés.
     parser = resolve_parser(syntax=profile.syntax, syntax_version=profile.syntax_version,
                             document_type=profile.document_type)
     assert parser.parser_id == row.parser_id and parser.reason is row.parser_reason, profile_id
@@ -253,7 +271,9 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
     assert _projection(result) == row.e2e, profile_id
     # La cible explicite n'est attribuée qu'après les gates legacy : un document
     # CII est refusé par la gate de format avant toute attribution de profil.
+    # R13 : une cible à marqueurs requis n'est pas étiquetée « service legacy ».
     expected_source = (validator.PROFILE_SOURCE_NONE if row.e2e is CII_LEGACY_GATE
+                       else validator.PROFILE_SOURCE_EXPLICIT_TARGET if profile.required_marker_ids
                        else validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT)
     assert trace.profile_source == expected_source and trace.service_context.profile_id == profile_id
     assert trace.detection.resolved_profile_id is None
@@ -272,7 +292,7 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
         assert report["max_validation_level"] == profile.max_validation_level.value
         # Résolution R6 refusée : la version publiée reste la version observée
         # (UNKNOWN), jamais celle d'une résolution refusée ni de la cible.
-        assert report["profile_status"] == "PLANNED" and report["syntax_version"] == "UNKNOWN"
+        assert report["profile_status"] == row.status.value and report["syntax_version"] == "UNKNOWN"
     assert spies.count("validate_xsd") == (1 if activated else 0)
     assert spies.count("parse_ubl") == (1 if activated else 0)
     assert spies.count("resolve_rulesets") == (1 if activated else 0)

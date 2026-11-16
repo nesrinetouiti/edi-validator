@@ -1,0 +1,203 @@
+# models/credit_note.py
+# Modèle interne d'un avoir UBL 2.1 (CreditNote) — R13.
+#
+# Modèle distinct de models/invoice.py : un avoir n'est jamais représenté comme
+# une facture déguisée. Il conserve ce que le document déclare réellement :
+#   - toutes les occurrences des éléments répétables (TaxTotal, TaxSubtotal,
+#     AllowanceCharge, BillingReference, CreditNoteLine, notes) dans l'ordre du
+#     document ;
+#   - pour chaque montant : le texte source, la valeur Decimal lorsqu'elle est
+#     lisible, la devise déclarée (currencyID) et la ligne XML ;
+#   - les signes tels qu'ils figurent dans le document (aucune inversion).
+# Une valeur absente reste None : elle n'est jamais remplacée par zéro.
+#
+# Ce module ne contient que des données : aucune règle métier, aucune
+# validation, aucun calcul de cohérence (R14).
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Dict, List, Optional
+
+
+@dataclass
+class MonetaryAmount:
+    """Montant tel que déclaré. `value` vaut None si le texte n'est pas un
+    nombre décimal lisible ; `raw_text` conserve toujours le texte source."""
+
+    raw_text: str
+    value: Optional[Decimal] = None
+    currency_id: Optional[str] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
+class Quantity:
+    """Quantité telle que déclarée (BT-129 CreditedQuantity, BT-149 BaseQuantity)."""
+
+    raw_text: str
+    value: Optional[Decimal] = None
+    unit_code: Optional[str] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
+class CreditNoteParty:
+    """Vendeur (BG-4) ou acheteur (BG-7)."""
+
+    name: Optional[str] = None                 # cac:PartyName/cbc:Name
+    registration_name: Optional[str] = None    # BT-27 / BT-44
+    company_id: Optional[str] = None           # BT-30 / BT-47 (PartyLegalEntity/CompanyID)
+    vat_identifiers: List[str] = field(default_factory=list)   # PartyTaxScheme/CompanyID (toutes occurrences)
+    endpoint_id: Optional[str] = None          # BT-34 / BT-49
+    endpoint_scheme_id: Optional[str] = None
+    country_code: Optional[str] = None         # BT-40 / BT-55
+    source_line: Optional[int] = None
+
+
+@dataclass
+class BillingReference:
+    """Référence à une facture antérieure (BG-3)."""
+
+    invoice_id: Optional[str] = None           # BT-25
+    issue_date: Optional[str] = None           # BT-26
+    source_line: Optional[int] = None
+
+
+@dataclass
+class DocumentPeriod:
+    """Période de facturation (BG-14)."""
+
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
+class TaxCategory:
+    category_id: Optional[str] = None          # BT-118 / BT-151 / BT-95 / BT-102
+    percent_raw: Optional[str] = None
+    percent: Optional[Decimal] = None          # BT-119 / BT-152 / BT-96 / BT-103
+    exemption_reason_code: Optional[str] = None
+    exemption_reason: Optional[str] = None
+    tax_scheme_id: Optional[str] = None
+
+
+@dataclass
+class CreditNoteTaxSubtotal:
+    """Ventilation de TVA (BG-23)."""
+
+    taxable_amount: Optional[MonetaryAmount] = None   # BT-116
+    tax_amount: Optional[MonetaryAmount] = None       # BT-117
+    category: Optional[TaxCategory] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
+class CreditNoteTaxTotal:
+    """Un bloc cac:TaxTotal de niveau document. Un avoir peut en porter
+    plusieurs (devise du document et devise de comptabilisation) : chacun est
+    conservé avec la devise déclarée de son montant, sans choix arbitraire."""
+
+    tax_amount: Optional[MonetaryAmount] = None       # BT-110 / BT-111 selon currencyID
+    subtotals: List[CreditNoteTaxSubtotal] = field(default_factory=list)
+    source_line: Optional[int] = None
+
+
+@dataclass
+class AllowanceCharge:
+    """Remise (BG-20 / BG-27) ou charge (BG-21 / BG-28). `charge_indicator_raw`
+    est le texte source de cbc:ChargeIndicator ; `is_charge` vaut None si ce
+    texte n'est ni « true » ni « false »."""
+
+    charge_indicator_raw: Optional[str] = None
+    is_charge: Optional[bool] = None
+    amount: Optional[MonetaryAmount] = None
+    base_amount: Optional[MonetaryAmount] = None
+    percentage_raw: Optional[str] = None
+    percentage: Optional[Decimal] = None
+    reason: Optional[str] = None
+    reason_code: Optional[str] = None
+    category: Optional[TaxCategory] = None
+    source_line: Optional[int] = None
+
+
+@dataclass
+class MonetaryTotal:
+    """cac:LegalMonetaryTotal (BG-22). Chaque montant absent reste None."""
+
+    line_extension_amount: Optional[MonetaryAmount] = None      # BT-106
+    tax_exclusive_amount: Optional[MonetaryAmount] = None       # BT-109
+    tax_inclusive_amount: Optional[MonetaryAmount] = None       # BT-112
+    allowance_total_amount: Optional[MonetaryAmount] = None     # BT-107
+    charge_total_amount: Optional[MonetaryAmount] = None        # BT-108
+    prepaid_amount: Optional[MonetaryAmount] = None             # BT-113
+    payable_rounding_amount: Optional[MonetaryAmount] = None    # BT-114
+    payable_amount: Optional[MonetaryAmount] = None             # BT-115
+    source_line: Optional[int] = None
+
+
+@dataclass
+class CreditNoteLine:
+    """Ligne d'avoir (BG-25) : cac:CreditNoteLine, jamais cac:InvoiceLine."""
+
+    line_id: Optional[str] = None                               # BT-126
+    credited_quantity: Optional[Quantity] = None                # BT-129 / BT-130
+    line_extension_amount: Optional[MonetaryAmount] = None      # BT-131
+    item_name: Optional[str] = None                             # BT-153
+    price_amount: Optional[MonetaryAmount] = None               # BT-146
+    base_quantity: Optional[Quantity] = None                    # BT-149 / BT-150
+    tax_category: Optional[TaxCategory] = None                  # BG-30
+    allowance_charges: List[AllowanceCharge] = field(default_factory=list)
+    period: Optional[DocumentPeriod] = None                     # BG-26
+    source_line: Optional[int] = None
+
+
+@dataclass
+class CreditNote:
+    """Avoir UBL 2.1 tel que lu après une validation XSD réussie."""
+
+    # --- Identification (enfants directs de la racine) ---
+    credit_note_id: Optional[str] = None            # BT-1
+    issue_date: Optional[str] = None                # BT-2
+    credit_note_type_code: Optional[str] = None     # BT-3
+    document_currency_code: Optional[str] = None    # BT-5
+    tax_currency_code: Optional[str] = None         # BT-6
+    customization_id: Optional[str] = None          # BT-24 (texte brut, sans normalisation)
+    profile_id: Optional[str] = None                # BT-23
+    buyer_reference: Optional[str] = None           # BT-10
+    notes: List[str] = field(default_factory=list)  # BT-22
+    # Texte brut de chaque cbc:UBLVersionID déclaré (aucune conversion en
+    # version « observée » : une déclaration n'est pas une preuve de version).
+    declared_ubl_version_texts: List[str] = field(default_factory=list)
+
+    # --- Parties ---
+    seller: Optional[CreditNoteParty] = None        # BG-4
+    buyer: Optional[CreditNoteParty] = None         # BG-7
+
+    # --- Références et période ---
+    billing_references: List[BillingReference] = field(default_factory=list)   # BG-3
+    order_reference_id: Optional[str] = None        # BT-13
+    period: Optional[DocumentPeriod] = None         # BG-14
+
+    # --- Taxes, remises/charges et totaux ---
+    tax_totals: List[CreditNoteTaxTotal] = field(default_factory=list)
+    allowance_charges: List[AllowanceCharge] = field(default_factory=list)
+    monetary_total: Optional[MonetaryTotal] = None
+
+    # --- Lignes ---
+    lines: List[CreditNoteLine] = field(default_factory=list)
+
+    # --- Métadonnées de traitement ---
+    syntax: str = "UBL"
+    document_type: str = "CreditNote"
+    raw_xml_path: Optional[str] = None
+    # Numéros de ligne XML des éléments d'en-tête (clé = nom du champ).
+    xml_lines: Dict[str, Optional[int]] = field(default_factory=dict)
+
+    @property
+    def document_id(self) -> Optional[str]:
+        """Identifiant du document pour le rapport (numéro de l'avoir)."""
+        return self.credit_note_id
+
+    def get_nb_lines(self) -> int:
+        return len(self.lines)

@@ -45,6 +45,7 @@ from profiles.models import (
     SyntaxType,
     SyntaxVersion,
 )
+from profiles.resolution_context import UblVersionDeclaration
 from profiles.registry import (
     UNKNOWN_OUTCOME_CODES,
     ResourceInventory,
@@ -79,6 +80,10 @@ _ROOT_IDENTITIES: Mapping[str, tuple[SyntaxType, DocumentType]] = {
 # cbc. Aucune recherche globale par nom local (pièces jointes, lignes, etc.).
 _UBL_CUSTOMIZATION_ID_TAG = f"{{{UBL_CBC_NAMESPACE}}}CustomizationID"
 _UBL_PROFILE_ID_TAG = f"{{{UBL_CBC_NAMESPACE}}}ProfileID"
+# R13 / INC-3 : la déclaration cbc:UBLVersionID est lue telle quelle (toutes les
+# occurrences, texte brut) dans une structure parallèle ; elle n'est jamais
+# convertie en version observée (syntax_version reste UNKNOWN).
+_UBL_VERSION_ID_TAG = f"{{{UBL_CBC_NAMESPACE}}}UBLVersionID"
 
 # En-tête PDF attendu en tête de fichier : une extension .pdf seule ne prouve
 # pas le conteneur.
@@ -133,6 +138,8 @@ class DocumentObservation:
     profile_id_value: str | None
     customization_id_conflict: bool = False
     profile_id_conflict: bool = False
+    # Déclaration brute de cbc:UBLVersionID (None hors XML/UBL : non extraite).
+    ubl_version_declaration: UblVersionDeclaration | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.container_format, ContainerFormat):
@@ -147,6 +154,10 @@ class DocumentObservation:
             raise ValueError("OBSERVATION_CUSTOMIZATION_ID_CONFLICT_INVALID")
         if self.profile_id_conflict and self.profile_id_value is not None:
             raise ValueError("OBSERVATION_PROFILE_ID_CONFLICT_INVALID")
+        if self.ubl_version_declaration is not None and not isinstance(
+            self.ubl_version_declaration, UblVersionDeclaration
+        ):
+            raise ValueError("OBSERVATION_UBL_VERSION_DECLARATION_INVALID")
 
     @property
     def ubl_markers_extracted(self) -> bool:
@@ -245,11 +256,15 @@ def inspect_document(path: Path) -> DocumentObservation:
     profile_id_value: str | None = None
     customization_conflict = False
     profile_conflict = False
+    ubl_version_declaration: UblVersionDeclaration | None = None
     if syntax is SyntaxType.UBL:
         customization_id, customization_conflict = _single_direct_child_text(
             root, _UBL_CUSTOMIZATION_ID_TAG
         )
         profile_id_value, profile_conflict = _single_direct_child_text(root, _UBL_PROFILE_ID_TAG)
+        ubl_version_declaration = UblVersionDeclaration(
+            raw_values=tuple(child.text or "" for child in root.findall(_UBL_VERSION_ID_TAG))
+        )
 
     return DocumentObservation(
         container_format=ContainerFormat.XML,
@@ -260,6 +275,7 @@ def inspect_document(path: Path) -> DocumentObservation:
         profile_id_value=profile_id_value,
         customization_id_conflict=customization_conflict,
         profile_id_conflict=profile_conflict,
+        ubl_version_declaration=ubl_version_declaration,
     )
 
 

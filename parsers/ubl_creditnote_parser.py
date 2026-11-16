@@ -1,0 +1,299 @@
+# parsers/ubl_creditnote_parser.py
+# Parser UBL 2.1 CreditNote (R13) : remplit le modèle models.credit_note.CreditNote.
+#
+# Appelé uniquement après une validation XSD réussie contre le schéma OASIS
+# UBL 2.1 CreditNote. Lecture sécurisée (aucune entité résolue, aucun accès
+# réseau). Le parser lit ; il ne valide ni ne corrige :
+#   - les éléments d'en-tête sont lus comme enfants directs de la racine ;
+#   - toutes les occurrences des éléments répétables sont conservées ;
+#   - un montant illisible garde son texte source (value=None), une valeur
+#     absente reste None, aucun signe n'est inversé ;
+#   - aucune règle métier n'est évaluée (R14).
+
+from decimal import Decimal, InvalidOperation
+from typing import Optional
+
+from lxml import etree
+
+from models.credit_note import (
+    AllowanceCharge,
+    BillingReference,
+    CreditNote,
+    CreditNoteLine,
+    CreditNoteParty,
+    CreditNoteTaxSubtotal,
+    CreditNoteTaxTotal,
+    DocumentPeriod,
+    MonetaryAmount,
+    MonetaryTotal,
+    Quantity,
+    TaxCategory,
+)
+
+NS_CREDITNOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
+NS = {
+    "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+    "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+}
+_CREDITNOTE_ROOT = f"{{{NS_CREDITNOTE}}}CreditNote"
+
+
+class CreditNoteParsingError(Exception):
+    """Le document transmis au parser n'est pas un CreditNote UBL."""
+
+
+# ============================================================
+# Lecture élémentaire
+# ============================================================
+
+def _first(element, xpath: str):
+    found = element.xpath(xpath, namespaces=NS)
+    return found[0] if found else None
+
+
+def _text(element, xpath: str) -> Optional[str]:
+    """Texte de la première occurrence, espaces de bord retirés ; None si
+    l'élément est absent ou vide."""
+    node = _first(element, xpath)
+    if node is None or node.text is None:
+        return None
+    value = node.text.strip()
+    return value or None
+
+
+def _raw_text(element, xpath: str) -> Optional[str]:
+    """Texte brut de la première occurrence, sans aucune normalisation
+    (chaîne vide pour un élément vide) ; None si l'élément est absent."""
+    node = _first(element, xpath)
+    if node is None:
+        return None
+    return node.text or ""
+
+
+def _line(node) -> Optional[int]:
+    return getattr(node, "sourceline", None) if node is not None else None
+
+
+def _decimal(text: Optional[str]) -> Optional[Decimal]:
+    if text is None:
+        return None
+    try:
+        value = Decimal(text.strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return value if value.is_finite() else None
+
+
+def _amount(element, xpath: str) -> Optional[MonetaryAmount]:
+    node = _first(element, xpath)
+    if node is None:
+        return None
+    raw = node.text or ""
+    return MonetaryAmount(
+        raw_text=raw,
+        value=_decimal(raw),
+        currency_id=node.get("currencyID"),
+        source_line=_line(node),
+    )
+
+
+def _quantity(element, xpath: str) -> Optional[Quantity]:
+    node = _first(element, xpath)
+    if node is None:
+        return None
+    raw = node.text or ""
+    return Quantity(
+        raw_text=raw,
+        value=_decimal(raw),
+        unit_code=node.get("unitCode"),
+        source_line=_line(node),
+    )
+
+
+# ============================================================
+# Blocs
+# ============================================================
+
+def _tax_category(node) -> Optional[TaxCategory]:
+    if node is None:
+        return None
+    percent_raw = _text(node, "cbc:Percent")
+    return TaxCategory(
+        category_id=_text(node, "cbc:ID"),
+        percent_raw=percent_raw,
+        percent=_decimal(percent_raw),
+        exemption_reason_code=_text(node, "cbc:TaxExemptionReasonCode"),
+        exemption_reason=_text(node, "cbc:TaxExemptionReason"),
+        tax_scheme_id=_text(node, "cac:TaxScheme/cbc:ID"),
+    )
+
+
+def _party(node) -> Optional[CreditNoteParty]:
+    if node is None:
+        return None
+    endpoint = _first(node, "cbc:EndpointID")
+    return CreditNoteParty(
+        name=_text(node, "cac:PartyName/cbc:Name"),
+        registration_name=_text(node, "cac:PartyLegalEntity/cbc:RegistrationName"),
+        company_id=_text(node, "cac:PartyLegalEntity/cbc:CompanyID"),
+        vat_identifiers=[
+            value.text.strip()
+            for value in node.xpath("cac:PartyTaxScheme/cbc:CompanyID", namespaces=NS)
+            if value.text and value.text.strip()
+        ],
+        endpoint_id=(endpoint.text.strip() if endpoint is not None and endpoint.text else None),
+        endpoint_scheme_id=(endpoint.get("schemeID") if endpoint is not None else None),
+        country_code=_text(node, "cac:PostalAddress/cac:Country/cbc:IdentificationCode"),
+        source_line=_line(node),
+    )
+
+
+def _period(node) -> Optional[DocumentPeriod]:
+    if node is None:
+        return None
+    return DocumentPeriod(
+        start_date=_text(node, "cbc:StartDate"),
+        end_date=_text(node, "cbc:EndDate"),
+        source_line=_line(node),
+    )
+
+
+def _allowance_charge(node) -> AllowanceCharge:
+    indicator = _text(node, "cbc:ChargeIndicator")
+    percentage_raw = _text(node, "cbc:MultiplierFactorNumeric")
+    return AllowanceCharge(
+        charge_indicator_raw=indicator,
+        is_charge={"true": True, "false": False}.get(indicator) if indicator is not None else None,
+        amount=_amount(node, "cbc:Amount"),
+        base_amount=_amount(node, "cbc:BaseAmount"),
+        percentage_raw=percentage_raw,
+        percentage=_decimal(percentage_raw),
+        reason=_text(node, "cbc:AllowanceChargeReason"),
+        reason_code=_text(node, "cbc:AllowanceChargeReasonCode"),
+        category=_tax_category(_first(node, "cac:TaxCategory")),
+        source_line=_line(node),
+    )
+
+
+def _tax_total(node) -> CreditNoteTaxTotal:
+    return CreditNoteTaxTotal(
+        tax_amount=_amount(node, "cbc:TaxAmount"),
+        subtotals=[
+            CreditNoteTaxSubtotal(
+                taxable_amount=_amount(subtotal, "cbc:TaxableAmount"),
+                tax_amount=_amount(subtotal, "cbc:TaxAmount"),
+                category=_tax_category(_first(subtotal, "cac:TaxCategory")),
+                source_line=_line(subtotal),
+            )
+            for subtotal in node.xpath("cac:TaxSubtotal", namespaces=NS)
+        ],
+        source_line=_line(node),
+    )
+
+
+def _monetary_total(node) -> Optional[MonetaryTotal]:
+    if node is None:
+        return None
+    return MonetaryTotal(
+        line_extension_amount=_amount(node, "cbc:LineExtensionAmount"),
+        tax_exclusive_amount=_amount(node, "cbc:TaxExclusiveAmount"),
+        tax_inclusive_amount=_amount(node, "cbc:TaxInclusiveAmount"),
+        allowance_total_amount=_amount(node, "cbc:AllowanceTotalAmount"),
+        charge_total_amount=_amount(node, "cbc:ChargeTotalAmount"),
+        prepaid_amount=_amount(node, "cbc:PrepaidAmount"),
+        payable_rounding_amount=_amount(node, "cbc:PayableRoundingAmount"),
+        payable_amount=_amount(node, "cbc:PayableAmount"),
+        source_line=_line(node),
+    )
+
+
+def _credit_note_line(node) -> CreditNoteLine:
+    return CreditNoteLine(
+        line_id=_text(node, "cbc:ID"),
+        credited_quantity=_quantity(node, "cbc:CreditedQuantity"),
+        line_extension_amount=_amount(node, "cbc:LineExtensionAmount"),
+        item_name=_text(node, "cac:Item/cbc:Name"),
+        price_amount=_amount(node, "cac:Price/cbc:PriceAmount"),
+        base_quantity=_quantity(node, "cac:Price/cbc:BaseQuantity"),
+        tax_category=_tax_category(_first(node, "cac:Item/cac:ClassifiedTaxCategory")),
+        allowance_charges=[
+            _allowance_charge(item) for item in node.xpath("cac:AllowanceCharge", namespaces=NS)
+        ],
+        period=_period(_first(node, "cac:InvoicePeriod")),
+        source_line=_line(node),
+    )
+
+
+# ============================================================
+# Point d'entrée
+# ============================================================
+
+def parse_ubl_creditnote(filepath: str) -> CreditNote:
+    """Lit un avoir UBL 2.1 déjà validé par le XSD et retourne un CreditNote.
+
+    Lève CreditNoteParsingError si la racine n'est pas un CreditNote UBL
+    (le parser n'accepte jamais une facture), et propage les erreurs de
+    lecture XML : ce sont des défaillances techniques, pas des violations
+    métier.
+    """
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.parse(filepath, parser).getroot()
+    if root.tag != _CREDITNOTE_ROOT:
+        raise CreditNoteParsingError("ROOT_IS_NOT_UBL_CREDITNOTE")
+
+    credit_note = CreditNote(raw_xml_path=filepath)
+
+    # --- En-tête : enfants directs de la racine uniquement ---
+    header_fields = (
+        ("credit_note_id", "cbc:ID"),
+        ("issue_date", "cbc:IssueDate"),
+        ("credit_note_type_code", "cbc:CreditNoteTypeCode"),
+        ("document_currency_code", "cbc:DocumentCurrencyCode"),
+        ("tax_currency_code", "cbc:TaxCurrencyCode"),
+        ("profile_id", "cbc:ProfileID"),
+        ("buyer_reference", "cbc:BuyerReference"),
+    )
+    for name, xpath in header_fields:
+        setattr(credit_note, name, _text(root, xpath))
+        credit_note.xml_lines[name] = _line(_first(root, xpath))
+
+    # BT-24 : texte brut, sans normalisation (marqueur du profil).
+    credit_note.customization_id = _raw_text(root, "cbc:CustomizationID")
+    credit_note.xml_lines["customization_id"] = _line(_first(root, "cbc:CustomizationID"))
+
+    credit_note.declared_ubl_version_texts = [
+        node.text or "" for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
+    ]
+    credit_note.notes = [
+        node.text.strip() for node in root.xpath("cbc:Note", namespaces=NS)
+        if node.text and node.text.strip()
+    ]
+
+    # --- Parties ---
+    credit_note.seller = _party(_first(root, "cac:AccountingSupplierParty/cac:Party"))
+    credit_note.buyer = _party(_first(root, "cac:AccountingCustomerParty/cac:Party"))
+
+    # --- Références et période ---
+    credit_note.billing_references = [
+        BillingReference(
+            invoice_id=_text(node, "cac:InvoiceDocumentReference/cbc:ID"),
+            issue_date=_text(node, "cac:InvoiceDocumentReference/cbc:IssueDate"),
+            source_line=_line(node),
+        )
+        for node in root.xpath("cac:BillingReference", namespaces=NS)
+    ]
+    credit_note.order_reference_id = _text(root, "cac:OrderReference/cbc:ID")
+    credit_note.period = _period(_first(root, "cac:InvoicePeriod"))
+
+    # --- Taxes, remises/charges et totaux de niveau document ---
+    credit_note.tax_totals = [_tax_total(node) for node in root.xpath("cac:TaxTotal", namespaces=NS)]
+    credit_note.allowance_charges = [
+        _allowance_charge(node) for node in root.xpath("cac:AllowanceCharge", namespaces=NS)
+    ]
+    credit_note.monetary_total = _monetary_total(_first(root, "cac:LegalMonetaryTotal"))
+
+    # --- Lignes d'avoir ---
+    credit_note.lines = [
+        _credit_note_line(node) for node in root.xpath("cac:CreditNoteLine", namespaces=NS)
+    ]
+    return credit_note

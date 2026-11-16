@@ -21,12 +21,29 @@ CREDITNOTE_XSD = "schemas/F1BASE_UBL-CreditNote-2.1.xsd"
 
 def test_load_resource_inventory_from_default_csv():
     inventory = load_resource_inventory()
+    # R13 (C1) : la fermeture OASIS UBL 2.1 CreditNote est inventoriée — le
+    # schéma principal (activé) et ses 13 imports (hachés, jamais sélectionnables).
+    # Avant R13 : seules les deux lignes AIFE.
+    oasis_imports = {rid for rid in inventory.resources if rid.startswith("OASIS_UBL_2_1_IMPORT_")}
     assert set(inventory.resources) == {
         "AIFE_BASE_INVOICE_SCHEMA",
         "AIFE_BASE_CREDITNOTE_SCHEMA",
-    }
+        "EN16931_UBL_CREDITNOTE_SCHEMA",
+    } | oasis_imports
+    assert len(oasis_imports) == 13
     assert inventory.resources["AIFE_BASE_INVOICE_SCHEMA"].enabled is True
     assert inventory.resources["AIFE_BASE_CREDITNOTE_SCHEMA"].enabled is False
+    main = inventory.resources["EN16931_UBL_CREDITNOTE_SCHEMA"]
+    assert main.enabled is True
+    assert main.relative_path == "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd"
+    assert main.sha256 == "a54651b1225052f811bf2ba01346f13f2454e7cc3e0be290c91dd680dc7b7b1a"
+    for rid in oasis_imports:
+        descriptor = inventory.resources[rid]
+        assert descriptor.enabled is False
+        assert descriptor.relative_path.startswith("schemas/oasis_ubl_2_1/common/")
+        assert descriptor.validate(PROJECT_ROOT).is_file()
+    # Aucun fichier de la fermeture OASIS ne vit dans schemas/common (XSD AIFE protégés).
+    assert not any(d.relative_path.startswith("schemas/common/") for d in inventory.resources.values())
 
 
 def test_resource_hash_is_verified():

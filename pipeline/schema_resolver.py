@@ -188,6 +188,19 @@ def resolve_schema(
             ResolutionReason.SYNTAX_VERSION_UNKNOWN,
             syntax_version=observed_version, schema_ref=schema_ref,
         )
+    if (
+        resolution_context is not None
+        and detection.resolved_profile_id is None
+        and profile.required_marker_ids
+    ):
+        # R13 / INC-1 (HD-P02-04 d) : une cible explicite ne complète ni ne
+        # force un profil à marqueurs requis que la détection n'a pas reconnu.
+        # Refus « profil inconnu », jamais OK ; la cause exacte (marqueur absent,
+        # différent, dupliqué) reste dans DetectionResult.reason et la trace.
+        return _refused(
+            ResolutionReason.UNKNOWN_PROFILE,
+            syntax_version=observed_version, schema_ref=schema_ref,
+        )
     if observed_version is SyntaxVersion.UNKNOWN:
         # Sans cible explicite, une version observée UNKNOWN n'est jamais
         # convertie ; avec cible explicite, elle est le seul inconnu (avec le

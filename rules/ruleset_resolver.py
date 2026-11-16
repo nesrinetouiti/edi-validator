@@ -251,9 +251,12 @@ def resolve_rulesets(
 
     # 3. Cohérence profil / détection : aucun fallback, aucune version inventée.
     #    Un profil positivement résolu différent de la cible est un conflit,
-    #    même avec cible explicite.
+    #    même avec cible explicite. R13 / INC-1 (G-04) : une cible qui déclare
+    #    des marqueurs requis ne complète jamais un profil non reconnu par R5.
     profile_coherent = detection.resolved_profile_id == profile.profile_id or (
-        resolution_context is not None and detection.resolved_profile_id is None
+        resolution_context is not None
+        and detection.resolved_profile_id is None
+        and not profile.required_marker_ids
     )
     if (
         not profile_coherent

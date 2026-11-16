@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Callable, Mapping
 
+from parsers.ubl_creditnote_parser import parse_ubl_creditnote
 from parsers.ubl_parser import parse_ubl
 from profiles.models import (
     DocumentType,
@@ -45,11 +46,13 @@ PARSER_COMPATIBILITY: Mapping[tuple[SyntaxType, SyntaxVersion, DocumentType], st
 # Binding interne explicite : identifiant stable -> callable réellement existant
 # dans le dépôt, ou None tant qu'aucune implémentation n'existe. Aucun import
 # dynamique, aucun nom de module construit depuis une entrée, aucun stub actif.
-# Seul le parser UBL Invoice historique (`parsers/ubl_parser.py::parse_ubl`)
-# est disponible pendant la fondation.
+# Parsers disponibles : UBL Invoice historique (`parsers/ubl_parser.py::parse_ubl`)
+# et, depuis R13, UBL CreditNote
+# (`parsers/ubl_creditnote_parser.py::parse_ubl_creditnote`, modèle CreditNote
+# distinct, jamais un Invoice déguisé).
 PARSER_BINDINGS: dict[str, Callable[[str], object] | None] = {
     PARSER_ID_UBL_INVOICE: parse_ubl,
-    PARSER_ID_UBL_CREDITNOTE: None,
+    PARSER_ID_UBL_CREDITNOTE: parse_ubl_creditnote,
     PARSER_ID_CII_INVOICE: None,
 }
 
