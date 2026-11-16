@@ -52,7 +52,8 @@ BASELINE = "AIFE_BASE_INVOICE_V3_19"
 LOT1_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10")
 LOT2_RULE_IDS = ("BR-12", "BR-13", "BR-14", "BR-45", "BR-47", "BR-48")
 # Toutes les règles livrées, dans l'ordre d'exécution (liste fermée, complétée à chaque lot).
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
+LOT3_RULE_IDS = ("BR-21", "BR-22", "BR-24", "BR-25", "BR-26")
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("EN16931-CN." + rule_id for rule_id in LOT_RULE_IDS)
 # coverage_id du référentiel V1.2.5 (MATRICE_Q9_FINALE.csv), recopiés ici pour
 # que le test ne dépende pas d'un fichier documentaire non versionné.
@@ -61,14 +62,19 @@ LOT_COVERAGE = {
     "BR-07": "COV-CN-06", "BR-08": "COV-CN-05", "BR-09": "COV-CN-05", "BR-10": "COV-CN-06",
     "BR-12": "COV-CN-07", "BR-13": "COV-CN-07", "BR-14": "COV-CN-07",
     "BR-45": "COV-CN-15", "BR-47": "COV-CN-15", "BR-48": "COV-CN-15",
+    "BR-21": "COV-CN-16", "BR-22": "COV-CN-16", "BR-24": "COV-CN-16", "BR-25": "COV-CN-16",
+    "BR-26": "COV-CN-16",
 }
 DELIVERED_COVERAGES = [
     "COV-CN-02", "COV-CN-03", "COV-CN-04", "COV-CN-05", "COV-CN-06",   # lot 1
     "COV-CN-07", "COV-CN-15",                                          # lot 2
+    "COV-CN-16",                                                       # lot 3
 ]
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
 # Règles dont une violation publie la valeur lue dans le document.
 RULES_WITH_RECEIVED_VALUE = {"BR-47", "BR-48"}
+# Toute recommandation commence par un verbe d'action.
+RECOMMENDATION_VERBS = ("Renseigner ", "Compléter ")
 
 # fixture -> règles violées attendues (dans l'ordre d'exécution)
 FIXTURE_VIOLATIONS = [
@@ -100,6 +106,14 @@ FIXTURE_VIOLATIONS = [
     ("cn_r14_br48_taux_absent.xml", ["BR-48"]),
     ("cn_r14_br47_br48_regime_non_tva.xml", ["BR-47", "BR-48"]),
     ("cn_r14_lot2_erreurs_multiples.xml", ["BR-12", "BR-14", "BR-45", "BR-48"]),
+    # Lot 3
+    ("cn_r14_lot3_prix_nul.xml", []),
+    ("cn_r14_br21_identifiant_ligne_blanc.xml", ["BR-21"]),
+    ("cn_r14_br22_quantite_absente.xml", ["BR-22"]),
+    ("cn_r14_br24_montant_ligne_absent.xml", ["BR-24"]),
+    ("cn_r14_br25_nom_article_vide.xml", ["BR-25"]),
+    ("cn_r14_br26_prix_absent.xml", ["BR-26"]),
+    ("cn_r14_lot3_erreurs_multiples.xml", ["BR-22", "BR-25", "BR-26"]),
 ]
 
 
@@ -546,7 +560,7 @@ def test_fixture_violations_through_the_real_pipeline(tmp_path, name, expected):
     for entry in report["erreurs"]:
         assert entry["niveau"] == "REGLE METIER" and entry["code"] == "REJ_SEMAN"
         assert entry["message"].startswith(f"[{entry['regle']}] ")
-        assert entry["recommandation"].startswith("Renseigner ")
+        assert entry["recommandation"].startswith(RECOMMENDATION_VERBS)
         assert "/cn:CreditNote" in entry["recommandation"]
         assert "facture" not in entry["message"] and "AIFE" not in entry["message"]
         if entry["regle"] not in RULES_WITH_RECEIVED_VALUE:
@@ -1186,3 +1200,112 @@ def test_scheme_mismatch_is_reported_by_both_rules_through_the_pipeline(tmp_path
     report = _run("cn_r14_br47_br48_regime_non_tva.xml", tmp_path).report
     assert _rules(report) == ["BR-47", "BR-48"]
     assert all(e["valeur_recue"] == "GST" for e in report["erreurs"])
+
+
+# ============================================================
+# Lot 3 — lignes d'avoir (BR-21 / BR-22 / BR-24 / BR-25 / BR-26)
+# ============================================================
+
+LINE_CASES = [
+    # règle, attribut de la ligne, BT, balise, suffixe XPath, valeur fautive
+    ("BR-21", "line_id", "BT-126", "cbc:ID", "/cbc:ID", None),
+    ("BR-22", "credited_quantity", "BT-129", "cbc:CreditedQuantity", "/cbc:CreditedQuantity", None),
+    ("BR-24", "line_extension_amount", "BT-131", "cbc:LineExtensionAmount", "/cbc:LineExtensionAmount", None),
+    ("BR-25", "item_name", "BT-153", "cbc:Name", "/cac:Item/cbc:Name", None),
+    ("BR-26", "price_amount", "BT-146", "cbc:PriceAmount", "/cac:Price/cbc:PriceAmount", None),
+]
+LINE_RULES = tuple(case[0] for case in LINE_CASES)
+
+
+@pytest.mark.parametrize("rule_id, attribute, bt, tag, suffix, faulty", LINE_CASES, ids=LINE_RULES)
+def test_line_rule_reports_each_faulty_line_with_its_position(rule_id, attribute, bt, tag, suffix, faulty):
+    model = _multi()
+    assert len(model.lines) == 3 and CHECKS[rule_id](model) == []
+    setattr(model.lines[1], attribute, faulty)
+    errors = CHECKS[rule_id](model)
+    assert [e.rule_id for e in errors] == [rule_id]
+    error = errors[0]
+    assert (error.bt, error.xml_tag, error.line) == (bt, tag, model.lines[1].source_line)
+    assert error.message.startswith(f"[{rule_id}] Ligne d'avoir n° 2 ")
+    assert f"({bt})" in error.message and "est obligatoire et manque" in error.message
+    assert f"/cn:CreditNote/cac:CreditNoteLine[2]{suffix}" in error.recommendation
+    assert "ne pas inventer de valeur" in error.recommendation
+    # Seule la règle de la donnée manquante est déclenchée sur cette ligne.
+    for other in LINE_RULES:
+        if other != rule_id:
+            assert CHECKS[other](model) == [], other
+    # Une violation par ligne fautive, dans l'ordre du document.
+    setattr(model.lines[2], attribute, faulty)
+    both = CHECKS[rule_id](model)
+    assert [e.line for e in both] == [model.lines[1].source_line, model.lines[2].source_line]
+    assert both[1].message.startswith(f"[{rule_id}] Ligne d'avoir n° 3 ")
+
+
+def test_line_label_uses_the_identifier_when_it_is_readable():
+    model = _multi()
+    model.lines[0].item_name = None
+    assert "Ligne d'avoir n° 1 (identifiant « 1 »)" in CHECKS["BR-25"](model)[0].message
+    model.lines[0].line_id = None
+    assert "Ligne d'avoir n° 1 (sans identifiant)" in CHECKS["BR-25"](model)[0].message
+    assert "Ligne d'avoir n° 1 (sans identifiant)" in CHECKS["BR-21"](model)[0].message
+
+
+@pytest.mark.parametrize("value, blank", [
+    (None, True), ("", True), (" ", True), ("\t\r\n", True),
+    ("1", False), ("\u00a0", False), (" A ", False),
+])
+def test_br21_br25_follow_normalize_space(value, blank):
+    for rule_id, attribute in (("BR-21", "line_id"), ("BR-25", "item_name")):
+        model = _credit_note()
+        setattr(model.lines[0], attribute, value)
+        assert [e.rule_id for e in CHECKS[rule_id](model)] == ([rule_id] if blank else [])
+
+
+def test_line_presence_rules_accept_zero_and_negative_amounts():
+    model = _credit_note()
+    line = model.lines[0]
+    for holder in (line.credited_quantity, line.line_extension_amount, line.price_amount):
+        holder.raw_text = "0"
+    for rule_id in ("BR-22", "BR-24", "BR-26"):
+        assert CHECKS[rule_id](model) == []
+    line.credited_quantity.raw_text = "-2"                       # quantité négative : présente
+    assert CHECKS["BR-22"](model) == []
+
+
+def test_line_rules_are_not_applicable_without_lines():
+    model = _credit_note(lines=[])
+    for rule_id in LINE_RULES:
+        assert CHECKS[rule_id](model) == []
+        assert cn_rules.evaluation_scope("EN16931-CN." + rule_id, model) == (
+            cn_rules.SCOPE_NOT_APPLICABLE, cn_rules.MOTIF_CONTEXT_ABSENT)
+
+
+def test_parser_distinguishes_absent_price_from_present_price():
+    absent = parse_ubl_creditnote(str(FIX / "cn_r14_br26_prix_absent.xml"))
+    assert absent.lines[0].price_amount is None and absent.lines[0].base_quantity is None
+    zero = parse_ubl_creditnote(str(FIX / "cn_r14_lot3_prix_nul.xml"))
+    assert zero.lines[0].price_amount is not None and zero.lines[0].price_amount.raw_text == "0.00"
+
+
+def test_price_without_price_amount_is_stopped_by_the_xsd(tmp_path):
+    """cac:Price présent sans cbc:PriceAmount : rejet XSD, BR-26 non exécutée."""
+    base = (FIX / "cn_en16931_valide.xml").read_text(encoding="utf-8")
+    line = '      <cbc:PriceAmount currencyID="EUR">100.00</cbc:PriceAmount>\n'
+    assert base.count(line) == 1
+    path = tmp_path / "cn_price_sans_montant.xml"
+    path.write_text(base.replace(line, ""), encoding="utf-8")
+    result = validate_document(str(path), output_dir=str(tmp_path))
+    assert result.trace.xsd_status is XsdStatus.FAILED
+    assert result.report["ruleset_used"] == [] and "BR-26" not in _rules(result.report)
+
+
+def test_lot3_multiple_errors_on_the_same_line_and_on_another_line(tmp_path):
+    report = _run("cn_r14_lot3_erreurs_multiples.xml", tmp_path).report
+    assert _rules(report) == ["BR-22", "BR-25", "BR-26"]
+    by_rule = {e["regle"]: e for e in report["erreurs"]}
+    assert by_rule["BR-22"]["message"].startswith("[BR-22] Ligne d'avoir n° 2 (identifiant « 2 »)")
+    assert by_rule["BR-26"]["message"].startswith("[BR-26] Ligne d'avoir n° 2 (identifiant « 2 »)")
+    assert by_rule["BR-25"]["message"].startswith("[BR-25] Ligne d'avoir n° 3 (identifiant « 3 »)")
+    assert by_rule["BR-22"]["ligne"] == by_rule["BR-26"]["ligne"] < by_rule["BR-25"]["ligne"]
+    assert "cac:CreditNoteLine[2]/cac:Price/cbc:PriceAmount" in by_rule["BR-26"]["recommandation"]
+    assert report["portee_validation"]["violations"] == 3

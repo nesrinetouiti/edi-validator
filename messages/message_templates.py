@@ -463,6 +463,28 @@ _EN16931_SPECIFIC_TEMPLATES: tuple[MessageTemplate, ...] = (
     ),
 )
 
+# Lot 3 — lignes d'avoir : (rule_id, donnée exigée, formulation du défaut).
+# `line_label` désigne la ligne par sa position et son identifiant lorsqu'il
+# est lisible (« Ligne d'avoir n° 2 (identifiant « 2 ») »).
+_EN16931_LINE_RULES: tuple[tuple[str, str, str], ...] = (
+    ("BR-21", "l'identifiant de ligne (BT-126)", "manque ou est vide"),
+    ("BR-22", "la quantité créditée (BT-129)", "manque"),
+    ("BR-24", "le montant net de ligne (BT-131)", "manque"),
+    ("BR-25", "le nom de l'article (BT-153)", "manque ou est vide"),
+    ("BR-26", "le prix net unitaire de l'article (BT-146)", "manque"),
+)
+
+_EN16931_SPECIFIC_TEMPLATES += tuple(
+    _en16931_template(
+        rule_id, frozenset({"rule_id", "document_label", "xpath", "line_label"}),
+        "[{rule_id}] {line_label} : " + subject + " est obligatoire et " + defect + " dans {document_label}.",
+        "Compléter " + subject + " sur cette ligne à l'emplacement {xpath} et vérifier que chaque ligne "
+        "du document porte cette donnée ; ne pas inventer de valeur.",
+        optional=_NO_DEFAULTS,
+    )
+    for rule_id, subject, defect in _EN16931_LINE_RULES
+)
+
 EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
     _en16931_template(
         rule_id, _EN16931_PRESENCE_REQUIRED,

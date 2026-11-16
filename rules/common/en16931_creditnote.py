@@ -11,6 +11,7 @@
 #
 # Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10.
 # Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-45, BR-47, BR-48 (ventilations de TVA).
+# Lot 3 : BR-21, BR-22, BR-24, BR-25, BR-26 (lignes d'avoir).
 # Non implémentées ici (frontières de validation documentées) :
 #   - BR-01 (BT-24) : le marqueur exact cbc:CustomizationID conditionne la
 #     reconnaissance du profil ; un document sans ce marqueur n'atteint jamais
@@ -36,7 +37,7 @@ import re
 from typing import Callable, Iterator, List, Optional, Tuple
 
 from messages.message_templates import EN16931_REGISTRY, en16931_template_id
-from models.credit_note import CreditNote, CreditNoteParty, CreditNoteTaxSubtotal
+from models.credit_note import CreditNote, CreditNoteLine, CreditNoteParty, CreditNoteTaxSubtotal
 from rules.business_rules import RuleError
 
 RULESET_ID = "EN16931_CORE_CREDITNOTE"
@@ -429,6 +430,96 @@ def check_cn_br_48(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Lot 3 — lignes d'avoir (BR-21 / BR-22 / BR-24 / BR-25 / BR-26)
+# ============================================================
+# Contexte officiel : cac:CreditNoteLine (chaque ligne d'avoir de niveau
+# document). Une violation par ligne fautive et par règle, avec la position
+# de la ligne, son identifiant lorsqu'il est lisible et sa ligne XML.
+
+def _credit_note_lines(credit_note: CreditNote) -> Iterator[Tuple[str, str, CreditNoteLine]]:
+    """(xpath, libellé, ligne) pour chaque cac:CreditNoteLine, dans l'ordre du document."""
+    for position, line in enumerate(credit_note.lines, 1):
+        label = f"Ligne d'avoir n° {position}"
+        if _blank(line.line_id):
+            label += " (sans identifiant)"
+        else:
+            label += f" (identifiant « {_normalize_space(line.line_id)} »)"
+        yield f"{_XPATH_ROOT}/cac:CreditNoteLine[{position}]", label, line
+
+
+def _scope_lines(credit_note: CreditNote) -> Scope:
+    if not credit_note.lines:
+        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    return _EVALUATED
+
+
+def _line_violation(rule_id: str, bt: str, field_name: str, tag: str, xpath: str, label: str,
+                    line: CreditNoteLine) -> RuleError:
+    return _violation(
+        rule_id, bt=bt, field_name=field_name, xml_tag=tag.rsplit("/", 1)[-1], xpath=xpath + "/" + tag,
+        line=line.source_line, values={"line_label": label},
+    )
+
+
+def check_cn_br_21(model: object) -> List[RuleError]:
+    """BR-21 — normalize-space(cbc:ID) != '' : identifiant de chaque ligne (BT-126)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if _blank(line.line_id):
+            errors.append(_line_violation(
+                "BR-21", "BT-126", "Identifiant de ligne", "cbc:ID", xpath, label, line))
+    return errors
+
+
+def check_cn_br_22(model: object) -> List[RuleError]:
+    """BR-22 — exists(cbc:CreditedQuantity) : quantité créditée de chaque ligne (BT-129)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if line.credited_quantity is None:
+            errors.append(_line_violation(
+                "BR-22", "BT-129", "Quantité créditée", "cbc:CreditedQuantity", xpath, label, line))
+    return errors
+
+
+def check_cn_br_24(model: object) -> List[RuleError]:
+    """BR-24 — exists(cbc:LineExtensionAmount) : montant net de chaque ligne (BT-131)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if line.line_extension_amount is None:
+            errors.append(_line_violation(
+                "BR-24", "BT-131", "Montant net de ligne", "cbc:LineExtensionAmount", xpath, label, line))
+    return errors
+
+
+def check_cn_br_25(model: object) -> List[RuleError]:
+    """BR-25 — normalize-space(cac:Item/cbc:Name) != '' : nom de l'article (BT-153)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if _blank(line.item_name):
+            errors.append(_line_violation(
+                "BR-25", "BT-153", "Nom de l'article", "cac:Item/cbc:Name", xpath, label, line))
+    return errors
+
+
+def check_cn_br_26(model: object) -> List[RuleError]:
+    """BR-26 — exists(cac:Price/cbc:PriceAmount) : prix net unitaire (BT-146). Un
+    cac:Price présent sans cbc:PriceAmount est rejeté par le XSD : seule
+    l'absence de cac:Price atteint cette règle."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for xpath, label, line in _credit_note_lines(credit_note):
+        if line.price_amount is None:
+            errors.append(_line_violation(
+                "BR-26", "BT-146", "Prix net unitaire de l'article", "cac:Price/cbc:PriceAmount",
+                xpath, label, line))
+    return errors
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -451,6 +542,12 @@ IMPLEMENTATIONS = (
     ("EN16931-CN.BR-45", "BR-45", "COV-CN-15", check_cn_br_45),
     ("EN16931-CN.BR-47", "BR-47", "COV-CN-15", check_cn_br_47),
     ("EN16931-CN.BR-48", "BR-48", "COV-CN-15", check_cn_br_48),
+    # Lot 3
+    ("EN16931-CN.BR-21", "BR-21", "COV-CN-16", check_cn_br_21),
+    ("EN16931-CN.BR-22", "BR-22", "COV-CN-16", check_cn_br_22),
+    ("EN16931-CN.BR-24", "BR-24", "COV-CN-16", check_cn_br_24),
+    ("EN16931-CN.BR-25", "BR-25", "COV-CN-16", check_cn_br_25),
+    ("EN16931-CN.BR-26", "BR-26", "COV-CN-16", check_cn_br_26),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -468,6 +565,11 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "EN16931-CN.BR-45": _scope_subtotals,
     "EN16931-CN.BR-47": _scope_subtotals,
     "EN16931-CN.BR-48": _scope_subtotals,
+    "EN16931-CN.BR-21": _scope_lines,
+    "EN16931-CN.BR-22": _scope_lines,
+    "EN16931-CN.BR-24": _scope_lines,
+    "EN16931-CN.BR-25": _scope_lines,
+    "EN16931-CN.BR-26": _scope_lines,
 }
 
 

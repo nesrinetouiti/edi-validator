@@ -27,6 +27,9 @@ _EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     # Lot 2
     "EN16931-CN.BR-12", "EN16931-CN.BR-13", "EN16931-CN.BR-14",
     "EN16931-CN.BR-45", "EN16931-CN.BR-47", "EN16931-CN.BR-48",
+    # Lot 3
+    "EN16931-CN.BR-21", "EN16931-CN.BR-22", "EN16931-CN.BR-24",
+    "EN16931-CN.BR-25", "EN16931-CN.BR-26",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
