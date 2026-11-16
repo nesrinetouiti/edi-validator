@@ -9,7 +9,10 @@ import time
 import os
 import tempfile
 import streamlit as st
-from pipeline.validator import validate_invoice
+from pathlib import Path
+from pipeline.validator import validate_document, validate_invoice
+from profiles.detector import detect_document
+from profiles.models import DocumentType
 
 # ------------------------------------------------------------------ #
 #  Session state
@@ -1237,6 +1240,72 @@ def render_error_card(err: dict, index: int, total: int) -> None:
                 unsafe_allow_html=True)
 
 
+# ------------------------------------------------------------------ #
+#  Routage des documents (banc d'essai multiprofil)
+# ------------------------------------------------------------------ #
+# Le prototype ne contient aucune règle : il choisit seulement le point
+# d'entrée du moteur unique. Facture (et tout document qui n'est pas un avoir
+# UBL) : service historique AIFE, inchangé. Avoir UBL : moteur multiprofil en
+# détection automatique — seuls les profils réellement activés sont reconnus,
+# aucun profil n'est imposé ni choisi par l'interface.
+
+def is_ubl_credit_note(path: str) -> bool:
+    """True si la détection du moteur reconnaît un avoir UBL (racine CreditNote)."""
+    try:
+        return detect_document(Path(path)).document_type is DocumentType.CREDIT_NOTE
+    except Exception:
+        return False
+
+
+def run_validation(tmp_path: str, output_dir: str) -> dict:
+    """Rapport JSON canonique du moteur unique pour le fichier transmis."""
+    if is_ubl_credit_note(tmp_path):
+        return validate_document(tmp_path, output_dir=output_dir).report
+    return validate_invoice(tmp_path, output_dir=output_dir)
+
+
+def result_labels(rapport: dict, credit_note: bool = False) -> dict:
+    """Libellés d'affichage du résultat. Facture : libellés historiques, à
+    l'identique. Avoir : libellés tirés des statuts réels du rapport (conforme,
+    non conforme, non évalué) et de sa mention de portée partielle.
+    `credit_note` : le fichier transmis a été reconnu comme un avoir UBL au
+    routage (un rapport de refus précoce ne publie pas le type du document)."""
+    labels = {
+        "document": "Facture",
+        "ok_value": "ACCEPTÉE",
+        "ok_center": "Facture acceptée — aucune non-conformité détectée",
+        "ko_value": "REJETÉE",
+        "ko_center": "Facture non conforme — corrections requises",
+        "no_error_caption": (
+            "Facture acceptée : aucune non-conformité détectée selon les "
+            "contrôles AIFE v3.1 appliqués."
+        ),
+        "scope": None,
+    }
+    if not credit_note and rapport.get("document_type") != "CreditNote":
+        return labels
+    scope = rapport.get("portee_validation")
+    labels["document"] = "Avoir"
+    labels["scope"] = scope
+    if scope is not None:
+        labels["ok_center"] = (
+            "Avoir accepté sur le périmètre contrôlé — "
+            f"conformité complète à {scope['referentiel']} non établie"
+        )
+        labels["no_error_caption"] = scope["mention"]
+    else:
+        labels["ok_center"] = "Avoir accepté — aucune non-conformité détectée"
+        labels["no_error_caption"] = (
+            "Avoir accepté : aucune non-conformité détectée selon les contrôles appliqués."
+        )
+    if rapport.get("compliance_status") == "NOT_EVALUATED":
+        labels["ko_value"] = "NON ÉVALUÉ"
+        labels["ko_center"] = "Contrôle non conclu — la conformité de l'avoir n'a pas été évaluée"
+    else:
+        labels["ko_center"] = "Avoir non conforme — corrections requises"
+    return labels
+
+
 def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
     placeholder = st.empty()
     steps = [
@@ -1251,7 +1320,7 @@ def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
             unsafe_allow_html=True
         )
         time.sleep(0.30)
-    rapport = validate_invoice(tmp_path, output_dir=output_dir)
+    rapport = run_validation(tmp_path, output_dir)
     placeholder.empty()
     return rapport
 
@@ -1345,6 +1414,7 @@ if uploaded_file is not None:
         if st.button("Réinitialiser", use_container_width=True):
             st.session_state.uploader_key += 1
             st.session_state.rapport = None
+            st.session_state.avoir = False
             st.rerun()
 
     if lancer:
@@ -1355,6 +1425,7 @@ if uploaded_file is not None:
             tmp_path = tmp.name
         output_dir = "reports/json/a10_tests"
         os.makedirs(output_dir, exist_ok=True)
+        st.session_state.avoir = is_ubl_credit_note(tmp_path)
         rapport = run_validation_with_progress(tmp_path, output_dir)
         os.unlink(tmp_path)
         st.session_state.rapport = rapport
@@ -1367,6 +1438,7 @@ if st.session_state.rapport is not None:
     code    = rapport["code_statut"]
     statut  = rapport["statut"]
     nb_err  = rapport["nb_erreurs"]
+    labels  = result_labels(rapport, st.session_state.get("avoir", False))
 
     st.markdown("<div style='margin-top:14px;'></div>",
                 unsafe_allow_html=True)
@@ -1379,11 +1451,11 @@ if st.session_state.rapport is not None:
             <span class="status-dot"></span>
             <div>
               <div class="status-label">Résultat</div>
-              <div class="status-value">ACCEPTÉE</div>
+              <div class="status-value">{labels["ok_value"]}</div>
             </div>
           </div>
           <div class="status-center">
-            Facture acceptée — aucune non-conformité détectée
+            {labels["ok_center"]}
           </div>
           <div class="status-right">
             <div class="status-code">Code {code}</div>
@@ -1398,11 +1470,11 @@ if st.session_state.rapport is not None:
             <span class="status-dot"></span>
             <div>
               <div class="status-label">Résultat</div>
-              <div class="status-value">REJETÉE</div>
+              <div class="status-value">{labels["ko_value"]}</div>
             </div>
           </div>
           <div class="status-center">
-            Facture non conforme — corrections requises
+            {labels["ko_center"]}
           </div>
           <div class="status-right">
             <div class="status-code">Code {code}</div>
@@ -1410,6 +1482,31 @@ if st.session_state.rapport is not None:
           </div>
         </div>
         """, unsafe_allow_html=True)
+
+    # Portée partielle (profils dont le périmètre de règles est partiel) :
+    # mention et décompte publiés par le rapport, affichés tels quels.
+    if labels["scope"] is not None:
+        scope = labels["scope"]
+        non_evaluees = "".join(
+            f"<li><b>{html.escape(d['regle'])}</b> : {html.escape(d['explication'] or d['motif'])}</li>"
+            for d in scope.get("detail_non_evaluees", [])
+        )
+        st.markdown(
+            '<div class="section-block" style="padding:16px 24px;">'
+            '<div class="section-label">Portée du contrôle — couverture partielle</div>'
+            f'<div style="font-size:14px;color:#334155;">{html.escape(scope["mention"])}</div>'
+            '<div style="font-size:13px;color:#475569;margin-top:8px;">'
+            f'Règles appelées : <b>{scope["regles_appelees"]}</b> &nbsp;|&nbsp; '
+            f'applicables : <b>{scope["regles_applicables"]}</b> &nbsp;|&nbsp; '
+            f'évaluées : <b>{scope["regles_evaluees"]}</b> &nbsp;|&nbsp; '
+            f'non évaluées : <b>{scope["regles_non_evaluees"]}</b> &nbsp;|&nbsp; '
+            f'en violation : <b>{scope["regles_en_violation"]}</b>'
+            '</div>'
+            + (f'<ul style="font-size:13px;color:#475569;margin:6px 0 0 18px;">{non_evaluees}</ul>'
+               if non_evaluees else '')
+            + '</div>',
+            unsafe_allow_html=True
+        )
 
     # KPI
     facture_id   = rapport.get("facture_id", "—")
@@ -1425,7 +1522,7 @@ if st.session_state.rapport is not None:
       <div class="kpi-row" style="margin:0;">
         <div class="kpi">
           <span class="kpi-icon">{SVG["file"]}</span>
-          <div class="kpi-label">Facture ID</div>
+          <div class="kpi-label">{labels["document"]} ID</div>
           <div class="kpi-val">{facture_id}</div>
         </div>
         <div class="kpi indigo">
@@ -1467,7 +1564,7 @@ if st.session_state.rapport is not None:
                 '<div class="no-error">'
                 'Aucune erreur détectée.<br>'
                 '<span style="font-size:13px;font-weight:400;opacity:.75;">'
-                'Facture acceptée : aucune non-conformité détectée selon les contrôles AIFE v3.1 appliqués.'
+                f'{html.escape(labels["no_error_caption"])}'
                 '</span></div>',
                 unsafe_allow_html=True
             )

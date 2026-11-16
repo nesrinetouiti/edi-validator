@@ -137,3 +137,214 @@ def test_a10_prototype_ordre_pipeline_affiche_coherent():
         "L’ordre affiché doit montrer Validation XSD avant Parser UBL, "
         "conformément au pipeline réel."
     )
+
+
+# ============================================================
+# R14 — banc d'essai multiprofil : routage des avoirs UBL et affichage
+# ============================================================
+# Le prototype reste un banc d'essai : il choisit le point d'entrée du moteur
+# unique et affiche le rapport canonique. Ces tests protègent les deux
+# parcours : factures AIFE (inchangé) et avoirs EN 16931.
+
+import ast
+import html as _html
+import json
+import tempfile
+from pathlib import Path
+
+from pipeline import validator as _validator
+from pipeline.validator import validate_document
+from profiles.detector import detect_document
+from profiles.models import DocumentType
+from rules import dispatcher as _dispatcher
+
+_ROOT = Path(__file__).resolve().parent.parent
+_PROTOTYPE = _ROOT / "a10_prototype.py"
+_CN = _ROOT / "tests" / "fixtures" / "creditnote"
+_INVOICE_VALID = _ROOT / "data" / "a10_tests" / "valid" / "ubl_valid_01_standard.xml"
+_INVOICE_MULTI = _ROOT / "data" / "a10_tests" / "invalid" / "ubl_invalid_06_multiple_errors.xml"
+_ROUTING_FUNCTIONS = ("is_ubl_credit_note", "run_validation", "result_labels")
+
+
+def _prototype_functions():
+    """Charge les fonctions de routage du prototype sans exécuter le script
+    Streamlit : leur code source est extrait tel quel et lié aux mêmes objets
+    du moteur que ceux importés par le prototype."""
+    tree = ast.parse(_PROTOTYPE.read_text(encoding="utf-8"))
+    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in _ROUTING_FUNCTIONS]
+    assert [n.name for n in nodes] == list(_ROUTING_FUNCTIONS)
+    namespace = {
+        "Path": Path, "DocumentType": DocumentType, "detect_document": detect_document,
+        "validate_document": validate_document, "validate_invoice": validate_invoice,
+    }
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(_PROTOTYPE), "exec"), namespace)
+    return namespace
+
+
+def _neutral(report):
+    return {k: v for k, v in report.items() if k not in ("date_validation", "_filepath")}
+
+
+def _render(report, credit_note=None):
+    from streamlit.testing.v1 import AppTest
+
+    report = dict(report)
+    report["date_validation"] = "2026-01-01T00:00:00"
+    report["_filepath"] = "reports/json/a10_tests/rapport_neutralise.json"
+    app = AppTest.from_file(str(_PROTOTYPE), default_timeout=60)
+    app.session_state["uploader_key"] = 0
+    app.session_state["rapport"] = report
+    if credit_note is not None:
+        app.session_state["avoir"] = credit_note
+    app.run()
+    assert not app.exception
+    return "\n".join(m.value for m in app.markdown)
+
+
+def test_a10_prototype_contains_no_business_rule_and_a_single_engine():
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+        elif isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+    # Aucun module de règles, de parser ou de schéma : seul le moteur unique.
+    assert not any(m.startswith(("rules", "parsers", "models", "messages")) for m in imported)
+    assert {"pipeline.validator", "profiles.detector", "profiles.models"} <= imported
+    assert source.count("validate_invoice(") == 1 and source.count("validate_document(") == 1
+    assert "service_context" not in source and "ValidationTargetContext" not in source
+    assert "st.selectbox" not in source and "st.radio" not in source
+
+
+def test_a10_prototype_routes_credit_notes_only_to_the_multiprofile_engine():
+    functions = _prototype_functions()
+    is_credit_note = functions["is_ubl_credit_note"]
+    assert is_credit_note(str(_CN / "cn_en16931_valide.xml")) is True
+    assert is_credit_note(str(_CN / "cn_marqueur_absent.xml")) is True          # avoir non reconnu : reste un avoir
+    assert is_credit_note(str(_INVOICE_VALID)) is False
+    assert is_credit_note(str(_INVOICE_MULTI)) is False
+    assert is_credit_note(str(_CN / "cn_xml_malforme.xml")) is False            # illisible : parcours historique
+    assert is_credit_note(str(_ROOT / "fichier_inexistant.xml")) is False
+    for name in sorted(os.listdir(_ROOT / "data" / "a10_tests" / "valid")):
+        assert is_credit_note(str(_ROOT / "data" / "a10_tests" / "valid" / name)) is False, name
+
+
+def test_a10_prototype_invoice_path_is_the_unchanged_legacy_service(monkeypatch):
+    functions = _prototype_functions()
+    calls = []
+    real_document = _validator.validate_document
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs.get("service_context"))
+        return real_document(*args, **kwargs)
+
+    monkeypatch.setattr(_validator, "validate_document", spy)
+    for path in (_INVOICE_VALID, _INVOICE_MULTI, _ROOT / "data" / "a10_tests" / "invalid" / "ubl_invalid_07_malformed_xml.xml"):
+        direct = validate_invoice(str(path), output_dir=tempfile.mkdtemp())
+        routed = functions["run_validation"](str(path), tempfile.mkdtemp())
+        assert _neutral(routed) == _neutral(direct), path.name
+        assert "portee_validation" not in routed
+    # Toujours le service historique AIFE (jamais la détection automatique).
+    assert calls and all(context is _validator.LEGACY_AIFE_BASE_INVOICE_SERVICE for context in calls)
+
+
+@pytest.mark.parametrize("name", [
+    "cn_en16931_valide.xml", "cn_r14_br09_pays_vendeur_absent.xml", "cn_r14_erreurs_metier_multiples.xml",
+    "cn_en16931_erreurs_xsd_multiples.xml", "cn_en16931_ubl_2_0.xml", "cn_marqueur_absent.xml",
+    "cn_r14_br06_deux_noms_legaux.xml",
+])
+def test_a10_prototype_credit_note_report_is_the_engine_report(name):
+    functions = _prototype_functions()
+    direct = validate_document(str(_CN / name), output_dir=tempfile.mkdtemp()).report
+    routed = functions["run_validation"](str(_CN / name), tempfile.mkdtemp())
+    assert _neutral(routed) == _neutral(direct)
+    written = json.loads(Path(routed["_filepath"]).read_text(encoding="utf-8"))
+    assert written["erreurs"] == routed["erreurs"]
+
+
+def test_a10_prototype_no_cross_execution_between_invoice_and_credit_note(monkeypatch):
+    functions = _prototype_functions()
+    counts = {key: 0 for key in _dispatcher.IMPLEMENTATION_BINDINGS}
+    bindings = {}
+    for key, function in _dispatcher.IMPLEMENTATION_BINDINGS.items():
+        def make(fn, k):
+            def spy(model):
+                counts[k] += 1
+                return fn(model)
+            return spy
+        bindings[key] = make(function, key)
+    monkeypatch.setattr(_dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+
+    functions["run_validation"](str(_INVOICE_VALID), tempfile.mkdtemp())
+    called = {k for k, n in counts.items() if n}
+    assert called and not any(k.startswith("EN16931-CN.") for k in called)
+    for key in counts:
+        counts[key] = 0
+    functions["run_validation"](str(_CN / "cn_en16931_valide.xml"), tempfile.mkdtemp())
+    called = {k for k, n in counts.items() if n}
+    assert called and all(k.startswith("EN16931-CN.") for k in called)
+
+
+def test_a10_prototype_labels_for_invoices_are_the_historical_ones():
+    labels = _prototype_functions()["result_labels"]
+    for report in ({"document_type": "Invoice", "code_statut": 250}, {"code_statut": 251}, {"document_type": "INCONNU"}):
+        assert labels(report) == {
+            "document": "Facture", "ok_value": "ACCEPTÉE",
+            "ok_center": "Facture acceptée — aucune non-conformité détectée",
+            "ko_value": "REJETÉE", "ko_center": "Facture non conforme — corrections requises",
+            "no_error_caption": "Facture acceptée : aucune non-conformité détectée selon les "
+                                "contrôles AIFE v3.1 appliqués.",
+            "scope": None,
+        }
+
+
+def test_a10_prototype_rendering_of_an_aife_invoice_is_unchanged():
+    page = _render(validate_invoice(str(_INVOICE_VALID), output_dir=tempfile.mkdtemp()))
+    assert "Facture acceptée — aucune non-conformité détectée" in page
+    assert '<div class="status-value">ACCEPTÉE</div>' in page and "Facture ID" in page
+    assert "selon les contrôles AIFE v3.1 appliqués." in page
+    assert "Portée du contrôle" not in page and "Avoir" not in page
+    rejected = _render(validate_invoice(str(_INVOICE_MULTI), output_dir=tempfile.mkdtemp()))
+    assert "Facture non conforme — corrections requises" in rejected
+    assert '<div class="status-value">REJETÉE</div>' in rejected and "Portée du contrôle" not in rejected
+
+
+def test_a10_prototype_rendering_of_a_valid_credit_note_shows_the_partial_scope():
+    report = validate_document(str(_CN / "cn_en16931_valide.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _render(report)
+    scope = report["portee_validation"]
+    assert "Avoir accepté sur le périmètre contrôlé — conformité complète à EN 16931 non établie" in page
+    assert "Facture acceptée" not in page and "Avoir ID" in page
+    assert "Portée du contrôle — couverture partielle" in page
+    assert _html.escape(scope["mention"]) in page
+    assert f'Règles appelées : <b>{scope["regles_appelees"]}</b>' in page
+    assert f'évaluées : <b>{scope["regles_evaluees"]}</b>' in page
+    assert "selon les contrôles AIFE v3.1 appliqués." not in page
+
+
+def test_a10_prototype_rendering_of_credit_note_violations_and_non_evaluation():
+    multi = validate_document(str(_CN / "cn_r14_erreurs_metier_multiples.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _render(multi)
+    assert "Avoir non conforme — corrections requises" in page and '<div class="status-value">REJETÉE</div>' in page
+    for entry in multi["erreurs"]:
+        assert entry["regle"] in page
+    assert f'en violation : <b>{multi["portee_validation"]["regles_en_violation"]}</b>' in page
+    assert "Ce périmètre est partiel" in page
+
+    v20 = validate_document(str(_CN / "cn_en16931_ubl_2_0.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _render(v20)
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "la conformité de l'avoir n'a pas été évaluée" in page
+    assert "Avoir non conforme" not in page and "Facture" not in page.split("status-banner")[1].split("kpi-row")[0]
+
+    unknown = validate_document(str(_CN / "cn_marqueur_absent.xml"), output_dir=tempfile.mkdtemp()).report
+    # Refus précoce : le rapport ne publie pas le type du document ; le
+    # routage (avoir reconnu à l'envoi) fixe les libellés.
+    assert unknown["document_type"] == "INCONNU"
+    page = _render(unknown, credit_note=True)
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page and "Portée du contrôle" not in page
+    assert "Avoir ID" in page and "Facture non conforme" not in page
+    labels = _prototype_functions()["result_labels"]
+    assert labels(unknown, True)["ko_value"] == "NON ÉVALUÉ" and labels(unknown)["ko_value"] == "REJETÉE"
