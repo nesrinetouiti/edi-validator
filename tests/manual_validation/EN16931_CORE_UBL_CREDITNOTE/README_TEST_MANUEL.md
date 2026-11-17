@@ -4,7 +4,7 @@ Profil : `EN16931_CORE_UBL_CREDITNOTE`. Ce dossier sert à vérifier à la main,
 l'interface Streamlit, ce que le validateur affiche réellement pour un avoir.
 
 Il ne remplace pas les tests automatisés. Le corpus automatisé reste dans
-`tests/fixtures/creditnote/` (91 fichiers, non déplacés, non renommés). Les 82 fichiers
+`tests/fixtures/creditnote/` (92 fichiers, non déplacés, non renommés). Les 83 fichiers
 présents ici en sont des **copies identiques**, choisies pour être parlantes ; le test
 `tests/test_manual_validation_creditnote.py` vérifie que chaque copie est identique à sa
 source et que les résultats attendus du catalogue sont ceux que le moteur produit.
@@ -20,7 +20,7 @@ Tous les fichiers sont synthétiques : ils ne contiennent aucune donnée réelle
 | `03_multi_erreurs/` | 6 | Plusieurs anomalies dans un même avoir : un message par anomalie, sans doublon |
 | `04_xml_xsd/` | 12 | Document illisible, erreurs de structure, et les neuf fichiers « frontière » interceptés par le contrôle de structure |
 | `05_profils_versions/` | 9 | Profil non reconnu, autre profil, version UBL refusée ou non contrôlée |
-| `06_cas_limites/` | 20 | Cas admis, cas non évaluables, occurrences répétées, donnée ressemblant à du balisage |
+| `06_cas_limites/` | 21 | Cas admis, cas non évaluables, occurrences répétées, donnée ressemblant à du balisage, numéro à caractères spéciaux |
 
 `CATALOGUE.csv` décrit chaque fichier : objectif, règles attendues en violation, bandeau
 attendu, messages et recommandations visibles attendus (mot pour mot), règles non
@@ -148,11 +148,12 @@ message affiché est donc celui de cette étape, jamais celui de la règle.
   factures et le bandeau affiche « Facture non conforme — corrections requises ».
 - **Messages de structure** : ils viennent du contrôle de structure historique et citent
   le nom des balises et leur chemin.
-- **Numéro d'avoir contenant un caractère interdit dans un nom de fichier Windows**
-  (`<`, `>`, `"`, `|`, `*`, ou un saut de ligne) : le rapport ne peut pas être
-  enregistré. L'interface affiche « Contrôle interrompu » et `NON ÉVALUÉ`, sans rapport.
-  Le nommage du rapport est une fonction historique commune aux factures ; elle n'a pas
-  été modifiée. Aucun fichier de ce dossier ne déclenche ce cas.
+- **Nom du fichier de rapport** : le numéro du document y est repris après remplacement
+  des caractères interdits dans un nom de fichier ; le rapport lui-même garde le numéro
+  d'origine. Avec `06_cas_limites/cn_r14_numero_caracteres_speciaux.xml`, le contrôle
+  aboutit, la vignette « Avoir ID » affiche le numéro tel quel et le rapport est enregistré
+  dans le dossier habituel. Un incident technique du moteur, s'il survenait, afficherait
+  « Contrôle interrompu » et `NON ÉVALUÉ`, sans trace technique.
 - **Attendus du catalogue** : ils servent à détecter une dérive du validateur. Ils ne
   prouvent pas à eux seuls la conformité à la norme.
 - **Empreintes** : la colonne `sha256_lf` est calculée sur le contenu avec des fins de

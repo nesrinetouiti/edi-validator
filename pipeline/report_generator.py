@@ -1,6 +1,7 @@
 # pipeline/report_generator.py
 # Étape 6 du pipeline — génération du rapport JSON final
 
+import hashlib
 import json
 import os
 from datetime import datetime
@@ -977,11 +978,7 @@ def generate_report(
             report[PARTIAL_SCOPE_KEY] = _scope_notice
 
     os.makedirs(output_dir, exist_ok=True)
-    filename = _build_filename(invoice_id, status_code)
-    filepath = os.path.join(output_dir, filename)
-
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+    filepath = _write_report_file(output_dir, _build_filename(invoice_id, status_code), report)
 
     report["_filepath"] = filepath
     return report
@@ -1076,10 +1073,55 @@ def _partial_scope_notice(context: "_ExecutionContext", execution_trace: Any) ->
     }
 
 
+# Nom du fichier de rapport. L'identifiant vient du document : il n'est jamais
+# utilisé tel quel comme nom de fichier. Le rapport, lui, garde l'identifiant
+# d'origine. Un identifiant ordinaire donne exactement le nom historique.
+_FILENAME_UNSAFE = re.compile(r'[<>:"|?*\x00-\x1f\x7f]')
+_FILENAME_ID_MAX = 120          # au-delà : préfixe conservé + empreinte de l'identifiant complet
+_FILENAME_MAX_RANK = 9999
+
+
+def _safe_filename_part(invoice_id: Optional[str]) -> str:
+    """Partie du nom tirée de l'identifiant. Règles historiques conservées
+    (« / » → « - », espace → « _ ») ; en plus : « \\ » → « - », caractères
+    interdits dans un nom de fichier Windows et caractères de contrôle → « _ ».
+    Le résultat ne contient donc aucun séparateur de chemin : entouré de
+    « rapport_ » et de « .json », il ne peut être ni « . », ni « .. », ni un nom
+    de périphérique réservé, ni se terminer par un point ou une espace."""
+    raw = invoice_id or "INCONNU"
+    safe = raw.replace("/", "-").replace("\\", "-").replace(" ", "_")
+    safe = _FILENAME_UNSAFE.sub("_", safe)
+    if len(safe) > _FILENAME_ID_MAX:
+        digest = hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+        safe = f"{safe[:_FILENAME_ID_MAX - 13]}_{digest}"
+    return safe
+
+
 def _build_filename(invoice_id: Optional[str], status_code: int) -> str:
-    safe_id   = (invoice_id or "INCONNU").replace("/", "-").replace(" ", "_")
+    safe_id   = _safe_filename_part(invoice_id)
     timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     return f"rapport_{safe_id}_{status_code}_{timestamp}.json"
+
+
+def _write_report_file(output_dir: str, filename: str, report: dict) -> str:
+    """Écrit le rapport dans `output_dir`, sans jamais écraser un fichier
+    existant : si le nom est déjà pris (même identifiant assaini, même seconde),
+    un rang est ajouté avant l'extension (_2, _3, …), le premier rapport gardant
+    le nom historique. Le fichier est toujours créé directement dans le dossier
+    de sortie."""
+    if os.path.basename(filename) != filename or filename in (".", ".."):
+        raise ValueError("REPORT_FILENAME_UNSAFE")
+    stem, extension = os.path.splitext(filename)
+    for rank in range(1, _FILENAME_MAX_RANK + 1):
+        name = filename if rank == 1 else f"{stem}_{rank}{extension}"
+        filepath = os.path.join(output_dir, name)
+        try:
+            with open(filepath, "x", encoding="utf-8") as f:
+                json.dump(report, f, ensure_ascii=False, indent=2)
+        except FileExistsError:
+            continue
+        return filepath
+    raise OSError("REPORT_FILENAME_EXHAUSTED")
 
 
 def _get_input_recommendation(code: str) -> str:
