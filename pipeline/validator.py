@@ -423,14 +423,10 @@ def _validate_selected_xsd(accepted: str, xsd_file: Path, document_type: Documen
 
 
 _UBL_VERSION_REFUSAL_DETAILS = {
-    UBL_VERSION_EMPTY: "l'élément cbc:UBLVersionID est présent mais vide",
-    UBL_VERSION_EDGE_WHITESPACE: (
-        "la valeur de cbc:UBLVersionID comporte des espaces avant ou après le numéro de version"
-    ),
-    UBL_VERSION_HIGHER_THAN_2_1: (
-        "la version déclarée dans cbc:UBLVersionID est supérieure à la version 2.1 prise en charge"
-    ),
-    UBL_VERSION_MULTIPLE: "l'élément cbc:UBLVersionID est déclaré plusieurs fois",
+    UBL_VERSION_EMPTY: "elle est présente mais vide",
+    UBL_VERSION_EDGE_WHITESPACE: "elle comporte des espaces avant ou après le numéro de version",
+    UBL_VERSION_HIGHER_THAN_2_1: "elle est supérieure à la version 2.1 prise en charge",
+    UBL_VERSION_MULTIPLE: "elle est indiquée plusieurs fois",
 }
 
 
@@ -438,16 +434,17 @@ def _ubl_version_refusal_message(profile_id: str, outcome: UblVersionPolicyOutco
     """Message destiné à l'utilisateur pour un refus de politique de version.
     Ce n'est pas une erreur de structure XSD : aucun schéma n'a été exécuté."""
     detail = _UBL_VERSION_REFUSAL_DETAILS.get(
-        outcome.classification,
-        "la valeur de cbc:UBLVersionID n'est pas un numéro de version UBL reconnu",
-    )
-    declared = " ; ".join(f"« {value} »" for value in outcome.declaration.raw_values)
+        outcome.classification, "ce n'est pas un numéro de version reconnu")
+    values = outcome.declaration.raw_values
+    declared = " ; ".join(f"« {value} »" for value in values)
+    read = "valeur lue" if len(values) == 1 else "valeurs lues"
+    # Message destiné à un lecteur non spécialiste : ni identifiant de profil
+    # ni nom d'élément XML (le code de refus et le profil sont publiés dans les
+    # champs du rapport). `profile_id` reste un paramètre de traçabilité.
     return (
-        f"La version UBL déclarée dans le document n'est pas acceptée pour le profil "
-        f"'{profile_id}' : {detail} (valeur lue : {declared}). "
-        f"Aucune validation XSD ni règle métier n'a été exécutée. "
-        f"Corrigez cbc:UBLVersionID en indiquant exactement 2.1, sans espace, "
-        f"ou supprimez cet élément facultatif."
+        f"La version UBL indiquée dans le document n'est pas acceptée : {detail} "
+        f"({read} : {declared}). Le document n'a donc pas été contrôlé : ni sa structure "
+        f"ni ses règles métier n'ont été vérifiées."
     )
 
 
@@ -737,9 +734,9 @@ def validate_document(
             detection_reason = detection.reason.value if detection.reason is not None else reason
             err = _refusal_error(
                 detection_reason,
-                f"Aucun profil de validation n'a pu être établi pour ce document "
-                f"(raison : {detection_reason}). Aucune validation XSD ni règle métier "
-                f"n'a été exécutée.",
+                "Le profil de facturation de ce document n'a pas pu être reconnu. "
+                "Le document n'a donc pas été contrôlé : ni sa structure ni ses règles "
+                "métier n'ont été vérifiées.",
             )
             processing = ProcessingStatus.UNKNOWN_PROFILE
         elif (
@@ -749,22 +746,17 @@ def validate_document(
             # R13 / INC-1 : la cible demandée n'est pas confirmée par le
             # document ; elle ne force jamais le profil.
             if detection.resolved_profile_id is not None:
-                observed = (
-                    f"le document a été reconnu comme relevant du profil "
-                    f"'{detection.resolved_profile_id}'"
-                )
+                observed = "le document relève d'un autre profil de facturation"
             else:
                 observed = (
-                    "le document ne porte pas l'identification attendue pour ce profil "
-                    "(type de document différent, ou cbc:CustomizationID absent, différent "
-                    "ou déclaré plusieurs fois)"
+                    "le document n'indique pas ce profil (type de document différent, ou "
+                    "identification du profil absente, différente ou indiquée plusieurs fois)"
                 )
             err = _refusal_error(
                 reason,
-                f"Le profil demandé '{trace.profile.profile_id}' ne peut pas être appliqué à ce "
-                f"document : {observed} (raison : {reason}). Un profil demandé n'est jamais "
-                f"imposé à un document qui ne le déclare pas. Aucune validation XSD ni règle "
-                f"métier n'a été exécutée.",
+                f"Le profil de facturation demandé ne peut pas être appliqué à ce document : "
+                f"{observed}. Un profil demandé n'est jamais imposé à un document qui ne "
+                f"l'indique pas. Le document n'a donc pas été contrôlé.",
             )
             processing = ProcessingStatus.UNSUPPORTED_PROFILE
         else:
@@ -990,13 +982,9 @@ def validate_document(
             # dit et indique la correction.
             err = _refusal_error(
                 reason,
-                f"Validation XSD et lecture du document réussies. Le document déclare la "
-                f"version UBL 2.0 (cbc:UBLVersionID) : sa structure a été contrôlée avec le "
-                f"schéma UBL 2.1, mais les règles métier du profil '{profile.profile_id}' ne "
-                f"sont pas exécutées pour un document déclaré en version 2.0 (raison : "
-                f"{reason}). Aucune règle métier n'a été évaluée (conformité non évaluée). "
-                f"Pour obtenir le contrôle des règles métier, déclarez la version 2.1 dans "
-                f"cbc:UBLVersionID ou supprimez cet élément facultatif.",
+                "La structure du document est correcte, mais ses règles métier n'ont pas "
+                "été contrôlées : le document indique la version UBL 2.0, alors que ces "
+                "contrôles portent sur la version 2.1. Sa conformité n'a donc pas été évaluée.",
             )
         else:
             err = _refusal_error(

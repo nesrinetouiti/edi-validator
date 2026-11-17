@@ -1132,7 +1132,7 @@ def get_badge_info(niveau: str) -> tuple[str, str]:
     return '<span class="badge badge-input">Contrôle entrée</span>', "input"
 
 
-def render_error_card(err: dict, index: int, total: int) -> None:
+def render_error_card(err: dict, index: int, total: int, credit_note: bool = False) -> None:
     niveau      = err.get("niveau", "")
     regle       = err.get("regle", "")
     code_err    = err.get("code", "")
@@ -1184,13 +1184,23 @@ def render_error_card(err: dict, index: int, total: int) -> None:
 
     badge_html, css_class = get_badge_info(niveau)
 
+    # Avoir : titre en français, codes techniques conservés dans les détails.
+    title = f"{code_err} — {regle}"
+    xml_label = "Balise XML"
     chips = ""
+    if credit_note:
+        title, technical = credit_note_error_title(err)
+        xml_label = "Emplacement XML"
+        chips += f'<span class="field-chip"><b>Référence technique :</b> {html.escape(technical)}</span>'
+        if code_err == "TECHNICAL_FAILURE":
+            chips += f'<span class="field-chip"><b>Détail technique :</b> {html.escape(message)}</span>'
+            message_display = CREDIT_NOTE_TECHNICAL_FAILURE_TEXT
     if champ_bt:
         label = f"{champ_bt} — {nom_champ}" if nom_champ else champ_bt
         chips += f'<span class="field-chip"><b>Champ :</b> {label}</span>'
     if balise_xml:
         chips += (f'<span class="field-chip">'
-                  f'<b>Balise XML :</b> {balise_xml}</span>')
+                  f'<b>{xml_label} :</b> {balise_xml}</span>')
     if ligne is not None:
         chips += f'<span class="field-chip"><b>Ligne :</b> {ligne}</span>'
     if colonne is not None:
@@ -1214,7 +1224,7 @@ def render_error_card(err: dict, index: int, total: int) -> None:
     st.markdown(f"""
     <div class="err-card {css_class}">
         <div class="err-counter">Erreur {index}&nbsp;/&nbsp;{total}</div>
-        <div class="err-title">{badge_html}{code_err} — {regle}</div>
+        <div class="err-title">{badge_html}{title}</div>
         {field_grid}
         {val_html}
     </div>
@@ -1288,9 +1298,11 @@ def result_labels(rapport: dict, credit_note: bool = False) -> dict:
     labels["document"] = "Avoir"
     labels["scope"] = scope
     if scope is not None:
+        # Contrôle partiel : le résultat positif ne vaut pas conformité complète.
+        labels["ok_value"] = "AUCUNE ANOMALIE"
         labels["ok_center"] = (
-            "Avoir accepté sur le périmètre contrôlé — "
-            f"conformité complète à {scope['referentiel']} non établie"
+            "Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+            f"la conformité complète à {scope['referentiel']} n'est pas établie"
         )
         labels["no_error_caption"] = scope["mention"]
     else:
@@ -1304,6 +1316,72 @@ def result_labels(rapport: dict, credit_note: bool = False) -> dict:
     else:
         labels["ko_center"] = "Avoir non conforme — corrections requises"
     return labels
+
+
+# Présentation des avoirs : libellés français affichés à la place des codes du
+# rapport. Le rapport JSON n'est pas modifié ; les codes restent consultables
+# (détails de chaque message, ligne « Profil », rapport JSON complet).
+CREDIT_NOTE_PROFILE_LABELS = {"EN16931_CORE_UBL_CREDITNOTE": "Avoir EN 16931"}
+CREDIT_NOTE_ENGINE_TITLES = {
+    "UNKNOWN_PROFILE": "Profil de facturation non reconnu",
+    "PROFILE_MARKERS_INSUFFICIENT": "Profil de facturation mal identifié",
+    "SYNTAX_VERSION_UNKNOWN": "Version du document non acceptée",
+    "UNSUPPORTED_PROFILE": "Profil ou version non pris en charge",
+    "RULESET_INCOMPATIBLE": "Règles métier non contrôlées",
+    "TECHNICAL_FAILURE": "Contrôle interrompu",
+}
+CREDIT_NOTE_TECHNICAL_FAILURE_TEXT = (
+    "Le contrôle de ce document a été interrompu par un incident technique. "
+    "Sa conformité n'a pas été évaluée."
+)
+
+
+def credit_note_error_title(err: dict) -> tuple[str, str]:
+    """(titre affiché, référence technique) d'un message concernant un avoir."""
+    code, regle = err.get("code", ""), err.get("regle", "")
+    niveau = (err.get("niveau") or "").upper()
+    technical = code if code == regle or not regle else f"{code} — {regle}"
+    if "METIER" in niveau:
+        return f"Règle {html.escape(regle)}", technical
+    if "XSD" in niveau:
+        return "Structure du document", technical
+    return CREDIT_NOTE_ENGINE_TITLES.get(code, html.escape(f"{code} — {regle}")), technical
+
+
+def credit_note_presentation(rapport: dict, credit_note: bool = False):
+    """Éléments d'affichage propres aux avoirs ; None pour une facture (rendu
+    historique inchangé). Aucun statut n'est calculé ici : seuls les libellés
+    des valeurs publiées par le rapport sont traduits."""
+    if not credit_note and rapport.get("document_type") != "CreditNote":
+        return None
+    profil, profile_id = rapport.get("profil", "—"), rapport.get("profile_id")
+    name = CREDIT_NOTE_PROFILE_LABELS.get(profile_id, profile_id)
+    if profile_id is not None and profil == profile_id:
+        label = name
+        line = f"Profil appliqué : {name} — identifiant technique : {profile_id}"
+    elif profile_id is not None:
+        label = "Non pris en charge"
+        line = (f"Profil indiqué par le document : {name} (identifiant technique : {profile_id}) — "
+                "ce profil n'a pas été appliqué : voir le message ci-dessous.")
+    else:
+        label = "Non reconnu"
+        line = "Profil : non reconnu — aucun profil pris en charge n'a été identifié dans le document."
+    not_evaluated = rapport.get("compliance_status") == "NOT_EVALUATED"
+    nb = rapport.get("nb_erreurs", 0)
+    if rapport.get("code_statut") == 250 and rapport.get("portee_validation") is not None:
+        badge = '<span class="jbadge jbadge-ok">✓ Aucune anomalie — contrôle partiel</span>'
+    elif not_evaluated:
+        badge = '<span class="jbadge jbadge-ko">✕ Non évalué</span>'
+    else:
+        badge = None
+    return {
+        "profile_label": label,
+        "profile_line": line,
+        "count_label": "Nb messages" if not_evaluated else "Nb erreurs",
+        "count_text": f"{nb} message(s) — contrôle non conclu" if not_evaluated else None,
+        "json_badge": badge,
+        "undetermined": "Non déterminé",
+    }
 
 
 def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
@@ -1439,6 +1517,10 @@ if st.session_state.rapport is not None:
     statut  = rapport["statut"]
     nb_err  = rapport["nb_erreurs"]
     labels  = result_labels(rapport, st.session_state.get("avoir", False))
+    avoir_view = credit_note_presentation(rapport, st.session_state.get("avoir", False))
+    errors_text = f"{nb_err} erreur(s) détectée(s)"
+    if avoir_view is not None and avoir_view["count_text"]:
+        errors_text = avoir_view["count_text"]
 
     st.markdown("<div style='margin-top:14px;'></div>",
                 unsafe_allow_html=True)
@@ -1478,7 +1560,7 @@ if st.session_state.rapport is not None:
           </div>
           <div class="status-right">
             <div class="status-code">Code {code}</div>
-            <div class="status-errors">{nb_err} erreur(s) détectée(s)</div>
+            <div class="status-errors">{errors_text}</div>
           </div>
         </div>
         """, unsafe_allow_html=True)
@@ -1512,6 +1594,18 @@ if st.session_state.rapport is not None:
     facture_id   = rapport.get("facture_id", "—")
     format_det   = rapport.get("format_detecte", "—")
     profil       = rapport.get("profil", "—")
+    count_label  = "Nb erreurs"
+    profil_attr  = ""
+    if avoir_view is not None:
+        # Avoir : libellés français ; l'identifiant complet du profil reste
+        # consultable (infobulle de la vignette et ligne « Profil » ci-dessous).
+        count_label = avoir_view["count_label"]
+        profil_attr = f' title="{html.escape(avoir_view["profile_line"], quote=True)}"'
+        profil = html.escape(avoir_view["profile_label"])
+        if facture_id == "INCONNU":
+            facture_id = avoir_view["undetermined"]
+        if format_det == "INCONNU":
+            format_det = avoir_view["undetermined"]
     kpi_err_cls  = "red"   if nb_err > 0 else "green"
     kpi_code_cls = "red"   if code == 251 else "green"
     err_icon     = SVG["alert"] if nb_err > 0 else SVG["check"]
@@ -1533,11 +1627,11 @@ if st.session_state.rapport is not None:
         <div class="kpi cyan">
           <span class="kpi-icon">{SVG["tag"]}</span>
           <div class="kpi-label">Profil</div>
-          <div class="kpi-val">{profil}</div>
+          <div class="kpi-val"{profil_attr}>{profil}</div>
         </div>
         <div class="kpi {kpi_err_cls}">
           <span class="kpi-icon">{err_icon}</span>
-          <div class="kpi-label">Nb erreurs</div>
+          <div class="kpi-label">{count_label}</div>
           <div class="kpi-val">{nb_err}</div>
         </div>
         <div class="kpi {kpi_code_cls}">
@@ -1548,6 +1642,13 @@ if st.session_state.rapport is not None:
       </div>
     </div>
     """, unsafe_allow_html=True)
+
+    if avoir_view is not None:
+        st.markdown(
+            '<div style="font-size:13px;color:#475569;margin:-6px 0 4px 4px;">'
+            f'{html.escape(avoir_view["profile_line"])}</div>',
+            unsafe_allow_html=True
+        )
 
     st.divider()
 
@@ -1571,7 +1672,7 @@ if st.session_state.rapport is not None:
         else:
             total = len(erreurs)
             for i, err in enumerate(erreurs, 1):
-                render_error_card(err, i, total)
+                render_error_card(err, i, total, credit_note=avoir_view is not None)
 
     with col_right:
 
@@ -1603,6 +1704,8 @@ if st.session_state.rapport is not None:
             if is_ok else
             '<span class="jbadge jbadge-ko">✕ Non conforme</span>'
         )
+        if avoir_view is not None and avoir_view["json_badge"]:
+            badge_statut = avoir_view["json_badge"]
         err_cls  = "jbadge-ok" if nb_erreurs_json == 0 else "jbadge-err"
         err_icon = "" if nb_erreurs_json == 0 else "⚠️ "
         err_lbl  = (f"{err_icon}{nb_erreurs_json} erreur(s)"

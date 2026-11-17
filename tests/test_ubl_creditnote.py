@@ -76,7 +76,7 @@ DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
 BASELINE_RULESET = "AIFE_BASE_INVOICE_V3_19"
 # 22 fixtures R13 + fixtures R14 (cn_r14_*.xml, cn_frontiere_*.xml).
-EXPECTED_FIXTURE_COUNT = 22 + 10 + 13 + 10 + 7 + 14 + 9  # R13 + lot 1 + corrections du lot 1 + lots 2 à 5
+EXPECTED_FIXTURE_COUNT = 22 + 10 + 13 + 10 + 7 + 14 + 9 + 5  # R13 + lots 1 à 5 + corrections + occurrences répétables
 
 
 class Spies:
@@ -378,10 +378,51 @@ def test_ublversionid_three_separate_verdicts(monkeypatch, tmp_path, uv, name, c
         assert report["xsd_used"] is None and report["xsd_status"] == "NOT_RUN"
         assert _codes(report) == [refusal] and "IRR_SYNTAX" not in _codes(report)
         message = report["erreurs"][0]["message"]
-        assert "cbc:UBLVersionID" in message and "Aucune validation XSD" in message
+        # R14-FINAL : message en français courant (ni nom d'élément XML ni identifiant de profil).
+        assert "version UBL" in message and "n'a donc pas été contrôlé" in message
+        assert "cbc:" not in message and PROFILE_ID not in message
         for raw in policy.declaration.raw_values:
             assert f"« {raw} »" in message          # valeur lue citée telle quelle
-        assert "2.1" in message                     # correction attendue indiquée
+        assert "2.1" in message + report["erreurs"][0]["recommandation"]   # version attendue indiquée
+
+
+@pytest.mark.parametrize("uv, name, classification, schema_selected, ruleset_allowed, refusal", UV_MATRIX,
+                         ids=[row[0] for row in UV_MATRIX])
+def test_ublversionid_matrix_on_the_real_current_profile(monkeypatch, tmp_path, uv, name, classification,
+                                                         schema_selected, ruleset_allowed, refusal):
+    """R14-FINAL : la matrice de versions est rejouée sur le profil réellement
+    enregistré (aucun registre injecté), tel qu'il s'exécute aujourd'hui."""
+    spies = Spies(monkeypatch)
+    result = _run(name, tmp_path)
+    trace, report = result.trace, result.report
+    policy = trace.ubl_version_policy
+    assert trace.detection.resolved_profile_id == PROFILE_ID
+    assert policy is not None and policy.classification == classification
+    assert policy.schema_selection_allowed is schema_selected
+    assert policy.ruleset_execution_allowed is ruleset_allowed
+    assert spies.count("xsd") == spies.count("creditnote_parser") == (1 if schema_selected else 0)
+    assert spies.count("dispatch_rules") == (1 if ruleset_allowed else 0)
+    if ruleset_allowed:
+        # Version 2.1 ou absente : structure, lecture et règles métier exécutées.
+        assert schema_selected and trace.validation_level is ValidationLevel.SEMANTIC_RULES
+        assert trace.processing_status is ProcessingStatus.COMPLETED
+        assert trace.compliance_status is ComplianceStatus.COMPLIANT
+        assert report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE"] and report["erreurs"] == []
+        assert report["code_statut"] == 250 and report["portee_validation"]["regles_en_violation"] == 0
+    elif schema_selected:
+        # Version 2.0 : structure contrôlée, règles métier jamais exécutées.
+        assert classification == UBL_VERSION_DECLARED_2_0
+        assert trace.xsd_status is XsdStatus.PASSED and trace.validation_level is ValidationLevel.PARSED
+        assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
+        assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+        assert _codes(report) == ["RULESET_INCOMPATIBLE"] and report["ruleset_used"] == []
+        assert report["code_statut"] == 251
+    else:
+        assert trace.xsd_status is XsdStatus.NOT_RUN and trace.schema_resolution.reason.value == refusal
+        assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
+        assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+        assert trace.validation_level is ValidationLevel.DETECTION_ONLY
+        assert _codes(report) == [refusal] and report["ruleset_used"] == [] and report["xsd_used"] is None
 
 
 def test_ublversionid_declaration_is_kept_raw_and_never_normalised():
@@ -500,7 +541,8 @@ def test_unrecognised_creditnote_gets_no_schema_parser_or_rule(monkeypatch, tmp_
     assert trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
     assert report["profile_id"] is None and report["xsd_used"] is None
     assert _codes(report) == [reason.value]
-    assert "cbc:CustomizationID" in report["erreurs"][0]["recommandation"]
+    assert "profil de facturation" in report["erreurs"][0]["recommandation"]
+    assert "cbc:" not in report["erreurs"][0]["recommandation"]
 
 
 def test_marker_value_is_read_raw_from_the_direct_child_only():
@@ -557,7 +599,7 @@ def test_explicit_target_never_forces_an_unrecognised_document(monkeypatch, tmp_
     assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
     assert _codes(report) == ["UNKNOWN_PROFILE"] and report["xsd_used"] is None
     message = report["erreurs"][0]["message"]
-    assert PROFILE_ID in message and "jamais imposé" in message and "cbc:CustomizationID" in message
+    assert "jamais imposé" in message and PROFILE_ID not in message and "cbc:" not in message
 
 
 def test_explicit_target_on_an_invoice_is_refused_by_document_type(monkeypatch, tmp_path):

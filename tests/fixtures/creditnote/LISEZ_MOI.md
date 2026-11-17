@@ -38,5 +38,16 @@ règles attendues (colonne `regles_violees`), vérifiées dans le vrai pipeline 
 - Depuis le lot 5, un opérande absent viole à la fois la règle de présence et la règle de calcul qui l'utilise (par exemple
   `cn_r14_br13_total_ht_absent.xml` : BR-13, BR-CO-13 et BR-CO-15), comme dans les assertions officielles.
 
+- **R14-FINAL — occurrences répétables** (`cn_r14_occ_*.xml`, cinq fixtures) : totaux de TVA placés dans une ligne, deux périodes
+  de niveau document, deux catégories de TVA sur un article. Chaque occurrence est lue et contrôlée, pas seulement la première.
+  La période d'une ligne relève d'une règle non livrée (BR-30) : `cn_r14_br29_periode_ligne_incoherente.xml` n'émet donc aucune
+  violation.
+- **Messages** : depuis R14-FINAL, message et recommandation sont des phrases en français courant, sans code de règle ni chemin
+  XML ; ces éléments restent dans les champs techniques du rapport. Les phrases exactes sont fixées par
+  `tests/test_creditnote_messages.py`.
+- **Validation manuelle** : `tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/` contient des copies identiques de 81 de ces
+  90 fixtures, classées pour un essai à la main dans Streamlit (mode d'emploi et catalogue sur place). Ce dossier-ci reste la
+  source ; aucune fixture n'y est déplacée ni renommée.
+
 Exemple officiel CEN `ubl-tc434-creditnote1.xml` (artefacts de validation 1.3.16, EUPL 1.2) : rejoué hors de ce dossier, depuis
 `docs/sources_normatives`, sans être recopié ici.

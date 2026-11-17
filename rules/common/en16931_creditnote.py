@@ -15,24 +15,29 @@
 # Lot 4 : BR-29 (période), BR-53 (devise de TVA), BR-50 (compte de paiement),
 #         UBL-SR-44, UBL-SR-47 (compléments), BR-CL-16, BR-CL-18 (listes de codes).
 # Lot 5 : BR-CO-13, BR-CO-15 (totaux), BR-S-09 (TVA au taux normal), BR-E-01 (exonération).
-# Non implémentées ici (frontières de validation documentées) :
-#   - BR-01 (BT-24) : le marqueur exact cbc:CustomizationID conditionne la
-#     reconnaissance du profil ; un document sans ce marqueur n'atteint jamais
-#     les règles métier ;
-#   - BR-03 (BT-2) : l'absence ou la vacuité de cbc:IssueDate est déjà rejetée
-#     par le XSD (élément obligatoire de type date).
+#
+# Non implémentées ici (interceptées en amont, voir le registre des fixtures) :
+#   BR-01 (détection du profil) ; BR-03, BR-15, BR-16, BR-31, BR-36, BR-41,
+#   BR-46, BR-49, BR-55 (XSD).
 #
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
 #     (#x20, #x9, #xD, #xA) sont ignorés ; un espace insécable est une valeur ;
+#   - contexte d'une règle : chaque élément visé par le contexte de l'assertion
+#     officielle, où qu'il soit dans le document, en tenant compte de la
+#     priorité Schematron (un élément n'est traité que par la première règle
+#     de son pattern dont le contexte lui correspond) ;
 #   - chaque règle a un statut de portée pour le document traité : ÉVALUÉE,
-#     NON APPLICABLE (son contexte est absent du document) ou NON ÉVALUABLE
-#     (l'assertion officielle ne peut pas être évaluée sans ambiguïté). Une
-#     règle non applicable ou non évaluable n'émet aucune violation et n'est
-#     jamais comptée comme évaluée ;
+#     NON APPLICABLE (son contexte ou sa prémisse est absent du document) ou
+#     NON ÉVALUABLE (l'assertion officielle ne peut pas être évaluée sans
+#     ambiguïté). Une règle non applicable ou non évaluable n'émet aucune
+#     violation et n'est jamais comptée comme évaluée ;
 #   - une précondition indéterminée (modèle non rempli par le parser) lève une
 #     exception : défaillance technique traitée par le dispatcher, jamais une
-#     violation métier.
+#     violation métier ;
+#   - les messages sont rédigés pour un lecteur non spécialiste ; l'identifiant
+#     de la règle, le champ et l'emplacement XML sont publiés dans les champs
+#     techniques de la violation, jamais dans la phrase.
 
 from __future__ import annotations
 
@@ -47,9 +52,11 @@ from models.credit_note import (
     CreditNoteLine,
     CreditNoteParty,
     CreditNoteTaxSubtotal,
+    CreditNoteTaxTotal,
     DocumentPeriod,
     MonetaryAmount,
     PaymentMeans,
+    TaxCategoryOccurrence,
 )
 from rules.business_rules import RuleError
 
@@ -69,19 +76,26 @@ MOTIF_UNREADABLE_VALUE = "VALEUR_ILLISIBLE"
 
 Scope = Tuple[str, Optional[str]]
 _EVALUATED: Scope = (SCOPE_EVALUATED, None)
+_NOT_APPLICABLE: Scope = (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
 
 # Espaces XML (définition de normalize-space) — jamais str.strip() sans argument.
 XML_WHITESPACE = " \t\r\n"
 _XML_WHITESPACE_RUN = re.compile("[ \t\r\n]+")
 
-# Libellé du document dans les messages : fixé par le type du modèle reçu,
-# jamais déduit d'un nom de fichier.
-_DOCUMENT_LABEL = "l'avoir"
+# Désignation du document dans les messages : fixée par le type du modèle reçu,
+# jamais déduite d'un nom de fichier.
+_DOCUMENT = "l'avoir"
+_DE_DOCUMENT = "de l'avoir"
 
 _XPATH_ROOT = "/cn:CreditNote"
 _XPATH_SELLER = _XPATH_ROOT + "/cac:AccountingSupplierParty/cac:Party"
 _XPATH_BUYER = _XPATH_ROOT + "/cac:AccountingCustomerParty/cac:Party"
+_XPATH_TOTAL = _XPATH_ROOT + "/cac:LegalMonetaryTotal"
 
+
+# ============================================================
+# Outils communs
+# ============================================================
 
 def _require_credit_note(model: object) -> CreditNote:
     if not isinstance(model, CreditNote):
@@ -103,21 +117,29 @@ def _normalize_space(value: Optional[str]) -> str:
 
 
 def _violation(
-    rule_id: str, *, bt: str, field_name: str, xml_tag: str, xpath: str, line: Optional[int],
-    values: Optional[dict] = None, received: Optional[str] = None, expected: Optional[str] = None,
+    rule_id: str, *, bt: str, field_name: str, xpath: str, line: Optional[int],
+    variant: Optional[str] = None, values: Optional[dict] = None,
+    received: Optional[str] = None, expected: Optional[str] = None,
 ) -> RuleError:
-    """Construit la violation et rend son message. `values` : valeurs propres
-    au template de la règle (occurrence, cause, opérandes…)."""
-    placeholders = {"rule_id": rule_id, "document_label": _DOCUMENT_LABEL, "xpath": xpath}
+    """Construit la violation et rend son message.
+
+    Le texte (message, recommandation) vient du template de la règle ; il ne
+    contient ni identifiant de règle ni chemin XML. Les données techniques sont
+    portées par les champs de la violation : `rule_id`, `bt`, `field_name`,
+    `xml_tag` (emplacement XML de la donnée) et `line`."""
+    template_id = en16931_template_id(rule_id, variant)
+    available = {"document": _DOCUMENT, "de_document": _DE_DOCUMENT}
     if values:
-        placeholders.update(values)
-    rendered = EN16931_REGISTRY.render(en16931_template_id(rule_id), placeholders)
+        available.update(values)
+    template = EN16931_REGISTRY.get_template(template_id)
+    rendered = EN16931_REGISTRY.render(
+        template_id, {name: available[name] for name in template.required_placeholders})
     return RuleError(
         code="REJ_SEMAN",
         rule_id=rule_id,
         bt=bt,
         field_name=field_name,
-        xml_tag=xml_tag,
+        xml_tag=xpath,
         received_value=received,
         expected_value=expected,
         message=rendered.message,
@@ -130,27 +152,15 @@ def _header_line(credit_note: CreditNote, key: str) -> Optional[int]:
     return credit_note.xml_lines.get(key)
 
 
-def _address_presence(party: Optional[CreditNoteParty]) -> bool:
-    """Présence de cac:PostalAddress. Partie absente : aucune adresse. Présence
-    non déterminée par le parser : précondition indisponible (exception)."""
-    if party is None:
-        return False
-    if party.postal_address_present is None:
-        raise ValueError("POSTAL_ADDRESS_PRESENCE_UNDETERMINED")
-    return party.postal_address_present
-
-
-def _legal_names(party: Optional[CreditNoteParty]) -> List[str]:
-    """Texte de chaque cac:PartyLegalEntity/cbc:RegistrationName de la partie."""
-    if party is None:
-        return []
-    if party.registration_names is None:
-        raise ValueError("REGISTRATION_NAMES_UNDETERMINED")
-    return party.registration_names
+def _determined(value, code: str):
+    """Liste du modèle renseignée par le parser ; None = précondition indisponible."""
+    if value is None:
+        raise ValueError(code)
+    return value
 
 
 # ============================================================
-# En-tête
+# Lot 1 — en-tête
 # ============================================================
 
 def check_cn_br_02(model: object) -> List[RuleError]:
@@ -161,7 +171,7 @@ def check_cn_br_02(model: object) -> List[RuleError]:
     if not _blank(credit_note.credit_note_id):
         return []
     return [_violation(
-        "BR-02", bt="BT-1", field_name="Numéro de l'avoir", xml_tag="cbc:ID",
+        "BR-02", bt="BT-1", field_name="Numéro de l'avoir",
         xpath=_XPATH_ROOT + "/cbc:ID", line=_header_line(credit_note, "credit_note_id"),
     )]
 
@@ -172,7 +182,7 @@ def check_cn_br_04(model: object) -> List[RuleError]:
     if not _blank(credit_note.credit_note_type_code):
         return []
     return [_violation(
-        "BR-04", bt="BT-3", field_name="Code de type de l'avoir", xml_tag="cbc:CreditNoteTypeCode",
+        "BR-04", bt="BT-3", field_name="Code de type de l'avoir",
         xpath=_XPATH_ROOT + "/cbc:CreditNoteTypeCode",
         line=_header_line(credit_note, "credit_note_type_code"),
     )]
@@ -184,23 +194,31 @@ def check_cn_br_05(model: object) -> List[RuleError]:
     if not _blank(credit_note.document_currency_code):
         return []
     return [_violation(
-        "BR-05", bt="BT-5", field_name="Code de devise du document", xml_tag="cbc:DocumentCurrencyCode",
+        "BR-05", bt="BT-5", field_name="Code de devise du document",
         xpath=_XPATH_ROOT + "/cbc:DocumentCurrencyCode",
         line=_header_line(credit_note, "document_currency_code"),
     )]
 
 
 # ============================================================
-# Nom légal des parties (BR-06 / BR-07)
+# Lot 1 — nom légal des parties (BR-06 / BR-07)
 # ============================================================
 # Assertion : normalize-space(.../cac:Party/cac:PartyLegalEntity/cbc:RegistrationName) != ''.
 # Le XSD autorise plusieurs cac:PartyLegalEntity. En XPath 2.0 (queryBinding
 # xslt2), normalize-space() n'accepte qu'une valeur :
 #   - aucun RegistrationName dans la partie  → chaîne vide → violation ;
 #   - exactement un                          → sa valeur est testée ;
-#   - plusieurs                              → l'assertion officielle n'est pas
-#     évaluable (erreur de type) : la règle est déclarée NON ÉVALUABLE, sans
-#     choisir arbitrairement une occurrence et sans émettre de violation.
+#   - plusieurs                              → erreur de type XPTY0004 :
+#     l'assertion officielle n'est pas évaluable. La règle est déclarée NON
+#     ÉVALUABLE, sans choisir une occurrence et sans émettre de violation.
+# (Vérifié avec un moteur XPath 2.0 sur les fixtures cn_r14_br06_deux_*.)
+
+def _legal_names(party: Optional[CreditNoteParty]) -> List[str]:
+    """Texte de chaque cac:PartyLegalEntity/cbc:RegistrationName de la partie."""
+    if party is None:
+        return []
+    return _determined(party.registration_names, "REGISTRATION_NAMES_UNDETERMINED")
+
 
 def _scope_legal_name(party: Optional[CreditNoteParty]) -> Scope:
     if len(_legal_names(party)) > 1:
@@ -216,7 +234,7 @@ def _check_legal_name(rule_id: str, bt: str, label: str, base: str,
     if names and not _blank(names[0]):
         return []
     return [_violation(
-        rule_id, bt=bt, field_name=label, xml_tag="cbc:RegistrationName",
+        rule_id, bt=bt, field_name=label,
         xpath=base + "/cac:PartyLegalEntity/cbc:RegistrationName",
         line=party.source_line if party is not None else None,
     )]
@@ -235,8 +253,16 @@ def check_cn_br_07(model: object) -> List[RuleError]:
 
 
 # ============================================================
-# Adresses (BR-08 / BR-09 / BR-10)
+# Lot 1 — adresses (BR-08 / BR-09 / BR-10)
 # ============================================================
+
+def _address_presence(party: Optional[CreditNoteParty]) -> bool:
+    """Présence de cac:PostalAddress. Partie absente : aucune adresse. Présence
+    non déterminée par le parser : précondition indisponible (exception)."""
+    if party is None:
+        return False
+    return _determined(party.postal_address_present, "POSTAL_ADDRESS_PRESENCE_UNDETERMINED")
+
 
 def check_cn_br_08(model: object) -> List[RuleError]:
     """BR-08 — exists(cac:AccountingSupplierParty/cac:Party/cac:PostalAddress) :
@@ -247,7 +273,7 @@ def check_cn_br_08(model: object) -> List[RuleError]:
     if _address_presence(seller):
         return []
     return [_violation(
-        "BR-08", bt="BG-5", field_name="Adresse postale du vendeur", xml_tag="cac:PostalAddress",
+        "BR-08", bt="BG-5", field_name="Adresse postale du vendeur",
         xpath=_XPATH_SELLER + "/cac:PostalAddress",
         line=seller.source_line if seller is not None else None,
     )]
@@ -255,7 +281,7 @@ def check_cn_br_08(model: object) -> List[RuleError]:
 
 def _scope_br_09(credit_note: CreditNote) -> Scope:
     if not _address_presence(credit_note.seller):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -270,7 +296,7 @@ def check_cn_br_09(model: object) -> List[RuleError]:
     if not _blank(seller.country_code):
         return []
     return [_violation(
-        "BR-09", bt="BT-40", field_name="Code pays du vendeur", xml_tag="cbc:IdentificationCode",
+        "BR-09", bt="BT-40", field_name="Code pays du vendeur",
         xpath=_XPATH_SELLER + "/cac:PostalAddress/cac:Country/cbc:IdentificationCode",
         line=seller.postal_address_line,
     )]
@@ -284,7 +310,7 @@ def check_cn_br_10(model: object) -> List[RuleError]:
     if _address_presence(buyer):
         return []
     return [_violation(
-        "BR-10", bt="BG-8", field_name="Adresse postale de l'acheteur", xml_tag="cac:PostalAddress",
+        "BR-10", bt="BG-8", field_name="Adresse postale de l'acheteur",
         xpath=_XPATH_BUYER + "/cac:PostalAddress",
         line=buyer.source_line if buyer is not None else None,
     )]
@@ -297,12 +323,9 @@ def check_cn_br_10(model: object) -> List[RuleError]:
 # montant présent mais vide ou illisible est rejeté par le XSD (type décimal) :
 # seule l'absence de l'élément atteint ces règles.
 
-_XPATH_TOTAL = _XPATH_ROOT + "/cac:LegalMonetaryTotal"
-
-
 def _scope_monetary_total(credit_note: CreditNote) -> Scope:
     if credit_note.monetary_total is None:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -314,10 +337,7 @@ def _check_total_presence(model: object, rule_id: str, bt: str, label: str, tag:
     total = credit_note.monetary_total
     if getattr(total, attribute) is not None:
         return []
-    return [_violation(
-        rule_id, bt=bt, field_name=label, xml_tag=tag, xpath=_XPATH_TOTAL + "/" + tag,
-        line=total.source_line,
-    )]
+    return [_violation(rule_id, bt=bt, field_name=label, xpath=_XPATH_TOTAL + "/" + tag, line=total.source_line)]
 
 
 def check_cn_br_12(model: object) -> List[RuleError]:
@@ -345,26 +365,41 @@ def check_cn_br_14(model: object) -> List[RuleError]:
 # Lot 2 — ventilations de TVA (BR-45 / BR-47 / BR-48)
 # ============================================================
 # Contexte officiel : cac:TaxTotal/cac:TaxSubtotal — chaque ventilation de
-# chaque cac:TaxTotal de niveau document (devise du document et, le cas
-# échéant, devise de comptabilisation). Une violation par ventilation fautive.
-# Limite déclarée : un cac:TaxTotal porté par une ligne d'avoir (non prévu par
-# EN 16931) n'est pas lu par le modèle et n'est donc pas contrôlé ici.
+# CHAQUE cac:TaxTotal du document : totaux de niveau document (devise du
+# document, devise de comptabilisation), mais aussi cac:TaxTotal porté par une
+# ligne d'avoir ou par un élément imbriqué, que le XSD autorise. Une violation
+# par ventilation fautive ; aucune occurrence n'est laissée de côté.
 
-def _subtotals(credit_note: CreditNote) -> Iterator[Tuple[str, str, CreditNoteTaxSubtotal]]:
-    """(xpath, libellé d'occurrence, ventilation) pour chaque cac:TaxSubtotal."""
-    several_totals = len(credit_note.tax_totals) > 1
-    for total_index, tax_total in enumerate(credit_note.tax_totals, 1):
+def _all_tax_totals(credit_note: CreditNote) -> List[CreditNoteTaxTotal]:
+    return _determined(credit_note.all_tax_totals, "TAX_TOTALS_UNDETERMINED")
+
+
+def _breakdowns(credit_note: CreditNote, totals: Optional[List[CreditNoteTaxTotal]] = None,
+                ) -> Iterator[Tuple[str, str, CreditNoteTaxSubtotal]]:
+    """(emplacement XML, désignation, ventilation) pour chaque cac:TaxSubtotal des
+    totaux de TVA donnés (par défaut : tous ceux du document)."""
+    if totals is None:
+        totals = _all_tax_totals(credit_note)
+    document_level = [t for t in totals if t.location is None or t.location.document_level]
+    for tax_total in totals:
+        location = tax_total.location
+        if location is None or location.document_level:
+            position = 1 + next(i for i, t in enumerate(document_level) if t is tax_total)
+            base = location.path if location is not None else f"{_XPATH_ROOT}/cac:TaxTotal[{position}]"
+            suffix = f" du total de TVA n° {position}" if len(document_level) > 1 else ""
+        elif location.credit_note_line is not None:
+            base, suffix = location.path, f" de la ligne d'avoir n° {location.credit_note_line}"
+        else:
+            base, suffix = location.path, " d'un total de TVA placé hors de l'en-tête"
+        several = len(tax_total.subtotals) > 1
         for index, subtotal in enumerate(tax_total.subtotals, 1):
-            xpath = f"{_XPATH_ROOT}/cac:TaxTotal[{total_index}]/cac:TaxSubtotal[{index}]"
-            label = f"ventilation n° {index}"
-            if several_totals:
-                label += f" du total de TVA n° {total_index}"
-            yield xpath, label, subtotal
+            xpath = f"{base}/cac:TaxSubtotal[{index}]" if several else f"{base}/cac:TaxSubtotal"
+            yield xpath, f"n° {index}{suffix}", subtotal
 
 
-def _scope_subtotals(credit_note: CreditNote) -> Scope:
-    if not any(tax_total.subtotals for tax_total in credit_note.tax_totals):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+def _scope_breakdowns(credit_note: CreditNote) -> Scope:
+    if not any(tax_total.subtotals for tax_total in _all_tax_totals(credit_note)):
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -373,23 +408,16 @@ def _is_vat_scheme(scheme_id: Optional[str]) -> bool:
     return _normalize_space(scheme_id).upper() == "VAT"
 
 
-def _scheme_cause(scheme_id: Optional[str]) -> str:
-    if scheme_id is None:
-        return "la catégorie n'est rattachée à aucun régime de taxe (TaxScheme/ID absent, « VAT » attendu)"
-    return (f"la catégorie n'est pas rattachée au régime de TVA (TaxScheme/ID = « {scheme_id} », "
-            "« VAT » attendu)")
-
-
 def check_cn_br_45(model: object) -> List[RuleError]:
     """BR-45 — exists(cbc:TaxableAmount) : base imposable de chaque ventilation (BT-116)."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _subtotals(credit_note):
+    for xpath, label, subtotal in _breakdowns(credit_note):
         if subtotal.taxable_amount is None:
             errors.append(_violation(
                 "BR-45", bt="BT-116", field_name="Base imposable de la ventilation de TVA",
-                xml_tag="cbc:TaxableAmount", xpath=xpath + "/cbc:TaxableAmount",
-                line=subtotal.source_line, values={"occurrence": " — " + label},
+                xpath=xpath + "/cbc:TaxableAmount", line=subtotal.source_line,
+                values={"occurrence": "ventilation de TVA " + label},
             ))
     return errors
 
@@ -402,19 +430,19 @@ def check_cn_br_47(model: object) -> List[RuleError]:
     contenu du code d'une ventilation relève de BR-CL-17, hors périmètre)."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _subtotals(credit_note):
+    for xpath, label, subtotal in _breakdowns(credit_note):
         category = subtotal.category
         scheme_id = category.tax_scheme_id if category is not None else None
         if not _is_vat_scheme(scheme_id):
-            cause, received = _scheme_cause(scheme_id), scheme_id
+            variant, received = "regime", scheme_id
         elif category.category_id is None:
-            cause, received = "l'élément TaxCategory/ID est absent", None
+            variant, received = "absent", None
         else:
             continue
         errors.append(_violation(
             "BR-47", bt="BT-118", field_name="Code de catégorie de TVA de la ventilation",
-            xml_tag="cbc:ID", xpath=xpath + "/cac:TaxCategory/cbc:ID",
-            line=subtotal.source_line, values={"occurrence": label, "cause": cause}, received=received,
+            xpath=xpath + "/cac:TaxCategory/cbc:ID", line=subtotal.source_line,
+            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received,
         ))
     return errors
 
@@ -424,22 +452,19 @@ def check_cn_br_48(model: object) -> List[RuleError]:
     taux de TVA de chaque ventilation (BT-119), sauf catégorie O."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _subtotals(credit_note):
+    for xpath, label, subtotal in _breakdowns(credit_note):
         category = subtotal.category
         scheme_id = category.tax_scheme_id if category is not None else None
         if not _is_vat_scheme(scheme_id):
-            cause, received = _scheme_cause(scheme_id), scheme_id
+            variant, received = "regime", scheme_id
         elif category.percent_raw is not None or _normalize_space(category.category_id) == "O":
             continue
         else:
-            code = _normalize_space(category.category_id)
-            cause = ("l'élément TaxCategory/Percent est absent"
-                     + (f" (catégorie « {code} »)" if code else ""))
-            received = None
+            variant, received = "absent", None
         errors.append(_violation(
             "BR-48", bt="BT-119", field_name="Taux de TVA de la ventilation",
-            xml_tag="cbc:Percent", xpath=xpath + "/cac:TaxCategory/cbc:Percent",
-            line=subtotal.source_line, values={"occurrence": label, "cause": cause}, received=received,
+            xpath=xpath + "/cac:TaxCategory/cbc:Percent", line=subtotal.source_line,
+            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received,
         ))
     return errors
 
@@ -448,76 +473,75 @@ def check_cn_br_48(model: object) -> List[RuleError]:
 # Lot 3 — lignes d'avoir (BR-21 / BR-22 / BR-24 / BR-25 / BR-26)
 # ============================================================
 # Contexte officiel : cac:CreditNoteLine (chaque ligne d'avoir de niveau
-# document). Une violation par ligne fautive et par règle, avec la position
-# de la ligne, son identifiant lorsqu'il est lisible et sa ligne XML.
+# document ; une sous-ligne porte un autre nom et n'est pas visée). Une
+# violation par ligne fautive et par règle.
+
+def _line_label(position: int, line: CreditNoteLine) -> str:
+    """« ligne d'avoir n° 2 », suivie de son identifiant lorsqu'il est lisible
+    et différent de sa position."""
+    identifier = _normalize_space(line.line_id)
+    label = f"ligne d'avoir n° {position}"
+    if identifier and identifier != str(position):
+        label += f" (identifiant « {identifier} »)"
+    return label
+
 
 def _credit_note_lines(credit_note: CreditNote) -> Iterator[Tuple[str, str, CreditNoteLine]]:
-    """(xpath, libellé, ligne) pour chaque cac:CreditNoteLine, dans l'ordre du document."""
+    """(emplacement XML, désignation, ligne) pour chaque cac:CreditNoteLine, dans l'ordre du document."""
+    several = len(credit_note.lines) > 1
     for position, line in enumerate(credit_note.lines, 1):
-        label = f"Ligne d'avoir n° {position}"
-        if _blank(line.line_id):
-            label += " (sans identifiant)"
-        else:
-            label += f" (identifiant « {_normalize_space(line.line_id)} »)"
-        yield f"{_XPATH_ROOT}/cac:CreditNoteLine[{position}]", label, line
+        xpath = f"{_XPATH_ROOT}/cac:CreditNoteLine[{position}]" if several else f"{_XPATH_ROOT}/cac:CreditNoteLine"
+        yield xpath, _line_label(position, line), line
 
 
 def _scope_lines(credit_note: CreditNote) -> Scope:
     if not credit_note.lines:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
 def _line_violation(rule_id: str, bt: str, field_name: str, tag: str, xpath: str, label: str,
                     line: CreditNoteLine) -> RuleError:
     return _violation(
-        rule_id, bt=bt, field_name=field_name, xml_tag=tag.rsplit("/", 1)[-1], xpath=xpath + "/" + tag,
-        line=line.source_line, values={"line_label": label},
+        rule_id, bt=bt, field_name=field_name, xpath=xpath + "/" + tag,
+        line=line.source_line, values={"ligne": label},
     )
 
 
 def check_cn_br_21(model: object) -> List[RuleError]:
     """BR-21 — normalize-space(cbc:ID) != '' : identifiant de chaque ligne (BT-126)."""
     credit_note = _require_credit_note(model)
-    errors: List[RuleError] = []
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if _blank(line.line_id):
-            errors.append(_line_violation(
-                "BR-21", "BT-126", "Identifiant de ligne", "cbc:ID", xpath, label, line))
-    return errors
+    return [
+        _line_violation("BR-21", "BT-126", "Identifiant de ligne", "cbc:ID", xpath, label, line)
+        for xpath, label, line in _credit_note_lines(credit_note) if _blank(line.line_id)
+    ]
 
 
 def check_cn_br_22(model: object) -> List[RuleError]:
     """BR-22 — exists(cbc:CreditedQuantity) : quantité créditée de chaque ligne (BT-129)."""
     credit_note = _require_credit_note(model)
-    errors: List[RuleError] = []
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if line.credited_quantity is None:
-            errors.append(_line_violation(
-                "BR-22", "BT-129", "Quantité créditée", "cbc:CreditedQuantity", xpath, label, line))
-    return errors
+    return [
+        _line_violation("BR-22", "BT-129", "Quantité créditée", "cbc:CreditedQuantity", xpath, label, line)
+        for xpath, label, line in _credit_note_lines(credit_note) if line.credited_quantity is None
+    ]
 
 
 def check_cn_br_24(model: object) -> List[RuleError]:
     """BR-24 — exists(cbc:LineExtensionAmount) : montant net de chaque ligne (BT-131)."""
     credit_note = _require_credit_note(model)
-    errors: List[RuleError] = []
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if line.line_extension_amount is None:
-            errors.append(_line_violation(
-                "BR-24", "BT-131", "Montant net de ligne", "cbc:LineExtensionAmount", xpath, label, line))
-    return errors
+    return [
+        _line_violation("BR-24", "BT-131", "Montant net de ligne", "cbc:LineExtensionAmount", xpath, label, line)
+        for xpath, label, line in _credit_note_lines(credit_note) if line.line_extension_amount is None
+    ]
 
 
 def check_cn_br_25(model: object) -> List[RuleError]:
     """BR-25 — normalize-space(cac:Item/cbc:Name) != '' : nom de l'article (BT-153)."""
     credit_note = _require_credit_note(model)
-    errors: List[RuleError] = []
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if _blank(line.item_name):
-            errors.append(_line_violation(
-                "BR-25", "BT-153", "Nom de l'article", "cac:Item/cbc:Name", xpath, label, line))
-    return errors
+    return [
+        _line_violation("BR-25", "BT-153", "Nom de l'article", "cac:Item/cbc:Name", xpath, label, line)
+        for xpath, label, line in _credit_note_lines(credit_note) if _blank(line.item_name)
+    ]
 
 
 def check_cn_br_26(model: object) -> List[RuleError]:
@@ -525,27 +549,28 @@ def check_cn_br_26(model: object) -> List[RuleError]:
     cac:Price présent sans cbc:PriceAmount est rejeté par le XSD : seule
     l'absence de cac:Price atteint cette règle."""
     credit_note = _require_credit_note(model)
-    errors: List[RuleError] = []
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if line.price_amount is None:
-            errors.append(_line_violation(
-                "BR-26", "BT-146", "Prix net unitaire de l'article", "cac:Price/cbc:PriceAmount",
-                xpath, label, line))
-    return errors
+    return [
+        _line_violation("BR-26", "BT-146", "Prix net unitaire de l'article", "cac:Price/cbc:PriceAmount",
+                        xpath, label, line)
+        for xpath, label, line in _credit_note_lines(credit_note) if line.price_amount is None
+    ]
 
 
 # ============================================================
 # Lot 4 — période de facturation (BR-29)
 # ============================================================
-# Contexte officiel : cac:InvoicePeriod (document et lignes). Assertion :
-#   (exists(EndDate) and exists(StartDate) and xs:date(EndDate) >= xs:date(StartDate))
-#   or not(exists(StartDate)) or not(exists(EndDate)).
+# Contexte officiel : cac:InvoicePeriod. Dans le même pattern, une règle
+# antérieure prend en charge cac:CreditNoteLine/cac:InvoicePeriod (BR-30, non
+# livrée) : par priorité Schematron, BR-29 ne s'applique donc PAS à la période
+# portée directement par une ligne d'avoir. Elle vise chaque autre
+# cac:InvoicePeriod du document (niveau document, le XSD en autorise
+# plusieurs, et éléments imbriqués).
+# Assertion : (exists(EndDate) and exists(StartDate) and xs:date(EndDate) >= xs:date(StartDate))
+#             or not(exists(StartDate)) or not(exists(EndDate)).
 # Les dates sont des xs:date valides (garanti par le XSD). La comparaison de
 # deux xs:date dont une seule porte un fuseau horaire dépend du fuseau
 # implicite du moteur : elle n'est pas évaluable sans ambiguïté — la règle est
 # alors déclarée NON ÉVALUABLE et n'émet rien.
-# Limite déclarée : le modèle lit le premier cac:InvoicePeriod du document et
-# de chaque ligne.
 
 _XS_DATE = re.compile(r"(-?)(\d{4,})-(\d{2})-(\d{2})(Z|[+-]\d{2}:\d{2})?")
 
@@ -565,13 +590,25 @@ def _xs_date(text: Optional[str]) -> Optional[Tuple[Tuple[int, int, int], Option
     return date, -offset if zone[0] == "-" else offset
 
 
-def _periods(credit_note: CreditNote) -> Iterator[Tuple[str, str, DocumentPeriod]]:
-    """(xpath, libellé, période) pour la période du document puis celle de chaque ligne."""
-    if credit_note.period is not None:
-        yield _XPATH_ROOT + "/cac:InvoicePeriod", "du document", credit_note.period
-    for xpath, label, line in _credit_note_lines(credit_note):
-        if line.period is not None:
-            yield xpath + "/cac:InvoicePeriod", "de la " + label[0].lower() + label[1:], line.period
+def _billing_periods(credit_note: CreditNote) -> List[Tuple[str, str, DocumentPeriod]]:
+    """(emplacement XML, désignation, période) pour chaque cac:InvoicePeriod visé
+    par BR-29 : tous ceux du document sauf la période directe d'une ligne."""
+    periods = [
+        period for period in _determined(credit_note.all_periods, "PERIODS_UNDETERMINED")
+        if not (period.location is not None and period.location.direct_child_of_line)
+    ]
+    document_level = [p for p in periods if p.location is None or p.location.document_level]
+    entries = []
+    for period in periods:
+        location = period.location
+        if location is None or location.document_level:
+            position = 1 + next(i for i, p in enumerate(document_level) if p is period)
+            label = f"n° {position} {_DE_DOCUMENT}" if len(document_level) > 1 else _DE_DOCUMENT
+        else:
+            label = f"d'un élément placé hors de l'en-tête {_DE_DOCUMENT}"
+        xpath = location.path if location is not None else _XPATH_ROOT + "/cac:InvoicePeriod"
+        entries.append((xpath, label, period))
+    return entries
 
 
 def _period_bounds(period: DocumentPeriod):
@@ -597,9 +634,9 @@ def _period_bounds(period: DocumentPeriod):
 
 
 def _scope_br_29(credit_note: CreditNote) -> Scope:
-    periods = [period for _xpath, _label, period in _periods(credit_note)]
+    periods = [period for _xpath, _label, period in _billing_periods(credit_note)]
     if not periods:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     for period in periods:
         bounds = _period_bounds(period)
         if isinstance(bounds, str):
@@ -608,13 +645,13 @@ def _scope_br_29(credit_note: CreditNote) -> Scope:
 
 
 def check_cn_br_29(model: object) -> List[RuleError]:
-    """BR-29 — la date de fin d'une période de facturation (BT-74 / BT-135) est
-    postérieure ou égale à sa date de début (BT-73 / BT-134)."""
+    """BR-29 — la date de fin d'une période de facturation (BT-74) est postérieure
+    ou égale à sa date de début (BT-73)."""
     credit_note = _require_credit_note(model)
     if _scope_br_29(credit_note)[0] != SCOPE_EVALUATED:
         return []
     errors: List[RuleError] = []
-    for xpath, label, period in _periods(credit_note):
+    for xpath, label, period in _billing_periods(credit_note):
         bounds = _period_bounds(period)
         if bounds is None:
             continue                                  # une seule date : assertion satisfaite
@@ -622,8 +659,8 @@ def check_cn_br_29(model: object) -> List[RuleError]:
         if end < start:
             errors.append(_violation(
                 "BR-29", bt="BT-74", field_name="Date de fin de la période de facturation",
-                xml_tag="cbc:EndDate", xpath=xpath, line=period.source_line,
-                values={"period_label": label, "start_date": _normalize_space(period.start_date),
+                xpath=xpath + "/cbc:EndDate", line=period.source_line,
+                values={"periode": label, "start_date": _normalize_space(period.start_date),
                         "end_date": _normalize_space(period.end_date)},
                 received=_normalize_space(period.end_date),
             ))
@@ -636,12 +673,12 @@ def check_cn_br_29(model: object) -> List[RuleError]:
 # every $taxcurrency in cbc:TaxCurrencyCode satisfies
 #   exists(//cac:TaxTotal/cbc:TaxAmount[@currencyID=$taxcurrency]).
 # La valeur de cbc:TaxCurrencyCode est comparée telle quelle (texte brut) à
-# l'attribut currencyID des montants totaux de TVA. Limite déclarée : seuls
-# les cac:TaxTotal de niveau document sont lus par le modèle.
+# l'attribut currencyID du montant de CHAQUE cac:TaxTotal du document
+# (« // » : où qu'il soit).
 
 def _scope_br_53(credit_note: CreditNote) -> Scope:
     if credit_note.tax_currency_code is None:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -652,11 +689,11 @@ def check_cn_br_53(model: object) -> List[RuleError]:
     if _scope_br_53(credit_note)[0] != SCOPE_EVALUATED:
         return []
     currency = credit_note.tax_currency_code
-    amounts = [total.tax_amount for total in credit_note.tax_totals if total.tax_amount is not None]
+    amounts = [total.tax_amount for total in _all_tax_totals(credit_note) if total.tax_amount is not None]
     if any(True for amount in amounts if amount.currency_id == currency):
         return []
     return [_violation(
-        "BR-53", bt="BT-6", field_name="Devise de comptabilisation de la TVA", xml_tag="cbc:TaxCurrencyCode",
+        "BR-53", bt="BT-6", field_name="Devise de comptabilisation de la TVA",
         xpath=_XPATH_ROOT + "/cbc:TaxCurrencyCode", line=_header_line(credit_note, "tax_currency_code"),
         values={"tax_currency": currency}, received=currency,
     )]
@@ -665,21 +702,25 @@ def check_cn_br_53(model: object) -> List[RuleError]:
 # ============================================================
 # Lot 4 — moyens de paiement (BR-50, UBL-SR-44, UBL-SR-47, BR-CL-16)
 # ============================================================
-# Les cac:PaymentMeans sont lus au niveau document. Les comparaisons de
-# BR-50, UBL-SR-44 et UBL-SR-47 portent sur les valeurs telles que déclarées
-# (égalité de chaînes, sans normalisation), comme dans les assertions.
+# Chaque cac:PaymentMeans, cbc:PaymentID et cbc:PaymentMeansCode du document
+# est lu, où qu'il soit. Les comparaisons de BR-50, UBL-SR-44 et UBL-SR-47
+# portent sur les valeurs telles que déclarées (égalité de chaînes, sans
+# normalisation), comme dans les assertions.
 
 _CREDIT_TRANSFER_CODES = ("30", "58")
 
 
 def _payment_means(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
-    """(xpath, libellé, moyen de paiement) pour chaque cac:PaymentMeans."""
-    if credit_note.payment_means is None:
-        raise ValueError("PAYMENT_MEANS_UNDETERMINED")
-    return [
-        (f"{_XPATH_ROOT}/cac:PaymentMeans[{index}]", f"moyen de paiement n° {index}", means)
-        for index, means in enumerate(credit_note.payment_means, 1)
-    ]
+    """(emplacement XML, désignation, moyen de paiement) pour chaque cac:PaymentMeans."""
+    means_list = _determined(credit_note.payment_means, "PAYMENT_MEANS_UNDETERMINED")
+    entries = []
+    for index, means in enumerate(means_list, 1):
+        if means.location is not None:
+            xpath = means.location.path
+        else:
+            xpath = f"{_XPATH_ROOT}/cac:PaymentMeans[{index}]" if len(means_list) > 1 else f"{_XPATH_ROOT}/cac:PaymentMeans"
+        entries.append((xpath, f"moyen de paiement n° {index}", means))
+    return entries
 
 
 def _transfer_accounts(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
@@ -692,7 +733,7 @@ def _transfer_accounts(credit_note: CreditNote) -> List[Tuple[str, str, PaymentM
 
 def _scope_br_50(credit_note: CreditNote) -> Scope:
     if not _transfer_accounts(credit_note):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -705,9 +746,9 @@ def check_cn_br_50(model: object) -> List[RuleError]:
     for xpath, label, means in _transfer_accounts(credit_note):
         if _blank(means.payee_account_id):
             errors.append(_violation(
-                "BR-50", bt="BT-84", field_name="Identifiant du compte de paiement", xml_tag="cbc:ID",
+                "BR-50", bt="BT-84", field_name="Identifiant du compte de paiement",
                 xpath=xpath + "/cac:PayeeFinancialAccount/cbc:ID",
-                line=means.payee_account_line, values={"occurrence": label, "code": means.code_raw},
+                line=means.payee_account_line, values={"moyen": label},
             ))
     return errors
 
@@ -720,18 +761,22 @@ def _quoted(values: List[str]) -> str:
     return ", ".join(f"« {value} »" for value in values)
 
 
+def _first_payment_line(credit_note: CreditNote) -> Optional[int]:
+    means_list = _determined(credit_note.payment_means, "PAYMENT_MEANS_UNDETERMINED")
+    return means_list[0].source_line if means_list else None
+
+
 def check_cn_ubl_sr_44(model: object) -> List[RuleError]:
     """UBL-SR-44 — count(//cbc:PaymentID[not(preceding::cbc:PaymentID/. = .)]) <= 1 :
-    au plus une référence de paiement distincte (BT-83)."""
+    au plus une référence de paiement distincte (BT-83) dans tout le document."""
     credit_note = _require_credit_note(model)
-    entries = _payment_means(credit_note)
-    distinct = _distinct([value for _x, _l, means in entries for value in means.payment_ids])
+    distinct = _distinct(_determined(credit_note.all_payment_ids, "PAYMENT_IDS_UNDETERMINED"))
     if len(distinct) <= 1:
         return []
     return [_violation(
-        "UBL-SR-44", bt="BT-83", field_name="Référence de paiement", xml_tag="cbc:PaymentID",
-        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentID",
-        line=entries[0][2].source_line, values={"values": _quoted(distinct)}, received=_quoted(distinct),
+        "UBL-SR-44", bt="BT-83", field_name="Référence de paiement",
+        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentID", line=_first_payment_line(credit_note),
+        values={"values": _quoted(distinct)}, received=_quoted(distinct),
     )]
 
 
@@ -739,14 +784,13 @@ def check_cn_ubl_sr_47(model: object) -> List[RuleError]:
     """UBL-SR-47 — count(//cbc:PaymentMeansCode[not(preceding::cbc:PaymentMeansCode/. = .)]) <= 1 :
     tous les moyens de paiement portent le même code (BT-81)."""
     credit_note = _require_credit_note(model)
-    entries = _payment_means(credit_note)
-    distinct = _distinct([means.code_raw for _x, _l, means in entries if means.code_raw is not None])
+    distinct = _distinct(_determined(credit_note.all_payment_means_codes, "PAYMENT_MEANS_CODES_UNDETERMINED"))
     if len(distinct) <= 1:
         return []
     return [_violation(
-        "UBL-SR-47", bt="BT-81", field_name="Code de moyen de paiement", xml_tag="cbc:PaymentMeansCode",
-        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentMeansCode",
-        line=entries[0][2].source_line, values={"values": _quoted(distinct)}, received=_quoted(distinct),
+        "UBL-SR-47", bt="BT-81", field_name="Code de moyen de paiement",
+        xpath=_XPATH_ROOT + "/cac:PaymentMeans/cbc:PaymentMeansCode", line=_first_payment_line(credit_note),
+        values={"values": _quoted(distinct)}, received=_quoted(distinct),
     )]
 
 
@@ -779,7 +823,7 @@ def _in_code_list(raw: Optional[str], code_list: frozenset) -> bool:
 
 def _scope_br_cl_16(credit_note: CreditNote) -> Scope:
     if not any(means.code_raw is not None for _x, _l, means in _payment_means(credit_note)):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -791,25 +835,37 @@ def check_cn_br_cl_16(model: object) -> List[RuleError]:
         if means.code_raw is None or _in_code_list(means.code_raw, CODE_LIST_BR_CL_16):
             continue
         errors.append(_violation(
-            "BR-CL-16", bt="BT-81", field_name="Code de moyen de paiement", xml_tag="cbc:PaymentMeansCode",
+            "BR-CL-16", bt="BT-81", field_name="Code de moyen de paiement",
             xpath=xpath + "/cbc:PaymentMeansCode", line=means.source_line,
-            values={"occurrence": label, "code": means.code_raw}, received=means.code_raw,
+            values={"moyen": label, "code": _normalize_space(means.code_raw)}, received=means.code_raw,
         ))
     return errors
 
 
-def _classified_categories(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteLine]]:
-    """Contexte de BR-CL-18 : cac:ClassifiedTaxCategory/cbc:ID de chaque ligne
-    (premier cac:ClassifiedTaxCategory de l'article — limite déclarée)."""
-    return [
-        entry for entry in _credit_note_lines(credit_note)
-        if entry[2].tax_category is not None and entry[2].tax_category.category_id is not None
+def _classified_categories(credit_note: CreditNote) -> List[Tuple[str, str, TaxCategoryOccurrence]]:
+    """Contexte de BR-CL-18 : cac:ClassifiedTaxCategory/cbc:ID — chaque catégorie
+    d'article du document qui porte un code (un article peut en déclarer plusieurs)."""
+    occurrences = [
+        occurrence for occurrence in _determined(
+            credit_note.classified_tax_category_codes, "TAX_CATEGORY_CODES_UNDETERMINED")
+        if occurrence.code is not None
     ]
+    entries = []
+    for occurrence in occurrences:
+        location = occurrence.location
+        if location is not None and location.credit_note_line is not None:
+            label = f"de l'article de la ligne d'avoir n° {location.credit_note_line}"
+        else:
+            label = f"d'un article {_DE_DOCUMENT}"
+        xpath = (location.path if location is not None
+                 else _XPATH_ROOT + "/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory") + "/cbc:ID"
+        entries.append((xpath, label, occurrence))
+    return entries
 
 
 def _scope_br_cl_18(credit_note: CreditNote) -> Scope:
     if not _classified_categories(credit_note):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -817,14 +873,13 @@ def check_cn_br_cl_18(model: object) -> List[RuleError]:
     """BR-CL-18 — contexte cac:ClassifiedTaxCategory/cbc:ID : code de la liste UNCL5305."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
-    for xpath, label, line in _classified_categories(credit_note):
-        code = line.tax_category.category_id
-        if _in_code_list(code, CODE_LIST_BR_CL_18):
+    for xpath, label, occurrence in _classified_categories(credit_note):
+        if _in_code_list(occurrence.code, CODE_LIST_BR_CL_18):
             continue
         errors.append(_violation(
-            "BR-CL-18", bt="BT-151", field_name="Code de catégorie de TVA de l'article", xml_tag="cbc:ID",
-            xpath=xpath + "/cac:Item/cac:ClassifiedTaxCategory/cbc:ID", line=line.source_line,
-            values={"line_label": label, "code": code}, received=code,
+            "BR-CL-18", bt="BT-151", field_name="Code de catégorie de TVA de l'article",
+            xpath=xpath, line=occurrence.location.line if occurrence.location is not None else None,
+            values={"article": label, "code": _normalize_space(occurrence.code)}, received=occurrence.code,
         ))
     return errors
 
@@ -838,7 +893,7 @@ def check_cn_br_cl_18(model: object) -> List[RuleError]:
 # l'arrondi XPath fn:round : au plus proche, les demis vers +infini (y compris
 # pour un montant négatif d'avoir). Dans les assertions officielles, un
 # opérande absent rend l'égalité fausse : la règle est alors violée, et le
-# message dit quel opérande manque.
+# message dit quelle donnée manque.
 
 _HALF = Decimal("0.5")
 
@@ -860,16 +915,20 @@ def _decimal_of(amount: Optional[MonetaryAmount]) -> Optional[Decimal]:
 
 
 def _shown(amount: Optional[MonetaryAmount]) -> str:
-    return _normalize_space(amount.raw_text) if amount is not None else "absent"
+    return _normalize_space(amount.raw_text) if amount is not None else ""
 
 
-def _shown_or_zero(amount: Optional[MonetaryAmount]) -> str:
-    return _shown(amount) if amount is not None else "0 (non déclaré)"
-
-
-def _missing(pairs) -> str:
-    """Libellés des opérandes absents, pour le message."""
-    return ", ".join(label for label, value in pairs if value is None)
+def _missing(items) -> str:
+    """Phrase nommant les données absentes : « le total est absent », « la base
+    imposable est absente », « X et Y sont absents ». `items` : (libellé,
+    féminin, valeur)."""
+    absent = [(label, feminine) for label, feminine, value in items if value is None]
+    if len(absent) == 1:
+        label, feminine = absent[0]
+        return f"{label} est absent{'e' if feminine else ''}"
+    labels = [label for label, _feminine in absent]
+    plural = "absentes" if all(feminine for _label, feminine in absent) else "absents"
+    return ", ".join(labels[:-1]) + " et " + labels[-1] + f" sont {plural}"
 
 
 def check_cn_br_co_13(model: object) -> List[RuleError]:
@@ -885,43 +944,39 @@ def check_cn_br_co_13(model: object) -> List[RuleError]:
     lines = _decimal_of(total.line_extension_amount)
     charge_value = _decimal_of(total.charge_total_amount)
     allowance_value = _decimal_of(total.allowance_total_amount)
-    expected: Optional[Decimal] = None
     if exclusive is None or lines is None:
-        missing = _missing((("le montant total hors TVA (BT-109)", exclusive),
-                            ("la somme des montants nets de lignes (BT-106)", lines)))
-        detail = f"{missing} est absent, le rapprochement ne peut pas être établi"
+        return [_violation(
+            "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA",
+            xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="operande",
+            values={"missing": _missing((("le montant total hors TVA", False, exclusive),
+                                         ("la somme des lignes", True, lines)))},
+            received=_shown(total.tax_exclusive_amount) or None,
+        )]
+    if charge_value is None and allowance_value is None:
+        expected = lines
+        operands = f"la somme des lignes ({_shown(total.line_extension_amount)})"
     else:
-        if charge_value is None and allowance_value is None:
-            expected = lines
-        else:
-            charges = charge_value if charge_value is not None else Decimal(0)
-            allowances = allowance_value if allowance_value is not None else Decimal(0)
-            expected = _round2(lines + charges - allowances)
-        if exclusive == expected:
-            return []
-        if charge_value is None and allowance_value is None:
-            detail = (
-                f"BT-109 = {_shown(total.tax_exclusive_amount)} alors que la somme des lignes (BT-106) vaut "
-                f"{_shown(total.line_extension_amount)} et qu'aucun total de remises ni de charges n'est déclaré"
-            )
-        else:
-            detail = (
-                f"BT-109 = {_shown(total.tax_exclusive_amount)} alors que la somme des lignes "
-                f"(BT-106) {_shown(total.line_extension_amount)} − remises (BT-107) "
-                f"{_shown_or_zero(total.allowance_total_amount)} + charges (BT-108) "
-                f"{_shown_or_zero(total.charge_total_amount)} = {expected:.2f}"
-            )
+        charges = charge_value if charge_value is not None else Decimal(0)
+        allowances = allowance_value if allowance_value is not None else Decimal(0)
+        expected = _round2(lines + charges - allowances)
+        operands = (
+            f"la somme des lignes ({_shown(total.line_extension_amount)}), diminuée des remises "
+            f"({_shown(total.allowance_total_amount) or 'aucune'}) et augmentée des charges "
+            f"({_shown(total.charge_total_amount) or 'aucune'})"
+        )
+    if exclusive == expected:
+        return []
     return [_violation(
-        "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA", xml_tag="cbc:TaxExclusiveAmount",
-        xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, values={"detail": detail},
-        received=_shown(total.tax_exclusive_amount) if total.tax_exclusive_amount is not None else None,
-        expected=f"{expected:.2f}" if expected is not None else None,
+        "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA",
+        xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="ecart",
+        values={"observed": _shown(total.tax_exclusive_amount), "expected": f"{expected:.2f}", "operands": operands},
+        received=_shown(total.tax_exclusive_amount), expected=f"{expected:.2f}",
     )]
 
 
 def _scope_br_co_15(credit_note: CreditNote) -> Scope:
     if credit_note.document_currency_code is None:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -929,7 +984,8 @@ def check_cn_br_co_15(model: object) -> List[RuleError]:
     """BR-CO-15 — every $Currency in cbc:DocumentCurrencyCode satisfies
     (exactement un montant total de TVA dans cette devise) and
     BT-112 = round((BT-109 + BT-110) × 100) ÷ 100. La devise est comparée telle
-    quelle aux attributs currencyID des cac:TaxTotal de niveau document."""
+    quelle aux attributs currencyID des cac:TaxTotal de niveau document
+    (chemin relatif à la racine dans l'assertion)."""
     credit_note = _require_credit_note(model)
     if _scope_br_co_15(credit_note)[0] != SCOPE_EVALUATED:
         return []
@@ -941,40 +997,38 @@ def check_cn_br_co_15(model: object) -> List[RuleError]:
     ]
     inclusive = _decimal_of(total.tax_inclusive_amount) if total is not None else None
     exclusive = _decimal_of(total.tax_exclusive_amount) if total is not None else None
-    expected: Optional[Decimal] = None
+    common = dict(
+        bt="BT-112", field_name="Montant total TTC", xpath=_XPATH_TOTAL + "/cbc:TaxInclusiveAmount",
+        line=total.source_line if total is not None else None,
+    )
+    shown_inclusive = _shown(total.tax_inclusive_amount) if total is not None else ""
     if len(matching) != 1:
-        detail = (
-            f"{len(matching)} montant(s) total(aux) de TVA exprimé(s) dans la devise du document "
-            f"« {currency} » (BT-110), un seul est attendu"
-        )
-    elif inclusive is None or exclusive is None:
-        missing = _missing((("le montant total TTC (BT-112)", inclusive),
-                            ("le montant total hors TVA (BT-109)", exclusive)))
-        detail = f"{missing} est absent, le rapprochement ne peut pas être établi"
-    else:
-        tax = _decimal_of(matching[0])
-        expected = _round2(exclusive + tax)
-        if inclusive == expected:
-            return []
-        detail = (
-            f"BT-112 = {_shown(total.tax_inclusive_amount)} alors que le total hors TVA (BT-109) "
-            f"{_shown(total.tax_exclusive_amount)} + TVA (BT-110) {_shown(matching[0])} = {expected:.2f}"
-        )
+        count = ("aucun montant total de TVA n'est exprimé" if not matching
+                 else f"{len(matching)} montants totaux de TVA sont exprimés")
+        return [_violation("BR-CO-15", variant="tva", values={"count": count, "currency": _normalize_space(currency)},
+                           received=shown_inclusive or None, **common)]
+    if inclusive is None or exclusive is None:
+        return [_violation(
+            "BR-CO-15", variant="operande",
+            values={"missing": _missing((("le montant total TTC", False, inclusive),
+                                         ("le montant total hors TVA", False, exclusive)))},
+            received=shown_inclusive or None, **common)]
+    tax = _decimal_of(matching[0])
+    expected = _round2(exclusive + tax)
+    if inclusive == expected:
+        return []
     return [_violation(
-        "BR-CO-15", bt="BT-112", field_name="Montant total TTC", xml_tag="cbc:TaxInclusiveAmount",
-        xpath=_XPATH_TOTAL + "/cbc:TaxInclusiveAmount",
-        line=total.source_line if total is not None else None, values={"detail": detail},
-        received=(_shown(total.tax_inclusive_amount)
-                  if total is not None and total.tax_inclusive_amount is not None else None),
-        expected=f"{expected:.2f}" if expected is not None else None,
-    )]
+        "BR-CO-15", variant="ecart",
+        values={"observed": shown_inclusive, "exclusive": _shown(total.tax_exclusive_amount),
+                "tax": _shown(matching[0]), "expected": f"{expected:.2f}"},
+        received=shown_inclusive, expected=f"{expected:.2f}", **common)]
 
 
-def _standard_rated_subtotals(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
+def _standard_rated_breakdowns(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
     """Contexte de BR-S-09 : /*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory
-    [normalize-space(cbc:ID) = 'S'][régime VAT]."""
+    [normalize-space(cbc:ID) = 'S'][régime VAT] — totaux de niveau document."""
     return [
-        entry for entry in _subtotals(credit_note)
+        entry for entry in _breakdowns(credit_note, credit_note.tax_totals)
         if entry[2].category is not None
         and _normalize_space(entry[2].category.category_id) == "S"
         and _is_vat_scheme(entry[2].category.tax_scheme_id)
@@ -982,8 +1036,8 @@ def _standard_rated_subtotals(credit_note: CreditNote) -> List[Tuple[str, str, C
 
 
 def _scope_br_s_09(credit_note: CreditNote) -> Scope:
-    if not _standard_rated_subtotals(credit_note):
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+    if not _standard_rated_breakdowns(credit_note):
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -993,49 +1047,49 @@ def check_cn_br_s_09(model: object) -> List[RuleError]:
     Les valeurs absolues neutralisent le signe des montants d'un avoir."""
     credit_note = _require_credit_note(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _standard_rated_subtotals(credit_note):
+    for xpath, label, subtotal in _standard_rated_breakdowns(credit_note):
         tax = _decimal_of(subtotal.tax_amount)
         taxable = _decimal_of(subtotal.taxable_amount)
         rate = subtotal.category.percent
         if subtotal.category.percent_raw is not None and rate is None:
             raise ValueError("PERCENT_UNREADABLE")
-        expected: Optional[Decimal] = None
+        common = dict(
+            bt="BT-117", field_name="Montant de TVA de la ventilation", xpath=xpath + "/cbc:TaxAmount",
+            line=subtotal.source_line, received=_shown(subtotal.tax_amount) or None,
+        )
         if tax is None or taxable is None or rate is None:
-            missing = _missing((("le montant de TVA (BT-117)", tax), ("la base imposable (BT-116)", taxable),
-                                ("le taux de TVA (BT-119)", rate)))
-            detail = f"{missing} est absent, le montant de TVA ne peut pas être vérifié"
-        else:
-            expected = _round2(abs(taxable) * (rate / Decimal(100)))
-            if abs(tax) - 1 < expected and abs(tax) + 1 > expected:
-                continue
-            detail = (
-                f"le montant de TVA (BT-117 = {_shown(subtotal.tax_amount)}) s'écarte de 1 ou plus de la base "
-                f"imposable (BT-116) {_shown(subtotal.taxable_amount)} × taux (BT-119) "
-                f"{_normalize_space(subtotal.category.percent_raw)} % = {expected:.2f}"
-            )
+            errors.append(_violation(
+                "BR-S-09", variant="operande",
+                values={"ventilation": "ventilation " + label,
+                        "missing": _missing((("le montant de TVA", False, tax), ("la base imposable", True, taxable),
+                                             ("le taux de TVA", False, rate)))},
+                **common))
+            continue
+        expected = _round2(abs(taxable) * (rate / Decimal(100)))
+        if abs(tax) - 1 < expected and abs(tax) + 1 > expected:
+            continue
         errors.append(_violation(
-            "BR-S-09", bt="BT-117", field_name="Montant de TVA de la ventilation", xml_tag="cbc:TaxAmount",
-            xpath=xpath + "/cbc:TaxAmount", line=subtotal.source_line,
-            values={"occurrence": label, "detail": detail},
-            received=_shown(subtotal.tax_amount) if subtotal.tax_amount is not None else None,
-            expected=f"{expected:.2f}" if expected is not None else None,
-        ))
+            "BR-S-09", variant="ecart",
+            values={"ventilation": "ventilation " + label, "observed": _shown(subtotal.tax_amount),
+                    "taxable": _shown(subtotal.taxable_amount),
+                    "rate": _normalize_space(subtotal.category.percent_raw), "expected": f"{expected:.2f}"},
+            expected=f"{expected:.2f}", **common))
     return errors
 
 
 def _exempt_categories(credit_note: CreditNote) -> Tuple[bool, int]:
     """(une catégorie E / VAT existe quelque part dans le document, nombre de
     ventilations de niveau document de catégorie E / VAT)."""
-    if credit_note.tax_category_codes is None or credit_note.classified_tax_category_codes is None:
-        raise ValueError("TAX_CATEGORY_CODES_UNDETERMINED")
+    categories = _determined(credit_note.tax_category_codes, "TAX_CATEGORY_CODES_UNDETERMINED")
+    classified = _determined(credit_note.classified_tax_category_codes, "TAX_CATEGORY_CODES_UNDETERMINED")
 
     def is_exempt(code: Optional[str], scheme: Optional[str]) -> bool:
         return code is not None and _normalize_space(code) == "E" and _is_vat_scheme(scheme)
 
-    anywhere = any(is_exempt(code, scheme) for code, scheme in credit_note.tax_category_codes) or any(
-        is_exempt(code, scheme) for code, scheme in credit_note.classified_tax_category_codes)
+    anywhere = any(is_exempt(o.code, o.scheme) for o in categories) or any(
+        is_exempt(o.code, o.scheme) for o in classified)
     breakdowns = sum(
-        1 for _xpath, _label, subtotal in _subtotals(credit_note)
+        1 for _xpath, _label, subtotal in _breakdowns(credit_note, credit_note.tax_totals)
         if subtotal.category is not None
         and is_exempt(subtotal.category.category_id, subtotal.category.tax_scheme_id)
     )
@@ -1044,7 +1098,7 @@ def _exempt_categories(credit_note: CreditNote) -> Tuple[bool, int]:
 
 def _scope_br_e_01(credit_note: CreditNote) -> Scope:
     if not _exempt_categories(credit_note)[0]:
-        return (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
+        return _NOT_APPLICABLE
     return _EVALUATED
 
 
@@ -1056,16 +1110,11 @@ def check_cn_br_e_01(model: object) -> List[RuleError]:
     anywhere, breakdowns = _exempt_categories(credit_note)
     if not anywhere or breakdowns == 1:
         return []
-    if breakdowns == 0:
-        detail = ("Des articles, remises ou charges de catégorie « exonéré » (E) sont déclarés mais aucune "
-                  "ventilation de TVA de catégorie E n'est présente")
-    else:
-        detail = (f"{breakdowns} ventilations de TVA de catégorie « exonéré » (E) sont présentes alors "
-                  "qu'une seule est attendue")
     line = credit_note.tax_totals[0].source_line if credit_note.tax_totals else None
     return [_violation(
-        "BR-E-01", bt="BT-118", field_name="Ventilation de TVA de catégorie E", xml_tag="cac:TaxSubtotal",
-        xpath=_XPATH_ROOT + "/cac:TaxTotal/cac:TaxSubtotal", line=line, values={"detail": detail},
+        "BR-E-01", bt="BT-118", field_name="Ventilation de TVA de catégorie E",
+        xpath=_XPATH_ROOT + "/cac:TaxTotal/cac:TaxSubtotal", line=line,
+        variant="aucune" if breakdowns == 0 else "plusieurs", values={"count": str(breakdowns)},
         received=str(breakdowns), expected="1",
     )]
 
@@ -1075,7 +1124,9 @@ def check_cn_br_e_01(model: object) -> List[RuleError]:
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
 # fonction). Les coverage_id proviennent de MATRICE_Q9_FINALE.csv ; plusieurs
-# règles peuvent relever de la même couverture (aucun double comptage).
+# règles peuvent relever de la même couverture (aucun double comptage). Les
+# compléments syntaxiques portent un identifiant SYN-, les règles de listes de
+# codes n'ont pas de coverage_id.
 
 IMPLEMENTATIONS = (
     ("EN16931-CN.BR-02", "BR-02", "COV-CN-02", check_cn_br_02),
@@ -1126,9 +1177,9 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "EN16931-CN.BR-12": _scope_monetary_total,
     "EN16931-CN.BR-13": _scope_monetary_total,
     "EN16931-CN.BR-14": _scope_monetary_total,
-    "EN16931-CN.BR-45": _scope_subtotals,
-    "EN16931-CN.BR-47": _scope_subtotals,
-    "EN16931-CN.BR-48": _scope_subtotals,
+    "EN16931-CN.BR-45": _scope_breakdowns,
+    "EN16931-CN.BR-47": _scope_breakdowns,
+    "EN16931-CN.BR-48": _scope_breakdowns,
     "EN16931-CN.BR-21": _scope_lines,
     "EN16931-CN.BR-22": _scope_lines,
     "EN16931-CN.BR-24": _scope_lines,

@@ -29,6 +29,8 @@ from models.credit_note import (
     PaymentMeans,
     Quantity,
     TaxCategory,
+    TaxCategoryOccurrence,
+    XmlLocation,
 )
 
 NS_CREDITNOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
@@ -86,6 +88,54 @@ def _raw_text(element, xpath: str) -> Optional[str]:
 
 def _line(node) -> Optional[int]:
     return getattr(node, "sourceline", None) if node is not None else None
+
+
+# ============================================================
+# Emplacement des éléments répétables (R14-FINAL)
+# ============================================================
+
+_PREFIXES = {NS_CREDITNOTE: "cn", NS["cac"]: "cac", NS["cbc"]: "cbc"}
+_LINE_TAG = "{%s}CreditNoteLine" % NS["cac"]
+
+
+def _qualified_name(node) -> str:
+    name = etree.QName(node)
+    prefix = _PREFIXES.get(name.namespace)
+    return f"{prefix}:{name.localname}" if prefix else name.localname
+
+
+def _xml_path(node) -> str:
+    """Chemin XML réel de l'élément, avec indice lorsque plusieurs frères
+    portent le même nom."""
+    parts = []
+    while node is not None:
+        parent = node.getparent()
+        name = _qualified_name(node)
+        if parent is not None:
+            same = [child for child in parent if child.tag == node.tag]
+            if len(same) > 1:
+                name += "[%d]" % (1 + next(i for i, child in enumerate(same) if child is node))
+        parts.append(name)
+        node = parent
+    return "/" + "/".join(reversed(parts))
+
+
+def _location(node, root) -> XmlLocation:
+    parent = node.getparent()
+    top = node
+    while top is not None and top.getparent() is not root:
+        top = top.getparent()
+    line_position = None
+    if top is not None and top is not node and top.tag == _LINE_TAG:
+        lines = [child for child in root if child.tag == _LINE_TAG]
+        line_position = 1 + next(i for i, child in enumerate(lines) if child is top)
+    return XmlLocation(
+        path=_xml_path(node),
+        line=_line(node),
+        document_level=parent is root,
+        credit_note_line=line_position,
+        direct_child_of_line=parent is not None and parent.tag == _LINE_TAG,
+    )
 
 
 def _decimal(text: Optional[str]) -> Optional[Decimal]:
@@ -173,7 +223,7 @@ def _party(node) -> Optional[CreditNoteParty]:
     )
 
 
-def _payment_means(node) -> PaymentMeans:
+def _payment_means(node, root=None) -> PaymentMeans:
     account = _first(node, "cac:PayeeFinancialAccount")
     return PaymentMeans(
         code_raw=_raw_text(node, "cbc:PaymentMeansCode"),
@@ -182,16 +232,18 @@ def _payment_means(node) -> PaymentMeans:
         payee_account_id=_raw_text(account, "cbc:ID") if account is not None else None,
         payee_account_line=_line(account),
         source_line=_line(node),
+        location=_location(node, root) if root is not None else None,
     )
 
 
-def _period(node) -> Optional[DocumentPeriod]:
+def _period(node, root=None) -> Optional[DocumentPeriod]:
     if node is None:
         return None
     return DocumentPeriod(
         start_date=_text(node, "cbc:StartDate"),
         end_date=_text(node, "cbc:EndDate"),
         source_line=_line(node),
+        location=_location(node, root) if root is not None else None,
     )
 
 
@@ -212,7 +264,7 @@ def _allowance_charge(node) -> AllowanceCharge:
     )
 
 
-def _tax_total(node) -> CreditNoteTaxTotal:
+def _tax_total(node, root=None) -> CreditNoteTaxTotal:
     return CreditNoteTaxTotal(
         tax_amount=_amount(node, "cbc:TaxAmount"),
         subtotals=[
@@ -225,6 +277,15 @@ def _tax_total(node) -> CreditNoteTaxTotal:
             for subtotal in node.xpath("cac:TaxSubtotal", namespaces=NS)
         ],
         source_line=_line(node),
+        location=_location(node, root) if root is not None else None,
+    )
+
+
+def _category_occurrence(node, root) -> TaxCategoryOccurrence:
+    return TaxCategoryOccurrence(
+        code=_text_or_empty(node, "cbc:ID"),
+        scheme=_text(node, "cac:TaxScheme/cbc:ID"),
+        location=_location(node, root),
     )
 
 
@@ -326,15 +387,35 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         for node in root.xpath("cac:BillingReference", namespaces=NS)
     ]
     credit_note.order_reference_id = _text(root, "cac:OrderReference/cbc:ID")
-    credit_note.period = _period(_first(root, "cac:InvoicePeriod"))
+    # Chaque cac:InvoicePeriod du document, où qu'il soit (R14-FINAL). `period`
+    # reste la première période de niveau document (même objet).
+    credit_note.all_periods = [
+        _period(node, root) for node in root.xpath(".//cac:InvoicePeriod", namespaces=NS)
+    ]
+    document_periods = [p for p in credit_note.all_periods if p.location.document_level]
+    credit_note.period = document_periods[0] if document_periods else None
 
     # --- Moyens de paiement de niveau document (R14 lot 4) ---
+    # Chaque cac:PaymentMeans, cbc:PaymentID et cbc:PaymentMeansCode du document
+    # (les assertions les visent où qu'ils soient).
     credit_note.payment_means = [
-        _payment_means(node) for node in root.xpath("cac:PaymentMeans", namespaces=NS)
+        _payment_means(node, root) for node in root.xpath(".//cac:PaymentMeans", namespaces=NS)
+    ]
+    credit_note.all_payment_ids = [
+        node.text or "" for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
+    ]
+    credit_note.all_payment_means_codes = [
+        node.text or "" for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
     ]
 
     # --- Taxes, remises/charges et totaux de niveau document ---
-    credit_note.tax_totals = [_tax_total(node) for node in root.xpath("cac:TaxTotal", namespaces=NS)]
+    # Chaque cac:TaxTotal du document, où qu'il soit (R14-FINAL) : aucune
+    # occurrence n'est laissée de côté. `tax_totals` en est la vue de niveau
+    # document (mêmes objets).
+    credit_note.all_tax_totals = [
+        _tax_total(node, root) for node in root.xpath(".//cac:TaxTotal", namespaces=NS)
+    ]
+    credit_note.tax_totals = [t for t in credit_note.all_tax_totals if t.location.document_level]
     credit_note.allowance_charges = [
         _allowance_charge(node) for node in root.xpath("cac:AllowanceCharge", namespaces=NS)
     ]
@@ -342,12 +423,10 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
 
     # --- Catégories de TVA où que ce soit dans le document (R14 lot 5, BR-E-01) ---
     credit_note.tax_category_codes = [
-        (_text_or_empty(node, "cbc:ID"), _text(node, "cac:TaxScheme/cbc:ID"))
-        for node in root.xpath(".//cac:TaxCategory", namespaces=NS)
+        _category_occurrence(node, root) for node in root.xpath(".//cac:TaxCategory", namespaces=NS)
     ]
     credit_note.classified_tax_category_codes = [
-        (_text_or_empty(node, "cbc:ID"), _text(node, "cac:TaxScheme/cbc:ID"))
-        for node in root.xpath(".//cac:ClassifiedTaxCategory", namespaces=NS)
+        _category_occurrence(node, root) for node in root.xpath(".//cac:ClassifiedTaxCategory", namespaces=NS)
     ]
 
     # --- Lignes d'avoir ---

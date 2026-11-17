@@ -388,205 +388,180 @@ PILOT_REGISTRY: TemplateRegistry = build_pilot_registry()
 # ============================================================
 # Templates EN 16931 — avoir UBL, R14 (ajout ; pilotes inchangés)
 # ============================================================
-# Textes spécifiés par le référentiel V1.2.5
-# (02_PROFILS/EN16931_CORE_UBL_CREDITNOTE/SPEC_TEMPLATES_MESSAGES.csv), un
-# template par règle, identifiant « en16931.<rule_id> ». Registre distinct du
-# registre pilote : PILOT_REGISTRY contient toujours exactement trois templates.
-# Lorsque l'assertion officielle porte sur l'existence d'un élément
-# (exists(...)), le texte dit « absent » et non « absent ou vide ».
-# `occurrence` (facultatif) précise l'élément répété concerné (ventilation de
-# TVA, ligne d'avoir) ; il est vide pour une règle d'en-tête.
+# Registre distinct du registre pilote : PILOT_REGISTRY contient toujours
+# exactement trois templates.
+#
+# Rédaction (R14-FINAL) : le message dit ce qui ne va pas, la recommandation
+# dit quoi corriger, en français courant, pour un lecteur qui ne connaît ni
+# XML ni la norme. Aucun identifiant de règle, aucun code de champ ni chemin
+# XML dans ces textes : ils sont publiés à part dans le rapport (règle, champ,
+# emplacement XML, ligne). Les valeurs citées sont celles du document, telles
+# que déclarées ; aucune valeur à saisir n'est inventée.
+#
+# Un template par formulation : « en16931.<règle> » ou
+# « en16931.<règle>.<variante> ». `document` vaut « l'avoir », `de_document`
+# « de l'avoir » (le type du document vient du modèle, jamais du nom de fichier).
 
-_EN16931_PRESENCE_REQUIRED = frozenset({"rule_id", "document_label", "xpath"})
-_EN16931_OCCURRENCE_DEFAULT: Mapping[str, TemplateScalar] = MappingProxyType({"occurrence": ""})
+_RELANCER = "puis relancez la validation."
 
-_EN16931_RECOMMENDATION = (
-    "Renseigner {subject} à l'emplacement {{xpath}} avec la valeur attendue par "
-    "votre système de facturation ; ne pas inventer de valeur."
+# (règle, variante ou None, message, recommandation)
+_EN16931_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
+    # ---- Lot 1 — en-tête et parties
+    ("BR-02", None,
+     "Le numéro {de_document} n'est pas renseigné.",
+     "Indiquez le numéro {de_document}, " + _RELANCER),
+    ("BR-04", None,
+     "Le type de document {de_document} n'est pas renseigné.",
+     "Indiquez le code du type de document, " + _RELANCER),
+    ("BR-05", None,
+     "La devise {de_document} n'est pas renseignée.",
+     "Indiquez le code de la devise dans laquelle {document} est établi, " + _RELANCER),
+    ("BR-06", None,
+     "Le nom du vendeur n'est pas renseigné.",
+     "Indiquez le nom du vendeur (sa raison sociale), " + _RELANCER),
+    ("BR-07", None,
+     "Le nom de l'acheteur n'est pas renseigné.",
+     "Indiquez le nom de l'acheteur (sa raison sociale), " + _RELANCER),
+    ("BR-08", None,
+     "L'adresse postale du vendeur est absente.",
+     "Ajoutez l'adresse postale du vendeur, " + _RELANCER),
+    ("BR-09", None,
+     "Le pays du vendeur n'est pas renseigné dans son adresse.",
+     "Renseignez le code du pays dans l'adresse du vendeur, " + _RELANCER),
+    ("BR-10", None,
+     "L'adresse postale de l'acheteur est absente.",
+     "Ajoutez l'adresse postale de l'acheteur, " + _RELANCER),
+    # ---- Lot 2 — totaux et ventilations de TVA
+    ("BR-12", None,
+     "Le total des lignes {de_document} (somme des montants nets) est absent.",
+     "Ajoutez la somme des montants nets des lignes dans les totaux {de_document}, " + _RELANCER),
+    ("BR-13", None,
+     "Le montant total hors TVA {de_document} est absent.",
+     "Ajoutez le montant total hors TVA dans les totaux {de_document}, " + _RELANCER),
+    ("BR-14", None,
+     "Le montant total TTC {de_document} est absent.",
+     "Ajoutez le montant total TTC (TVA comprise) dans les totaux {de_document}, " + _RELANCER),
+    ("BR-45", None,
+     "La base imposable est absente de la {occurrence}.",
+     "Ajoutez la base imposable de cette ventilation de TVA, " + _RELANCER),
+    ("BR-47", "absent",
+     "La catégorie de TVA n'est pas indiquée dans la {occurrence}.",
+     "Indiquez le code de la catégorie de TVA de cette ventilation, " + _RELANCER),
+    ("BR-47", "regime",
+     "La {occurrence} n'est pas rattachée au régime de la TVA.",
+     "Indiquez « VAT » comme régime de taxe de cette ventilation, " + _RELANCER),
+    ("BR-48", "absent",
+     "Le taux de TVA est absent de la {occurrence}.",
+     "Indiquez le taux de TVA de cette ventilation, " + _RELANCER
+     + " Seule la catégorie « hors champ de la TVA » (code O) dispense de taux."),
+    ("BR-48", "regime",
+     "La {occurrence} n'est pas rattachée au régime de la TVA ; son taux ne peut pas être pris en compte.",
+     "Indiquez « VAT » comme régime de taxe de cette ventilation, " + _RELANCER),
+    # ---- Lot 3 — lignes
+    ("BR-21", None,
+     "La {ligne} n'a pas d'identifiant.",
+     "Attribuez un identifiant à cette ligne, " + _RELANCER),
+    ("BR-22", None,
+     "La quantité est absente de la {ligne}.",
+     "Indiquez la quantité créditée sur cette ligne, " + _RELANCER),
+    ("BR-24", None,
+     "Le montant net est absent de la {ligne}.",
+     "Indiquez le montant net de cette ligne, " + _RELANCER),
+    ("BR-25", None,
+     "Le nom de l'article n'est pas renseigné sur la {ligne}.",
+     "Indiquez le nom de l'article de cette ligne, " + _RELANCER),
+    ("BR-26", None,
+     "Le prix unitaire de l'article est absent de la {ligne}.",
+     "Indiquez le prix net unitaire de l'article de cette ligne, " + _RELANCER),
+    # ---- Lot 4 — période, devise de TVA, paiement, listes de codes
+    ("BR-29", None,
+     "La période de facturation {periode} se termine le {end_date}, avant son début le {start_date}.",
+     "Corrigez les dates de la période de facturation : la date de fin ne peut pas précéder "
+     "la date de début. Relancez ensuite la validation."),
+    ("BR-53", None,
+     "Une devise de comptabilisation de la TVA ({tax_currency}) est indiquée, mais aucun montant total "
+     "de TVA n'est exprimé dans cette devise.",
+     "Ajoutez le montant total de TVA exprimé dans cette devise, ou retirez la devise de comptabilisation "
+     "de la TVA si elle n'est pas nécessaire, " + _RELANCER),
+    ("BR-50", None,
+     "Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement ({moyen}).",
+     "Indiquez l'identifiant du compte à créditer (IBAN ou numéro de compte), " + _RELANCER),
+    ("UBL-SR-44", None,
+     "Plusieurs références de paiement différentes sont indiquées ({values}) ; une seule est admise.",
+     "Conservez une seule référence de paiement pour l'ensemble des moyens de paiement, " + _RELANCER),
+    ("UBL-SR-47", None,
+     "Les moyens de paiement portent des codes différents ({values}) ; ils doivent tous porter le même code.",
+     "Harmonisez le code des moyens de paiement, " + _RELANCER),
+    ("BR-CL-16", None,
+     "Le code du moyen de paiement « {code} » ({moyen}) n'appartient pas à la liste des codes admis.",
+     "Remplacez-le par un code de la liste des moyens de paiement admise (liste UNCL4461), " + _RELANCER),
+    ("BR-CL-18", None,
+     "Le code de catégorie de TVA « {code} » {article} n'appartient pas à la liste des codes admis.",
+     "Remplacez-le par l'un des codes admis (AE, L, M, E, S, Z, G, O, K ou B), " + _RELANCER),
+    # ---- Lot 5 — calculs et cohérence
+    ("BR-CO-13", "ecart",
+     "Le montant total hors TVA indiqué ({observed}) ne correspond pas au montant calculé ({expected}) "
+     "à partir de {operands}.",
+     "Vérifiez la somme des lignes, le total des remises et le total des charges, puis corrigez le montant "
+     "total hors TVA ou la donnée erronée. Relancez ensuite la validation."),
+    ("BR-CO-13", "operande",
+     "Le montant total hors TVA ne peut pas être vérifié : {missing}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
+    ("BR-CO-15", "ecart",
+     "Le montant total TTC indiqué ({observed}) ne correspond pas au total hors TVA ({exclusive}) "
+     "augmenté de la TVA ({tax}), soit {expected}.",
+     "Vérifiez le montant total hors TVA et le montant total de TVA, puis corrigez le montant total TTC "
+     "ou la donnée erronée. Relancez ensuite la validation."),
+    ("BR-CO-15", "operande",
+     "Le montant total TTC ne peut pas être vérifié : {missing}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
+    ("BR-CO-15", "tva",
+     "Le montant total TTC ne peut pas être vérifié : {count} dans la devise {de_document} ({currency}), "
+     "alors qu'un seul est attendu.",
+     "Faites figurer un seul montant total de TVA dans la devise {de_document}, " + _RELANCER),
+    ("BR-S-09", "ecart",
+     "Le montant de TVA de la {ventilation} ({observed}) ne correspond pas à sa base imposable ({taxable}) "
+     "multipliée par son taux ({rate} %), soit {expected}.",
+     "Recalculez le montant de TVA de cette ventilation (base imposable × taux), puis corrigez le montant "
+     "ou la donnée erronée. Relancez ensuite la validation."),
+    ("BR-S-09", "operande",
+     "Le montant de TVA de la {ventilation} ne peut pas être vérifié : {missing}.",
+     "Complétez cette ventilation de TVA, " + _RELANCER),
+    ("BR-E-01", "aucune",
+     "Des articles, remises ou charges sont exonérés de TVA, mais {document} ne contient aucune "
+     "ventilation de TVA pour l'exonération.",
+     "Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « exonéré » (code E), " + _RELANCER),
+    ("BR-E-01", "plusieurs",
+     "Le récapitulatif de TVA {de_document} contient {count} ventilations pour l'exonération, "
+     "alors qu'une seule est attendue.",
+     "Regroupez l'exonération dans une seule ventilation de TVA de catégorie « exonéré » (code E), " + _RELANCER),
 )
 
-# (rule_id, objet de la règle, zone du document, formulation du défaut)
-_EN16931_PRESENCE_RULES: tuple[tuple[str, str, str, str], ...] = (
-    # Lot 1 — en-tête et parties
-    ("BR-02", "le numéro de document (BT-1)", "en-tête", "absent ou vide"),
-    ("BR-04", "le code de type de document (BT-3)", "en-tête", "absent ou vide"),
-    ("BR-05", "le code de devise du document (BT-5)", "en-tête", "absent ou vide"),
-    ("BR-06", "le nom du vendeur (BT-27)", "AccountingSupplierParty", "absent ou vide"),
-    ("BR-07", "le nom de l'acheteur (BT-44)", "AccountingCustomerParty", "absent ou vide"),
-    ("BR-08", "l'adresse postale du vendeur (BG-5)", "AccountingSupplierParty", "absent"),
-    ("BR-09", "le code pays de l'adresse du vendeur (BT-40)", "PostalAddress/Country", "absent ou vide"),
-    ("BR-10", "l'adresse postale de l'acheteur (BG-8)", "AccountingCustomerParty", "absent"),
-    # Lot 2 — totaux et ventilation de TVA
-    ("BR-12", "la somme des montants nets de lignes (BT-106)", "LegalMonetaryTotal/LineExtensionAmount", "absent"),
-    ("BR-13", "le montant total hors TVA (BT-109)", "LegalMonetaryTotal/TaxExclusiveAmount", "absent"),
-    ("BR-14", "le montant total TTC (BT-112)", "LegalMonetaryTotal/TaxInclusiveAmount", "absent"),
-    ("BR-45", "la base imposable de la ventilation TVA (BT-116)", "TaxTotal/TaxSubtotal/TaxableAmount", "absent"),
-)
+
+def en16931_template_id(rule_id: str, variant: str | None = None) -> str:
+    """Identifiant de template d'une règle EN 16931 : « en16931.BR-02 » ou,
+    lorsqu'une règle a plusieurs formulations, « en16931.BR-47.absent »."""
+    return "en16931." + rule_id + ("." + variant if variant else "")
 
 
-def en16931_template_id(rule_id: str) -> str:
-    """Identifiant de template d'une règle EN 16931 (« en16931.BR-02 »)."""
-    return "en16931." + rule_id
+def _placeholders(*patterns: str) -> frozenset[str]:
+    return frozenset(
+        name for pattern in patterns for _text, name, _spec, _conv in Formatter().parse(pattern) if name
+    )
 
 
-def _en16931_template(rule_id: str, required: frozenset, message: str, recommendation: str,
-                      optional: Mapping[str, TemplateScalar] = _EN16931_OCCURRENCE_DEFAULT) -> MessageTemplate:
-    return MessageTemplate(
-        template_id=en16931_template_id(rule_id),
+EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    MessageTemplate(
+        template_id=en16931_template_id(rule_id, variant),
         message_type="BUSINESS",
-        required_placeholders=required,
-        optional_placeholders=frozenset(optional),
-        optional_defaults=optional,
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
         message_pattern=message,
         recommendation_pattern=recommendation,
     )
-
-
-_EN16931_SPECIFIC_TEMPLATES: tuple[MessageTemplate, ...] = (
-    # Lot 2 — BR-47 / BR-48 : la cause (élément absent, ou catégorie non
-    # rattachée au régime « VAT ») est fournie par la règle.
-    _en16931_template(
-        "BR-47", frozenset({"rule_id", "document_label", "xpath", "occurrence", "cause"}),
-        "[{rule_id}] le code de catégorie TVA de la ventilation (BT-118) est obligatoire : "
-        "{cause} dans {document_label} ({occurrence}).",
-        "Renseigner le code de catégorie de TVA (TaxCategory/ID) et le régime « VAT » "
-        "(TaxCategory/TaxScheme/ID) de la ventilation à l'emplacement {xpath} ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-48", frozenset({"rule_id", "document_label", "xpath", "occurrence", "cause"}),
-        "[{rule_id}] le taux de TVA de la ventilation (BT-119) est obligatoire, sauf pour la "
-        "catégorie O (hors champ) : {cause} dans {document_label} ({occurrence}).",
-        "Renseigner le taux de TVA (TaxCategory/Percent) de la ventilation à l'emplacement {xpath} ; "
-        "pour la catégorie O (hors champ de la TVA) le taux est omis ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
+    for rule_id, variant, message, recommendation in _EN16931_TEXTS
 )
-
-# Lot 3 — lignes d'avoir : (rule_id, donnée exigée, formulation du défaut).
-# `line_label` désigne la ligne par sa position et son identifiant lorsqu'il
-# est lisible (« Ligne d'avoir n° 2 (identifiant « 2 ») »).
-_EN16931_LINE_RULES: tuple[tuple[str, str, str], ...] = (
-    ("BR-21", "l'identifiant de ligne (BT-126)", "manque ou est vide"),
-    ("BR-22", "la quantité créditée (BT-129)", "manque"),
-    ("BR-24", "le montant net de ligne (BT-131)", "manque"),
-    ("BR-25", "le nom de l'article (BT-153)", "manque ou est vide"),
-    ("BR-26", "le prix net unitaire de l'article (BT-146)", "manque"),
-)
-
-_EN16931_SPECIFIC_TEMPLATES += tuple(
-    _en16931_template(
-        rule_id, frozenset({"rule_id", "document_label", "xpath", "line_label"}),
-        "[{rule_id}] {line_label} : " + subject + " est obligatoire et " + defect + " dans {document_label}.",
-        "Compléter " + subject + " sur cette ligne à l'emplacement {xpath} et vérifier que chaque ligne "
-        "du document porte cette donnée ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    )
-    for rule_id, subject, defect in _EN16931_LINE_RULES
-)
-
-# Lot 4 — période, devise de TVA, paiement, compléments et listes de codes.
-_EN16931_SPECIFIC_TEMPLATES += (
-    _en16931_template(
-        "BR-29", frozenset({"rule_id", "document_label", "xpath", "period_label", "start_date", "end_date"}),
-        "[{rule_id}] La période de facturation {period_label} est incohérente dans {document_label} : "
-        "la date de fin {end_date} (BT-74) est antérieure à la date de début {start_date} (BT-73).",
-        "Corriger les dates de la période de facturation à l'emplacement {xpath} : la date de fin doit être "
-        "postérieure ou égale à la date de début ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-53", frozenset({"rule_id", "document_label", "xpath", "tax_currency"}),
-        "[{rule_id}] Une devise de TVA « {tax_currency} » (BT-6) est indiquée dans {document_label}, mais aucun "
-        "montant total de TVA exprimé dans cette devise (BT-111) n'est présent.",
-        "Ajouter un montant total de TVA (cac:TaxTotal/cbc:TaxAmount) exprimé dans la devise « {tax_currency} », "
-        "ou retirer cbc:TaxCurrencyCode ({xpath}) s'il n'est pas requis ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-50", frozenset({"rule_id", "document_label", "xpath", "occurrence", "code"}),
-        "[{rule_id}] Un virement est indiqué ({occurrence}, code {code}) avec un compte de paiement sans "
-        "identifiant (BT-84) dans {document_label}.",
-        "Renseigner l'identifiant du compte à créditer (IBAN ou numéro de compte, BT-84) à l'emplacement {xpath}, "
-        "ou retirer le compte de paiement s'il ne s'applique pas ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "UBL-SR-44", frozenset({"rule_id", "document_label", "xpath", "values"}),
-        "[{rule_id}] Plusieurs références de paiement différentes ({values}) sont déclarées dans "
-        "{document_label} : une seule référence de paiement (cbc:PaymentID, BT-83) est admise.",
-        "Unifier la référence de paiement sur tous les moyens de paiement ({xpath}) ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "UBL-SR-47", frozenset({"rule_id", "document_label", "xpath", "values"}),
-        "[{rule_id}] Les codes de moyen de paiement diffèrent ({values}) dans {document_label} : tous les "
-        "moyens de paiement doivent porter le même code (cbc:PaymentMeansCode, BT-81).",
-        "Harmoniser le code de moyen de paiement sur tous les moyens de paiement ({xpath}) ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-CL-16", frozenset({"rule_id", "document_label", "xpath", "occurrence", "code"}),
-        "[{rule_id}] Le code de moyen de paiement « {code} » ({occurrence}) n'appartient pas à la liste de "
-        "codes admise (UNCL4461) dans {document_label}.",
-        "Utiliser un code de la liste UNCL4461 (par exemple 30 pour un virement, 58 pour un virement SEPA) "
-        "à l'emplacement {xpath} ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-CL-18", frozenset({"rule_id", "document_label", "xpath", "line_label", "code"}),
-        "[{rule_id}] {line_label} : le code de catégorie de TVA de l'article « {code} » n'appartient pas à la "
-        "liste de codes admise (UNCL5305 : AE, L, M, E, S, Z, G, O, K, B) dans {document_label}.",
-        "Utiliser un code de catégorie de TVA de cette liste à l'emplacement {xpath} ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-)
-
-# Lot 5 — calculs et cohérence. `detail` est construit par la règle à partir
-# des montants tels que déclarés et de la valeur recalculée.
-_EN16931_SPECIFIC_TEMPLATES += (
-    _en16931_template(
-        "BR-CO-13", frozenset({"rule_id", "document_label", "xpath", "detail"}),
-        "[{rule_id}] Le montant total hors TVA (BT-109) de {document_label} est incohérent : {detail}.",
-        "Vérifier la somme des lignes (BT-106), le total des remises (BT-107) et le total des charges (BT-108), "
-        "puis corriger le montant total hors TVA (BT-109) ou l'opérande erroné à l'emplacement {xpath} ; "
-        "ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-CO-15", frozenset({"rule_id", "document_label", "xpath", "detail"}),
-        "[{rule_id}] Le montant total TTC (BT-112) de {document_label} est incohérent : {detail}.",
-        "Vérifier le montant total hors TVA (BT-109) et le montant total de TVA dans la devise du document "
-        "(BT-110), puis corriger le montant total TTC (BT-112) ou l'opérande erroné à l'emplacement {xpath} ; "
-        "ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-S-09", frozenset({"rule_id", "document_label", "xpath", "occurrence", "detail"}),
-        "[{rule_id}] Ventilation de TVA au taux normal (catégorie S, {occurrence}) de {document_label} : {detail}.",
-        "Recalculer le montant de TVA de la ventilation (base imposable × taux ÷ 100) et corriger le montant "
-        "de TVA (BT-117) ou ses opérandes à l'emplacement {xpath} ; ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-    _en16931_template(
-        "BR-E-01", frozenset({"rule_id", "document_label", "xpath", "detail"}),
-        "[{rule_id}] {detail} dans {document_label}.",
-        "Ajouter une seule ventilation de TVA de catégorie E (base imposable, montant de TVA 0, motif "
-        "d'exonération) à l'emplacement {xpath}, ou corriger les catégories de TVA déclarées ; "
-        "ne pas inventer de valeur.",
-        optional=_NO_DEFAULTS,
-    ),
-)
-
-EN16931_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
-    _en16931_template(
-        rule_id, _EN16931_PRESENCE_REQUIRED,
-        "[{rule_id}] " + subject + " est obligatoire : l'élément est " + defect
-        + " dans {document_label} (" + zone + "{occurrence}).",
-        _EN16931_RECOMMENDATION.format(subject=subject),
-    )
-    for rule_id, subject, zone, defect in _EN16931_PRESENCE_RULES
-) + _EN16931_SPECIFIC_TEMPLATES
 
 
 def build_en16931_registry() -> TemplateRegistry:

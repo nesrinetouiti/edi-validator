@@ -20,6 +20,30 @@ from typing import Dict, List, Optional, Tuple
 
 
 @dataclass
+class XmlLocation:
+    """Emplacement réel d'un élément répétable dans le document (R14-FINAL).
+    Sert à contrôler chaque occurrence là où l'assertion officielle la vise, et
+    à la désigner sans ambiguïté."""
+
+    path: str                                   # chemin XML réel (préfixes cn / cac / cbc, indices)
+    line: Optional[int] = None
+    document_level: bool = False                # enfant direct de la racine
+    credit_note_line: Optional[int] = None      # position de la ligne d'avoir de niveau document qui le contient
+    direct_child_of_line: bool = False          # enfant direct d'une cac:CreditNoteLine
+
+
+@dataclass
+class TaxCategoryOccurrence:
+    """Une catégorie de TVA déclarée dans le document (cac:TaxCategory ou
+    cac:ClassifiedTaxCategory) : code (None si cbc:ID absent, '' si vide),
+    régime de taxe (cac:TaxScheme/cbc:ID) et emplacement."""
+
+    code: Optional[str] = None
+    scheme: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class MonetaryAmount:
     """Montant tel que déclaré. `value` vaut None si le texte n'est pas un
     nombre décimal lisible ; `raw_text` conserve toujours le texte source."""
@@ -80,6 +104,7 @@ class DocumentPeriod:
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     source_line: Optional[int] = None
+    location: Optional[XmlLocation] = None
 
 
 @dataclass
@@ -93,6 +118,7 @@ class PaymentMeans:
     payee_account_id: Optional[str] = None         # BT-84 : None = cbc:ID absent, '' = vide
     payee_account_line: Optional[int] = None
     source_line: Optional[int] = None
+    location: Optional[XmlLocation] = None
 
 
 @dataclass
@@ -124,6 +150,7 @@ class CreditNoteTaxTotal:
     tax_amount: Optional[MonetaryAmount] = None       # BT-110 / BT-111 selon currencyID
     subtotals: List[CreditNoteTaxSubtotal] = field(default_factory=list)
     source_line: Optional[int] = None
+    location: Optional[XmlLocation] = None
 
 
 @dataclass
@@ -210,11 +237,22 @@ class CreditNote:
     # BR-E-01 : //cac:TaxCategory et //cac:ClassifiedTaxCategory). Une entrée par
     # élément : (cbc:ID ou None s'il est absent, cac:TaxScheme/cbc:ID ou None).
     # None = non déterminé (modèle non rempli par le parser).
-    tax_category_codes: Optional[List[Tuple[Optional[str], Optional[str]]]] = None
-    classified_tax_category_codes: Optional[List[Tuple[Optional[str], Optional[str]]]] = None
+    tax_category_codes: Optional[List[TaxCategoryOccurrence]] = None
+    classified_tax_category_codes: Optional[List[TaxCategoryOccurrence]] = None
 
-    # --- Moyens de paiement (R14 lot 4) : None = non déterminé (modèle non
-    # rempli par le parser), [] = aucun cac:PaymentMeans dans le document.
+    # --- Occurrences répétables lues où qu'elles soient dans le document
+    # (R14-FINAL). None = non déterminé (modèle non rempli par le parser).
+    #   all_tax_totals : chaque cac:TaxTotal (document, lignes, éléments imbriqués) ;
+    #   all_periods    : chaque cac:InvoicePeriod ;
+    #   all_payment_ids / all_payment_means_codes : texte brut de chaque
+    #   cbc:PaymentID / cbc:PaymentMeansCode du document.
+    all_tax_totals: Optional[List[CreditNoteTaxTotal]] = None
+    all_periods: Optional[List[DocumentPeriod]] = None
+    all_payment_ids: Optional[List[str]] = None
+    all_payment_means_codes: Optional[List[str]] = None
+
+    # --- Moyens de paiement (R14 lot 4) : chaque cac:PaymentMeans du document.
+    # None = non déterminé (modèle non rempli par le parser), [] = aucun.
     payment_means: Optional[List[PaymentMeans]] = None
 
     # --- Taxes, remises/charges et totaux ---

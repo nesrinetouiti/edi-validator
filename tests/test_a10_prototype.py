@@ -315,7 +315,14 @@ def test_a10_prototype_rendering_of_a_valid_credit_note_shows_the_partial_scope(
     report = validate_document(str(_CN / "cn_en16931_valide.xml"), output_dir=tempfile.mkdtemp()).report
     page = _render(report)
     scope = report["portee_validation"]
-    assert "Avoir accepté sur le périmètre contrôlé — conformité complète à EN 16931 non établie" in page
+    # R14-FINAL : le résultat positif d'un contrôle partiel ne se lit pas comme une
+    # conformité complète (le rapport JSON garde ACCEPTEE / 250).
+    assert ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+            "la conformité complète à EN 16931 n'est pas établie") in page
+    assert '<div class="status-value">AUCUNE ANOMALIE</div>' in page
+    assert '<div class="status-value">ACCEPTÉE</div>' not in page and "✓ Conforme" not in page
+    assert "✓ Aucune anomalie — contrôle partiel" in page
+    assert report["statut"] == "ACCEPTEE" and report["code_statut"] == 250
     assert "Facture acceptée" not in page and "Avoir ID" in page
     assert "Portée du contrôle — couverture partielle" in page
     assert _html.escape(scope["mention"]) in page
@@ -348,3 +355,87 @@ def test_a10_prototype_rendering_of_credit_note_violations_and_non_evaluation():
     assert "Avoir ID" in page and "Facture non conforme" not in page
     labels = _prototype_functions()["result_labels"]
     assert labels(unknown, True)["ko_value"] == "NON ÉVALUÉ" and labels(unknown)["ko_value"] == "REJETÉE"
+
+
+# ============================================================
+# R14-FINAL — présentation des avoirs : libellés français, codes consultables
+# ============================================================
+
+def _visible(page):
+    """Texte affiché : sans le lien de téléchargement (rapport JSON encodé)."""
+    import re
+    return re.sub(r'href="data:application/json;base64,[^"]*"', "", page)
+
+
+def test_a10_prototype_credit_note_profile_is_named_and_fully_consultable():
+    report = validate_document(str(_CN / "cn_en16931_valide.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report))
+    line = "Profil appliqué : Avoir EN 16931 — identifiant technique : EN16931_CORE_UBL_CREDITNOTE"
+    assert f'<div class="kpi-val" title="{line}">Avoir EN 16931</div>' in page     # vignette lisible, infobulle complète
+    assert f">{line}</div>" in page                                                # et ligne affichée sous les vignettes
+    assert report["profil"] == "EN16931_CORE_UBL_CREDITNOTE"                       # rapport inchangé
+
+
+def test_a10_prototype_credit_note_refusals_show_french_labels_not_codes():
+    refused = validate_document(str(_CN / "cn_en16931_ubl_2_2.xml"), output_dir=tempfile.mkdtemp()).report
+    assert refused["profil"] == "UNSUPPORTED" and refused["facture_id"] == "INCONNU"
+    page = _visible(_render(refused, credit_note=True))
+    assert ">Non pris en charge</div>" in page and ">UNSUPPORTED</div>" not in page
+    assert ">Non déterminé</div>" in page and ">INCONNU</div>" not in page
+    assert "Profil indiqué par le document : Avoir EN 16931 (identifiant technique : EN16931_CORE_UBL_CREDITNOTE)" in page
+    assert "Profil ou version non pris en charge" in page                          # titre du message
+    assert "UNSUPPORTED_PROFILE — UNSUPPORTED_PROFILE" not in page
+    assert "<b>Référence technique :</b> UNSUPPORTED_PROFILE</span>" in page       # code consultable
+    assert "1 message(s) — contrôle non conclu" in page and "erreur(s) détectée(s)" not in page
+    assert '<div class="kpi-label">Nb messages</div>' in page and "✕ Non évalué" in page
+    assert "✕ Non conforme" not in page
+
+    unknown = validate_document(str(_CN / "cn_marqueur_absent.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(unknown, credit_note=True))
+    assert ">Non reconnu</div>" in page and ">INCONNU</div>" not in page
+    assert "Profil de facturation non reconnu" in page
+    assert "Profil : non reconnu — aucun profil pris en charge n&#x27;a été identifié dans le document." in page
+
+
+def test_a10_prototype_credit_note_error_cards_keep_codes_in_technical_details():
+    report = validate_document(str(_CN / "cn_r14_br09_pays_vendeur_absent.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report))
+    assert "Règle BR-09</div>" in page and "REJ_SEMAN — BR-09</div>" not in page
+    assert "<b>Référence technique :</b> REJ_SEMAN — BR-09</span>" in page
+    assert "<b>Emplacement XML :</b> /cn:CreditNote/cac:AccountingSupplierParty" in page
+    assert "<div class=\"desc-block\">Le pays du vendeur n'est pas renseigné dans son adresse.</div>" in page
+    assert ("<div class=\"action-block\">Renseignez le code du pays dans l'adresse du vendeur, "
+            "puis relancez la validation.</div>") in page
+    assert "Avoir non conforme — corrections requises" in page and "✕ Non conforme" in page
+    assert '<div class="kpi-label">Nb erreurs</div>' in page
+
+    xsd = validate_document(str(_CN / "cn_frontiere_br15_montant_a_payer_absent.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(xsd))
+    assert "Structure du document</div>" in page and "<b>Référence technique :</b> IRR_SYNTAX</span>" in page
+
+
+def test_a10_prototype_credit_note_technical_failure_is_shown_in_plain_french():
+    report = validate_document(str(_CN / "cn_en16931_valide.xml"), output_dir=tempfile.mkdtemp()).report
+    failure = dict(report, statut="REJETEE", code_statut=251, nb_erreurs=1, compliance_status="NOT_EVALUATED",
+                   erreurs=[{"niveau": "CONTROLE ENTREE", "code": "TECHNICAL_FAILURE", "regle": "TECHNICAL_FAILURE",
+                             "message": "Défaillance technique lors de l'étape 'parser' : ValueError. "
+                                        "La validation n'a pas pu être conclue.",
+                             "recommandation": "Aucune correction du document n'est demandée."}])
+    failure.pop("portee_validation", None)
+    page = _visible(_render(failure, credit_note=True))
+    assert "Contrôle interrompu</div>" in page
+    assert ('<div class="desc-block">Le contrôle de ce document a été interrompu par un incident technique. '
+            "Sa conformité n'a pas été évaluée.</div>") in page
+    assert "<b>Détail technique :</b> Défaillance technique lors de l&#x27;étape &#x27;parser&#x27;" in page
+    assert '<div class="desc-block">Défaillance technique' not in page
+
+
+def test_a10_prototype_invoice_rendering_never_uses_the_credit_note_presentation():
+    for path in (_INVOICE_VALID, _INVOICE_MULTI, _ROOT / "data" / "a10_tests" / "invalid" / "ubl_invalid_07_malformed_xml.xml"):
+        page = _visible(_render(validate_invoice(str(path), output_dir=tempfile.mkdtemp())))
+        assert "Référence technique" not in page and "Emplacement XML" not in page and "Nb messages" not in page
+        assert "identifiant technique" not in page and '<div class="kpi-val" title=' not in page
+        assert '<div class="kpi-label">Nb erreurs</div>' in page
+    # Limite déclarée : un XML illisible n'est ni une facture ni un avoir reconnu ;
+    # il suit le parcours historique et garde son libellé historique.
+    assert "Facture non conforme — corrections requises" in page

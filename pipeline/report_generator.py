@@ -1112,42 +1112,41 @@ def _get_input_recommendation(code: str) -> str:
         # --- Refus et arrêts du pipeline multiprofil (R13) : recommandation
         # adaptée à la cause, jamais « corriger le fichier » par défaut lorsque
         # le document n'est pas en cause.
+        # R14-FINAL : recommandations en français courant, sans nom d'élément XML
+        # (le code de refus reste dans les champs du rapport). Une recommandation
+        # ne dit jamais qu'un contenu non contrôlé est correct.
         "MAX_VALIDATION_LEVEL_REACHED": (
             "Aucune correction du document n'est demandée par ce message : le contrôle "
-            "s'est arrêté au niveau prévu pour ce profil. Les vérifications qui n'ont "
+            "s'est arrêté à l'étape prévue pour ce profil. Les vérifications qui n'ont "
             "pas été réalisées sont indiquées dans le message."
         ),
         "UNKNOWN_PROFILE": (
-            "Vérifier que le document déclare un profil pris en charge "
-            "(élément cbc:CustomizationID pour un document UBL) et que ce profil "
-            "correspond au type de document transmis (facture ou avoir)."
+            "Vérifiez que le document indique le profil de facturation attendu et que ce "
+            "profil correspond au type de document transmis (facture ou avoir), puis "
+            "relancez la validation."
         ),
         "PROFILE_MARKERS_INSUFFICIENT": (
-            "Vérifier l'identification du profil dans le document : cbc:CustomizationID "
-            "(et cbc:ProfileID le cas échéant) doit être présent une seule fois, "
-            "avec la valeur exacte attendue pour le profil."
+            "Vérifiez que le profil de facturation est indiqué une seule fois dans le "
+            "document, avec la valeur exacte attendue, puis relancez la validation."
         ),
         "SYNTAX_VERSION_UNKNOWN": (
-            "Vérifier la version déclarée dans le document (cbc:UBLVersionID pour un "
-            "document UBL) : indiquer exactement la version prise en charge, sans espace, "
-            "ou supprimer cet élément lorsqu'il est facultatif."
+            "Indiquez exactement la version 2.1, sans espace, ou retirez cette mention "
+            "facultative, puis relancez la validation."
         ),
         "UNSUPPORTED_PROFILE": (
-            "Vérifier que le profil et la version déclarés dans le document sont pris en "
-            "charge par cette version du validateur et correspondent au profil demandé."
+            "Vérifiez que le profil et la version indiqués dans le document sont pris en "
+            "charge et correspondent au profil demandé, puis relancez la validation."
         ),
-        # R14 : règles métier non exécutées (document lu et structure validée).
-        # Ce n'est pas une violation : la recommandation vise la déclaration de
-        # profil ou de version, jamais le contenu métier.
+        # Règles métier non contrôlées (document lu, structure correcte) : ce
+        # n'est pas une violation, et rien n'est affirmé sur le contenu métier.
         "RULESET_INCOMPATIBLE": (
-            "Le contenu métier du document n'est pas en cause : ses règles métier n'ont "
-            "pas été exécutées. Vérifier le profil et la version déclarés dans le document "
-            "(cbc:CustomizationID et cbc:UBLVersionID pour un document UBL), puis le "
-            "soumettre à nouveau."
+            "Pour obtenir le contrôle des règles métier, vérifiez le profil et la version "
+            "indiqués dans le document (la version 2.1 est attendue, ou aucune mention de "
+            "version), puis relancez la validation."
         ),
         "TECHNICAL_FAILURE": (
             "Aucune correction du document n'est demandée : le contrôle n'a pas pu être "
-            "mené à son terme pour une raison technique. Relancer la validation ; si le "
-            "problème persiste, contacter l'administrateur du validateur."
+            "mené à son terme pour une raison technique. Relancez la validation ; si le "
+            "problème persiste, contactez l'administrateur du validateur."
         ),
     }.get(code, "Corriger le fichier et soumettre à nouveau.")
