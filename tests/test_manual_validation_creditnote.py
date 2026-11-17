@@ -64,7 +64,7 @@ def test_layout_and_catalogue_describe_exactly_the_files_present():
     assert sorted(p.name for p in MANUAL.iterdir()) == sorted(FOLDERS + ("CATALOGUE.csv", "README_TEST_MANUEL.md"))
     on_disk = sorted(f"{folder}/{p.name}" for folder in FOLDERS for p in (MANUAL / folder).iterdir())
     listed = [row["fichier"] for row in CATALOGUE]
-    assert sorted(listed) == on_disk and len(listed) == len(set(listed)) == 81
+    assert sorted(listed) == on_disk and len(listed) == len(set(listed)) == 82
     names = [Path(name).name for name in listed]
     assert len(names) == len(set(names))                          # un fichier n'est copié qu'une fois
     for row in CATALOGUE:
@@ -107,7 +107,7 @@ def test_expected_results_are_those_of_the_engine(row, tmp_path):
 
 def test_folders_hold_what_their_name_says():
     by_folder = {folder: [row for row in CATALOGUE if row["fichier"].startswith(folder + "/")] for folder in FOLDERS}
-    assert [len(by_folder[folder]) for folder in FOLDERS] == [5, 30, 6, 12, 9, 19]
+    assert [len(by_folder[folder]) for folder in FOLDERS] == [5, 30, 6, 12, 9, 20]
     for row in by_folder["01_valides"]:
         assert row["regles_en_violation_attendues"] == "" and row["messages_visibles_attendus"] == ""
         assert row["resultat_affiche_attendu"].startswith("AUCUNE ANOMALIE")
@@ -145,7 +145,7 @@ def test_every_delivered_rule_has_a_simple_fixture_and_every_intercepted_rule_it
 
 def test_the_automated_corpus_is_not_moved(tmp_path):
     names = sorted(p.name for p in AUTOMATED.glob("cn_*.xml"))
-    assert len(names) == 90
+    assert len(names) == 91
     assert {Path(row["source_canonique"]).name for row in CATALOGUE} <= set(names)
     # Un fichier de la zone manuelle donne le même rapport que sa source.
     row = CATALOGUE[0]

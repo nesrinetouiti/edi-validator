@@ -1118,6 +1118,41 @@ def clean_rapport_for_display(rapport: dict) -> dict:
 
 
 # ------------------------------------------------------------------ #
+#  Données affichées : toujours du texte, jamais du balisage
+# ------------------------------------------------------------------ #
+# Le prototype assemble du HTML (unsafe_allow_html). Toute valeur venue d'un
+# document, d'un rapport ou d'un nom de fichier est donc protégée au point de
+# rendu ; seules les balises écrites par le programme sont interprétées. Le
+# rapport JSON et les messages du moteur ne sont jamais modifiés.
+_LINE_BREAKS = re.compile(r"\s*[\r\n]+\s*")
+_MARKDOWN_MARKS = re.compile(r"[*_\[\]()`\\!~$:|]")
+
+
+def display_text(value) -> str:
+    """Valeur placée dans le texte d'un bloc HTML. Un saut de ligne devient une
+    espace : une ligne vide venue des données terminerait le bloc affiché."""
+    return html.escape(_LINE_BREAKS.sub(" ", str(value)), quote=False)
+
+
+def display_attribute(value) -> str:
+    """Valeur placée dans un attribut HTML entre guillemets."""
+    return html.escape(_LINE_BREAKS.sub(" ", str(value)), quote=True)
+
+
+def display_inline(value) -> str:
+    """Valeur placée dans une phrase (hors bloc HTML) : les marques de mise en
+    forme y seraient interprétées ; elles sont écrites en références de caractère."""
+    return _MARKDOWN_MARKS.sub(lambda mark: f"&#{ord(mark.group())};", display_attribute(value))
+
+
+def selected_file_html(name) -> str:
+    """Ligne « Fichier sélectionné » : le nom du fichier est affiché tel quel."""
+    return ("<span style='font-size:14px;color:#334155;font-weight:500;'>"
+            "Fichier sélectionné : "
+            f"<b style='color:#0C1A2E;'>{display_inline(name)}</b></span>")
+
+
+# ------------------------------------------------------------------ #
 #  Helpers
 # ------------------------------------------------------------------ #
 
@@ -1139,24 +1174,26 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
     message     = err.get("message", "")
     reco        = err.get("recommandation", "")
     # ── Mise en forme visuelle locale — BR-S-9 uniquement ──────────
-    message_display = message
-    reco_display    = reco
+    # Texte du moteur protégé d'abord ; les retours à la ligne ci-dessous sont
+    # ceux du programme.
+    message_display = display_text(message)
+    reco_display    = display_text(reco)
     if regle == "BR-S-9":
         message_display = (
-            message
+            message_display
             .replace(". Valeur déclarée",  ".<br>Valeur déclarée")
             .replace(". Valeur calculée",  ".<br>Valeur calculée")
             .replace(". Base taxable",     ".<br>Base taxable")
             .replace(". Taux de TVA",      ".<br>Taux de TVA")
         )
         reco_display = (
-            reco
+            reco_display
             .replace("formule : BT-117",       "formule :<br>BT-117")
             .replace("/ 100. Calcul détaillé", "/ 100.<br>Calcul détaillé")
         )
     elif code_err == "IRR_SYNTAX" and "XSD" in (niveau or "").upper():
         message_display = (
-            message
+            message_display
             .replace(". Balise attendue",  ".<br><br>Balise attendue")
             .replace(". Balise trouvée",   ".<br>Balise trouvée")
             .replace(". Bloc concerné",    ".<br><br>Bloc concerné")
@@ -1164,7 +1201,7 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
         )
     elif regle == "G1.01":
         reco_display = (
-            reco
+            reco_display
             .replace(". Codes courants :", ".<br><br>Codes courants :")
             .replace(" \u2022 380", "<br>\u2022 380")
             .replace(" \u2022 381", "<br>\u2022 381")
@@ -1188,26 +1225,29 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
     title = f"{code_err} — {regle}"
     xml_label = "Balise XML"
     chips = ""
+    field_named_in_title = False
     if credit_note:
         title, technical = credit_note_error_title(err)
+        field_named_in_title = bool(nom_champ) and title == nom_champ
         xml_label = "Emplacement XML"
         chips += f'<span class="field-chip"><b>Référence technique :</b> {html.escape(technical)}</span>'
         if code_err == "TECHNICAL_FAILURE":
             chips += f'<span class="field-chip"><b>Détail technique :</b> {html.escape(message)}</span>'
             message_display = CREDIT_NOTE_TECHNICAL_FAILURE_TEXT
     if champ_bt:
-        label = f"{champ_bt} — {nom_champ}" if nom_champ else champ_bt
-        chips += f'<span class="field-chip"><b>Champ :</b> {label}</span>'
+        # Avoir : le nom du champ est déjà le titre de la carte.
+        label = f"{champ_bt} — {nom_champ}" if nom_champ and not field_named_in_title else champ_bt
+        chips += f'<span class="field-chip"><b>Champ :</b> {display_text(label)}</span>'
     if balise_xml:
         chips += (f'<span class="field-chip">'
-                  f'<b>{xml_label} :</b> {balise_xml}</span>')
+                  f'<b>{xml_label} :</b> {display_text(balise_xml)}</span>')
     if ligne is not None:
-        chips += f'<span class="field-chip"><b>Ligne :</b> {ligne}</span>'
+        chips += f'<span class="field-chip"><b>Ligne :</b> {display_text(ligne)}</span>'
     if colonne is not None:
-        chips += f'<span class="field-chip"><b>Colonne :</b> {colonne}</span>'
+        chips += f'<span class="field-chip"><b>Colonne :</b> {display_text(colonne)}</span>'
     if occurrences > 1:
         chips += (f'<span class="field-chip">'
-                  f'<b>Occurrences :</b> {occurrences}</span>')
+                  f'<b>Occurrences :</b> {display_text(occurrences)}</span>')
     field_grid = f'<div class="field-grid">{chips}</div>' if chips else ""
 
     val_html = ""
@@ -1215,16 +1255,16 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
         val_html = '<div class="val-row">'
         if val_recue is not None:
             val_html += (f'<span class="val-item">Valeur reçue : '
-                         f'<code>{val_recue}</code></span>')
+                         f'<code>{display_text(val_recue)}</code></span>')
         if val_att is not None:
             val_html += (f'<span class="val-item">Valeur attendue : '
-                         f'<code>{val_att}</code></span>')
+                         f'<code>{display_text(val_att)}</code></span>')
         val_html += "</div>"
 
     st.markdown(f"""
     <div class="err-card {css_class}">
         <div class="err-counter">Erreur {index}&nbsp;/&nbsp;{total}</div>
-        <div class="err-title">{badge_html}{title}</div>
+        <div class="err-title">{badge_html}{display_text(title)}</div>
         {field_grid}
         {val_html}
     </div>
@@ -1334,18 +1374,23 @@ CREDIT_NOTE_TECHNICAL_FAILURE_TEXT = (
     "Le contrôle de ce document a été interrompu par un incident technique. "
     "Sa conformité n'a pas été évaluée."
 )
+CREDIT_NOTE_RULE_FALLBACK_TITLE = "Règle métier non respectée"
+CREDIT_NOTE_RULES_NOT_RUN = "Règles métier (non exécutées)"
 
 
 def credit_note_error_title(err: dict) -> tuple[str, str]:
-    """(titre affiché, référence technique) d'un message concernant un avoir."""
+    """(titre affiché, référence technique) d'un message concernant un avoir,
+    en texte brut (protégé au point de rendu). Règle métier : le titre est le
+    nom du champ concerné, publié par le moteur ; le code de la règle reste
+    dans la référence technique."""
     code, regle = err.get("code", ""), err.get("regle", "")
     niveau = (err.get("niveau") or "").upper()
     technical = code if code == regle or not regle else f"{code} — {regle}"
     if "METIER" in niveau:
-        return f"Règle {html.escape(regle)}", technical
+        return err.get("nom_champ") or CREDIT_NOTE_RULE_FALLBACK_TITLE, technical
     if "XSD" in niveau:
         return "Structure du document", technical
-    return CREDIT_NOTE_ENGINE_TITLES.get(code, html.escape(f"{code} — {regle}")), technical
+    return CREDIT_NOTE_ENGINE_TITLES.get(code, f"{code} — {regle}"), technical
 
 
 def credit_note_presentation(rapport: dict, credit_note: bool = False):
@@ -1374,7 +1419,14 @@ def credit_note_presentation(rapport: dict, credit_note: bool = False):
         badge = '<span class="jbadge jbadge-ko">✕ Non évalué</span>'
     else:
         badge = None
+    # Étape « règles métier » du bandeau du parcours : ce que le rapport publie.
+    scope = rapport.get("portee_validation")
+    if rapport.get("ruleset_used") and scope is not None:
+        rules_step = f"Règles métier {scope['referentiel']} ({scope['regles_appelees']})"
+    else:
+        rules_step = CREDIT_NOTE_RULES_NOT_RUN
     return {
+        "rules_step": rules_step,
         "profile_label": label,
         "profile_line": line,
         "count_label": "Nb messages" if not_evaluated else "Nb erreurs",
@@ -1398,9 +1450,24 @@ def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
             unsafe_allow_html=True
         )
         time.sleep(0.30)
-    rapport = run_validation(tmp_path, output_dir)
-    placeholder.empty()
+    try:
+        rapport = run_validation(tmp_path, output_dir)
+    finally:
+        placeholder.empty()
     return rapport
+
+
+def run_validation_contained(tmp_path: str, output_dir: str, credit_note: bool, runner=None):
+    """(rapport, incident). Avoir : un incident technique du moteur est contenu,
+    aucune trace technique n'est affichée et aucun rapport n'est présenté.
+    Facture : comportement historique, l'incident n'est pas intercepté."""
+    runner = runner or run_validation_with_progress
+    try:
+        return runner(tmp_path, output_dir), False
+    except Exception:
+        if not credit_note:
+            raise
+        return None, True
 
 
 # ------------------------------------------------------------------ #
@@ -1440,7 +1507,7 @@ SVG = {
 # ------------------------------------------------------------------ #
 #  Header
 # ------------------------------------------------------------------ #
-st.markdown("""
+HEADER_HTML = """
 <div class="app-header">
   <h1>EDI Validator &#8212; Prototype</h1>
   <p>Validation UBL 2.1 &nbsp;&bull;&nbsp;
@@ -1455,7 +1522,12 @@ st.markdown("""
     Rapport JSON
   </div>
 </div>
-""", unsafe_allow_html=True)
+"""
+# Facture AIFE : bandeau historique, tel quel. Avoir : l'étape des règles est
+# réécrite après la validation, d'après le rapport (jamais « 19 »).
+PIPELINE_RULES_STEP = "Règles métier (19)"
+header_slot = st.empty()
+header_slot.markdown(HEADER_HTML, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------ #
 #  Upload
@@ -1479,12 +1551,7 @@ if uploaded_file is not None:
                 unsafe_allow_html=True)
     col_name, col_btn, col_reset = st.columns([4, 1, 1])
     with col_name:
-        st.markdown(
-            f"<span style='font-size:14px;color:#334155;font-weight:500;'>"
-            f"Fichier sélectionné : "
-            f"<b style='color:#0C1A2E;'>{uploaded_file.name}</b></span>",
-            unsafe_allow_html=True
-        )
+        st.markdown(selected_file_html(uploaded_file.name), unsafe_allow_html=True)
     with col_btn:
         lancer = st.button("Lancer la validation", type="primary",
                            use_container_width=True)
@@ -1493,6 +1560,7 @@ if uploaded_file is not None:
             st.session_state.uploader_key += 1
             st.session_state.rapport = None
             st.session_state.avoir = False
+            st.session_state.incident = False
             st.rerun()
 
     if lancer:
@@ -1504,7 +1572,8 @@ if uploaded_file is not None:
         output_dir = "reports/json/a10_tests"
         os.makedirs(output_dir, exist_ok=True)
         st.session_state.avoir = is_ubl_credit_note(tmp_path)
-        rapport = run_validation_with_progress(tmp_path, output_dir)
+        rapport, st.session_state.incident = run_validation_contained(
+            tmp_path, output_dir, st.session_state.avoir)
         os.unlink(tmp_path)
         st.session_state.rapport = rapport
 
@@ -1521,6 +1590,10 @@ if st.session_state.rapport is not None:
     errors_text = f"{nb_err} erreur(s) détectée(s)"
     if avoir_view is not None and avoir_view["count_text"]:
         errors_text = avoir_view["count_text"]
+    if avoir_view is not None:
+        header_slot.markdown(
+            HEADER_HTML.replace(PIPELINE_RULES_STEP, display_text(avoir_view["rules_step"])),
+            unsafe_allow_html=True)
 
     st.markdown("<div style='margin-top:14px;'></div>",
                 unsafe_allow_html=True)
@@ -1533,14 +1606,14 @@ if st.session_state.rapport is not None:
             <span class="status-dot"></span>
             <div>
               <div class="status-label">Résultat</div>
-              <div class="status-value">{labels["ok_value"]}</div>
+              <div class="status-value">{display_text(labels["ok_value"])}</div>
             </div>
           </div>
           <div class="status-center">
-            {labels["ok_center"]}
+            {display_text(labels["ok_center"])}
           </div>
           <div class="status-right">
-            <div class="status-code">Code {code}</div>
+            <div class="status-code">Code {display_text(code)}</div>
             <div class="status-errors">0 erreur détectée</div>
           </div>
         </div>
@@ -1552,15 +1625,15 @@ if st.session_state.rapport is not None:
             <span class="status-dot"></span>
             <div>
               <div class="status-label">Résultat</div>
-              <div class="status-value">{labels["ko_value"]}</div>
+              <div class="status-value">{display_text(labels["ko_value"])}</div>
             </div>
           </div>
           <div class="status-center">
-            {labels["ko_center"]}
+            {display_text(labels["ko_center"])}
           </div>
           <div class="status-right">
-            <div class="status-code">Code {code}</div>
-            <div class="status-errors">{errors_text}</div>
+            <div class="status-code">Code {display_text(code)}</div>
+            <div class="status-errors">{display_text(errors_text)}</div>
           </div>
         </div>
         """, unsafe_allow_html=True)
@@ -1578,11 +1651,11 @@ if st.session_state.rapport is not None:
             '<div class="section-label">Portée du contrôle — couverture partielle</div>'
             f'<div style="font-size:14px;color:#334155;">{html.escape(scope["mention"])}</div>'
             '<div style="font-size:13px;color:#475569;margin-top:8px;">'
-            f'Règles appelées : <b>{scope["regles_appelees"]}</b> &nbsp;|&nbsp; '
-            f'applicables : <b>{scope["regles_applicables"]}</b> &nbsp;|&nbsp; '
-            f'évaluées : <b>{scope["regles_evaluees"]}</b> &nbsp;|&nbsp; '
-            f'non évaluées : <b>{scope["regles_non_evaluees"]}</b> &nbsp;|&nbsp; '
-            f'en violation : <b>{scope["regles_en_violation"]}</b>'
+            f'Règles appelées : <b>{display_text(scope["regles_appelees"])}</b> &nbsp;|&nbsp; '
+            f'applicables : <b>{display_text(scope["regles_applicables"])}</b> &nbsp;|&nbsp; '
+            f'évaluées : <b>{display_text(scope["regles_evaluees"])}</b> &nbsp;|&nbsp; '
+            f'non évaluées : <b>{display_text(scope["regles_non_evaluees"])}</b> &nbsp;|&nbsp; '
+            f'en violation : <b>{display_text(scope["regles_en_violation"])}</b>'
             '</div>'
             + (f'<ul style="font-size:13px;color:#475569;margin:6px 0 0 18px;">{non_evaluees}</ul>'
                if non_evaluees else '')
@@ -1601,7 +1674,7 @@ if st.session_state.rapport is not None:
         # consultable (infobulle de la vignette et ligne « Profil » ci-dessous).
         count_label = avoir_view["count_label"]
         profil_attr = f' title="{html.escape(avoir_view["profile_line"], quote=True)}"'
-        profil = html.escape(avoir_view["profile_label"])
+        profil = avoir_view["profile_label"]
         if facture_id == "INCONNU":
             facture_id = avoir_view["undetermined"]
         if format_det == "INCONNU":
@@ -1617,27 +1690,27 @@ if st.session_state.rapport is not None:
         <div class="kpi">
           <span class="kpi-icon">{SVG["file"]}</span>
           <div class="kpi-label">{labels["document"]} ID</div>
-          <div class="kpi-val">{facture_id}</div>
+          <div class="kpi-val">{display_text(facture_id)}</div>
         </div>
         <div class="kpi indigo">
           <span class="kpi-icon">{SVG["layers"]}</span>
           <div class="kpi-label">Format</div>
-          <div class="kpi-val">{format_det}</div>
+          <div class="kpi-val">{display_text(format_det)}</div>
         </div>
         <div class="kpi cyan">
           <span class="kpi-icon">{SVG["tag"]}</span>
           <div class="kpi-label">Profil</div>
-          <div class="kpi-val"{profil_attr}>{profil}</div>
+          <div class="kpi-val"{profil_attr}>{display_text(profil)}</div>
         </div>
         <div class="kpi {kpi_err_cls}">
           <span class="kpi-icon">{err_icon}</span>
           <div class="kpi-label">{count_label}</div>
-          <div class="kpi-val">{nb_err}</div>
+          <div class="kpi-val">{display_text(nb_err)}</div>
         </div>
         <div class="kpi {kpi_code_cls}">
           <span class="kpi-icon">{code_icon}</span>
           <div class="kpi-label">Code statut</div>
-          <div class="kpi-val">{code}</div>
+          <div class="kpi-val">{display_text(code)}</div>
         </div>
       </div>
     </div>
@@ -1759,12 +1832,48 @@ if st.session_state.rapport is not None:
     )
     if "_filepath" in rapport:
         st.markdown(
-            f'<div class="save-block">{rapport["_filepath"]}</div>'
+            f'<div class="save-block">{display_text(rapport["_filepath"])}</div>'
             f'<div class="save-caption">'
             f'Le rapport JSON a été sauvegardé automatiquement.</div>',
             unsafe_allow_html=True
         )
     st.markdown('</div>', unsafe_allow_html=True)
+
+elif st.session_state.get("incident"):
+    # Avoir : incident technique du moteur, aucun rapport produit. Aucune trace
+    # technique n'est affichée ; la conformité n'est pas évaluée.
+    header_slot.markdown(
+        HEADER_HTML.replace(PIPELINE_RULES_STEP, CREDIT_NOTE_RULES_NOT_RUN),
+        unsafe_allow_html=True)
+    st.markdown("""
+    <div class="status-banner ko">
+      <div class="status-left">
+        <span class="status-dot"></span>
+        <div>
+          <div class="status-label">Résultat</div>
+          <div class="status-value">NON ÉVALUÉ</div>
+        </div>
+      </div>
+      <div class="status-center">
+        Contrôle interrompu — la conformité de l'avoir n'a pas été évaluée
+      </div>
+      <div class="status-right">
+        <div class="status-errors">Aucun rapport produit</div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+    st.markdown(f"""
+    <div class="section-desc input">
+        <div class="desc-label">Description</div>
+        <div class="desc-block">{CREDIT_NOTE_TECHNICAL_FAILURE_TEXT} Aucun rapport n'a été enregistré.</div>
+    </div>
+    """, unsafe_allow_html=True)
+    st.markdown("""
+    <div class="section-action">
+        <div class="action-label">Action corrective</div>
+        <div class="action-block">Relancez la validation. Si l'incident se reproduit, signalez-le en joignant le fichier concerné : aucune correction du document n'est demandée à ce stade.</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 elif uploaded_file is None:
     st.markdown('<div style="margin-top:8px;"></div>',

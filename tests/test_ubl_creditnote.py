@@ -76,7 +76,7 @@ DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
 BASELINE_RULESET = "AIFE_BASE_INVOICE_V3_19"
 # 22 fixtures R13 + fixtures R14 (cn_r14_*.xml, cn_frontiere_*.xml).
-EXPECTED_FIXTURE_COUNT = 22 + 10 + 13 + 10 + 7 + 14 + 9 + 5  # R13 + lots 1 à 5 + corrections + occurrences répétables
+EXPECTED_FIXTURE_COUNT = 22 + 10 + 13 + 10 + 7 + 14 + 9 + 5 + 1  # R13 + lots 1 à 5 + corrections + occurrences répétables + affichage
 
 
 class Spies:

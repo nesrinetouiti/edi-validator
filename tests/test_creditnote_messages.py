@@ -90,7 +90,7 @@ RULE_MESSAGES = [
      "Le nom de l'article n'est pas renseigné sur la ligne d'avoir n° 1.",
      "Indiquez le nom de l'article de cette ligne, puis relancez la validation."),
     ('cn_r14_br26_prix_absent.xml', 'BR-26',
-     "Le prix unitaire de l'article est absent de la ligne d'avoir n° 1.",
+     "Le prix net unitaire de l'article est absent de la ligne d'avoir n° 1.",
      "Indiquez le prix net unitaire de l'article de cette ligne, puis relancez la validation."),
     ('cn_r14_br29_periode_document_incoherente.xml', 'BR-29',
      "La période de facturation de l'avoir se termine le 2026-03-01, avant son début le 2026-03-10.",
@@ -123,13 +123,13 @@ RULE_MESSAGES = [
      'Le montant total hors TVA ne peut pas être vérifié : la somme des lignes est absente.',
      "Complétez les totaux de l'avoir, puis relancez la validation."),
     ('cn_r14_br13_total_ht_absent.xml', 'BR-CO-13',
-     'Le montant total hors TVA ne peut pas être vérifié : le montant total hors TVA est absent.',
+     'Le montant total hors TVA ne peut pas être vérifié : il est absent.',
      "Complétez les totaux de l'avoir, puis relancez la validation."),
     ('cn_r14_brco13_remise_non_deduite.xml', 'BR-CO-13',
      'Le montant total hors TVA indiqué (200.00) ne correspond pas au montant calculé (190.00) à partir de la somme des lignes (200.00), diminuée des remises (10.00) et augmentée des charges (aucune).',
      'Vérifiez la somme des lignes, le total des remises et le total des charges, puis corrigez le montant total hors TVA ou la donnée erronée. Relancez ensuite la validation.'),
     ('cn_r14_br14_total_ttc_absent.xml', 'BR-CO-15',
-     'Le montant total TTC ne peut pas être vérifié : le montant total TTC est absent.',
+     'Le montant total TTC ne peut pas être vérifié : il est absent.',
      "Complétez les totaux de l'avoir, puis relancez la validation."),
     ('cn_r14_brco15_deux_totaux_tva_meme_devise.xml', 'BR-CO-15',
      "Le montant total TTC ne peut pas être vérifié : 2 montants totaux de TVA sont exprimés dans la devise de l'avoir (EUR), alors qu'un seul est attendu.",
@@ -302,19 +302,22 @@ def test_absent_operands_are_named_with_correct_agreement():
     model = _reference()
     model.monetary_total.tax_exclusive_amount = model.monetary_total.line_extension_amount = None
     assert _only(CHECKS["BR-CO-13"](model)).message == (
-        "Le montant total hors TVA ne peut pas être vérifié : le montant total hors TVA et la somme des lignes "
-        "sont absents.")
+        "Le montant total hors TVA ne peut pas être vérifié : il est absent, de même que la somme des lignes.")
     both = _reference()
     both.monetary_total.tax_exclusive_amount = both.monetary_total.tax_inclusive_amount = None
     assert _only(CHECKS["BR-CO-15"](both)).message == (
-        "Le montant total TTC ne peut pas être vérifié : le montant total TTC et le montant total hors TVA "
-        "sont absents.")
+        "Le montant total TTC ne peut pas être vérifié : il est absent, de même que le montant total hors TVA.")
     subtotal_model = _reference()
     subtotal = subtotal_model.tax_totals[0].subtotals[0]
     subtotal.taxable_amount, subtotal.category.percent_raw, subtotal.category.percent = None, None, None
     assert _only(CHECKS["BR-S-09"](subtotal_model)).message == (
         "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : la base imposable et le taux de TVA "
         "sont absents.")
+    # La donnée vérifiée est elle-même absente : elle n'est pas nommée deux fois.
+    amount_model = _reference()
+    amount_model.tax_totals[0].subtotals[0].tax_amount = None
+    assert _only(CHECKS["BR-S-09"](amount_model)).message == (
+        "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : il est absent.")
 
 
 def test_tax_total_count_and_exemption_variants():

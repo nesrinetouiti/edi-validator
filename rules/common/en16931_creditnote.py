@@ -919,10 +919,18 @@ def _shown(amount: Optional[MonetaryAmount]) -> str:
 
 
 def _missing(items) -> str:
-    """Phrase nommant les données absentes : « le total est absent », « la base
-    imposable est absente », « X et Y sont absents ». `items` : (libellé,
-    féminin, valeur)."""
-    absent = [(label, feminine) for label, feminine, value in items if value is None]
+    """Phrase nommant les données absentes : « la base imposable est absente »,
+    « X et Y sont absents ». `items` : (libellé, féminin, valeur). Le premier
+    élément est la donnée vérifiée elle-même, déjà nommée en tête de la phrase
+    (toujours un montant, masculin) : absente, elle est reprise par « il »."""
+    others = [(label, feminine) for label, feminine, value in items[1:] if value is None]
+    if items[0][2] is None:
+        if not others:
+            return "il est absent"
+        labels = [label for label, _feminine in others]
+        named = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " et " + labels[-1]
+        return f"il est absent, de même que {named}"
+    absent = others
     if len(absent) == 1:
         label, feminine = absent[0]
         return f"{label} est absent{'e' if feminine else ''}"

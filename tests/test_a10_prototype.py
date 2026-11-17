@@ -400,7 +400,9 @@ def test_a10_prototype_credit_note_refusals_show_french_labels_not_codes():
 def test_a10_prototype_credit_note_error_cards_keep_codes_in_technical_details():
     report = validate_document(str(_CN / "cn_r14_br09_pays_vendeur_absent.xml"), output_dir=tempfile.mkdtemp()).report
     page = _visible(_render(report))
-    assert "Règle BR-09</div>" in page and "REJ_SEMAN — BR-09</div>" not in page
+    # R14 (avant publication) : le titre est le nom du champ, le code de la règle reste dans les détails.
+    assert "Code pays du vendeur</div>" in page and "Règle BR-09" not in page
+    assert "REJ_SEMAN — BR-09</div>" not in page
     assert "<b>Référence technique :</b> REJ_SEMAN — BR-09</span>" in page
     assert "<b>Emplacement XML :</b> /cn:CreditNote/cac:AccountingSupplierParty" in page
     assert "<div class=\"desc-block\">Le pays du vendeur n'est pas renseigné dans son adresse.</div>" in page
@@ -439,3 +441,265 @@ def test_a10_prototype_invoice_rendering_never_uses_the_credit_note_presentation
     # Limite déclarée : un XML illisible n'est ni une facture ni un avoir reconnu ;
     # il suit le parcours historique et garde son libellé historique.
     assert "Facture non conforme — corrections requises" in page
+
+
+# ============================================================
+# R14 (avant publication) — les données affichées restent du texte
+# ============================================================
+# Le prototype assemble du HTML : une valeur venue d'un document, d'un rapport
+# ou d'un nom de fichier doit toujours être affichée comme du texte, jamais
+# interprétée comme du balisage. Les chaînes d'essai sont inoffensives.
+
+import csv
+import re as _re
+
+_MARKUP = "<strong>Exemple</strong> & \"guillemets\" 'apostrophe' é"
+_AS_TEXT = "&lt;strong&gt;Exemple&lt;/strong&gt; &amp; \"guillemets\" 'apostrophe' é"
+_AS_ATTRIBUTE = "&lt;strong&gt;Exemple&lt;/strong&gt; &amp; &quot;guillemets&quot; &#x27;apostrophe&#x27; é"
+_DISPLAY_FUNCTIONS = ("display_text", "display_attribute", "display_inline", "selected_file_html",
+                      "credit_note_error_title", "run_validation_contained")
+_DISPLAY_CONSTANTS = ("_LINE_BREAKS", "_MARKDOWN_MARKS", "CREDIT_NOTE_ENGINE_TITLES", "CREDIT_NOTE_RULE_FALLBACK_TITLE")
+
+
+def _display_functions():
+    """Fonctions d'affichage du prototype, extraites sans exécuter le script."""
+    tree = ast.parse(_PROTOTYPE.read_text(encoding="utf-8"))
+    nodes = [n for n in tree.body
+             if (isinstance(n, ast.FunctionDef) and n.name in _DISPLAY_FUNCTIONS)
+             or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in _DISPLAY_CONSTANTS for t in n.targets))]
+    names = {n.name for n in nodes if isinstance(n, ast.FunctionDef)}
+    assert names == set(_DISPLAY_FUNCTIONS), names
+    namespace = {"html": _html, "re": _re}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(_PROTOTYPE), "exec"), namespace)
+    return namespace
+
+
+def _render_state(report, **state):
+    """Rendu du prototype pour un rapport injecté tel quel (aucun champ remplacé)."""
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(_PROTOTYPE), default_timeout=60)
+    app.session_state["uploader_key"] = 0
+    app.session_state["rapport"] = report
+    for key, value in state.items():
+        app.session_state[key] = value
+    app.run()
+    assert not app.exception
+    return _visible("\n".join(m.value for m in app.markdown))
+
+
+def _report_with_markup_everywhere(credit_note):
+    if credit_note:
+        report = dict(validate_document(str(_CN / "cn_en16931_valide.xml"), output_dir=tempfile.mkdtemp()).report)
+        report["profile_id"] = _MARKUP
+        report["portee_validation"] = dict(
+            report["portee_validation"], mention=_MARKUP, referentiel=_MARKUP, regles_non_evaluees=1,
+            detail_non_evaluees=[{"regle": _MARKUP, "motif": _MARKUP, "explication": _MARKUP}])
+    else:
+        report = dict(validate_invoice(str(_INVOICE_VALID), output_dir=tempfile.mkdtemp()))
+    business = {"niveau": "REGLE METIER", "code": _MARKUP, "regle": _MARKUP, "message": _MARKUP,
+                "recommandation": _MARKUP, "champ_bt": _MARKUP, "nom_champ": _MARKUP, "balise_xml": _MARKUP,
+                "valeur_recue": _MARKUP, "valeur_attendue": _MARKUP, "ligne": 3, "colonne": 4, "occurrences": 2}
+    structure = dict(business, niveau="SYNTAXIQUE XSD", code="IRR_SYNTAX", regle="IRR_SYNTAX",
+                     message=_MARKUP + ". Balise attendue : " + _MARKUP)
+    engine = dict(business, niveau="CONTROLE ENTREE")
+    report.update(statut="REJETEE", code_statut=251, nb_erreurs=3, facture_id=_MARKUP, format_detecte=_MARKUP,
+                  profil=_MARKUP, erreurs=[business, structure, engine], date_validation="2026-01-01T00:00:00",
+                  _filepath=_MARKUP)
+    return report
+
+
+def test_a10_prototype_document_data_is_displayed_as_text_not_as_markup():
+    """Parcours réel : le code de catégorie du document ressemble à du balisage."""
+    report = validate_document(str(_CN / "cn_r14_affichage_texte_balise.xml"), output_dir=tempfile.mkdtemp()).report
+    (entry,) = report["erreurs"]
+    # Le moteur publie la valeur du document telle quelle : c'est l'affichage qui la protège.
+    assert entry["regle"] == "BR-CL-18" and entry["valeur_recue"] == _MARKUP and f"« {_MARKUP} »" in entry["message"]
+    written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+    assert written["erreurs"] == [entry]
+    page = _render_state(dict(report))
+    assert "<strong>" not in page and "</strong>" not in page
+    assert (f'<div class="desc-block">Le code de catégorie de TVA « {_AS_TEXT} » de l\'article de la ligne '
+            "d'avoir n° 1 n'appartient pas à la liste des codes admis.</div>") in page
+    assert f"Valeur reçue : <code>{_AS_TEXT}</code>" in page
+    assert "&amp;amp;" not in page and "&amp;lt;" not in page          # jamais échappé deux fois
+
+
+@pytest.mark.parametrize("credit_note", [False, True], ids=["facture", "avoir"])
+def test_a10_prototype_every_dynamic_value_is_escaped_at_its_rendering_point(credit_note):
+    report = _report_with_markup_everywhere(credit_note)
+    page = _render_state(report, avoir=credit_note)
+    assert "<strong>" not in page and "</strong>" not in page
+    assert "&amp;amp;" not in page and "&amp;lt;" not in page and "&amp;quot;" not in page
+    # Chaque point de rendu montre la valeur comme du texte.
+    for fragment in (
+        f'<div class="kpi-val">{_AS_TEXT}</div>',                      # identifiant du document, format
+        f'<div class="desc-block">{_AS_TEXT}</div>',                   # message
+        f'<div class="action-block">{_AS_TEXT}</div>',                 # recommandation
+        f"Valeur reçue : <code>{_AS_TEXT}</code>", f"Valeur attendue : <code>{_AS_TEXT}</code>",
+        f'<div class="save-block">{_AS_TEXT}</div>',                   # chemin du rapport
+        f'<div class="desc-block">{_AS_TEXT}.<br><br>Balise attendue : {_AS_TEXT}</div>',   # retour à la ligne du programme conservé
+    ):
+        assert fragment in page, fragment
+    if credit_note:
+        assert f'title="Profil appliqué : {_AS_ATTRIBUTE} — identifiant technique : {_AS_ATTRIBUTE}"' in page
+        assert f"<b>Emplacement XML :</b> {_AS_TEXT}</span>" in page
+        assert f"<li><b>{_AS_ATTRIBUTE}</b> : {_AS_ATTRIBUTE}</li>" in page
+        assert f"la conformité complète à {_AS_TEXT} n'est pas établie" not in page   # bandeau positif non affiché (rejet)
+    else:
+        assert f"<b>Balise XML :</b> {_AS_TEXT}</span>" in page
+        assert f"<b>Champ :</b> {_AS_TEXT} — {_AS_TEXT}</span>" in page
+        assert f'<div class="err-title"><span class="badge badge-metier">Règle métier</span>{_AS_TEXT} — {_AS_TEXT}</div>' in page
+    # Aucun attribut HTML ne reçoit de guillemet venu des données.
+    assert _re.search(r'title="[^"]*"guillemets"', page) is None
+    # Le rapport injecté n'a pas été modifié par l'affichage.
+    assert report["facture_id"] == _MARKUP and report["erreurs"][0]["message"] == _MARKUP
+
+
+def test_a10_prototype_line_breaks_in_data_never_end_a_display_block():
+    report = _report_with_markup_everywhere(True)
+    spaced = "S\n\n**gras** [lien](exemple)\r\n\r\nfin"
+    report["erreurs"] = [dict(report["erreurs"][0], message=spaced, valeur_recue=spaced, recommandation=spaced)]
+    report["nb_erreurs"] = 1
+    page = _render_state(report, avoir=True)
+    assert "**gras** [lien](exemple)" in page
+    assert "\n\n**gras**" not in page and "\r\n\r\nfin" not in page and "\n\nfin" not in page
+    assert "Valeur reçue : <code>S **gras** [lien](exemple) fin</code>" in page
+    assert '<div class="desc-block">S **gras** [lien](exemple) fin</div>' in page
+
+
+def test_a10_prototype_selected_file_name_is_text_in_its_inline_context():
+    line = _display_functions()["selected_file_html"]
+    prefix = ("<span style='font-size:14px;color:#334155;font-weight:500;'>Fichier sélectionné : "
+              "<b style='color:#0C1A2E;'>")
+    for name in ("ubl_valid_01_standard.xml", "<strong>Exemple</strong> & *gras* _souligné_ [lien](exemple) `code`.xml",
+                 "avoir \"guillemets\" 'apostrophe' é #1 ~x~ $y$ :z: !a.xml"):
+        rendered = line(name)
+        assert rendered.startswith(prefix) and rendered.endswith("</b></span>")
+        inner = rendered[len(prefix):-len("</b></span>")]
+        assert not set(inner) & set("<>*_[]()`\\!~$:|\"'"), inner         # ni balise ni marque de mise en forme
+        assert _html.unescape(inner) == name                              # rien n'est perdu : même texte affiché
+
+
+def test_a10_prototype_program_line_breaks_are_kept_for_invoices():
+    report = validate_invoice(str(_ROOT / "data" / "a10_tests" / "invalid" / "ubl_invalid_01_tva_incorrecte.xml"),
+                              output_dir=tempfile.mkdtemp())
+    assert any(e["regle"] == "BR-S-9" for e in report["erreurs"])
+    page = _visible(_render(report))
+    assert ".<br>Valeur déclarée" in page and "&lt;br&gt;" not in page
+
+
+# ---- Titres des cartes d'un avoir : lisibles, codes dans les détails ----
+
+_IDENTIFIER_IN_TITLE = _re.compile(r"\b(?:BR|UBL)-|\bB[TG]-\d|_|REJ|IRR")
+
+
+def test_a10_prototype_credit_note_card_titles_are_readable_for_every_delivered_rule(tmp_path):
+    title_of = _display_functions()["credit_note_error_title"]
+    with (_CN / "CATALOGUE_FIXTURES_CREDITNOTE.csv").open(encoding="utf-8", newline="") as stream:
+        fixtures = [row["fixture"] for row in csv.DictReader(stream) if row["regles_violees"]]
+    titles = {}
+    for name in fixtures:
+        report = validate_document(str(_CN / name), output_dir=str(tmp_path)).report
+        for entry in report["erreurs"]:
+            if entry["niveau"] != "REGLE METIER":
+                continue
+            title, technical = title_of(entry)
+            assert title == entry["nom_champ"] and title[0].isupper(), (name, title)
+            assert _IDENTIFIER_IN_TITLE.search(title) is None, (name, title)
+            assert technical == f"REJ_SEMAN — {entry['regle']}"            # le code reste consultable
+            titles.setdefault(entry["regle"], set()).add(title)
+    assert len(titles) == 30
+    # Sans nom de champ publié : intitulé générique lisible, jamais un code.
+    assert title_of({"niveau": "REGLE METIER", "code": "REJ_SEMAN", "regle": "BR-99"}) == (
+        "Règle métier non respectée", "REJ_SEMAN — BR-99")
+    assert title_of({"niveau": "SYNTAXIQUE XSD", "code": "IRR_SYNTAX", "regle": "IRR_SYNTAX"}) == (
+        "Structure du document", "IRR_SYNTAX")
+    assert title_of({"niveau": "CONTROLE ENTREE", "code": "TECHNICAL_FAILURE", "regle": "TECHNICAL_FAILURE"}) == (
+        "Contrôle interrompu", "TECHNICAL_FAILURE")
+
+
+def test_a10_prototype_credit_note_card_shows_field_name_as_title_and_codes_as_details():
+    report = validate_document(str(_CN / "cn_r14_br09_pays_vendeur_absent.xml"), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report))
+    assert ('<div class="err-title"><span class="badge badge-metier">Règle métier</span>'
+            "Code pays du vendeur</div>") in page
+    assert "Règle BR-09" not in page
+    assert "<b>Référence technique :</b> REJ_SEMAN — BR-09</span>" in page
+    assert "<b>Champ :</b> BT-40</span>" in page                           # le nom du champ est le titre
+    assert "<b>Emplacement XML :</b> /cn:CreditNote/cac:AccountingSupplierParty" in page
+    # Facture AIFE : titre et étiquettes historiques, à l'identique.
+    invoice = _visible(_render(validate_invoice(str(_INVOICE_MULTI), output_dir=tempfile.mkdtemp())))
+    assert "REJ_SEMAN — " in invoice and "Référence technique" not in invoice
+
+
+# ---- Bandeau du parcours : 19 règles pour une facture AIFE seulement ----
+
+def test_a10_prototype_pipeline_banner_never_announces_19_rules_for_a_credit_note():
+    step = "Règles métier (19) &nbsp;&rarr;&nbsp;"
+    for path in (_INVOICE_VALID, _INVOICE_MULTI, _ROOT / "data" / "a10_tests" / "invalid" / "ubl_invalid_07_malformed_xml.xml"):
+        page = _render(validate_invoice(str(path), output_dir=tempfile.mkdtemp()))
+        assert page.count(step) == 1                                    # facture : bandeau historique
+    for name, expected in (("cn_en16931_valide.xml", "Règles métier EN 16931 (30)"),
+                           ("cn_r14_erreurs_metier_multiples.xml", "Règles métier EN 16931 (30)"),
+                           ("cn_en16931_erreurs_xsd_multiples.xml", "Règles métier (non exécutées)"),
+                           ("cn_en16931_ubl_2_0.xml", "Règles métier (non exécutées)"),
+                           ("cn_en16931_ubl_2_2.xml", "Règles métier (non exécutées)"),
+                           ("cn_marqueur_absent.xml", "Règles métier (non exécutées)")):
+        report = validate_document(str(_CN / name), output_dir=tempfile.mkdtemp()).report
+        page = _render(report, credit_note=True)
+        assert "Règles métier (19)" not in page, name
+        assert page.count(expected + " &nbsp;&rarr;&nbsp;") == 1, name
+        assert (expected == "Règles métier EN 16931 (30)") == (report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE"])
+        assert "Validation XSD &nbsp;&rarr;&nbsp;" in page and "Rapport JSON" in page
+
+
+# ---- Incident technique : jamais de trace technique à l'écran pour un avoir ----
+
+def test_a10_prototype_engine_incident_is_contained_for_credit_notes_only():
+    contained = _display_functions()["run_validation_contained"]
+
+    def failing(_path, _output_dir):
+        raise OSError("incident simulé")
+
+    assert contained("x.xml", "out", True, failing) == (None, True)
+    with pytest.raises(OSError):                                        # facture : comportement historique
+        contained("x.xml", "out", False, failing)
+    assert contained("x.xml", "out", True, lambda p, o: {"code_statut": 250}) == ({"code_statut": 250}, False)
+    assert contained("x.xml", "out", False, lambda p, o: {"code_statut": 251}) == ({"code_statut": 251}, False)
+
+
+def test_a10_prototype_incident_screen_is_plain_french_without_technical_trace():
+    page = _render_state(None, avoir=True, incident=True)
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "Contrôle interrompu — la conformité de l'avoir n'a pas été évaluée" in page
+    assert ("Le contrôle de ce document a été interrompu par un incident technique. "
+            "Sa conformité n'a pas été évaluée. Aucun rapport n'a été enregistré.") in page
+    assert "Relancez la validation" in page and "Règles métier (19)" not in page
+    for artefact in ("Traceback", "OSError", "Errno", ".py", "Facture"):
+        assert artefact not in page.split("status-banner ko")[1], artefact
+    # Sans incident : écran d'accueil historique.
+    home = _render_state(None)
+    assert "Sélectionnez un fichier XML UBL pour lancer la validation." in home and "NON ÉVALUÉ" not in home
+
+
+@pytest.mark.parametrize("name, banner", [
+    ("cn_en16931_valide.xml", "AUCUNE ANOMALIE"),                       # sans violation
+    ("cn_r14_br09_pays_vendeur_absent.xml", "REJETÉE"),                 # une violation
+    ("cn_r14_erreurs_metier_multiples.xml", "REJETÉE"),                 # plusieurs violations
+    ("cn_en16931_erreurs_xsd_multiples.xml", "REJETÉE"),                # structure
+    ("cn_marqueur_absent.xml", "NON ÉVALUÉ"),                           # profil non reconnu
+    ("cn_en16931_ubl_2_2.xml", "NON ÉVALUÉ"),                           # version refusée
+    ("cn_r14_br06_deux_noms_legaux.xml", "AUCUNE ANOMALIE"),            # règle non évaluable
+])
+def test_a10_prototype_credit_note_screens_never_show_machine_artefacts(name, banner):
+    report = validate_document(str(_CN / name), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report, credit_note=True))
+    assert f'<div class="status-value">{banner}</div>' in page
+    body = _re.sub(r"<[^>]*>", "", page.split('<div class="app-header">')[1])
+    for artefact in ("Traceback", "None"):
+        assert artefact not in body, (name, artefact)
+    titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
+    assert len(titles) == report["nb_erreurs"]
+    for title in titles:
+        assert _IDENTIFIER_IN_TITLE.search(title) is None, (name, title)

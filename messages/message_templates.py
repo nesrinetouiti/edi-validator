@@ -471,7 +471,7 @@ _EN16931_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "Le nom de l'article n'est pas renseigné sur la {ligne}.",
      "Indiquez le nom de l'article de cette ligne, " + _RELANCER),
     ("BR-26", None,
-     "Le prix unitaire de l'article est absent de la {ligne}.",
+     "Le prix net unitaire de l'article est absent de la {ligne}.",
      "Indiquez le prix net unitaire de l'article de cette ligne, " + _RELANCER),
     # ---- Lot 4 — période, devise de TVA, paiement, listes de codes
     ("BR-29", None,

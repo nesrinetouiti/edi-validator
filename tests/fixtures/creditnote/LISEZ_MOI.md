@@ -45,9 +45,12 @@ règles attendues (colonne `regles_violees`), vérifiées dans le vrai pipeline 
 - **Messages** : depuis R14-FINAL, message et recommandation sont des phrases en français courant, sans code de règle ni chemin
   XML ; ces éléments restent dans les champs techniques du rapport. Les phrases exactes sont fixées par
   `tests/test_creditnote_messages.py`.
-- **Validation manuelle** : `tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/` contient des copies identiques de 81 de ces
-  90 fixtures, classées pour un essai à la main dans Streamlit (mode d'emploi et catalogue sur place). Ce dossier-ci reste la
+- **Validation manuelle** : `tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/` contient des copies identiques de 82 de ces
+  91 fixtures, classées pour un essai à la main dans Streamlit (mode d'emploi et catalogue sur place). Ce dossier-ci reste la
   source ; aucune fixture n'y est déplacée ni renommée.
+- **Affichage** (`cn_r14_affichage_texte_balise.xml`) : le code de catégorie de TVA de l'article contient du texte qui ressemble
+  à du balisage (inoffensif), une esperluette, des guillemets et des apostrophes. Le moteur publie la valeur telle quelle
+  (BR-CL-18) ; l'interface doit l'afficher comme du texte (`tests/test_a10_prototype.py`).
 
 Exemple officiel CEN `ubl-tc434-creditnote1.xml` (artefacts de validation 1.3.16, EUPL 1.2) : rejoué hors de ce dossier, depuis
 `docs/sources_normatives`, sans être recopié ici.

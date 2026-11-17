@@ -4,7 +4,7 @@ Profil : `EN16931_CORE_UBL_CREDITNOTE`. Ce dossier sert à vérifier à la main,
 l'interface Streamlit, ce que le validateur affiche réellement pour un avoir.
 
 Il ne remplace pas les tests automatisés. Le corpus automatisé reste dans
-`tests/fixtures/creditnote/` (90 fichiers, non déplacés, non renommés). Les 81 fichiers
+`tests/fixtures/creditnote/` (91 fichiers, non déplacés, non renommés). Les 82 fichiers
 présents ici en sont des **copies identiques**, choisies pour être parlantes ; le test
 `tests/test_manual_validation_creditnote.py` vérifie que chaque copie est identique à sa
 source et que les résultats attendus du catalogue sont ceux que le moteur produit.
@@ -20,7 +20,7 @@ Tous les fichiers sont synthétiques : ils ne contiennent aucune donnée réelle
 | `03_multi_erreurs/` | 6 | Plusieurs anomalies dans un même avoir : un message par anomalie, sans doublon |
 | `04_xml_xsd/` | 12 | Document illisible, erreurs de structure, et les neuf fichiers « frontière » interceptés par le contrôle de structure |
 | `05_profils_versions/` | 9 | Profil non reconnu, autre profil, version UBL refusée ou non contrôlée |
-| `06_cas_limites/` | 19 | Cas admis, cas non évaluables, occurrences répétées |
+| `06_cas_limites/` | 20 | Cas admis, cas non évaluables, occurrences répétées, donnée ressemblant à du balisage |
 
 `CATALOGUE.csv` décrit chaque fichier : objectif, règles attendues en violation, bandeau
 attendu, messages et recommandations visibles attendus (mot pour mot), règles non
@@ -64,10 +64,20 @@ non reconnu affiche `Non reconnu`, un profil non appliqué `Non pris en charge`.
 partiel et donne le décompte des règles appelées, applicables, évaluées, non évaluées et
 en violation, avec la raison de chaque règle non évaluée.
 
-**Chaque message.** « Description » dit ce qui ne va pas, « Action corrective » dit quoi
+**Le bandeau du parcours (en haut de page).** Pour un avoir, l'étape des règles indique
+`Règles métier EN 16931 (30)` quand les règles ont été exécutées, `Règles métier (non
+exécutées)` sinon. `Règles métier (19)` ne concerne que les factures AIFE.
+
+**Chaque message.** Le titre de la carte est le nom du champ concerné (par exemple « Code
+pays du vendeur »). « Description » dit ce qui ne va pas, « Action corrective » dit quoi
 corriger. Les deux sont des phrases en français courant, sans code de règle ni chemin
-XML. Les éléments techniques (référence de la règle, champ, emplacement XML, ligne) sont
-dans les étiquettes de la carte.
+XML. Les éléments techniques (référence de la règle, référence du champ, emplacement XML,
+ligne, valeur reçue) sont dans les étiquettes de la carte.
+
+**Les valeurs du document.** Une valeur du document est toujours affichée telle quelle,
+comme du texte. Avec `06_cas_limites/cn_r14_affichage_texte_balise.xml`, le code de
+catégorie doit apparaître en toutes lettres, chevrons compris
+(`<strong>Exemple</strong> & "guillemets" 'apostrophe' é`), sans mot en gras.
 
 **Le rapport JSON.** Il garde ses codes d'origine (`ACCEPTEE`, `250`, `UNSUPPORTED`…) :
 seule la présentation est en français.
@@ -138,6 +148,13 @@ message affiché est donc celui de cette étape, jamais celui de la règle.
   factures et le bandeau affiche « Facture non conforme — corrections requises ».
 - **Messages de structure** : ils viennent du contrôle de structure historique et citent
   le nom des balises et leur chemin.
+- **Numéro d'avoir contenant un caractère interdit dans un nom de fichier Windows**
+  (`<`, `>`, `"`, `|`, `*`, ou un saut de ligne) : le rapport ne peut pas être
+  enregistré. L'interface affiche « Contrôle interrompu » et `NON ÉVALUÉ`, sans rapport.
+  Le nommage du rapport est une fonction historique commune aux factures ; elle n'a pas
+  été modifiée. Aucun fichier de ce dossier ne déclenche ce cas.
+- **Attendus du catalogue** : ils servent à détecter une dérive du validateur. Ils ne
+  prouvent pas à eux seuls la conformité à la norme.
 - **Empreintes** : la colonne `sha256_lf` est calculée sur le contenu avec des fins de
   ligne LF, forme sous laquelle Git conserve ces fichiers ; une copie de travail Windows
   peut les présenter avec des fins de ligne CRLF sans que le contenu change.
