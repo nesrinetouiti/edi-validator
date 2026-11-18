@@ -992,7 +992,10 @@ def generate_report(
 # de statut restent ceux du contrat existant ; cette mention empêche de lire un
 # résultat positif comme une conformité intégrale.
 PARTIAL_SCOPE_KEY = "portee_validation"
-PARTIAL_SCOPE_PROFILES = {"EN16931_CORE_UBL_CREDITNOTE": "EN 16931"}
+PARTIAL_SCOPE_PROFILES = {
+    "EN16931_CORE_UBL_CREDITNOTE": "EN 16931",
+    "EN16931_CORE_UBL_INVOICE": "EN 16931",       # R16-a
+}
 
 _SCOPE_MOTIF_LABELS = {
     "CONTEXTE_ABSENT": "l'élément concerné par la règle est absent du document",

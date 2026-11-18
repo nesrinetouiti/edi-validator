@@ -120,8 +120,8 @@ def _ubl_creditnote_planned(ceiling=ValidationLevel.FULL_PIPELINE, resource="abs
 # OASIS activée) ; R14 lot 1 — plafond SEMANTIC_RULES (premier lot de règles). Sous cible explicite et document qui ne
 # déclare pas le profil : la cible ne force jamais le profil (INC-1) — refus R6
 # UNKNOWN_PROFILE, refus R8 RULESET_INCOMPATIBLE, aucune étape aval.
-# R15 — même contrat pour EN16931 Invoice (PARTIALLY_SUPPORTED, plafond PARSED,
-# ressource OASIS Invoice activée).
+# R15 — même contrat pour EN16931 Invoice (PARTIALLY_SUPPORTED, ressource OASIS
+# Invoice activée) ; R16-a lot 1 — plafond SEMANTIC_RULES (R15 : PARSED).
 EN16931_CN_TARGET_NOT_CONFIRMED = Expected(
     "UNSUPPORTED_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
     "UNKNOWN_PROFILE", "UNSUPPORTED", ["UNKNOWN_PROFILE"])
@@ -135,7 +135,7 @@ PROFILE_ROWS = {
     "AIFE_FULL_UBL_INVOICE": _ubl_invoice_planned(),
     "AIFE_FULL_UBL_CREDITNOTE": _ubl_creditnote_planned(),
     "EN16931_CORE_UBL_INVOICE": ProfileRow(
-        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "EN16931_CORE_UBL_CREDITNOTE": ProfileRow(

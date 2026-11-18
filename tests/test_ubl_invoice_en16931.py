@@ -2,11 +2,16 @@
 """R15 — support technique du profil EN16931_CORE_UBL_INVOICE.
 
 Détection par marqueur exact, politique de déclaration de version, schéma
-OASIS UBL 2.1 Invoice, lecture du document (modèle UblInvoice), niveau PARSED :
-aucune règle métier n'est exécutée à cette étape, la conformité n'est jamais
-évaluée. Le service historique AIFE BASE reste inchangé : la même facture
-donne, selon le point d'entrée, le résultat AIFE historique ou le résultat du
-profil EN 16931, sans exécution croisée.
+OASIS UBL 2.1 Invoice, lecture du document (modèle UblInvoice). À l'étape R15
+le profil s'arrêtait au niveau PARSED, sans aucune règle. Depuis R16-a (lot 1)
+le ruleset EN16931_CORE_INVOICE exécute un premier lot de règles : les attendus
+de ce fichier qui fixaient « plafond PARSED / aucune règle / conformité non
+évaluée » pour un document de structure correcte sont actualisés (niveau
+SEMANTIC_RULES, ruleset exécuté, conformité sur le périmètre livré) ; les
+règles elles-mêmes sont testées dans tests/test_invoice_rules.py. Le service
+historique AIFE BASE reste inchangé : la même facture donne, selon le point
+d'entrée, le résultat AIFE historique ou le résultat du profil EN 16931, sans
+exécution croisée.
 
 Fixtures : tests/fixtures/invoice_en16931/ (synthétiques, données fictives),
 transposées des fixtures techniques de l'avoir ; catalogue
@@ -56,7 +61,11 @@ PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-EXPECTED_FIXTURE_COUNT = 22
+EXPECTED_FIXTURE_COUNT = 37          # 22 (R15) + 15 fixtures de règles inv_r16_* (R16-a lot 1)
+RULESET = "EN16931_CORE_INVOICE"
+# Implémentations du lot 1 de la facture (R16-a), dans l'ordre d'exécution.
+INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
+    "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11"))
 
 
 def _run(name, tmp_path, **kwargs):
@@ -100,7 +109,7 @@ class _Spies:
 def test_profile_is_declared_as_delivered_technical_support_only():
     profile = get_profile(PROFILE_ID)
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED          # jamais SUPPORTED
-    assert profile.max_validation_level is ValidationLevel.PARSED               # aucune règle à cette étape
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES       # R16-a lot 1 (R15 : PARSED)
     assert profile.syntax is SyntaxType.UBL and profile.syntax_version is SyntaxVersion.UBL_2_1
     assert profile.document_type is DocumentType.INVOICE
     assert profile.schema_ref == "EN16931_UBL_INVOICE_SCHEMA"
@@ -181,10 +190,13 @@ def test_file_name_and_folder_prove_nothing(tmp_path):
 
 
 # ============================================================
-# Parcours nominal : structure contrôlée, document lu, conformité non évaluée
+# Parcours nominal : structure contrôlée, document lu, règles du lot exécutées
 # ============================================================
 
-def test_recognised_invoice_reaches_parsed_and_is_never_declared_compliant(monkeypatch, tmp_path):
+def test_recognised_invoice_runs_its_rules_and_is_compliant_on_the_delivered_scope_only(monkeypatch, tmp_path):
+    """R15 : ce parcours s'arrêtait au niveau PARSED (aucune règle, conformité
+    non évaluée, 251). R16-a lot 1 : les règles livrées sont exécutées ; le
+    résultat positif ne vaut que pour ce périmètre, déclaré partiel."""
     spies = _Spies(monkeypatch)
     result = _run("inv_en16931_valide.xml", tmp_path)
     trace, report = result.trace, result.report
@@ -192,20 +204,27 @@ def test_recognised_invoice_reaches_parsed_and_is_never_declared_compliant(monke
     assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
     assert trace.internal_target_context == validator.INTERNAL_CONTEXT_LABEL
     assert trace.parser_used == "ubl_invoice_en16931" and trace.model_type == "UblInvoice"
-    assert trace.ruleset_used == () and trace.ruleset_resolution is None      # aucune résolution de règles
+    assert trace.ruleset_used == (RULESET,)
+    assert trace.ruleset_resolution.executable_rulesets == (RULESET,)
+    assert trace.ruleset_resolution.reason is ResolutionReason.OK
     # Rapport : niveau réellement atteint, rien de plus.
     assert report["profil"] == PROFILE_ID and report["profile_id"] == PROFILE_ID
     assert report["document_type"] == "Invoice" and report["facture_id"] == "FA-2026-0042"
     assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["xsd_status"] == "PASSED"
-    assert report["validation_level"] == "PARSED" and report["processing_status"] == "COMPLETED"
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert (report["statut"], report["code_statut"]) == ("REJETEE", 251)       # non évalué ≠ accepté
-    assert _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
-    assert "aucune règle métier n'a été évaluée" in report["erreurs"][0]["message"]
-    assert "portee_validation" not in report
-    # Un seul parser appelé : celui du profil. Aucune règle, d'aucun profil.
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["processing_status"] == "COMPLETED"
+    assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == [RULESET]
+    assert (report["statut"], report["code_statut"]) == ("ACCEPTEE", 250)
+    assert _codes(report) == [] and report["nb_erreurs"] == 0
+    # Le résultat positif n'est jamais présenté comme une conformité intégrale.
+    scope = report["portee_validation"]
+    assert scope["couverture"] == "PARTIELLE" and scope["referentiel"] == "EN 16931"
+    assert scope["regles_evaluees"] == len(INVOICE_IMPLEMENTATION_IDS) and scope["violations"] == 0
+    assert scope["mention"].endswith("La conformité complète à EN 16931 n'a pas été établie.")
+    # Un seul parser appelé : celui du profil. Seules les règles du lot de la
+    # facture, une fois chacune : aucune règle AIFE, aucune règle de l'avoir.
     assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 0, "ubl_invoice_en16931": 1}
-    assert spies.rules_called() == set()
+    assert spies.rules_called() == set(INVOICE_IMPLEMENTATION_IDS)
+    assert all(spies.rules[key] == 1 for key in INVOICE_IMPLEMENTATION_IDS)
     written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
     assert written == {k: v for k, v in report.items() if k != "_filepath"}
     text = json.dumps(written, ensure_ascii=False)
@@ -216,7 +235,8 @@ def test_explicit_target_is_confirmed_by_the_marker_and_never_forces_the_profile
     confirmed = _run("inv_en16931_valide.xml", tmp_path, service_context=ValidationTargetContext(profile_id=PROFILE_ID))
     assert confirmed.trace.profile_source == validator.PROFILE_SOURCE_EXPLICIT_TARGET
     assert confirmed.trace.target_provenance == validator.TARGET_PROVENANCE_EXPLICIT_CONFIRMED
-    assert confirmed.report["validation_level"] == "PARSED" and confirmed.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert confirmed.report["validation_level"] == "SEMANTIC_RULES"            # R16-a lot 1 (R15 : PARSED)
+    assert confirmed.report["ruleset_used"] == [RULESET] and confirmed.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
     # Document qui n'indique pas le profil : la cible ne le force jamais.
     refused = validate_document(str(INVOICE_WITHOUT_PROFILE), output_dir=str(tmp_path),
                                 service_context=ValidationTargetContext(profile_id=PROFILE_ID))
@@ -235,9 +255,14 @@ def test_explicit_target_is_confirmed_by_the_marker_and_never_forces_the_profile
 # ============================================================
 
 @pytest.mark.parametrize("name, processing, level, xsd_status, code", [
-    ("inv_en16931_valide.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),            # absente
-    ("inv_en16931_valide_ubl_2_1.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),    # « 2.1 »
-    ("inv_en16931_ubl_2_0.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),           # « 2.0 »
+    # R16-a lot 1 — version absente ou « 2.1 » : les règles du lot sont exécutées, sans violation
+    # (R15 : COMPLETED / PARSED / MAX_VALIDATION_LEVEL_REACHED, aucune règle).
+    ("inv_en16931_valide.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),                              # absente
+    ("inv_en16931_valide_ubl_2_1.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),                      # « 2.1 »
+    # « 2.0 » : structure contrôlée, document lu, règles jamais exécutées. Le refus est désormais celui
+    # du droit d'exécution des règles, comme pour l'avoir (R15 : arrêt au plafond PARSED du profil,
+    # COMPLETED / MAX_VALIDATION_LEVEL_REACHED).
+    ("inv_en16931_ubl_2_0.xml", "UNSUPPORTED_PROFILE", "PARSED", "PASSED", "RULESET_INCOMPATIBLE"),         # « 2.0 »
     ("inv_en16931_ubl_2_2.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "UNSUPPORTED_PROFILE"),
     ("inv_en16931_ubl_vide.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
     ("inv_en16931_ubl_espaces_2_1.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
@@ -253,9 +278,14 @@ def test_declared_version_policy(monkeypatch, tmp_path, name, processing, level,
     spies = _Spies(monkeypatch)
     report = _run(name, tmp_path).report
     assert report["processing_status"] == processing and report["validation_level"] == level
-    assert report["xsd_status"] == xsd_status and _codes(report) == [code]
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert spies.rules_called() == set()
+    assert report["xsd_status"] == xsd_status and _codes(report) == ([] if code is None else [code])
+    if code is None:
+        # Déclaration acceptée : seules les règles du lot de la facture sont exécutées.
+        assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == [RULESET]
+        assert spies.rules_called() == set(INVOICE_IMPLEMENTATION_IDS)
+    else:
+        assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+        assert spies.rules_called() == set()
     if xsd_status == "NOT_RUN":
         # Refus avant tout contrôle : ni schéma, ni lecture ; ce n'est pas une erreur de structure.
         assert report["xsd_used"] is None and sum(spies.parsers.values()) == 0
@@ -266,6 +296,12 @@ def test_declared_version_2_0_is_reported_without_claiming_a_structure_error(tmp
     report = _run("inv_en16931_ubl_2_0.xml", tmp_path).report
     (entry,) = report["erreurs"]
     assert "version UBL 2.0" in entry["message"] and report["xsd_status"] == "PASSED"
+    # R16-a : le message est celui du droit d'exécution des règles (même texte que pour l'avoir).
+    assert entry["message"] == (
+        "La structure du document est correcte, mais ses règles métier n'ont pas été contrôlées : le document "
+        "indique la version UBL 2.0, alors que ces contrôles portent sur la version 2.1. Sa conformité n'a donc "
+        "pas été évaluée.")
+    assert entry["niveau"] != "REGLE METIER" and report["validation_level"] == "PARSED"
 
 
 # ============================================================
@@ -423,9 +459,19 @@ def test_fixture_catalogue_matches_the_files_and_the_observed_outcomes(tmp_path)
         assert row["profil_vise"] == PROFILE_ID and row["resultat_attendu"] and row["erreurs_introduites"]
         report = _run(row["fixture"], tmp_path).report
         expected = row["resultat_attendu"]
+        rules_executed = False
         if "XSD PASSED" in expected:
-            assert report["xsd_status"] == "PASSED" and report["validation_level"] == "PARSED", row["fixture"]
-            assert report["compliance_status"] == "NOT_EVALUATED", row["fixture"]
+            # R16-a lot 1 : règles exécutées sauf version 2.0 déclarée (R15 : PARSED / NOT_EVALUATED partout).
+            rules_executed = "regles executees" in expected
+            violated = sorted(filter(None, row["regles_violees"].split(" ")))
+            assert report["xsd_status"] == "PASSED", row["fixture"]
+            assert report["validation_level"] == ("SEMANTIC_RULES" if rules_executed else "PARSED"), row["fixture"]
+            if rules_executed:
+                assert sorted({e["regle"] for e in report["erreurs"]}) == violated, row["fixture"]
+                assert report["compliance_status"] == ("NON_COMPLIANT" if violated else "COMPLIANT"), row["fixture"]
+                assert report["code_statut"] == (251 if violated else 250), row["fixture"]
+            else:
+                assert report["compliance_status"] == "NOT_EVALUATED" and not violated, row["fixture"]
         elif "XSD FAILED" in expected:
             assert report["xsd_status"] == "FAILED" and report["compliance_status"] == "NON_COMPLIANT", row["fixture"]
         elif "AVANT le XSD" in expected:
@@ -434,4 +480,6 @@ def test_fixture_catalogue_matches_the_files_and_the_observed_outcomes(tmp_path)
             assert report["processing_status"] == "UNKNOWN_PROFILE", row["fixture"]
         else:
             assert report["processing_status"] == "INPUT_REJECTED", row["fixture"]
-        assert report["ruleset_used"] == [], row["fixture"]
+        if not rules_executed:
+            assert not row["regles_violees"], row["fixture"]
+        assert report["ruleset_used"] == ([RULESET] if rules_executed else []), row["fixture"]

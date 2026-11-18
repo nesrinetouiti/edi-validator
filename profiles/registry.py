@@ -392,10 +392,12 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         declared_rulesets=("EN16931_CORE_INVOICE",),
         # R15 : support technique livré jusqu'au parsing (détection par
         # marqueur exact, schéma OASIS UBL 2.1 Invoice, lecture du document).
-        # Aucune règle métier n'est exécutée : plafond PARSED, conformité non
-        # évaluée. Support partiel : jamais SUPPORTED.
+        # R16-a, lot 1 : le ruleset EN16931_CORE_INVOICE exécute un premier
+        # lot de règles ; plafond SEMANTIC_RULES. Support partiel : jamais
+        # SUPPORTED, la conformité publiée ne porte que sur les règles
+        # réellement exécutées.
         profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
-        max_validation_level=ValidationLevel.PARSED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
         required_marker_ids=(EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER_ID,),
         detection_markers=(_EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER,),
         normative_source_refs=(

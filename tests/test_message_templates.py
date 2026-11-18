@@ -888,10 +888,12 @@ def test_constants_and_rule_error_unchanged():
 def test_dispatcher_bindings_unchanged():
     # R14 : les 19 liaisons historiques restent les premières, dans le même
     # ordre et vers les mêmes fonctions ; les liaisons ajoutées sont exactement
-    # celles du lot CreditNote (aucune autre).
+    # celles du lot CreditNote puis, depuis R16-a, celles de la facture
+    # EN 16931 (aucune autre).
     from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as creditnote_ids
+    from rules.common.en16931_invoice import IMPLEMENTATION_IDS as invoice_ids
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == CANONICAL_IMPLEMENTATION_IDS
-    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

@@ -58,6 +58,9 @@ __all__ = [
     "EN16931_CREDITNOTE_TEMPLATES",
     "build_en16931_registry",
     "EN16931_REGISTRY",
+    "EN16931_INVOICE_TEMPLATES",
+    "build_en16931_invoice_registry",
+    "EN16931_INVOICE_REGISTRY",
 ]
 
 
@@ -573,3 +576,62 @@ def build_en16931_registry() -> TemplateRegistry:
 
 
 EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()
+
+
+# ============================================================
+# Templates EN 16931 — facture UBL, R16-a (ajout ; templates de l'avoir inchangés)
+# ============================================================
+# Registre de la facture, distinct de celui de l'avoir (EN16931_REGISTRY, non
+# modifié) : il ne contient que les formulations des règles livrées pour la
+# facture. Mêmes principes de rédaction que pour l'avoir. `document` vaut
+# « la facture », `de_document` « de la facture ».
+#
+# Les règles communes aux deux types de document reprennent le template de
+# l'avoir (même définition, même texte). Une formulation propre à la facture
+# n'est ajoutée que lorsqu'il le faut :
+#   - BR-05, variante « feminin » : même phrase que pour l'avoir, accordée avec
+#     « la facture » (« … dans laquelle la facture est établie ») ;
+#   - BR-11 : règle livrée pour la facture seulement.
+
+# Templates de l'avoir repris tels quels (liste fermée, complétée à chaque lot).
+_EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
+    "en16931.BR-02", "en16931.BR-04", "en16931.BR-06", "en16931.BR-07",
+    "en16931.BR-08", "en16931.BR-09", "en16931.BR-10",
+)
+
+# (règle, variante ou None, message, recommandation)
+_EN16931_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
+    # ---- Lot 1 — en-tête et parties
+    ("BR-05", "feminin",
+     "La devise {de_document} n'est pas renseignée.",
+     "Indiquez le code de la devise dans laquelle {document} est établie, " + _RELANCER),
+    ("BR-11", None,
+     "Le pays de l'acheteur n'est pas renseigné dans son adresse.",
+     "Renseignez le code du pays dans l'adresse de l'acheteur, " + _RELANCER),
+)
+
+EN16931_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    EN16931_REGISTRY.get_template(template_id) for template_id in _EN16931_INVOICE_SHARED_TEMPLATE_IDS
+) + tuple(
+    MessageTemplate(
+        template_id=en16931_template_id(rule_id, variant),
+        message_type="BUSINESS",
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
+    )
+    for rule_id, variant, message, recommendation in _EN16931_INVOICE_TEXTS
+)
+
+
+def build_en16931_invoice_registry() -> TemplateRegistry:
+    """Registre des templates EN 16931 livrés pour la facture (sans I/O, sans réseau)."""
+    registry = TemplateRegistry()
+    for template in EN16931_INVOICE_TEMPLATES:
+        registry.register(template)
+    return registry
+
+
+EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()

@@ -1,0 +1,83 @@
+# rules/common/en16931_invoice.py
+# R16-a — composition des règles EN 16931 de la facture UBL (ruleset
+# EN16931_CORE_INVOICE).
+#
+# Source normative (documentaire, jamais exécutée au runtime) : la même que
+# pour l'avoir, EN16931-UBL-validation-preprocessed.sch, artefacts de validation
+# CEN version 1.3.16. Les assertions livrées ici visent les deux types de
+# document (contexte « /ubl:Invoice | /cn:CreditNote », ou une partie présente
+# dans les deux).
+#
+# Ce module ne contient aucune règle : les fonctions sont celles du module
+# commun rules/common/en16931_creditnote.py, qui tirent du type du modèle reçu
+# (models.ubl_invoice.UblInvoice) ce qui dépend du type de document. Il fixe la
+# composition de la FACTURE — liste fermée, ordre d'exécution, traçabilité et
+# portée — avec ses propres identifiants d'implémentation « EN16931-INV.<règle> ».
+#
+# Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10, BR-11.
+#
+# Une règle livrée pour l'avoir n'entre dans cette composition que si elle
+# figure dans la liste fermée de la facture : aucune autre règle de l'avoir ne
+# s'exécute sur une facture.
+
+from __future__ import annotations
+
+from typing import Callable
+
+from models.ubl_invoice import UblInvoice
+from rules.common import en16931_creditnote as common
+from rules.common.en16931_creditnote import (
+    SCOPE_EVALUATED,
+    SCOPE_NOT_APPLICABLE,
+    SCOPE_NOT_EVALUABLE,
+    SOURCE_REF,
+    Scope,
+)
+
+__all__ = [
+    "RULESET_ID", "SOURCE_REF", "IMPLEMENTATIONS", "IMPLEMENTATION_IDS", "RULE_ID_BY_IMPLEMENTATION",
+    "SCOPE_EVALUATED", "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
+]
+
+RULESET_ID = "EN16931_CORE_INVOICE"
+
+# implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
+# fonction). Les coverage_id proviennent de la liste fermée de la facture
+# (LISTE_FERMEE_LOT_R16.csv) ; plusieurs règles peuvent relever de la même
+# couverture (aucun double comptage).
+
+IMPLEMENTATIONS = (
+    ("EN16931-INV.BR-02", "BR-02", "COV-INV-02", common.check_cn_br_02),
+    ("EN16931-INV.BR-04", "BR-04", "COV-INV-03", common.check_cn_br_04),
+    ("EN16931-INV.BR-05", "BR-05", "COV-INV-04", common.check_cn_br_05),
+    ("EN16931-INV.BR-06", "BR-06", "COV-INV-05", common.check_cn_br_06),
+    ("EN16931-INV.BR-07", "BR-07", "COV-INV-06", common.check_cn_br_07),
+    ("EN16931-INV.BR-08", "BR-08", "COV-INV-05", common.check_cn_br_08),
+    ("EN16931-INV.BR-09", "BR-09", "COV-INV-05", common.check_cn_br_09),
+    ("EN16931-INV.BR-10", "BR-10", "COV-INV-06", common.check_cn_br_10),
+    ("EN16931-INV.BR-11", "BR-11", "COV-INV-06", common.check_br_11),
+)
+
+IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
+RULE_ID_BY_IMPLEMENTATION = {entry[0]: entry[1] for entry in IMPLEMENTATIONS}
+
+# Portée par implémentation : mêmes prédicats que ceux des règles elles-mêmes
+# (table du module commun). Une règle absente de cette table est toujours
+# évaluée lorsqu'elle est appelée (son contexte est la racine du document).
+_SCOPES: dict[str, Callable[[object], Scope]] = {
+    implementation_id: common.SHARED_SCOPES[rule_id]
+    for implementation_id, rule_id, _coverage_id, _function in IMPLEMENTATIONS
+    if rule_id in common.SHARED_SCOPES
+}
+
+
+def evaluation_scope(implementation_id: str, model: object) -> Scope:
+    """Statut de portée d'une implémentation de la facture pour un document :
+    (EVALUEE, None), (NON_APPLICABLE, motif) ou (NON_EVALUABLE, motif). Même
+    prédicat que celui utilisé par la règle elle-même."""
+    if implementation_id not in RULE_ID_BY_IMPLEMENTATION:
+        raise KeyError("IMPLEMENTATION_NOT_IN_MODULE")
+    if not isinstance(model, UblInvoice):
+        raise TypeError("UBL_INVOICE_MODEL_REQUIRED")
+    scope = _SCOPES.get(implementation_id)
+    return scope(model) if scope is not None else (SCOPE_EVALUATED, None)

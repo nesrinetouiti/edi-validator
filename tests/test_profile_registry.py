@@ -815,13 +815,14 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     # passe de PARSED à SEMANTIC_RULES (premier lot de règles) ; jamais SUPPORTED.
     # R15 : EN16931_CORE_UBL_INVOICE est livré techniquement jusqu'au parsing
     # (plafond PARSED, avant R15 : PLANNED, plafond SEMANTIC_RULES) ; 11 PLANNED
-    # (après R13 : 12) ; jamais SUPPORTED.
+    # (après R13 : 12) ; jamais SUPPORTED. R16-a lot 1 : son plafond passe de
+    # PARSED à SEMANTIC_RULES (premier lot de règles) ; jamais SUPPORTED.
     assert partially_supported == [
         "AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE",
     ]
     assert len(planned) == 11
     invoice = get_profile("EN16931_CORE_UBL_INVOICE")
-    assert invoice.max_validation_level is ValidationLevel.PARSED
+    assert invoice.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert invoice.required_marker_ids == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)
     assert invoice.schema_ref == "EN16931_UBL_INVOICE_SCHEMA"
     credit_note = get_profile("EN16931_CORE_UBL_CREDITNOTE")

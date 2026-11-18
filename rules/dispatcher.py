@@ -39,7 +39,7 @@ from rules.business_rules import (
     check_g1_36, check_g2_01, check_g2_31,
     check_g1_12, check_g1_15, check_g1_16, check_g6_25,
 )
-from rules.common import en16931_creditnote
+from rules.common import en16931_creditnote, en16931_invoice
 from rules.ruleset_registry import list_rulesets
 
 
@@ -135,6 +135,17 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         implementation_id: implementation
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_creditnote.IMPLEMENTATIONS
+    },
+    # R16-a, lot 1 — EN16931_CORE_INVOICE (composition : rules/common/
+    # en16931_invoice.py). Identifiants propres à la facture EN 16931. Les
+    # règles de ce lot sont communes à l'avoir et à la facture : mêmes
+    # fonctions que ci-dessus, qui tirent du type du modèle reçu ce qui en
+    # dépend (le ruleset exige en outre le modèle UblInvoice ; le modèle du
+    # service historique AIFE reste refusé).
+    **{
+        implementation_id: implementation
+        for implementation_id, _rule_id, _coverage_id, implementation
+        in en16931_invoice.IMPLEMENTATIONS
     },
 })
 
@@ -357,15 +368,30 @@ class RuleScopeSummary:
     violation_count: int
 
 
+# Compositions dont les implémentations déclarent un statut de portée (liste
+# fermée). Chacune expose RULE_ID_BY_IMPLEMENTATION et evaluation_scope ; les
+# statuts sont ceux du module commun.
+_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice)
+
+
 def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeSummary | None:
     """Résume la portée des implémentations exécutées qui déclarent un statut
-    de portée (module rules.common.en16931_creditnote). Retourne None si aucune
-    implémentation exécutée n'en déclare (bundle historique AIFE : aucun résumé,
-    rapport inchangé). Ne réexécute aucune règle : seuls les prédicats de
-    portée, déjà utilisés par les règles elles-mêmes, sont consultés."""
+    de portée (compositions de _SCOPED_COMPOSITIONS : avoir et facture
+    EN 16931). Retourne None si aucune implémentation exécutée n'en déclare
+    (bundle historique AIFE : aucun résumé, rapport inchangé). Ne réexécute
+    aucune règle : seuls les prédicats de portée, déjà utilisés par les règles
+    elles-mêmes, sont consultés."""
     if not isinstance(result, RuleValidationResult):
         raise ValueError("RULE_VALIDATION_RESULT_REQUIRED")
-    rule_ids = en16931_creditnote.RULE_ID_BY_IMPLEMENTATION
+    compositions = {
+        implementation_id: composition
+        for composition in _SCOPED_COMPOSITIONS
+        for implementation_id in composition.RULE_ID_BY_IMPLEMENTATION
+    }
+    rule_ids = {
+        implementation_id: composition.RULE_ID_BY_IMPLEMENTATION[implementation_id]
+        for implementation_id, composition in compositions.items()
+    }
     scoped = [i for i in result.executed_implementation_ids if i in rule_ids]
     if not scoped:
         return None
@@ -373,7 +399,7 @@ def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeS
     not_applicable: list[tuple[str, str]] = []
     not_evaluable: list[tuple[str, str]] = []
     for implementation_id in scoped:
-        status, motif = en16931_creditnote.evaluation_scope(implementation_id, model)
+        status, motif = compositions[implementation_id].evaluation_scope(implementation_id, model)
         rule_id = rule_ids[implementation_id]
         if status == en16931_creditnote.SCOPE_EVALUATED:
             evaluated.append(rule_id)

@@ -78,6 +78,20 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             assert ruleset.code_list_refs == (
                 "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305")
             continue
+        if ruleset.ruleset_id == "EN16931_CORE_INVOICE":
+            # R16-a lot 1 : ruleset de la facture EN 16931 activé (avant : désactivé, vide).
+            assert ruleset.enabled is True
+            assert ruleset.implementation_ids == (
+                "EN16931-INV.BR-02", "EN16931-INV.BR-04", "EN16931-INV.BR-05", "EN16931-INV.BR-06",
+                "EN16931-INV.BR-07", "EN16931-INV.BR-08", "EN16931-INV.BR-09", "EN16931-INV.BR-10",
+                "EN16931-INV.BR-11",
+            )
+            assert ruleset.document_types == (models.DocumentType.INVOICE,)
+            assert ruleset.required_parser_ids == ("ubl_invoice_en16931",)
+            assert ruleset.required_model_types == ("UblInvoice",)
+            assert ruleset.code_list_refs == ()
+            assert ruleset.normative_source_refs == ("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",)
+            continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()
 

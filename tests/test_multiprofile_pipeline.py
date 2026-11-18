@@ -78,13 +78,20 @@ BASELINE = "AIFE_BASE_INVOICE_V3_19"
 # La liste fermée et son ordre sont épinglés dans tests/test_ruleset_registry.py et
 # tests/test_creditnote_rules.py ; ici elle est lue dans le module de règles.
 from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as CREDITNOTE_RULE_IDS  # noqa: E402
+# R16-a : implémentations de la facture EN 16931 liées au dispatcher. Elles ne
+# sont jamais appelées par le service historique AIFE BASE ni pour un avoir :
+# leur compteur attendu ici est toujours 0 (liste fermée et ordre épinglés dans
+# tests/test_invoice_rules.py).
+from rules.common.en16931_invoice import IMPLEMENTATION_IDS as EN16931_INVOICE_RULE_IDS  # noqa: E402
 
 
 def expected_rule_counts(baseline_calls):
-    """Compteurs attendus des espions de règles pour un parcours Invoice : les
-    19 règles historiques `baseline_calls` fois, aucune règle CreditNote."""
+    """Compteurs attendus des espions de règles pour un parcours Invoice du
+    service historique : les 19 règles historiques `baseline_calls` fois,
+    aucune règle CreditNote, aucune règle de la facture EN 16931."""
     counts = {rid: baseline_calls for rid in BASELINE_RULE_IDS}
     counts.update({rid: 0 for rid in CREDITNOTE_RULE_IDS})
+    counts.update({rid: 0 for rid in EN16931_INVOICE_RULE_IDS})
     return counts
 BASELINE_RULE_IDS = (
     "BR-1", "BR-2", "BR-3", "BR-5", "BR-S-9",
@@ -296,12 +303,15 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # dans leur propre module (jamais dans rules/business_rules.py).
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == BASELINE_RULE_IDS
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == get_ruleset(BASELINE).implementation_ids
-    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == CREDITNOTE_RULE_IDS
+    # R16-a : viennent ensuite, et seulement elles, les liaisons de la facture
+    # EN 16931 (mêmes fonctions du module commun, identifiants propres).
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:19 + len(CREDITNOTE_RULE_IDS)] == CREDITNOTE_RULE_IDS
+    assert tuple(IMPLEMENTATION_BINDINGS)[19 + len(CREDITNOTE_RULE_IDS):] == EN16931_INVOICE_RULE_IDS
     for rule_id in BASELINE_RULE_IDS:
         function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__
         assert getattr(business_rules, function.__name__) is function
-    for rule_id in CREDITNOTE_RULE_IDS:
+    for rule_id in CREDITNOTE_RULE_IDS + EN16931_INVOICE_RULE_IDS:
         assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_creditnote'
     with pytest.raises(TypeError):
         IMPLEMENTATION_BINDINGS["BR-1"] = lambda m: []  # type: ignore[index]
@@ -892,9 +902,13 @@ def _real_profiles():
 
 def test_full_like_profile_detected_never_receives_base_bundle(monkeypatch, tmp_path):
     """Profil synthétique de type AIFE FULL résolu par marqueur synthétique :
-    XSD et parser s'exécutent, mais ses rulesets (EN16931_CORE_INVOICE,
-    AIFE_FULL_INVOICE) ne sont pas implémentés → aucune règle, jamais le bundle
-    BASE. Aucun profil réel n'est activé (registry injecté)."""
+    XSD et parser s'exécutent, mais aucun de ses rulesets n'est exécutable →
+    aucune règle, jamais le bundle BASE. R16-a : EN16931_CORE_INVOICE est
+    désormais implémenté pour la facture EN 16931 (parser et modèle propres) ;
+    il est incompatible avec ce profil, le parser historique et le modèle
+    Invoice : le refus est RULESET_INCOMPATIBLE (avant : RULESET_NOT_IMPLEMENTED).
+    AIFE_FULL_INVOICE reste non implémenté. Aucun profil réel n'est activé
+    (registry injecté)."""
     synth = _synthetic_profile(
         "SYNTH_AIFE_FULL_UBL_INVOICE",
         declared_rulesets=("EN16931_CORE_INVOICE", "AIFE_FULL_INVOICE"),
@@ -911,14 +925,14 @@ def test_full_like_profile_detected_never_receives_base_bundle(monkeypatch, tmp_
     assert trace.xsd_status is XsdStatus.PASSED and spies.count("parse_ubl") == 1
     assert trace.ruleset_resolution.declared_rulesets == ("EN16931_CORE_INVOICE", "AIFE_FULL_INVOICE")
     assert trace.ruleset_resolution.executable_rulesets == ()
-    assert trace.ruleset_resolution.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
+    assert trace.ruleset_resolution.reason is ResolutionReason.RULESET_INCOMPATIBLE
     assert spies.count("dispatch_rules") == 0 and all(n == 0 for n in spies.rule_counts().values())
     assert trace.ruleset_used == ()
     assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
     assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
     assert trace.validation_level is ValidationLevel.PARSED
     assert result.report["code_statut"] == 251
-    assert [e["code"] for e in result.report["erreurs"]] == ["RULESET_NOT_IMPLEMENTED"]
+    assert [e["code"] for e in result.report["erreurs"]] == ["RULESET_INCOMPATIBLE"]
     assert result.report["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
     assert result.report["sources_validation"] == {"xsd": SOURCES_VALIDATION["xsd"]}
 

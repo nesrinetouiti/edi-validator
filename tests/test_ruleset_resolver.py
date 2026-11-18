@@ -228,8 +228,10 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
     # attente R8 par ruleset : exécutable via un profil synthétique le déclarant
     # avec des capacités idéales ? Seul le bundle baseline (enabled + 19 impl).
     # R14 lot 1 : EN16931_CORE_CREDITNOTE est le second ruleset exécutable.
+    # R16-a lot 1 : EN16931_CORE_INVOICE est le troisième.
     expected_executable = {
-        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE") for ruleset_id in registry
+        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE")
+        for ruleset_id in registry
     }
     for ruleset_id, definition in registry.items():
         parser, model, code_lists = _best_effort_inputs(definition)
@@ -247,7 +249,7 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
         if not expected_executable[ruleset_id]:
             assert not definition.enabled or not definition.implementation_ids
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert sum(expected_executable.values()) == 2
+    assert sum(expected_executable.values()) == 3
 
 
 def test_real_fourteen_profiles_with_real_registry():
@@ -278,6 +280,35 @@ def test_real_fourteen_profiles_with_real_registry():
                 targeted = resolve_rulesets(
                     profile=profile, detection=_detection_for(profile),
                     parser_resolution=parser, ruleset_registry=registry, model_type=model,
+                    available_code_lists=ALL_CODE_LISTS,
+                    resolution_context=ValidationTargetContext(profile_id=profile.profile_id))
+                assert targeted.executable_rulesets == () and targeted.supported is False
+                assert targeted.reason is ResolutionReason.UNSUPPORTED_PROFILE
+        elif "EN16931_CORE_INVOICE" in profile.declared_rulesets:
+            # R16-a lot 1 : le ruleset commun de la facture est activé pour le
+            # modèle UblInvoice. Avec le modèle du service historique
+            # (« Invoice »), il reste inexécutable — incompatible, et non plus
+            # « non implémenté » — et le bundle AIFE n'est jamais retenu.
+            assert parser.parser_id == "ubl_invoice_en16931"
+            assert result.executable_rulesets == () and result.supported is False
+            assert result.reason is ResolutionReason.RULESET_INCOMPATIBLE
+            # Appelé directement, sans cible, avec une détection fabriquée pour
+            # le profil et le modèle de la facture EN 16931, le résolveur le
+            # retient pour les profils qui le déclarent ; jamais le bundle AIFE.
+            en16931 = _resolve(profile, parser=parser, model_type="UblInvoice", code_lists=ALL_CODE_LISTS)
+            assert en16931.executable_rulesets == ("EN16931_CORE_INVOICE",)
+            assert BASELINE not in en16931.executable_rulesets
+            # Le parser historique des factures ne donne jamais accès à ce ruleset.
+            legacy_parser = _resolve(profile, parser=_parser("ubl_invoice"), model_type="UblInvoice",
+                                     code_lists=ALL_CODE_LISTS)
+            assert legacy_parser.executable_rulesets == () and legacy_parser.supported is False
+            if profile.profile_status is ProfileStatus.PLANNED:
+                # Garde effective du pipeline : un profil PLANNED n'est jamais
+                # détecté ni sélectionné, et sous cible explicite le résolveur
+                # refuse — rien d'exécutable.
+                targeted = resolve_rulesets(
+                    profile=profile, detection=_detection_for(profile),
+                    parser_resolution=parser, ruleset_registry=registry, model_type="UblInvoice",
                     available_code_lists=ALL_CODE_LISTS,
                     resolution_context=ValidationTargetContext(profile_id=profile.profile_id))
                 assert targeted.executable_rulesets == () and targeted.supported is False

@@ -20,6 +20,16 @@
 #   BR-01 (détection du profil) ; BR-03, BR-15, BR-16, BR-31, BR-36, BR-41,
 #   BR-46, BR-49, BR-55 (XSD).
 #
+# R16-a — règles communes à l'avoir et à la facture UBL. Les assertions du
+# lot 1 visent les deux types de document (contexte « /ubl:Invoice |
+# /cn:CreditNote », ou une partie présente dans les deux). Leurs fonctions
+# reçoivent donc models.credit_note.CreditNote ou models.ubl_invoice.UblInvoice
+# et tirent du type du modèle ce qui en dépend (voir _DocumentKind) ; pour un
+# avoir, rien ne change. BR-11 (pays de l'acheteur) est écrite de la même
+# façon, mais n'est livrée que pour la facture. La composition de la facture
+# est dans rules/common/en16931_invoice.py ; celle de l'avoir (30 règles) reste
+# ici. Les règles des lots 2 à 5 n'acceptent que l'avoir.
+#
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
 #     (#x20, #x9, #xD, #xA) sont ignorés ; un espace insécable est une valeur ;
@@ -43,10 +53,16 @@ from __future__ import annotations
 
 import datetime
 import re
+from dataclasses import dataclass
 from decimal import ROUND_FLOOR, Decimal
 from typing import Callable, Iterator, List, Optional, Tuple
 
-from messages.message_templates import EN16931_REGISTRY, en16931_template_id
+from messages.message_templates import (
+    EN16931_INVOICE_REGISTRY,
+    EN16931_REGISTRY,
+    TemplateRegistry,
+    en16931_template_id,
+)
 from models.credit_note import (
     CreditNote,
     CreditNoteLine,
@@ -58,6 +74,7 @@ from models.credit_note import (
     PaymentMeans,
     TaxCategoryOccurrence,
 )
+from models.ubl_invoice import UblInvoice
 from rules.business_rules import RuleError
 
 RULESET_ID = "EN16931_CORE_CREDITNOTE"
@@ -88,9 +105,67 @@ _DOCUMENT = "l'avoir"
 _DE_DOCUMENT = "de l'avoir"
 
 _XPATH_ROOT = "/cn:CreditNote"
-_XPATH_SELLER = _XPATH_ROOT + "/cac:AccountingSupplierParty/cac:Party"
-_XPATH_BUYER = _XPATH_ROOT + "/cac:AccountingCustomerParty/cac:Party"
 _XPATH_TOTAL = _XPATH_ROOT + "/cac:LegalMonetaryTotal"
+
+
+# ============================================================
+# Type de document (R16-a)
+# ============================================================
+
+@dataclass(frozen=True)
+class _DocumentKind:
+    """Ce qui, dans une règle commune, dépend du type de document. Le type est
+    celui du modèle reçu : jamais un nom de fichier ni une valeur du document."""
+
+    model_type: type
+    registry: TemplateRegistry        # templates livrés pour ce type de document
+    document: str                     # « l'avoir » / « la facture »
+    de_document: str                  # « de l'avoir » / « de la facture »
+    feminine: bool                    # accord des formulations qui en dépendent
+    line_label: str                   # « ligne d'avoir » / « ligne de facture »
+    xpath_root: str                   # racine XML du document
+    line_element: str                 # élément de ligne
+    # Attributs du modèle (aussi clés de `xml_lines` pour l'en-tête).
+    id_attribute: str                 # numéro du document (BT-1)
+    type_code_attribute: str          # code de type (BT-3)
+    quantity_attribute: str           # quantité d'une ligne (BT-129)
+    type_code_element: str
+    quantity_element: str
+    # Noms de champ publiés dans le rapport (`nom_champ`).
+    id_field_name: str
+    type_code_field_name: str
+    quantity_field_name: str
+
+    @property
+    def xpath_seller(self) -> str:
+        return self.xpath_root + "/cac:AccountingSupplierParty/cac:Party"
+
+    @property
+    def xpath_buyer(self) -> str:
+        return self.xpath_root + "/cac:AccountingCustomerParty/cac:Party"
+
+
+_CREDIT_NOTE_KIND = _DocumentKind(
+    model_type=CreditNote, registry=EN16931_REGISTRY,
+    document=_DOCUMENT, de_document=_DE_DOCUMENT, feminine=False, line_label="ligne d'avoir",
+    xpath_root=_XPATH_ROOT, line_element="cac:CreditNoteLine",
+    id_attribute="credit_note_id", type_code_attribute="credit_note_type_code",
+    quantity_attribute="credited_quantity",
+    type_code_element="cbc:CreditNoteTypeCode", quantity_element="cbc:CreditedQuantity",
+    id_field_name="Numéro de l'avoir", type_code_field_name="Code de type de l'avoir",
+    quantity_field_name="Quantité créditée",
+)
+_INVOICE_KIND = _DocumentKind(
+    model_type=UblInvoice, registry=EN16931_INVOICE_REGISTRY,
+    document="la facture", de_document="de la facture", feminine=True, line_label="ligne de facture",
+    xpath_root="/ubl:Invoice", line_element="cac:InvoiceLine",
+    id_attribute="invoice_id", type_code_attribute="invoice_type_code",
+    quantity_attribute="invoiced_quantity",
+    type_code_element="cbc:InvoiceTypeCode", quantity_element="cbc:InvoicedQuantity",
+    id_field_name="Numéro de la facture", type_code_field_name="Code de type de la facture",
+    quantity_field_name="Quantité facturée",
+)
+_DOCUMENT_KINDS = (_CREDIT_NOTE_KIND, _INVOICE_KIND)
 
 
 # ============================================================
@@ -101,6 +176,16 @@ def _require_credit_note(model: object) -> CreditNote:
     if not isinstance(model, CreditNote):
         raise TypeError("CREDIT_NOTE_MODEL_REQUIRED")
     return model
+
+
+def _document_kind(model: object) -> _DocumentKind:
+    """Type de document d'une règle commune : avoir ou facture UBL EN 16931.
+    Tout autre modèle est refusé (dont la facture du service historique AIFE),
+    avec le code d'erreur d'origine."""
+    for kind in _DOCUMENT_KINDS:
+        if isinstance(model, kind.model_type):
+            return kind
+    raise TypeError("CREDIT_NOTE_MODEL_REQUIRED")
 
 
 def _blank(value: Optional[str]) -> bool:
@@ -120,19 +205,21 @@ def _violation(
     rule_id: str, *, bt: str, field_name: str, xpath: str, line: Optional[int],
     variant: Optional[str] = None, values: Optional[dict] = None,
     received: Optional[str] = None, expected: Optional[str] = None,
+    kind: _DocumentKind = _CREDIT_NOTE_KIND,
 ) -> RuleError:
     """Construit la violation et rend son message.
 
     Le texte (message, recommandation) vient du template de la règle ; il ne
     contient ni identifiant de règle ni chemin XML. Les données techniques sont
     portées par les champs de la violation : `rule_id`, `bt`, `field_name`,
-    `xml_tag` (emplacement XML de la donnée) et `line`."""
+    `xml_tag` (emplacement XML de la donnée) et `line`. `kind` : type du
+    document (règles communes) ; par défaut l'avoir."""
     template_id = en16931_template_id(rule_id, variant)
-    available = {"document": _DOCUMENT, "de_document": _DE_DOCUMENT}
+    available = {"document": kind.document, "de_document": kind.de_document}
     if values:
         available.update(values)
-    template = EN16931_REGISTRY.get_template(template_id)
-    rendered = EN16931_REGISTRY.render(
+    template = kind.registry.get_template(template_id)
+    rendered = kind.registry.render(
         template_id, {name: available[name] for name in template.required_placeholders})
     return RuleError(
         code="REJ_SEMAN",
@@ -167,36 +254,40 @@ def check_cn_br_02(model: object) -> List[RuleError]:
     """BR-02 — normalize-space(cbc:ID) != '' : numéro du document (BT-1).
     L'élément est obligatoire dans le XSD ; seul un numéro vide ou composé
     d'espaces XML atteint cette règle."""
-    credit_note = _require_credit_note(model)
-    if not _blank(credit_note.credit_note_id):
+    kind = _document_kind(model)
+    if not _blank(getattr(model, kind.id_attribute)):
         return []
     return [_violation(
-        "BR-02", bt="BT-1", field_name="Numéro de l'avoir",
-        xpath=_XPATH_ROOT + "/cbc:ID", line=_header_line(credit_note, "credit_note_id"),
+        "BR-02", bt="BT-1", field_name=kind.id_field_name,
+        xpath=kind.xpath_root + "/cbc:ID", line=_header_line(model, kind.id_attribute), kind=kind,
     )]
 
 
 def check_cn_br_04(model: object) -> List[RuleError]:
-    """BR-04 — normalize-space(cbc:CreditNoteTypeCode) != '' : code de type (BT-3)."""
-    credit_note = _require_credit_note(model)
-    if not _blank(credit_note.credit_note_type_code):
+    """BR-04 — normalize-space(cbc:InvoiceTypeCode) != '' or
+    normalize-space(cbc:CreditNoteTypeCode) != '' : code de type (BT-3). Chaque
+    type de document ne peut porter que son propre élément (XSD)."""
+    kind = _document_kind(model)
+    if not _blank(getattr(model, kind.type_code_attribute)):
         return []
     return [_violation(
-        "BR-04", bt="BT-3", field_name="Code de type de l'avoir",
-        xpath=_XPATH_ROOT + "/cbc:CreditNoteTypeCode",
-        line=_header_line(credit_note, "credit_note_type_code"),
+        "BR-04", bt="BT-3", field_name=kind.type_code_field_name,
+        xpath=kind.xpath_root + "/" + kind.type_code_element,
+        line=_header_line(model, kind.type_code_attribute), kind=kind,
     )]
 
 
 def check_cn_br_05(model: object) -> List[RuleError]:
     """BR-05 — normalize-space(cbc:DocumentCurrencyCode) != '' : devise (BT-5)."""
-    credit_note = _require_credit_note(model)
-    if not _blank(credit_note.document_currency_code):
+    kind = _document_kind(model)
+    if not _blank(model.document_currency_code):
         return []
     return [_violation(
         "BR-05", bt="BT-5", field_name="Code de devise du document",
-        xpath=_XPATH_ROOT + "/cbc:DocumentCurrencyCode",
-        line=_header_line(credit_note, "document_currency_code"),
+        xpath=kind.xpath_root + "/cbc:DocumentCurrencyCode",
+        line=_header_line(model, "document_currency_code"),
+        # La recommandation s'accorde avec le nom du document.
+        variant="feminin" if kind.feminine else None, kind=kind,
     )]
 
 
@@ -227,7 +318,7 @@ def _scope_legal_name(party: Optional[CreditNoteParty]) -> Scope:
 
 
 def _check_legal_name(rule_id: str, bt: str, label: str, base: str,
-                      party: Optional[CreditNoteParty]) -> List[RuleError]:
+                      party: Optional[CreditNoteParty], kind: _DocumentKind) -> List[RuleError]:
     if _scope_legal_name(party)[0] != SCOPE_EVALUATED:
         return []
     names = _legal_names(party)
@@ -236,20 +327,20 @@ def _check_legal_name(rule_id: str, bt: str, label: str, base: str,
     return [_violation(
         rule_id, bt=bt, field_name=label,
         xpath=base + "/cac:PartyLegalEntity/cbc:RegistrationName",
-        line=party.source_line if party is not None else None,
+        line=party.source_line if party is not None else None, kind=kind,
     )]
 
 
 def check_cn_br_06(model: object) -> List[RuleError]:
     """BR-06 — nom du vendeur (BT-27)."""
-    credit_note = _require_credit_note(model)
-    return _check_legal_name("BR-06", "BT-27", "Nom du vendeur", _XPATH_SELLER, credit_note.seller)
+    kind = _document_kind(model)
+    return _check_legal_name("BR-06", "BT-27", "Nom du vendeur", kind.xpath_seller, model.seller, kind)
 
 
 def check_cn_br_07(model: object) -> List[RuleError]:
     """BR-07 — nom de l'acheteur (BT-44)."""
-    credit_note = _require_credit_note(model)
-    return _check_legal_name("BR-07", "BT-44", "Nom de l'acheteur", _XPATH_BUYER, credit_note.buyer)
+    kind = _document_kind(model)
+    return _check_legal_name("BR-07", "BT-44", "Nom de l'acheteur", kind.xpath_buyer, model.buyer, kind)
 
 
 # ============================================================
@@ -268,19 +359,19 @@ def check_cn_br_08(model: object) -> List[RuleError]:
     """BR-08 — exists(cac:AccountingSupplierParty/cac:Party/cac:PostalAddress) :
     adresse postale du vendeur (BG-5). Une adresse présente sans code pays
     satisfait BR-08 (le code pays relève de BR-09)."""
-    credit_note = _require_credit_note(model)
-    seller = credit_note.seller
+    kind = _document_kind(model)
+    seller = model.seller
     if _address_presence(seller):
         return []
     return [_violation(
         "BR-08", bt="BG-5", field_name="Adresse postale du vendeur",
-        xpath=_XPATH_SELLER + "/cac:PostalAddress",
-        line=seller.source_line if seller is not None else None,
+        xpath=kind.xpath_seller + "/cac:PostalAddress",
+        line=seller.source_line if seller is not None else None, kind=kind,
     )]
 
 
-def _scope_br_09(credit_note: CreditNote) -> Scope:
-    if not _address_presence(credit_note.seller):
+def _scope_br_09(document) -> Scope:
+    if not _address_presence(document.seller):
         return _NOT_APPLICABLE
     return _EVALUATED
 
@@ -289,30 +380,56 @@ def check_cn_br_09(model: object) -> List[RuleError]:
     """BR-09 — contexte cac:AccountingSupplierParty/cac:Party/cac:PostalAddress :
     normalize-space(cac:Country/cbc:IdentificationCode) != '' (BT-40).
     Non applicable sans adresse du vendeur (absence signalée par BR-08)."""
-    credit_note = _require_credit_note(model)
-    if _scope_br_09(credit_note)[0] != SCOPE_EVALUATED:
+    kind = _document_kind(model)
+    if _scope_br_09(model)[0] != SCOPE_EVALUATED:
         return []
-    seller = credit_note.seller
+    seller = model.seller
     if not _blank(seller.country_code):
         return []
     return [_violation(
         "BR-09", bt="BT-40", field_name="Code pays du vendeur",
-        xpath=_XPATH_SELLER + "/cac:PostalAddress/cac:Country/cbc:IdentificationCode",
-        line=seller.postal_address_line,
+        xpath=kind.xpath_seller + "/cac:PostalAddress/cac:Country/cbc:IdentificationCode",
+        line=seller.postal_address_line, kind=kind,
     )]
 
 
 def check_cn_br_10(model: object) -> List[RuleError]:
     """BR-10 — exists(cac:AccountingCustomerParty/cac:Party/cac:PostalAddress) :
     adresse postale de l'acheteur (BG-8)."""
-    credit_note = _require_credit_note(model)
-    buyer = credit_note.buyer
+    kind = _document_kind(model)
+    buyer = model.buyer
     if _address_presence(buyer):
         return []
     return [_violation(
         "BR-10", bt="BG-8", field_name="Adresse postale de l'acheteur",
-        xpath=_XPATH_BUYER + "/cac:PostalAddress",
-        line=buyer.source_line if buyer is not None else None,
+        xpath=kind.xpath_buyer + "/cac:PostalAddress",
+        line=buyer.source_line if buyer is not None else None, kind=kind,
+    )]
+
+
+def _scope_br_11(document) -> Scope:
+    if not _address_presence(document.buyer):
+        return _NOT_APPLICABLE
+    return _EVALUATED
+
+
+def check_br_11(model: object) -> List[RuleError]:
+    """BR-11 — contexte cac:AccountingCustomerParty/cac:Party/cac:PostalAddress :
+    normalize-space(cac:Country/cbc:IdentificationCode) != '' (BT-55).
+    Non applicable sans adresse de l'acheteur (absence signalée par BR-10).
+    R16-a : livrée pour la facture seulement ; elle ne figure pas dans la
+    composition de l'avoir et son texte n'existe que dans le registre de la
+    facture."""
+    kind = _document_kind(model)
+    if _scope_br_11(model)[0] != SCOPE_EVALUATED:
+        return []
+    buyer = model.buyer
+    if not _blank(buyer.country_code):
+        return []
+    return [_violation(
+        "BR-11", bt="BT-55", field_name="Code pays de l'acheteur",
+        xpath=kind.xpath_buyer + "/cac:PostalAddress/cac:Country/cbc:IdentificationCode",
+        line=buyer.postal_address_line, kind=kind,
     )]
 
 
@@ -1208,6 +1325,18 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
 CODE_LISTS = {
     CODE_LIST_BR_CL_16_ID: CODE_LIST_BR_CL_16,
     CODE_LIST_BR_CL_18_ID: CODE_LIST_BR_CL_18,
+}
+
+
+# Portée des règles communes aux deux types de document, par identifiant
+# officiel de règle (mêmes prédicats que ci-dessus). Utilisée par la
+# composition de la facture ; une règle commune absente de cette table est
+# toujours évaluée lorsqu'elle est appelée.
+SHARED_SCOPES: dict[str, Callable[[object], Scope]] = {
+    "BR-06": lambda document: _scope_legal_name(document.seller),
+    "BR-07": lambda document: _scope_legal_name(document.buyer),
+    "BR-09": _scope_br_09,
+    "BR-11": _scope_br_11,
 }
 
 

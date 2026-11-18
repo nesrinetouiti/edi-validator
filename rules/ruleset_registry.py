@@ -38,6 +38,17 @@ _EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CN.BR-CO-13", "EN16931-CN.BR-CO-15", "EN16931-CN.BR-S-09", "EN16931-CN.BR-E-01",
 )
 
+# R16-a, lot 1 — implémentations du ruleset EN16931_CORE_INVOICE (facture UBL),
+# dans l'ordre d'exécution (composition : rules/common/en16931_invoice.py ;
+# fonctions communes à l'avoir : rules/common/en16931_creditnote.py ; liaison
+# fermée : rules/dispatcher.py). Identifiants distincts de ceux de l'avoir et
+# des 19 identifiants historiques.
+_EN16931_CORE_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
+    "EN16931-INV.BR-02", "EN16931-INV.BR-04", "EN16931-INV.BR-05",
+    "EN16931-INV.BR-06", "EN16931-INV.BR-07", "EN16931-INV.BR-08",
+    "EN16931-INV.BR-09", "EN16931-INV.BR-10", "EN16931-INV.BR-11",
+)
+
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
 _RULESETS: tuple[RulesetDefinition, ...] = (
     RulesetDefinition(
@@ -65,13 +76,18 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
             "PEPPOL_BIS_UBL_INVOICE",
             "EN16931_CORE_UBL_INVOICE",
         ),
-        required_parser_ids=("ubl_invoice",),
-        required_model_types=("Invoice",),
-        implementation_ids=(),
+        # R16-a : exécutable pour la facture lue par le parser des profils
+        # EN 16931 (modèle UblInvoice) ; jamais pour le modèle du service
+        # historique AIFE. Composition partielle et déclarée comme telle (lot
+        # livré ci-dessus) : ce n'est pas une couverture exhaustive de la norme
+        # EN 16931.
+        required_parser_ids=("ubl_invoice_en16931",),
+        required_model_types=("UblInvoice",),
+        implementation_ids=_EN16931_CORE_INVOICE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=(),
+        normative_source_refs=("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",),
         order=10,
-        enabled=False,
+        enabled=True,
     ),
     RulesetDefinition(
         ruleset_id="EN16931_CORE_CREDITNOTE",

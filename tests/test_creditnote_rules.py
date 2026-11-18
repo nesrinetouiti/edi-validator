@@ -265,8 +265,11 @@ def test_ruleset_definition_is_partial_creditnote_only_and_sourced():
     # Les 19 implémentations historiques ne sont pas réutilisées par ce ruleset.
     assert not set(ruleset.implementation_ids) & set(get_ruleset(BASELINE).implementation_ids)
     assert len(get_ruleset(BASELINE).implementation_ids) == 19
-    # Aucun autre ruleset activé par ce lot.
-    assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == [BASELINE, RULESET]
+    # Aucun autre ruleset activé par ce lot. R16-a : le ruleset de la facture
+    # EN 16931 (EN16931_CORE_INVOICE) est activé à son tour (matrice des 14
+    # rulesets) ; aucun autre.
+    assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == [
+        BASELINE, RULESET, "EN16931_CORE_INVOICE"]
 
 
 def test_profile_stays_partially_supported_never_supported():
