@@ -5,15 +5,17 @@ Profil : `PEPPOL_BIS_UBL_INVOICE` (Peppol BIS Billing 3.0.21, facture UBL 2.1). 
 `tests/test_peppol_invoice_rules.py` et `tests/test_peppol_invoice_messages.py` (règles, R16-b). Catalogue :
 `CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv` (mêmes colonnes que le catalogue de la facture EN 16931).
 
-Depuis R16-b (lot 1), un document reconnu, de structure correcte et de version acceptée reçoit la composition du
-profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis dix règles Peppol
-(`PEPPOL_BIS_INVOICE`). Le résultat ne porte que sur ces règles : la couverture est partielle, et le rapport le dit
-(`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau `PARSED`).
+Depuis R16-b, un document reconnu, de structure correcte et de version acceptée reçoit la composition du
+profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis dix-sept règles Peppol
+(`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2). Le résultat ne porte que sur ces règles : la couverture est
+partielle, et le rapport le dit (`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau
+`PARSED`).
 
 Les 28 fichiers de R15-b sont dérivés de `tests/fixtures/invoice_en16931/inv_en16931_valide.xml` (et, pour le
 cas multi-taux, de `inv_en16931_multi_taux_remises_devises.xml`) : la ligne `cbc:CustomizationID` est remplacée
-par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 34
-fichiers `pep_r16_*.xml` (règles) sont dérivés de la facture de référence `pep_valide_processus_01.xml`.
+par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 71
+fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2) sont dérivés de la facture de référence
+`pep_valide_processus_01.xml`.
 
 ## Reconnaissance du profil
 
@@ -31,7 +33,7 @@ interdit du registre : la négation exacte de la même assertion) ; le résultat
 
 | Famille | Fichiers | Ce qu'on y vérifie |
 |---|---|---|
-| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 10 règles s'exécutent, aucune violation |
+| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 17 règles s'exécutent, aucune violation |
 | Marqueur admis par la règle officielle | `pep_marqueur_suffixe_extension.xml`, `pep_marqueur_espaces_xml.xml` | un suffixe après la valeur Peppol et des espaces XML autour des deux marqueurs n'empêchent pas la reconnaissance ; la valeur observée est conservée telle quelle |
 | Identifiant de spécification présent et refusé par R004 | `pep_marqueur_double_deux_points.xml`, `pep_marqueur_prefixe_tronque.xml`, `pep_marqueur_casse_differente.xml`, `pep_marqueur_conformant.xml`, `pep_marqueur_espace_insecable.xml` | R004 est une assertion fatale : le document est positivement exclu du profil, même avec un identifiant de processus Peppol ; profil inconnu (`UNKNOWN_PROFILE`), aucune preuve partielle, aucun contrôle |
 | Identifiant de spécification absent de la racine ou en double | `pep_marqueur_customization_absent.xml`, `pep_marqueur_customization_non_enfant_direct.xml`, `pep_marqueur_customization_duplique.xml` | profil non sélectionné ; l'identifiant de processus Peppol étant présent, la preuve est partielle (`PROFILE_MARKERS_INSUFFICIENT`) ; aucun contrôle |
@@ -63,8 +65,9 @@ document exigent ; elle reste sans violation maintenant que les règles s'exécu
 
 Ces exigences sont relevées par lecture de la source officielle. Depuis R16-b (lot 1), le moteur contrôle
 PEPPOL-EN16931-R007, R004, R003, R010, R020, R051, R053, R054, ainsi que R055 et R005 (devise de
-comptabilisation). R001 est arrêtée en amont par la reconnaissance du profil : un document reconnu a toujours un
-`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL008, R002, R120, P0100, F001, R008…). Les autres
+comptabilisation) ; depuis le lot 2, R040, R041, R042 et R043 (remises et charges), R120, R121 et R130 (lignes).
+R001 est arrêtée en amont par la reconnaissance du profil : un document reconnu a toujours un
+`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL008, R002, P0100, F001, R008…). Les autres
 fixtures de R15-b ne prétendent pas les satisfaire.
 
 R007 et R004 sont livrées comme règles parce que la reconnaissance du profil lit un identifiant jusqu'au premier
@@ -103,6 +106,41 @@ dans l'ordre de la composition).
 
 Certaines fixtures violent aussi, inévitablement, une règle EN 16931 ou une autre règle Peppol (par exemple une
 devise de comptabilisation sans second total de TVA viole R054 et R055) : le catalogue les nomme toutes.
+
+## Fixtures des règles (R16-b, lot 2) : remises, charges et lignes
+
+Mêmes principes. La fin de la facture de référence (remises et charges, total de TVA, totaux, lignes) est réécrite
+selon le cas, et les totaux sont tenus cohérents pour que les règles EN 16931 restent satisfaites : seule la
+règle visée est violée, sauf mention.
+
+| Règle | Assertion officielle (résumé) | Fixtures en violation | Cas valides ou limites |
+|---|---|---|---|
+| PEPPOL-EN16931-R040 | montant d'une remise ou d'une charge = montant de base × pourcentage ÷ 100, à 0.02 près | `pep_r16_r040_montant_incoherent.xml`, `…_ecart_juste_au_dela.xml` (écart de 0.021), `…_charge_ligne_incoherente.xml` | `…_remise_document_coherente.xml`, `…_ecart_limite_admis.xml` (écart de 0.02 exactement : borne incluse), `…_ni_base_ni_pourcentage.xml` |
+| PEPPOL-EN16931-R041 | pourcentage sans montant de base | `pep_r16_r041_pourcentage_sans_base.xml`, `…_remise_ligne_pourcentage_sans_base.xml` | — |
+| PEPPOL-EN16931-R042 | montant de base sans pourcentage | `pep_r16_r042_base_sans_pourcentage.xml`, `…_capte_indicateur_non_controle.xml` | — |
+| PEPPOL-EN16931-R043 | indicateur de remise ou de charge écrit `true` ou `false` | `pep_r16_r043_indicateur_1.xml`, `…_indicateur_0.xml` (valeurs admises par le schéma, pas par Peppol) | `…_indicateur_commentaire.xml` (deux nœuds texte : règle non évaluable) |
+| PEPPOL-EN16931-R120 | montant net de ligne = quantité × (prix ÷ quantité de base) + charges − remises, à 0.02 près | `pep_r16_r120_montant_net_incoherent.xml`, `…_ecart_juste_au_dela.xml`, `…_quantite_absente.xml` (quantité comptée pour 1), `…_indicateur_1_non_compte.xml` (charge écrite `1`, non comptée) | `…_ecart_limite_admis.xml`, `…_prix_absent.xml` (prix compté pour 0), `…_quantite_de_base.xml`, `…_remise_et_charge_de_ligne.xml`, `…_arrondi_demi_centime.xml` (somme des remises arrondie au centime, demi vers le haut), `…_division_sans_ecriture_finie.xml`, `…_precision_de_division.xml` (règle non évaluable) |
+| PEPPOL-EN16931-R121 | quantité de base du prix supérieure à zéro | `pep_r16_r121_quantite_de_base_nulle.xml`, `…_quantite_de_base_negative.xml` | `pep_r16_r120_quantite_de_base.xml` |
+| PEPPOL-EN16931-R130 | unité de la quantité de base du prix = unité de la quantité facturée, au caractère près | `pep_r16_r130_unite_differente.xml`, `…_quantite_sans_unite.xml`, `…_unite_avec_espace.xml` | `…_base_sans_unite.xml` (sans attribut d'unité : hors du contexte de la règle) |
+
+Trois règles de contexte successives visent les remises et les charges ; un élément n'est traité que par la
+première qui lui correspond. Un pourcentage sans montant de base est capté par la règle de R041, un montant de
+base sans pourcentage par celle de R042 : R040 et R043 ne sont alors **pas évaluées** pour cet élément
+(`pep_r16_r042_capte_indicateur_non_controle.xml` : indicateur `0` non signalé ;
+`pep_r16_r043_element_capte_non_evalue.xml` : deux éléments, un seul contrôlé par R043).
+
+Contextes : ceux des remises et des charges sont des chemins à deux niveaux (élément de document, ou ligne enfant
+direct de cet élément) — `pep_r16_r040_remise_de_prix_non_visee.xml` (remise d'un prix) et la remise de la ligne
+imbriquée de `pep_r16_r120_ligne_imbriquee.xml` ne sont pas visées ; un élément `Invoice` placé dans une extension
+l'est, comme au lot 1 (`pep_r16_r040_document_dans_extension.xml`). Ceux des lignes et de la quantité de base sont
+relatifs : `pep_r16_r120_ligne_imbriquee.xml`, `pep_r16_r120_ligne_dans_extension.xml` et
+`pep_r16_r120_ligne_avoir_dans_extension.xml` (la quantité lue est toujours la quantité facturée).
+
+Division : lorsque le prix divisé par la quantité de base ne tombe pas juste, le nombre de décimales conservées
+dépend du processeur XPath. La règle R120 ne conclut que si la réponse est la même quel que soit ce nombre ; à la
+limite exacte de la marge (`pep_r16_r120_precision_de_division.xml`), elle est publiée non évaluable.
+
+Plusieurs erreurs du lot : `pep_r16_lot2_multi_erreurs.xml` (les sept règles, dans l'ordre de la composition).
 
 Les exemples officiels suivis sous `data/real_cases/peppol/` (octets protégés, jamais copiés ici) servent
 d'échantillons réels dans les mêmes tests.

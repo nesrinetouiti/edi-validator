@@ -86,7 +86,8 @@ AIFE_PROFILE_ID = "AIFE_BASE_UBL_INVOICE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
 EXPECTED_FIXTURE_COUNT = 28                 # fixtures de R15-b (support technique)
-EXPECTED_R16_FIXTURE_COUNT = 34             # fixtures de R16-b, lot 1 (règles) : pep_r16_*.xml
+# R16-b, lot 2 — attendu actualisé (avant : 34, fixtures du lot 1) : 37 fixtures du lot 2 s'ajoutent.
+EXPECTED_R16_FIXTURE_COUNT = 34 + 37        # fixtures de R16-b, lots 1 et 2 (règles) : pep_r16_*.xml
 EN_RULESET = "EN16931_CORE_INVOICE"
 PEPPOL_RULESET = "PEPPOL_BIS_INVOICE"
 COMPOSITION = (EN_RULESET, PEPPOL_RULESET)
@@ -168,11 +169,11 @@ class _Spies:
         return {key for key, count in self.rules.items() if count}
 
     def composition_ran_once(self):
-        """R16-b : exactement les 38 règles de la facture EN 16931 et les 10
+        """R16-b : exactement les 38 règles de la facture EN 16931 et les 17
         règles Peppol, chacune une fois ; aucune règle AIFE, aucune règle de
-        l'avoir."""
+        l'avoir. R16-b, lot 2 — attendu actualisé (avant : 10 règles Peppol)."""
         expected = {key for key in self.rules if key.startswith(("EN16931-INV.", "PEPPOL-INV."))}
-        return (len(expected) == 38 + 10 and self.rules_called() == expected
+        return (len(expected) == 38 + 17 and self.rules_called() == expected
                 and all(self.rules[key] == 1 for key in expected))
 
     def only_invoice_composition_rules(self):
@@ -749,7 +750,8 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     lecture (étapes jusqu'à « parse »), stop_reason MAX_VALIDATION_LEVEL_REACHED,
     aucune résolution de rulesets ni dispatch, aucune règle, niveau PARSED,
     NOT_EVALUATED, REJETEE/251, pas de bloc de portée, une carte de plafond.
-    Désormais : les deux rulesets déclarés s'exécutent (38 + 10 règles, chacune
+    Désormais : les deux rulesets déclarés s'exécutent (38 + 17 règles depuis
+    le lot 2 de R16-b — avant : 38 + 10 —, chacune
     une fois), niveau SEMANTIC_RULES, aucune violation, ACCEPTEE/250, bloc de
     portée partielle. Inchangé : profil, schéma et son empreinte, parser et
     modèle, aucune attribution AIFE."""
@@ -771,11 +773,12 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     assert trace.ruleset_resolution.declared_rulesets == COMPOSITION
     assert trace.ruleset_resolution.executable_rulesets == COMPOSITION
     assert trace.rule_result.executed_rulesets == COMPOSITION and trace.rule_result.errors == ()
-    assert trace.rule_scope is not None and len(trace.rule_scope.called) == 38 + 10
+    assert trace.rule_scope is not None and len(trace.rule_scope.called) == 38 + 17   # lot 2 — avant : 38 + 10
     assert trace.ruleset_used == COMPOSITION and trace.stop_reason is None
     assert spies.steps == {"resolve_rulesets": 1, "dispatch_rules": 1}
     assert spies.composition_ran_once()
-    assert len(spies.rules) == 19 + 30 + 38 + 10                               # règles AIFE, avoir, facture EN 16931, Peppol
+    # R16-b, lot 2 — attendu actualisé (avant : 19 + 30 + 38 + 10).
+    assert len(spies.rules) == 19 + 30 + 38 + 17                               # règles AIFE, avoir, facture EN 16931, Peppol
     assert all(count == 0 for key, count in spies.rules.items()
                if not key.startswith(("EN16931-INV.", "PEPPOL-INV.")))        # aucune règle AIFE, aucune règle d'avoir
     # Un seul parser appelé, celui de la facture EN 16931 ; le parser AIFE jamais.
@@ -798,7 +801,7 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     # Le résultat positif ne vaut pas conformité complète : le bloc de portée le dit.
     scope = report["portee_validation"]
     assert (scope["couverture"], scope["referentiel"]) == ("PARTIELLE", "Peppol BIS Billing 3.0")
-    assert (scope["regles_appelees"], scope["violations"]) == (48, 0)
+    assert (scope["regles_appelees"], scope["violations"]) == (55, 0)          # lot 2 — avant : (48, 0)
     assert scope["mention"].endswith("La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
     # La carte du plafond n'existe plus : aucune erreur, aucun message de plafond.
     assert report["erreurs"] == [] and report["nb_erreurs"] == 0
@@ -816,7 +819,8 @@ def test_no_rule_of_any_ruleset_runs_for_a_recognised_peppol_invoice(monkeypatch
     """R16-b lot 1 — attendus actualisés (nom conservé). Avant : aucune règle
     d'aucun ruleset pour les 14 fixtures reconnues. Désormais : les huit
     fixtures de structure correcte et de version acceptée reçoivent exactement
-    la composition déclarée (38 + 10 règles, chacune une fois, aucune violation) ;
+    la composition déclarée (38 + 17 règles depuis le lot 2 de R16-b — avant :
+    38 + 10 —, chacune une fois, aucune violation) ;
     les six autres (structure refusée, version refusée ou 2.0) ne reçoivent
     toujours aucune règle. Dans tous les cas : aucune règle AIFE, aucune règle
     d'avoir, jamais le parser AIFE."""
@@ -1258,7 +1262,8 @@ def test_catalogue_has_the_columns_of_the_en16931_invoice_catalogue():
     rows = _catalogue()
     assert sorted(row["fixture"] for row in rows) == sorted(p.name for p in FIX.glob("pep_*.xml"))
     # R16-b lot 1 — attendu actualisé (avant : 28 lignes, toutes dérivées des fixtures de la facture EN 16931
-    # et sans règle violée) : 34 lignes s'ajoutent pour les fixtures de règles pep_r16_*.xml, dérivées de la
+    # et sans règle violée) : 34 lignes (71 depuis le lot 2) s'ajoutent pour les fixtures de règles
+    # pep_r16_*.xml, dérivées de la
     # facture Peppol de référence ; leur colonne « regles_violees » est contrôlée dans
     # tests/test_peppol_invoice_rules.py. Les 28 lignes de R15-b gardent leurs exigences.
     assert len(rows) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT == len({row["fixture"] for row in rows})

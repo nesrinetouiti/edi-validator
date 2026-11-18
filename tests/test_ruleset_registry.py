@@ -120,8 +120,14 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "PEPPOL-INV.PEPPOL-EN16931-R003", "PEPPOL-INV.PEPPOL-EN16931-R010", "PEPPOL-INV.PEPPOL-EN16931-R020",
                 "PEPPOL-INV.PEPPOL-EN16931-R051", "PEPPOL-INV.PEPPOL-EN16931-R053", "PEPPOL-INV.PEPPOL-EN16931-R054",
                 "PEPPOL-INV.PEPPOL-EN16931-R055", "PEPPOL-INV.PEPPOL-EN16931-R005",
+                # R16-b, lot 2 — attendu actualisé (avant : la liste s'arrêtait à R005, dix
+                # implémentations) : les sept règles des remises, des charges et des lignes suivent.
+                "PEPPOL-INV.PEPPOL-EN16931-R040", "PEPPOL-INV.PEPPOL-EN16931-R041",
+                "PEPPOL-INV.PEPPOL-EN16931-R042", "PEPPOL-INV.PEPPOL-EN16931-R043",
+                "PEPPOL-INV.PEPPOL-EN16931-R120", "PEPPOL-INV.PEPPOL-EN16931-R121",
+                "PEPPOL-INV.PEPPOL-EN16931-R130",
             )
-            assert len(ruleset.implementation_ids) == 10
+            assert len(ruleset.implementation_ids) == 17
             assert ruleset.syntaxes == (models.SyntaxType.UBL,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_INVOICE",)
@@ -136,7 +142,7 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
     assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_INVOICE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 10
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 17      # R16-b, lot 2 — avant : 19 + 38 + 30 + 10
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

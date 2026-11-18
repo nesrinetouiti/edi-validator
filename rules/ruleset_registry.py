@@ -74,6 +74,10 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-INV.PEPPOL-EN16931-R003", "PEPPOL-INV.PEPPOL-EN16931-R010", "PEPPOL-INV.PEPPOL-EN16931-R020",
     "PEPPOL-INV.PEPPOL-EN16931-R051", "PEPPOL-INV.PEPPOL-EN16931-R053", "PEPPOL-INV.PEPPOL-EN16931-R054",
     "PEPPOL-INV.PEPPOL-EN16931-R055", "PEPPOL-INV.PEPPOL-EN16931-R005",
+    # R16-b, lot 2 — remises, charges et lignes (à la suite).
+    "PEPPOL-INV.PEPPOL-EN16931-R040", "PEPPOL-INV.PEPPOL-EN16931-R041", "PEPPOL-INV.PEPPOL-EN16931-R042",
+    "PEPPOL-INV.PEPPOL-EN16931-R043", "PEPPOL-INV.PEPPOL-EN16931-R120", "PEPPOL-INV.PEPPOL-EN16931-R121",
+    "PEPPOL-INV.PEPPOL-EN16931-R130",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -252,9 +256,9 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # R16-b, lot 1 : exécutable pour la facture lue par le parser des
         # profils EN 16931 (modèle UblInvoice), après EN16931_CORE_INVOICE dans
         # la composition du profil ; jamais pour le modèle du service historique
-        # AIFE. Composition partielle et déclarée comme telle (lot livré
-        # ci-dessus) : ce n'est pas une couverture exhaustive de Peppol BIS
-        # Billing 3.0.
+        # AIFE. Composition partielle et déclarée comme telle (lots livrés
+        # ci-dessus : lot 1, puis lot 2 — remises, charges et lignes) : ce n'est
+        # pas une couverture exhaustive de Peppol BIS Billing 3.0.
         required_parser_ids=("ubl_invoice_en16931",),
         required_model_types=("UblInvoice",),
         implementation_ids=_PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS,

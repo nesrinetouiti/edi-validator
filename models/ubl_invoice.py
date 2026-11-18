@@ -167,6 +167,98 @@ class UblTaxCurrencyCodeOccurrence:
 
 
 @dataclass
+class UblQuantityOccurrence:
+    """Une quantité telle que déclarée, là où elle se trouve (R16-b, lot 2 —
+    PEPPOL-EN16931-R120, R121, R130) : cbc:InvoicedQuantity, cbc:CreditedQuantity
+    ou cbc:BaseQuantity. `raw_text` : valeur textuelle de l'élément, telle
+    quelle (tous ses nœuds texte réunis). `unit_code` : attribut unitCode tel
+    quel ; None si l'attribut est absent."""
+
+    raw_text: str = ""
+    unit_code: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblAllowanceChargeValues:
+    """Un cac:AllowanceCharge avec la valeur textuelle de chacun de ses enfants
+    lus par les règles Peppol (R16-b, lot 2 — PEPPOL-EN16931-R040, R041, R042,
+    R043, R120). Chaque liste porte CHAQUE occurrence de l'élément enfant, dans
+    l'ordre du document ; [] si l'élément est absent.
+
+    `charge_indicators` : valeur textuelle entière de chaque
+    cbc:ChargeIndicator. `charge_indicator_text_nodes` : pour chaque
+    cbc:ChargeIndicator, la liste de ses nœuds texte, un par un (un commentaire
+    placé dans l'élément en sépare deux ; [] pour un élément vide).
+    `multiplier_factors` : valeur textuelle de chaque
+    cbc:MultiplierFactorNumeric. `amounts`, `base_amounts` : chaque cbc:Amount,
+    chaque cbc:BaseAmount (texte, devise, emplacement).
+
+    Situation de l'élément : `document_is_root` — l'élément de document
+    (Invoice ou CreditNote) dont il relève est la racine du fichier ; None si
+    l'élément ne relève d'aucun élément de document. `line_location` :
+    emplacement de la ligne (cac:InvoiceLine, cac:CreditNoteLine) dont il est
+    un enfant direct ; None pour une remise ou une charge de niveau document.
+    `line_element` : nom de cette ligne (« cac:InvoiceLine »), None sinon."""
+
+    charge_indicators: List[str] = field(default_factory=list)
+    charge_indicator_text_nodes: List[List[str]] = field(default_factory=list)
+    multiplier_factors: List[str] = field(default_factory=list)
+    amounts: List[UblAmountOccurrence] = field(default_factory=list)
+    base_amounts: List[UblAmountOccurrence] = field(default_factory=list)
+    document_is_root: Optional[bool] = None
+    line_location: Optional[XmlLocation] = None
+    line_element: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblLineContext:
+    """Une ligne — cac:InvoiceLine ou cac:CreditNoteLine — où qu'elle soit dans
+    le fichier (R16-b, lot 2 — PEPPOL-EN16931-R120, R121) : ligne de niveau
+    document, ligne imbriquée, ligne placée dans une extension. Chaque liste
+    porte CHAQUE occurrence de l'élément enfant, telle que déclarée.
+
+    `element` : « cac:InvoiceLine » ou « cac:CreditNoteLine ». `line_ids` :
+    valeur textuelle de chaque cbc:ID. `price_amounts`, `base_quantities` :
+    chaque cac:Price/cbc:PriceAmount et chaque cac:Price/cbc:BaseQuantity.
+    `allowance_charges` : chaque cac:AllowanceCharge enfant direct de la
+    ligne."""
+
+    element: str = "cac:InvoiceLine"
+    line_ids: List[str] = field(default_factory=list)
+    line_extension_amounts: List[UblAmountOccurrence] = field(default_factory=list)   # cbc:LineExtensionAmount
+    invoiced_quantities: List[UblQuantityOccurrence] = field(default_factory=list)    # cbc:InvoicedQuantity
+    price_amounts: List[UblAmountOccurrence] = field(default_factory=list)
+    base_quantities: List[UblQuantityOccurrence] = field(default_factory=list)
+    allowance_charges: List[UblAllowanceChargeValues] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblPriceBaseQuantity:
+    """Un cac:Price/cbc:BaseQuantity qui porte un attribut unitCode, où qu'il
+    soit dans le fichier (R16-b, lot 2 — PEPPOL-EN16931-R130), avec ce que
+    l'assertion lit dans l'élément qui porte le cac:Price (« ../.. »).
+
+    `unit_code` : attribut unitCode de la quantité de base, tel quel.
+    `holder_element` : nom de l'élément qui porte le cac:Price
+    (« cac:InvoiceLine », « cac:SubInvoiceLine »…) ; `holder_location` : son
+    emplacement ; `holder_ids` : valeur textuelle de chacun de ses cbc:ID.
+    `invoiced_quantities` : chaque cbc:InvoicedQuantity de cet élément ;
+    `credited_quantity_count` : nombre de ses cbc:CreditedQuantity."""
+
+    raw_text: str = ""
+    unit_code: str = ""
+    holder_element: Optional[str] = None
+    holder_location: Optional[XmlLocation] = None
+    holder_ids: List[str] = field(default_factory=list)
+    invoiced_quantities: List[UblQuantityOccurrence] = field(default_factory=list)
+    credited_quantity_count: int = 0
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class UblInvoiceLine:
     """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
 
@@ -292,6 +384,23 @@ class UblInvoice:
     customer_parties: Optional[List[UblPartyOccurrence]] = None
     tax_currency_code_occurrences: Optional[List[UblTaxCurrencyCodeOccurrence]] = None
     amount_occurrences: Optional[List[UblAmountOccurrence]] = None
+
+    # --- R16-b, lot 2 — données lues par les règles Peppol des remises, des
+    # charges et des lignes. Ajout : aucune donnée existante n'est modifiée ni
+    # relue autrement. None = non déterminé (modèle non rempli par le parser),
+    # [] = aucune occurrence.
+    #   allowance_charge_contexts : chaque cac:AllowanceCharge enfant direct
+    #     d'un élément de document (Invoice, CreditNote) ou d'une ligne elle-même
+    #     enfant direct de cet élément (cac:InvoiceLine d'un Invoice,
+    #     cac:CreditNoteLine d'un CreditNote), dans l'ordre du document (R040,
+    #     R041, R042, R043) ;
+    #   line_contexts : chaque cac:InvoiceLine et chaque cac:CreditNoteLine, où
+    #     qu'elle soit (R120, R121) ;
+    #   price_base_quantities : chaque cac:Price/cbc:BaseQuantity qui porte un
+    #     attribut unitCode, où qu'il soit (R130).
+    allowance_charge_contexts: Optional[List[UblAllowanceChargeValues]] = None
+    line_contexts: Optional[List[UblLineContext]] = None
+    price_base_quantities: Optional[List[UblPriceBaseQuantity]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

@@ -893,12 +893,14 @@ def test_dispatcher_bindings_unchanged():
     # R16-b — attendu actualisé (avant : les liaisons s'arrêtaient à celles de
     # la facture EN 16931) : s'y ajoutent, à la suite, les dix liaisons des
     # règles Peppol de la facture (aucune autre).
+    # R16-b, lot 2 — attendu actualisé (avant : dix liaisons Peppol, 19 + 30 + 38 + 10 en tout) : les sept
+    # liaisons des règles du lot 2 suivent celles du lot 1.
     from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as creditnote_ids
     from rules.common.en16931_invoice import IMPLEMENTATION_IDS as invoice_ids
     from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as peppol_ids
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == CANONICAL_IMPLEMENTATION_IDS
     assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids + peppol_ids
-    assert len(peppol_ids) == 10 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 10
+    assert len(peppol_ids) == 17 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 17
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

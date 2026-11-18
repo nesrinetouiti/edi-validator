@@ -869,6 +869,28 @@ EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()
 #     (signes opposés, ou montant introuvable dans l'une des deux devises) ;
 #   - PEPPOL-EN16931-R005 : devise de comptabilisation différente de la devise
 #     de la facture (identiques, ou toutes deux sans valeur).
+#
+# Lot 2 — remises, charges et lignes. La remise, la charge ou la ligne est
+# désignée par la règle (`element`, `ligne`) comme dans les règles EN 16931 de
+# la facture ; `cette` reprend son nom dans la recommandation (« cette
+# remise »). Les montants cités sont suivis de la devise qu'ils déclarent. La
+# marge de calcul des assertions n'est pas présentée comme un résultat
+# attendu : la phrase dit le calcul, ses valeurs et son résultat.
+#   - PEPPOL-EN16931-R040 : montant d'une remise ou d'une charge comparé au
+#     pourcentage appliqué à son montant de base ;
+#   - PEPPOL-EN16931-R041, R042 : pourcentage sans montant de base, montant de
+#     base sans pourcentage ;
+#   - PEPPOL-EN16931-R043 : indicateur de remise ou de charge écrit autrement
+#     que par les deux valeurs admises (`constat` : la valeur écrite, ou
+#     l'indicateur non renseigné) ;
+#   - PEPPOL-EN16931-R120 : montant net de ligne comparé à la quantité
+#     multipliée par le prix unitaire, plus les charges, moins les remises. La
+#     variante « indicateur » a le même message ; sa recommandation signale
+#     qu'une remise ou une charge de la ligne n'entre pas dans le calcul ;
+#   - PEPPOL-EN16931-R121 : quantité de base du prix nulle ou négative ;
+#   - PEPPOL-EN16931-R130 : unité de la quantité de base du prix différente de
+#     celle de la quantité facturée (unités différentes ou absentes ; mêmes
+#     codes écrits différemment).
 
 # (règle, variante ou None, message, recommandation)
 _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
@@ -941,6 +963,46 @@ _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "renseignée non plus : elles ne sont pas différentes l'une de l'autre.",
      "Renseignez le code de la devise {de_document}, puis indiquez une devise de comptabilisation différente "
      "ou retirez-la si la TVA est comptabilisée dans la devise {de_document}. Relancez ensuite la validation."),
+    # ---- Lot 2 — remises et charges
+    ("PEPPOL-EN16931-R040", None,
+     "Le montant de la {element} ne correspond pas à {percent} % de son montant de base ({base}), soit {expected}.",
+     "Vérifiez le montant, le montant de base et le pourcentage de {cette}, puis corrigez la donnée erronée. "
+     "Relancez ensuite la validation."),
+    ("PEPPOL-EN16931-R041", None,
+     "La {element} indique un pourcentage ({percent} %) sans le montant de base auquel il s'applique.",
+     "Indiquez le montant de base de {cette}, ou retirez son pourcentage, " + _RELANCER),
+    ("PEPPOL-EN16931-R042", None,
+     "La {element} indique un montant de base ({base}) sans le pourcentage qui s'y applique.",
+     "Indiquez le pourcentage de {cette}, ou retirez son montant de base, " + _RELANCER),
+    ("PEPPOL-EN16931-R043", None,
+     "L'indicateur qui distingue une remise d'une charge {constat} pour la {element}, alors que seules les "
+     "valeurs « true » et « false » sont admises.",
+     "Écrivez « true » s'il s'agit d'une charge ou « false » s'il s'agit d'une remise, " + _RELANCER),
+    # ---- Lot 2 — lignes
+    ("PEPPOL-EN16931-R120", None,
+     "Le montant net ({observed}) de la {ligne} ne correspond pas à la quantité ({quantite}) multipliée par le prix "
+     "unitaire ({prix}){ajustements}, soit {expected}.",
+     "Vérifiez la quantité, le prix unitaire, les remises et les charges de cette ligne, puis corrigez son montant "
+     "net ou la donnée erronée. Relancez ensuite la validation."),
+    ("PEPPOL-EN16931-R120", "indicateur",
+     "Le montant net ({observed}) de la {ligne} ne correspond pas à la quantité ({quantite}) multipliée par le prix "
+     "unitaire ({prix}){ajustements}, soit {expected}.",
+     "Écrivez « true » ou « false » dans l'indicateur de chaque remise ou charge de cette ligne : toute autre "
+     "valeur l'exclut de ce calcul. Vérifiez aussi la quantité, le prix unitaire et le montant net de la ligne. "
+     "Relancez ensuite la validation."),
+    ("PEPPOL-EN16931-R121", None,
+     "La quantité de base du prix unitaire ({observed}) de la {ligne} est {constat} : elle doit être supérieure à "
+     "zéro.",
+     "Indiquez la quantité à laquelle se rapporte le prix unitaire de cette ligne, ou retirez la quantité de base "
+     "si le prix vaut pour une seule unité, " + _RELANCER),
+    ("PEPPOL-EN16931-R130", None,
+     "{lieu}, la quantité de base du prix unitaire {base_unit}, alors {compared}.",
+     "Exprimez la quantité facturée et la quantité de base du prix unitaire dans la même unité de mesure, "
+     + _RELANCER),
+    ("PEPPOL-EN16931-R130", "ecriture",
+     "{lieu}, l'unité de la quantité de base du prix unitaire et celle de la quantité facturée (« {unit} ») ne sont "
+     "pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
+     "Écrivez les codes d'unité de mesure sans espace, " + _RELANCER),
 )
 
 

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""R16-b, lot 1 — messages et recommandations des règles Peppol de la facture.
+"""R16-b, lots 1 et 2 — messages et recommandations des règles Peppol de la facture.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
-rapport pour les huit règles Peppol livrées (ruleset PEPPOL_BIS_INVOICE). Même
+rapport pour les règles Peppol livrées (ruleset PEPPOL_BIS_INVOICE : dix règles
+au lot 1, sept au lot 2 — remises, charges et lignes). Même
 critère anti-artefacts que pour l'avoir et la facture EN 16931 : français
 courant, phrase complète, aucun identifiant de règle ou de champ, aucun chemin
 XML, aucun marqueur de template dans le texte affiché. Les identifiants restent
@@ -23,7 +24,15 @@ import pytest
 
 import messages.message_templates as mt
 from models.credit_note import XmlLocation
-from models.ubl_invoice import UblAmountOccurrence, UblDocumentContext, UblTaxTotalOccurrence
+from models.ubl_invoice import (
+    UblAllowanceChargeValues,
+    UblAmountOccurrence,
+    UblDocumentContext,
+    UblLineContext,
+    UblPriceBaseQuantity,
+    UblQuantityOccurrence,
+    UblTaxTotalOccurrence,
+)
 from parsers.ubl_invoice_parser import parse_ubl_invoice
 from pipeline.validator import validate_document
 from rules.profiles import peppol_bis_invoice as peppol
@@ -38,7 +47,12 @@ R003, R010, R020 = "PEPPOL-EN16931-R003", "PEPPOL-EN16931-R010", "PEPPOL-EN16931
 R051, R053, R054 = "PEPPOL-EN16931-R051", "PEPPOL-EN16931-R053", "PEPPOL-EN16931-R054"
 R055, R005 = "PEPPOL-EN16931-R055", "PEPPOL-EN16931-R005"
 R007, R004 = "PEPPOL-EN16931-R007", "PEPPOL-EN16931-R004"
-LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005)
+R040, R041, R042, R043 = ("PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041", "PEPPOL-EN16931-R042",
+                          "PEPPOL-EN16931-R043")
+R120, R121, R130 = "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130"
+# R16-b, lot 2 — attendu actualisé (avant : les dix règles du lot 1) : les sept règles du lot 2 suivent.
+LOT2_RULE_IDS = (R040, R041, R042, R043, R120, R121, R130)
+LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS
 # R004 n'émet jamais de violation (elle peut seulement être non évaluable) : elle n'a ni message ni gabarit.
 RULES_WITH_MESSAGES = tuple(rule for rule in LOT_RULE_IDS if rule != R004)
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in peppol.IMPLEMENTATIONS}
@@ -80,6 +94,36 @@ ADVICE_SAME_CURRENCY = (
 ADVICE_EMPTY_CURRENCIES = (
     "Renseignez le code de la devise de la facture, puis indiquez une devise de comptabilisation différente ou "
     "retirez-la si la TVA est comptabilisée dans la devise de la facture. Relancez ensuite la validation.")
+
+# ---- Lot 2 : recommandations exactes
+ADVICE_ITEM_AMOUNT = ("Vérifiez le montant, le montant de base et le pourcentage de cette remise, puis corrigez la "
+                      "donnée erronée. Relancez ensuite la validation.")
+ADVICE_CHARGE_AMOUNT = ADVICE_ITEM_AMOUNT.replace("cette remise", "cette charge")
+ADVICE_ADD_BASE = "Indiquez le montant de base de cette remise, ou retirez son pourcentage, puis relancez la validation."
+ADVICE_ADD_PERCENT = ("Indiquez le pourcentage de cette remise, ou retirez son montant de base, puis relancez la "
+                      "validation.")
+ADVICE_ADD_PERCENT_CHARGE = ADVICE_ADD_PERCENT.replace("cette remise", "cette charge")
+ADVICE_INDICATOR = ("Écrivez « true » s'il s'agit d'une charge ou « false » s'il s'agit d'une remise, puis relancez la "
+                    "validation.")
+ADVICE_NET = ("Vérifiez la quantité, le prix unitaire, les remises et les charges de cette ligne, puis corrigez son "
+              "montant net ou la donnée erronée. Relancez ensuite la validation.")
+ADVICE_NET_INDICATOR = (
+    "Écrivez « true » ou « false » dans l'indicateur de chaque remise ou charge de cette ligne : toute autre valeur "
+    "l'exclut de ce calcul. Vérifiez aussi la quantité, le prix unitaire et le montant net de la ligne. Relancez "
+    "ensuite la validation.")
+ADVICE_BASE_QUANTITY = (
+    "Indiquez la quantité à laquelle se rapporte le prix unitaire de cette ligne, ou retirez la quantité de base si "
+    "le prix vaut pour une seule unité, puis relancez la validation.")
+ADVICE_UNIT = ("Exprimez la quantité facturée et la quantité de base du prix unitaire dans la même unité de mesure, "
+               "puis relancez la validation.")
+ADVICE_UNIT_WRITING = "Écrivez les codes d'unité de mesure sans espace, puis relancez la validation."
+
+DOCUMENT_ALLOWANCE = "remise appliquée à l'ensemble de la facture (20.00 EUR)"
+NET_OF_LINE_1 = "Le montant net ({net} EUR) de la ligne de facture n° 1 ne correspond pas à la quantité ({quantity}) "
+PRICE_100 = "multipliée par le prix unitaire (100.00 EUR), soit {expected} EUR."
+INDICATOR_SENTENCE = ("L'indicateur qui distingue une remise d'une charge est écrit « {value} » pour la {element}, alors "
+                      "que seules les valeurs « true » et « false » sont admises.")
+UNIT_SENTENCE = "Sur la ligne de facture n° {line}, la quantité de base du prix unitaire est exprimée dans l'unité « {unit} », "
 
 NO_ACCOUNTING_AMOUNT = (
     "Le signe du montant total de TVA dans la devise de comptabilisation ne peut pas être vérifié : aucun montant "
@@ -184,16 +228,128 @@ RULE_MESSAGES = [
     ("pep_r16_r005_devises_vides.xml", R005, T + R005 + ".vide",
      "La devise de comptabilisation de la TVA est déclarée sans valeur, et la devise de la facture n'est pas "
      "renseignée non plus : elles ne sont pas différentes l'une de l'autre.", ADVICE_EMPTY_CURRENCIES),
+    # ================= LOT 2 =================
+    # ---- R040
+    ("pep_r16_r040_montant_incoherent.xml", R040, T + R040,
+     "Le montant de la " + DOCUMENT_ALLOWANCE + " ne correspond pas à 15 % de son montant de base (200.00 EUR), soit "
+     "30.00 EUR.", ADVICE_ITEM_AMOUNT),
+    ("pep_r16_r040_ecart_juste_au_dela.xml", R040, T + R040,
+     "Le montant de la " + DOCUMENT_ALLOWANCE + " ne correspond pas à 10.0105 % de son montant de base (200.00 EUR), "
+     "soit 20.021 EUR.", ADVICE_ITEM_AMOUNT),
+    ("pep_r16_r040_charge_ligne_incoherente.xml", R040, T + R040,
+     "Le montant de la charge de 25.00 EUR appliquée à la ligne de facture n° 1 ne correspond pas à 10 % de son "
+     "montant de base (200.00 EUR), soit 20.00 EUR.", ADVICE_CHARGE_AMOUNT),
+    ("pep_r16_lot2_multi_erreurs.xml", R040, T + R040,
+     "Le montant de la 1re remise appliquée à l'ensemble de la facture (30.00 EUR) ne correspond pas à 10 % de son "
+     "montant de base (200.00 EUR), soit 20.00 EUR.", ADVICE_ITEM_AMOUNT),
+    # ---- R041
+    ("pep_r16_r041_pourcentage_sans_base.xml", R041, T + R041,
+     "La " + DOCUMENT_ALLOWANCE + " indique un pourcentage (10 %) sans le montant de base auquel il s'applique.",
+     ADVICE_ADD_BASE),
+    ("pep_r16_r043_element_capte_non_evalue.xml", R041, T + R041,
+     "La " + DOCUMENT_ALLOWANCE + " indique un pourcentage (10 %) sans le montant de base auquel il s'applique.",
+     ADVICE_ADD_BASE),
+    ("pep_r16_r041_remise_ligne_pourcentage_sans_base.xml", R041, T + R041,
+     "La remise de 20.00 EUR appliquée à la ligne de facture n° 1 indique un pourcentage (10 %) sans le montant de "
+     "base auquel il s'applique.", ADVICE_ADD_BASE),
+    ("pep_r16_r040_document_dans_extension.xml", R041, T + R041,
+     "La remise appliquée à l'ensemble d'un document placé à l'intérieur de la facture (0.00 EUR) indique un "
+     "pourcentage (10 %) sans le montant de base auquel il s'applique.", ADVICE_ADD_BASE),
+    ("pep_r16_lot2_multi_erreurs.xml", R041, T + R041,
+     "La 2e remise appliquée à l'ensemble de la facture (10.00 EUR) indique un pourcentage (5 %) sans le montant de "
+     "base auquel il s'applique.", ADVICE_ADD_BASE),
+    # ---- R042
+    ("pep_r16_r042_base_sans_pourcentage.xml", R042, T + R042,
+     "La " + DOCUMENT_ALLOWANCE + " indique un montant de base (200.00 EUR) sans le pourcentage qui s'y applique.",
+     ADVICE_ADD_PERCENT),
+    ("pep_r16_r042_capte_indicateur_non_controle.xml", R042, T + R042,
+     "La " + DOCUMENT_ALLOWANCE + " indique un montant de base (200.00 EUR) sans le pourcentage qui s'y applique.",
+     ADVICE_ADD_PERCENT),
+    ("pep_r16_r040_document_dans_extension.xml", R042, T + R042,
+     "La charge de 0.00 EUR appliquée à la ligne de facture placée à l'intérieur d'un autre élément (identifiant "
+     "« A1 ») indique un montant de base (0.00 EUR) sans le pourcentage qui s'y applique.", ADVICE_ADD_PERCENT_CHARGE),
+    ("pep_r16_lot2_multi_erreurs.xml", R042, T + R042,
+     "La 1re charge appliquée à l'ensemble de la facture (15.00 EUR) indique un montant de base (100.00 EUR) sans le "
+     "pourcentage qui s'y applique.", ADVICE_ADD_PERCENT_CHARGE),
+    # ---- R043
+    ("pep_r16_r043_indicateur_1.xml", R043, T + R043,
+     INDICATOR_SENTENCE.format(value="1", element="charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+     ADVICE_INDICATOR),
+    ("pep_r16_r043_element_capte_non_evalue.xml", R043, T + R043,
+     INDICATOR_SENTENCE.format(value="1", element="charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+     ADVICE_INDICATOR),
+    ("pep_r16_r043_indicateur_0.xml", R043, T + R043,
+     INDICATOR_SENTENCE.format(value="0", element=DOCUMENT_ALLOWANCE), ADVICE_INDICATOR),
+    ("pep_r16_r120_indicateur_1_non_compte.xml", R043, T + R043,
+     INDICATOR_SENTENCE.format(value="1", element="charge de 5.00 EUR appliquée à la ligne de facture n° 1"),
+     ADVICE_INDICATOR),
+    ("pep_r16_lot2_multi_erreurs.xml", R043, T + R043,
+     INDICATOR_SENTENCE.format(value="1", element="2e charge appliquée à l'ensemble de la facture (5.00 EUR)"),
+     ADVICE_INDICATOR),
+    # ---- R120
+    ("pep_r16_r120_montant_net_incoherent.xml", R120, T + R120,
+     (NET_OF_LINE_1 + PRICE_100).format(net="210.00", quantity="2", expected="200.00"), ADVICE_NET),
+    ("pep_r16_lot2_multi_erreurs.xml", R120, T + R120,
+     (NET_OF_LINE_1 + PRICE_100).format(net="210.00", quantity="2", expected="200.00"), ADVICE_NET),
+    ("pep_r16_r120_ecart_juste_au_dela.xml", R120, T + R120,
+     (NET_OF_LINE_1 + PRICE_100).format(net="200.03", quantity="2", expected="200.00"), ADVICE_NET),
+    ("pep_r16_r120_quantite_absente.xml", R120, T + R120,
+     (NET_OF_LINE_1 + PRICE_100).format(net="200.00", quantity="non indiquée, comptée pour 1", expected="100.00"),
+     ADVICE_NET),
+    ("pep_r16_r120_indicateur_1_non_compte.xml", R120, T + R120 + ".indicateur",
+     (NET_OF_LINE_1 + PRICE_100).format(net="205.00", quantity="2", expected="200.00"), ADVICE_NET_INDICATOR),
+    ("pep_r16_r120_ligne_imbriquee.xml", R120, T + R120,
+     "Le montant net (60.00 EUR) de la ligne de facture placée à l'intérieur d'un autre élément (identifiant « N1 ») "
+     "ne correspond pas à la quantité (1) multipliée par le prix unitaire (50.00 EUR), moins la remise (5.00 EUR), "
+     "soit 45.00 EUR.", ADVICE_NET),
+    ("pep_r16_r120_ligne_dans_extension.xml", R120, T + R120,
+     "Le montant net (0.00 EUR) de la ligne de facture placée à l'intérieur d'un autre élément (identifiant « X1 ») "
+     "ne correspond pas à la quantité (1) multipliée par le prix unitaire (5.00 EUR), soit 5.00 EUR.", ADVICE_NET),
+    ("pep_r16_r120_ligne_avoir_dans_extension.xml", R120, T + R120,
+     "Le montant net (0.00 EUR) de la ligne d'avoir placée à l'intérieur de la facture (identifiant « C1 ») ne "
+     "correspond pas à la quantité (non indiquée, comptée pour 1) multipliée par le prix unitaire (100.00 EUR pour "
+     "une quantité de base de 1), soit 100.00 EUR.", ADVICE_NET),
+    # ---- R121
+    ("pep_r16_r121_quantite_de_base_nulle.xml", R121, T + R121,
+     "La quantité de base du prix unitaire (0) de la ligne de facture n° 1 est nulle : elle doit être supérieure à "
+     "zéro.", ADVICE_BASE_QUANTITY),
+    ("pep_r16_r121_quantite_de_base_negative.xml", R121, T + R121,
+     "La quantité de base du prix unitaire (-1) de la ligne de facture n° 1 est négative : elle doit être supérieure "
+     "à zéro.", ADVICE_BASE_QUANTITY),
+    ("pep_r16_lot2_multi_erreurs.xml", R121, T + R121,
+     "La quantité de base du prix unitaire (0) de la ligne de facture n° 2 est nulle : elle doit être supérieure à "
+     "zéro.", ADVICE_BASE_QUANTITY),
+    # ---- R130
+    ("pep_r16_r130_unite_differente.xml", R130, T + R130,
+     UNIT_SENTENCE.format(line=1, unit="KGM") + "alors que la quantité facturée est exprimée dans l'unité « C62 ».",
+     ADVICE_UNIT),
+    ("pep_r16_lot2_multi_erreurs.xml", R130, T + R130,
+     UNIT_SENTENCE.format(line=2, unit="KGM") + "alors que la quantité facturée est exprimée dans l'unité « C62 ».",
+     ADVICE_UNIT),
+    ("pep_r16_r130_quantite_sans_unite.xml", R130, T + R130,
+     UNIT_SENTENCE.format(line=1, unit="C62") + "alors que la quantité facturée n'indique aucune unité de mesure.",
+     ADVICE_UNIT),
+    ("pep_r16_r120_ligne_avoir_dans_extension.xml", R130, T + R130,
+     "Sur la ligne d'avoir placée à l'intérieur de la facture (identifiant « C1 »), la quantité de base du prix "
+     "unitaire est exprimée dans l'unité « C62 », alors qu'aucune quantité facturée n'y est indiquée.", ADVICE_UNIT),
+    ("pep_r16_r130_unite_avec_espace.xml", R130, T + R130 + ".ecriture",
+     "Sur la ligne de facture n° 1, l'unité de la quantité de base du prix unitaire et celle de la quantité facturée "
+     "(« C62 ») ne sont pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
+     ADVICE_UNIT_WRITING),
 ]
 
 # Identifiants du registre Peppol (liste fermée, écrite à la main).
+# R16-b, lot 2 — attendu actualisé (avant : 16 gabarits, ceux du lot 1) : neuf gabarits du lot 2 s'ajoutent.
 TEMPLATE_IDS = (
     T + R003, T + R005, T + R005 + ".vide", T + R007, T + R010, T + R020,
+    T + R040, T + R041, T + R042, T + R043,
     T + R051, T + R051 + ".devise_absente", T + R051 + ".ecriture",
     T + R053 + ".aucun", T + R053 + ".plusieurs",
     T + R054 + ".absent", T + R054 + ".plusieurs", T + R054 + ".sans_devise",
     T + R055 + ".operande", T + R055 + ".signe",
+    T + R120, T + R120 + ".indicateur", T + R121, T + R130, T + R130 + ".ecriture",
 )
+LOT2_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT2_RULE_IDS)
 
 # Titre de la carte (nom du champ) par règle ; pour R051, le nom du montant concerné.
 FIELD_NAMES = {
@@ -208,9 +364,20 @@ FIELD_NAMES = {
     R054: {"Total de TVA dans la devise de comptabilisation"},
     R055: {"Montant total de TVA dans la devise de comptabilisation"},
     R005: {"Devise de comptabilisation de la TVA"},
+    # Lot 2 (ajout)
+    R040: {"Montant de la remise", "Montant de la charge"},
+    R041: {"Montant de base de la remise"},
+    R042: {"Pourcentage de la remise", "Pourcentage de la charge"},
+    R043: {"Indicateur de remise ou de charge"},
+    R120: {"Montant net de ligne"},
+    R121: {"Quantité de base du prix unitaire"},
+    R130: {"Unité de mesure de la quantité de base du prix unitaire"},
 }
 
-_PEPPOL_ARTEFACT = re.compile(r"PEPPOL|\bR\d{3}\b|currencyID|TaxTotal|TaxCurrencyCode|EndpointID|Schematron|XPath")
+# Lot 2 : s'y ajoutent les noms d'éléments et d'attributs des remises, des charges et des lignes.
+_PEPPOL_ARTEFACT = re.compile(
+    r"PEPPOL|\bR\d{3}\b|currencyID|TaxTotal|TaxCurrencyCode|EndpointID|Schematron|XPath"
+    r"|ChargeIndicator|AllowanceCharge|MultiplierFactor|BaseAmount|BaseQuantity|InvoicedQuantity|unitCode|u:slack")
 
 
 def _run(name, tmp_path):
@@ -231,7 +398,7 @@ def _reference():
 
 def test_the_table_covers_every_delivered_rule_and_every_template():
     assert {rule for _f, rule, _t, _m, _r in RULE_MESSAGES} == set(RULES_WITH_MESSAGES)
-    assert len(LOT_RULE_IDS) == 10 and len(RULES_WITH_MESSAGES) == 9
+    assert len(LOT_RULE_IDS) == 17 and len(RULES_WITH_MESSAGES) == 16     # lot 2 — avant : 10 et 9
     assert {template for _f, _rule, template, _m, _r in RULE_MESSAGES} == set(TEMPLATE_IDS)
     assert all(template.startswith("peppol." + rule) for _f, rule, template, _m, _r in RULE_MESSAGES)
 
@@ -483,7 +650,7 @@ def test_r054_and_r005_wording_for_a_document_placed_inside_the_invoice():
 # ============================================================
 
 def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_untouched():
-    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 16
+    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 25   # lot 2 — avant : 16
     assert tuple(sorted(t.template_id for t in mt.PEPPOL_INVOICE_TEMPLATES)) == TEMPLATE_IDS
     assert {template_id.split(".")[1] for template_id in TEMPLATE_IDS} == set(RULES_WITH_MESSAGES)
     assert all(t.message_type == "BUSINESS" and t.optional_placeholders == frozenset() for t in mt.PEPPOL_INVOICE_TEMPLATES)
@@ -554,3 +721,354 @@ def test_peppol_texts_never_reach_the_report_of_another_profile(tmp_path):
     report = validate_document(str(EN_FIX / "inv_en16931_valide.xml"), output_dir=str(tmp_path)).report
     assert "Peppol" not in json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
     assert report["portee_validation"]["mention"].endswith("La conformité complète à EN 16931 n'a pas été établie.")
+
+
+# ====================================================================================================
+# LOT 2 — formulations composées par les règles des remises, des charges et des lignes
+# ====================================================================================================
+# Hors fixture : modèle de la facture de référence, complété à la main. Textes écrits à la main.
+
+LINE_1 = "/ubl:Invoice/cac:InvoiceLine"
+
+
+def _texts(value):
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _money(text, element, path, currency="EUR"):
+    return UblAmountOccurrence(element=element, parent=None, raw_text=text, currency_id=currency,
+                               location=XmlLocation(path=path + "/" + element, line=7))
+
+
+def _item(indicator="false", amount="20.00", base=None, percent=None, *, line=None, line_element="cac:InvoiceLine",
+          root=True, position=1, currency="EUR"):
+    indicators = _texts(indicator)
+    path = (line.path if line is not None else "/ubl:Invoice") + f"/cac:AllowanceCharge[{position}]"
+    return UblAllowanceChargeValues(
+        charge_indicators=indicators, charge_indicator_text_nodes=[[value] if value else [] for value in indicators],
+        multiplier_factors=_texts(percent),
+        amounts=[_money(text, "cbc:Amount", path, currency) for text in _texts(amount)],
+        base_amounts=[_money(text, "cbc:BaseAmount", path, currency) for text in _texts(base)],
+        document_is_root=root, line_location=line, line_element=line_element if line is not None else None,
+        location=XmlLocation(path=path, line=5, document_level=line is None))
+
+
+def _items_model(*items):
+    model = _reference()
+    model.allowance_charge_contexts = list(items)
+    return model
+
+
+def _line(net="200.00", quantity="2", price="100.00", base=None, items=(), *, element="cac:InvoiceLine", path=LINE_1,
+          identifier="1", currency="EUR"):
+    return UblLineContext(
+        element=element, line_ids=_texts(identifier),
+        line_extension_amounts=[_money(text, "cbc:LineExtensionAmount", path, currency) for text in _texts(net)],
+        invoiced_quantities=[UblQuantityOccurrence(raw_text=text, unit_code="C62") for text in _texts(quantity)],
+        price_amounts=[_money(text, "cbc:PriceAmount", path + "/cac:Price") for text in _texts(price)],
+        base_quantities=[UblQuantityOccurrence(raw_text=text, unit_code="C62",
+                                               location=XmlLocation(path=path + "/cac:Price/cbc:BaseQuantity", line=9))
+                         for text in _texts(base)],
+        allowance_charges=list(items), location=XmlLocation(path=path, line=8, document_level=True))
+
+
+def _lines_model(*lines):
+    model = _reference()
+    model.line_contexts = list(lines)
+    return model
+
+
+def _line_items(*pairs, currency="EUR"):
+    location = XmlLocation(path=LINE_1, line=8, document_level=True)
+    return [_item(indicator, amount, line=location, position=position, currency=currency)
+            for position, (indicator, amount) in enumerate(pairs, 1)]
+
+
+def _one(rule_id, model):
+    (error,) = CHECKS[rule_id](model)
+    assert_reads_like_plain_french(error.message)
+    assert_reads_like_plain_french(error.recommendation)
+    return error
+
+
+def test_lot2_templates_are_closed_and_their_placeholders_are_exact():
+    assert LOT2_TEMPLATE_IDS == (
+        T + R040, T + R041, T + R042, T + R043, T + R120, T + R120 + ".indicateur", T + R121, T + R130,
+        T + R130 + ".ecriture")
+    placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
+                    for template_id in LOT2_TEMPLATE_IDS}
+    assert placeholders == {
+        T + R040: {"element", "percent", "base", "expected", "cette"},
+        T + R041: {"element", "percent", "cette"},
+        T + R042: {"element", "base", "cette"},
+        T + R043: {"constat", "element"},
+        T + R120: {"observed", "ligne", "quantite", "prix", "ajustements", "expected"},
+        T + R120 + ".indicateur": {"observed", "ligne", "quantite", "prix", "ajustements", "expected"},
+        T + R121: {"observed", "ligne", "constat"},
+        T + R130: {"lieu", "base_unit", "compared"},
+        T + R130 + ".ecriture": {"lieu", "unit"},
+    }
+    # Les deux formulations de R120 ont le même message ; seule la recommandation diffère.
+    standard = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + R120)
+    indicator = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + R120 + ".indicateur")
+    assert standard.message_pattern == indicator.message_pattern
+    assert standard.recommendation_pattern == ADVICE_NET and indicator.recommendation_pattern == ADVICE_NET_INDICATOR
+    # Aucun gabarit du lot ne cite la marge de calcul ni un identifiant ; les seules valeurs littérales sont
+    # les deux écritures admises de l'indicateur.
+    for template_id in LOT2_TEMPLATE_IDS:
+        template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
+        both = template.message_pattern + template.recommendation_pattern
+        assert "0.02" not in both and "0,02" not in both and "marge" not in both and "tolérance" not in both
+        assert _PEPPOL_ARTEFACT.search(both) is None, template_id
+
+
+def test_lot2_designations_are_those_of_the_en16931_invoice_rules(tmp_path):
+    """Une remise de niveau document et une ligne sont désignées exactement comme dans les règles EN 16931 de la
+    facture, pour le même document."""
+    source = (FIX / "pep_r16_r040_montant_incoherent.xml").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+    reason = "    <cbc:AllowanceChargeReason>Remise commerciale</cbc:AllowanceChargeReason>\n"
+    assert source.count(reason) == 1
+    path = tmp_path / "sans_motif.xml"
+    path.write_bytes(source.replace(reason, "").encode("utf-8"))
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    messages = {e["regle"]: e["message"] for e in report["erreurs"]}
+    assert sorted(messages) == ["BR-33", R040]
+    assert messages["BR-33"] == "Le motif de la remise appliquée à l'ensemble de la facture (20.00 EUR) n'est pas indiqué."
+    assert messages[R040].startswith("Le montant de la remise appliquée à l'ensemble de la facture (20.00 EUR) ne ")
+    # Ligne : BR-22 et R120 nomment la même « ligne de facture n° 1 ».
+    report = _run("pep_r16_r120_quantite_absente.xml", tmp_path / "ligne").report
+    messages = {e["regle"]: e["message"] for e in report["erreurs"]}
+    assert messages["BR-22"] == "La quantité est absente de la ligne de facture n° 1."
+    assert " de la ligne de facture n° 1 ne correspond pas " in messages[R120]
+    # Ligne imbriquée : même désignation que BR-CO-10 et les règles de ligne EN 16931.
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r120_ligne_imbriquee.xml"))
+    from rules.common import en16931_creditnote as common
+    labels = [label for _xpath, label, _line in common._invoice_lines(nested)]
+    assert labels == ["ligne de facture n° 1", "ligne de facture placée à l'intérieur d'un autre élément (identifiant « N1 »)"]
+    assert (" de la " + labels[1] + " ne correspond pas ") in _one(R120, nested).message
+
+
+@pytest.mark.parametrize("items, index, label", [
+    ([("false", "10.00")], 0, "remise appliquée à l'ensemble de la facture (10.00 EUR)"),
+    ([("true", "15.00")], 0, "charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+    ([("0", "10.00")], 0, "remise appliquée à l'ensemble de la facture (10.00 EUR)"),          # xs:boolean, comme EN 16931
+    ([("1", "15.00")], 0, "charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+    ([("oui", "15.00")], 0, "remise ou charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+    ([("false", None)], 0, "remise appliquée à l'ensemble de la facture"),                      # sans montant lisible
+    ([("false", " 10.00\n")], 0, "remise appliquée à l'ensemble de la facture (10.00 EUR)"),
+    # Rang parmi les remises (ou parmi les charges) du même élément, lorsqu'il y en a plusieurs.
+    ([("false", "10.00"), ("true", "15.00"), ("false", "7.00")], 0, "1re remise appliquée à l'ensemble de la facture (10.00 EUR)"),
+    ([("false", "10.00"), ("true", "15.00"), ("false", "7.00")], 2, "2e remise appliquée à l'ensemble de la facture (7.00 EUR)"),
+    ([("false", "10.00"), ("true", "15.00"), ("false", "7.00")], 1, "charge appliquée à l'ensemble de la facture (15.00 EUR)"),
+])
+def test_document_level_allowance_or_charge_designation(items, index, label):
+    built = [_item(indicator, amount, None, "10", position=position) for position, (indicator, amount) in enumerate(items, 1)]
+    errors = CHECKS[R041](_items_model(*built))
+    assert errors[index].message == f"La {label} indique un pourcentage (10 %) sans le montant de base auquel il s'applique."
+    assert_reads_like_plain_french(errors[index].message)
+
+
+def test_line_level_and_nested_designations_and_agreements():
+    line = XmlLocation(path=LINE_1, line=8, document_level=True)
+    # Ligne de niveau document ; deux remises sur la même ligne : chacune porte son rang.
+    model = _items_model(_item("false", "5.00", None, "10", line=line, position=1),
+                         _item("false", "7.00", None, "10", line=line, position=2),
+                         _item("true", "3.00", None, "10", line=line, position=3))
+    assert [e.message for e in CHECKS[R041](model)] == [
+        "La 1re remise de 5.00 EUR appliquée à la ligne de facture n° 1 indique un pourcentage (10 %) sans le montant "
+        "de base auquel il s'applique.",
+        "La 2e remise de 7.00 EUR appliquée à la ligne de facture n° 1 indique un pourcentage (10 %) sans le montant "
+        "de base auquel il s'applique.",
+        "La charge de 3.00 EUR appliquée à la ligne de facture n° 1 indique un pourcentage (10 %) sans le montant de "
+        "base auquel il s'applique."]
+    assert [e.recommendation for e in CHECKS[R041](model)] == [
+        ADVICE_ADD_BASE, ADVICE_ADD_BASE, ADVICE_ADD_BASE.replace("cette remise", "cette charge")]
+    assert [(e.bt, e.field_name) for e in CHECKS[R041](model)] == [
+        ("BT-137", "Montant de base de la remise"), ("BT-137", "Montant de base de la remise"),
+        ("BT-142", "Montant de base de la charge")]
+    # Indicateur qui ne dit ni remise ni charge : désignation et recommandation neutres, deux termes métier.
+    error = _one(R042, _items_model(_item("x", "5.00", "50.00", None, line=line)))
+    assert error.message == ("La remise ou charge de 5.00 EUR appliquée à la ligne de facture n° 1 indique un montant de "
+                             "base (50.00 EUR) sans le pourcentage qui s'y applique.")
+    assert error.recommendation == ("Indiquez le pourcentage de cette remise ou charge, ou retirez son montant de base, "
+                                    "puis relancez la validation.")
+    assert (error.bt, error.field_name) == ("BT-138/BT-143", "Pourcentage de la remise ou de la charge")
+    # Élément de document placé dans la facture ; ligne inconnue des lignes de la facture.
+    error = _one(R041, _items_model(_item("true", "5.00", None, "10", root=False)))
+    assert error.message == ("La charge appliquée à l'ensemble d'un document placé à l'intérieur de la facture (5.00 EUR) "
+                             "indique un pourcentage (10 %) sans le montant de base auquel il s'applique.")
+    elsewhere = XmlLocation(path="/ubl:Invoice/x/cac:CreditNoteLine", line=9)
+    error = _one(R041, _items_model(_item("false", "5.00", None, "10", line=elsewhere, line_element="cac:CreditNoteLine")))
+    assert error.message == ("La remise de 5.00 EUR appliquée à la ligne d'avoir placée à l'intérieur de la facture "
+                             "indique un pourcentage (10 %) sans le montant de base auquel il s'applique.")
+
+
+def test_r040_formulations():
+    # Charge, montant plus élevé que le calcul ; résultat exact au centime.
+    error = _one(R040, _items_model(_item("true", "25.00", "200.00", "10")))
+    assert error.message == ("Le montant de la charge appliquée à l'ensemble de la facture (25.00 EUR) ne correspond pas à "
+                             "10 % de son montant de base (200.00 EUR), soit 20.00 EUR.")
+    assert error.recommendation == ADVICE_CHARGE_AMOUNT
+    # Résultat qui n'est pas exact au centime : toutes ses décimales, aucun arrondi d'affichage.
+    error = _one(R040, _items_model(_item("false", "1.00", "33.333", "7.5")))
+    assert error.message.endswith("ne correspond pas à 7.5 % de son montant de base (33.333 EUR), soit 2.499975 EUR.")
+    assert error.expected_value == "2.499975"
+    # Pourcentage et montants négatifs, espaces XML : valeurs citées telles qu'un lecteur les verrait.
+    error = _one(R040, _items_model(_item("false", " 5.00\n", "\t200.00 ", " -10 ")))
+    assert error.message == ("Le montant de la remise appliquée à l'ensemble de la facture (5.00 EUR) ne correspond pas à "
+                             "-10 % de son montant de base (200.00 EUR), soit -20.00 EUR.")
+    # Devises différentes pour le montant et sa base : le résultat calculé est cité sans devise.
+    item = _item("false", "5.00", "200.00", "10")
+    item.base_amounts[0].currency_id = "USD"
+    error = _one(R040, _items_model(item))
+    assert error.message.endswith("ne correspond pas à 10 % de son montant de base (200.00 USD), soit 20.00.")
+    # Montant absent (impossible après le schéma) : compté pour 0, la remise est désignée sans montant.
+    error = _one(R040, _items_model(_item("false", None, "200.00", "10")))
+    assert error.message == ("Le montant de la remise appliquée à l'ensemble de la facture ne correspond pas à 10 % de son "
+                             "montant de base (200.00 EUR), soit 20.00 EUR.")
+
+
+def test_r043_formulations():
+    error = _one(R043, _items_model(_item("TRUE", "15.00")))
+    assert error.message == INDICATOR_SENTENCE.format(
+        value="TRUE", element="remise ou charge appliquée à l'ensemble de la facture (15.00 EUR)")
+    assert (error.bt, error.field_name, error.received_value) == ("BG-20/BG-21", "Indicateur de remise ou de charge", "TRUE")
+    # Indicateur absent ou vide (impossible après le schéma) : rien n'est cité entre guillemets.
+    for indicator in (None, ""):
+        error = _one(R043, _items_model(_item(indicator, "15.00")))
+        assert error.message == (
+            "L'indicateur qui distingue une remise d'une charge n'est pas renseigné pour la remise ou charge appliquée à "
+            "l'ensemble de la facture (15.00 EUR), alors que seules les valeurs « true » et « false » sont admises.")
+        assert error.received_value is None and error.recommendation == ADVICE_INDICATOR
+    # Ligne : groupe métier des remises ou des charges de ligne.
+    line = XmlLocation(path=LINE_1, line=8, document_level=True)
+    assert _one(R043, _items_model(_item("0", "5.00", line=line))).bt == "BG-27"
+    assert _one(R043, _items_model(_item("1", "5.00", line=line))).bt == "BG-28"
+
+
+NET_PREFIX = "Le montant net (210.00 EUR) de la ligne de facture n° 1 ne correspond pas à la quantité "
+
+
+@pytest.mark.parametrize("kwargs, items, tail", [
+    (dict(), (), "(2) multipliée par le prix unitaire (100.00 EUR), soit 200.00 EUR."),
+    # Quantité de base déclarée ; nulle (comptée pour 1) ; négative.
+    (dict(base="10"), (), "(2) multipliée par le prix unitaire (100.00 EUR pour une quantité de base de 10), soit 20.00 EUR."),
+    (dict(base="0"), (), "(2) multipliée par le prix unitaire (100.00 EUR, la quantité de base, nulle, étant comptée pour 1), "
+                         "soit 200.00 EUR."),
+    (dict(base="-4"), (), "(2) multipliée par le prix unitaire (100.00 EUR pour une quantité de base de -4), soit -50.00 EUR."),
+    # Quantité ou prix absents : valeur par défaut de la règle officielle, dite en toutes lettres.
+    (dict(quantity=None), (), "(non indiquée, comptée pour 1) multipliée par le prix unitaire (100.00 EUR), soit 100.00 EUR."),
+    (dict(price=None), (), "(2) multipliée par le prix unitaire (non indiqué, compté pour 0), soit 0.00 EUR."),
+    # Charges et remises de la ligne : singulier, pluriel, somme arrondie au centime.
+    (dict(), (("true", "5.00"),), "(2) multipliée par le prix unitaire (100.00 EUR), plus la charge (5.00 EUR), soit 205.00 EUR."),
+    (dict(), (("false", "20.00"),), "(2) multipliée par le prix unitaire (100.00 EUR), moins la remise (20.00 EUR), soit "
+                                    "180.00 EUR."),
+    (dict(), (("true", "5.00"), ("false", "20.00"), ("true", "2.50"), ("false", "1.005")),
+     "(2) multipliée par le prix unitaire (100.00 EUR), plus les charges (7.50 EUR), moins les remises (21.01 EUR), soit "
+     "186.49 EUR."),
+    # Résultat qui n'est pas exact au centime, puis sans écriture décimale finie.
+    (dict(quantity="1.5", price="0.333"), (), "(1.5) multipliée par le prix unitaire (0.333 EUR), soit 0.4995 EUR."),
+    (dict(quantity="3", price="10.00", base="7"), (),
+     "(3) multipliée par le prix unitaire (10.00 EUR pour une quantité de base de 7), soit environ 4.29 EUR."),
+])
+def test_r120_formulations(kwargs, items, tail):
+    error = _one(R120, _lines_model(_line("210.00", items=_line_items(*items), **kwargs)))
+    assert error.message == NET_PREFIX + tail
+    assert error.recommendation == ADVICE_NET and error.field_name == "Montant net de ligne"
+    assert len(error.message) <= 260
+
+
+def test_r120_other_formulations():
+    # Remise ou charge dont l'indicateur n'est ni « true » ni « false » : hors du calcul, et la recommandation le dit.
+    error = _one(R120, _lines_model(_line("210.00", items=_line_items(("1", "10.00"), ("true", "5.00")))))
+    assert error.message == NET_PREFIX + "(2) multipliée par le prix unitaire (100.00 EUR), plus la charge (5.00 EUR), soit 205.00 EUR."
+    assert error.recommendation == ADVICE_NET_INDICATOR
+    # Montant net absent (impossible après le schéma) : compté pour 0.
+    error = _one(R120, _lines_model(_line(None)))
+    assert error.message == ("Le montant net (non indiqué, compté pour 0) de la ligne de facture n° 1 ne correspond pas à la "
+                             "quantité (2) multipliée par le prix unitaire (100.00 EUR), soit 200.00 EUR.")
+    assert error.received_value is None and error.xml_tag == LINE_1 + "/cbc:LineExtensionAmount"
+    # Devises différentes : le résultat calculé est cité sans devise.
+    error = _one(R120, _lines_model(_line("210.00", currency="USD")))
+    assert error.message == ("Le montant net (210.00 USD) de la ligne de facture n° 1 ne correspond pas à la quantité (2) "
+                             "multipliée par le prix unitaire (100.00 EUR), soit 200.00.")
+    # Ligne dont l'identifiant diffère de sa position : désignation des règles EN 16931.
+    model = _reference()
+    model.lines[0].line_id = "A7"
+    model.line_contexts = [_line("210.00", identifier="A7")]
+    assert _one(R120, model).message.startswith(
+        "Le montant net (210.00 EUR) de la ligne de facture n° 1 (identifiant « A7 ») ne correspond pas ")
+    # Ligne d'avoir inconnue des lignes de la facture, sans identifiant.
+    credit = _line("210.00", element="cac:CreditNoteLine", path="/ubl:Invoice/x/cac:CreditNoteLine", identifier=None)
+    assert _one(R120, _lines_model(credit)).message.startswith(
+        "Le montant net (210.00 EUR) de la ligne d'avoir placée à l'intérieur de la facture ne correspond pas ")
+
+
+def test_r121_formulations():
+    error = _one(R121, _lines_model(_line(base="0.000")))
+    assert error.message == ("La quantité de base du prix unitaire (0.000) de la ligne de facture n° 1 est nulle : elle doit "
+                             "être supérieure à zéro.")
+    error = _one(R121, _lines_model(_line(base=" -2.5\n")))
+    assert error.message == ("La quantité de base du prix unitaire (-2.5) de la ligne de facture n° 1 est négative : elle "
+                             "doit être supérieure à zéro.")
+    assert error.recommendation == ADVICE_BASE_QUANTITY and error.received_value == "-2.5"
+
+
+def _base(unit, invoiced=("C62",), credited=0, holder="cac:InvoiceLine", path=LINE_1, identifiers=("1",)):
+    return UblPriceBaseQuantity(
+        raw_text="1", unit_code=unit, holder_element=holder,
+        holder_location=XmlLocation(path=path, line=8), holder_ids=list(identifiers),
+        invoiced_quantities=[UblQuantityOccurrence(raw_text="2", unit_code=code) for code in invoiced],
+        credited_quantity_count=credited, location=XmlLocation(path=path + "/cac:Price/cbc:BaseQuantity", line=9))
+
+
+def _bases_model(*occurrences):
+    model = _reference()
+    model.price_base_quantities = list(occurrences)
+    return model
+
+
+@pytest.mark.parametrize("occurrence, message, advice", [
+    (_base("KGM"), "Sur la ligne de facture n° 1, la quantité de base du prix unitaire est exprimée dans l'unité « KGM », "
+                   "alors que la quantité facturée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    (_base("KGM", (None,)), "Sur la ligne de facture n° 1, la quantité de base du prix unitaire est exprimée dans l'unité "
+                            "« KGM », alors que la quantité facturée n'indique aucune unité de mesure.", ADVICE_UNIT),
+    (_base("KGM", ("",)), "Sur la ligne de facture n° 1, la quantité de base du prix unitaire est exprimée dans l'unité "
+                          "« KGM », alors que la quantité facturée indique une unité de mesure sans valeur.", ADVICE_UNIT),
+    (_base("", ("C62",)), "Sur la ligne de facture n° 1, la quantité de base du prix unitaire indique une unité de mesure "
+                          "sans valeur, alors que la quantité facturée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    (_base("KGM", (), credited=1), "Sur la ligne de facture n° 1, la quantité de base du prix unitaire est exprimée dans "
+                                   "l'unité « KGM », alors qu'aucune quantité facturée n'y est indiquée.", ADVICE_UNIT),
+    (_base(" C62", ("C62",)), "Sur la ligne de facture n° 1, l'unité de la quantité de base du prix unitaire et celle de la "
+                              "quantité facturée (« C62 ») ne sont pas écrites exactement de la même façon : l'une des deux "
+                              "comporte des espaces.", ADVICE_UNIT_WRITING),
+    # Porteur du prix qui n'est pas une ligne de la facture : sous-ligne, autre élément.
+    (_base("KGM", holder="cac:SubInvoiceLine", path=LINE_1 + "/cac:SubInvoiceLine", identifiers=("1.1",)),
+     "Dans une sous-ligne de facture (identifiant « 1.1 »), la quantité de base du prix unitaire est exprimée dans l'unité "
+     "« KGM », alors que la quantité facturée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    (_base("KGM", holder="cac:SubInvoiceLine", path=LINE_1 + "/cac:SubInvoiceLine", identifiers=()),
+     "Dans une sous-ligne de facture, la quantité de base du prix unitaire est exprimée dans l'unité « KGM », alors que la "
+     "quantité facturée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    (_base("KGM", holder="cac:LineItem", path="/ubl:Invoice/x/cac:LineItem"),
+     "Dans un élément placé à l'intérieur de la facture, la quantité de base du prix unitaire est exprimée dans l'unité "
+     "« KGM », alors que la quantité facturée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+])
+def test_r130_formulations(occurrence, message, advice):
+    error = _one(R130, _bases_model(occurrence))
+    assert error.message == message and error.recommendation == advice
+    assert error.field_name == "Unité de mesure de la quantité de base du prix unitaire"
+
+
+@pytest.mark.parametrize("value, shown", [
+    ("20", "20.00"), ("20.5", "20.50"), ("-20.5", "-20.50"), ("0", "0.00"), ("-0.004", "-0.004"), ("0.005", "0.005"),
+    ("20.021", "20.021"), ("1234567890123456789012.10", "1234567890123456789012.10"), ("0.4995", "0.4995"),
+    ("1/3", "environ 0.33"), ("2/3", "environ 0.67"), ("-1/3", "environ -0.33"), ("-2/3", "environ -0.67"),
+    ("30/7", "environ 4.29"), ("1/6", "environ 0.17"), ("1/8", "0.125"), ("5/1000", "0.005"), ("1/200", "0.005"),
+])
+def test_computed_result_is_shown_as_it_is(value, shown):
+    """Résultat calculé : deux décimales s'il est exact au centime, toutes ses décimales sinon ; « environ » et
+    arrondi au centime lorsqu'il n'a pas d'écriture décimale finie."""
+    from fractions import Fraction
+    assert peppol._computed(Fraction(value)) == shown

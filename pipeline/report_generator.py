@@ -1052,6 +1052,11 @@ _SCOPE_MOTIF_LABELS = {
         "le texte de la donnée est coupé en plusieurs morceaux par un commentaire placé à "
         "l'intérieur : la règle officielle ne peut pas être évaluée"
     ),
+    # R16-b, lot 2 — montant net de ligne (PEPPOL-EN16931-R120).
+    "PRECISION_DE_DIVISION": (
+        "le résultat du contrôle dépend du nombre de décimales conservées pour une division qui ne "
+        "tombe pas juste : la règle officielle ne peut pas être évaluée sans ambiguïté"
+    ),
 }
 
 

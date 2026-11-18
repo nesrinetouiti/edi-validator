@@ -679,11 +679,14 @@ def test_the_credit_note_model_has_no_nested_line_field():
     # R16-a, lot 3 : trois champs ajoutés au modèle de la facture (jusqu'au lot 2 : les cinq premiers).
     # R16-b, lot 1 — attendu actualisé (avant : les huit premiers) : cinq champs ajoutés pour les règles
     # Peppol (éléments de document, parties, devise de comptabilisation, montants), sans modifier les autres.
+    # R16-b, lot 2 — attendu actualisé (avant : les treize premiers) : trois champs ajoutés pour les règles
+    # Peppol des remises, des charges et des lignes, sans modifier les autres.
     assert invoice_fields - credit_note_fields == {
         "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines",
         "all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes",
         "document_contexts", "supplier_parties", "customer_parties", "tax_currency_code_occurrences",
-        "amount_occurrences"}
+        "amount_occurrences",
+        "allowance_charge_contexts", "line_contexts", "price_base_quantities"}
     # R16-a, lot 3 : un champ ajouté à la ligne de facture (jusqu'au lot 2 : les deux premiers).
     assert {field.name for field in dataclasses.fields(UblInvoiceLine)} - {
         field.name for field in dataclasses.fields(CreditNoteLine)} == {
