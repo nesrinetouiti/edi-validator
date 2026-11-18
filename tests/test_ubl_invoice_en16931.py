@@ -64,12 +64,14 @@ PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-EXPECTED_FIXTURE_COUNT = 65          # 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) fixtures de règles inv_r16_*
+# 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) fixtures de règles inv_r16_* ; 65 jusqu'au lot 2.
+EXPECTED_FIXTURE_COUNT = 114
 RULESET = "EN16931_CORE_INVOICE"
-# Implémentations des lots 1 et 2 de la facture (R16-a), dans l'ordre d'exécution.
+# Implémentations des lots 1 à 3 de la facture (R16-a), dans l'ordre d'exécution.
 INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
     "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11",
-    "BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"))
+    "BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16",
+    "BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09"))
 
 
 def _run(name, tmp_path, **kwargs):
@@ -481,10 +483,15 @@ def test_nested_lines_inside_a_line_are_read_in_document_order_and_sub_lines_are
     assert [(l.location.document_level, l.location.credit_note_line) for l in invoice.nested_lines] == [(False, 1)] * 2
     assert [line.line_id for line in invoice.all_lines] == ["1", "N1", "N2"]
     # Par le vrai pipeline : document conforme au schéma ; 150.00 + 30.00 + 20.00 = 200.00 (la
-    # sous-ligne de 5.00 ne compte pas) : aucune violation.
+    # sous-ligne de 5.00 ne compte pas) : la somme des lignes (BR-CO-10) est juste.
+    # R16-a, lot 3 — attendu actualisé (jusqu'au lot 2 : aucune violation, 250) : BR-S-08 compare la base
+    # imposable de la ventilation (200.00) aux seules lignes de niveau document de catégorie S (150.00) ;
+    # les lignes imbriquées n'y entrent pas. C'est la seule violation.
     result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
     assert result.report["xsd_status"] == "PASSED" and result.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
-    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+    assert [(e["regle"], e["valeur_recue"], e["valeur_attendue"]) for e in result.report["erreurs"]] == [
+        ("BR-S-08", "200.00", "150.00")]
+    assert result.report["code_statut"] == 251
 
 
 def test_the_credit_note_model_has_no_nested_line_field():
@@ -494,12 +501,152 @@ def test_the_credit_note_model_has_no_nested_line_field():
     assert "nested_lines" not in credit_note_fields and not hasattr(CreditNote, "all_lines")
     assert "location" not in {field.name for field in dataclasses.fields(CreditNoteLine)}
     invoice_fields = {field.name for field in dataclasses.fields(UblInvoice)}
+    # R16-a, lot 3 : trois champs ajoutés au modèle de la facture (jusqu'au lot 2 : les cinq premiers).
     assert invoice_fields - credit_note_fields == {
-        "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines"}
+        "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines",
+        "all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes"}
+    # R16-a, lot 3 : un champ ajouté à la ligne de facture (jusqu'au lot 2 : les deux premiers).
     assert {field.name for field in dataclasses.fields(UblInvoiceLine)} - {
-        field.name for field in dataclasses.fields(CreditNoteLine)} == {"invoiced_quantity", "location"}
+        field.name for field in dataclasses.fields(CreditNoteLine)} == {
+        "invoiced_quantity", "location", "classified_tax_categories"}
     # Valeurs par défaut : un modèle construit sans parser n'a aucune ligne imbriquée.
     assert UblInvoice().nested_lines == [] and UblInvoice().all_lines == [] and UblInvoiceLine().location is None
+    # Lot 3 : sans parser, les données ajoutées sont « non déterminées » (None), jamais « aucune ».
+    blank = UblInvoice()
+    assert blank.all_allowance_charges is None and blank.seller_tax_schemes is None
+    assert blank.tax_representative_tax_schemes is None and UblInvoiceLine().classified_tax_categories is None
+    for name in ("all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes"):
+        assert name not in credit_note_fields
+
+
+# ------------------------------------------------------------
+# Données lues pour le lot 3 (R16-a) : remises et charges de tout le document, catégories de TVA de
+# chaque article, enregistrements fiscaux du vendeur et de son représentant fiscal
+# ------------------------------------------------------------
+
+def test_parser_reads_the_tax_registrations_of_the_seller_and_of_the_tax_representative():
+    invoice = parse_ubl_invoice(str(FIX / "inv_en16931_valide.xml"))
+    (scheme,) = invoice.seller_tax_schemes                           # celui du vendeur, pas celui de l'acheteur
+    assert (scheme.company_id, scheme.tax_scheme_id) == ("FR12345678901", "VAT")
+    assert scheme.location.path == "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme"
+    assert not scheme.location.document_level and scheme.location.credit_note_line is None
+    assert invoice.tax_representative_tax_schemes == []
+    assert invoice.seller.vat_identifiers == ["FR12345678901"]       # lecture existante inchangée
+    # Élément cbc:CompanyID présent mais vide : il existe ('' et non None) ; l'ancienne liste ne le voit pas.
+    empty = parse_ubl_invoice(str(FIX / "inv_r16_brs02_identifiant_vendeur_vide_accepte.xml"))
+    assert [(s.company_id, s.tax_scheme_id) for s in empty.seller_tax_schemes] == [("", "VAT")]
+    assert empty.seller.vat_identifiers == []
+    # Enregistrement fiscal sans cbc:CompanyID : l'élément est absent (None).
+    without = parse_ubl_invoice(str(FIX / "inv_r16_brs02_regime_fiscal_vendeur_sans_identifiant.xml"))
+    assert [(s.company_id, s.tax_scheme_id) for s in without.seller_tax_schemes] == [(None, "VAT")]
+    # Aucun enregistrement fiscal du vendeur.
+    absent = parse_ubl_invoice(str(FIX / "inv_r16_brs02_identifiant_tva_vendeur_absent.xml"))
+    assert absent.seller_tax_schemes == [] and absent.tax_representative_tax_schemes == []
+    # Représentant fiscal : cac:TaxRepresentativeParty/cac:PartyTaxScheme, avec son régime.
+    for name, scheme_id in (("inv_r16_brs02_representant_fiscal_seul.xml", "VAT"),
+                            ("inv_r16_brs02_representant_fiscal_hors_regime_tva.xml", "TAX")):
+        represented = parse_ubl_invoice(str(FIX / name))
+        (scheme,) = represented.tax_representative_tax_schemes
+        assert (scheme.company_id, scheme.tax_scheme_id) == ("FR11122233344", scheme_id)
+        assert scheme.location.path == "/ubl:Invoice/cac:TaxRepresentativeParty/cac:PartyTaxScheme"
+        assert represented.seller_tax_schemes == []
+        assert represented.buyer.vat_identifiers == ["FR98765432109"]
+
+
+def test_parser_reads_every_allowance_charge_and_every_item_tax_category(tmp_path):
+    # Remises et charges de niveau document : mêmes éléments que `allowance_charges`, avec leur emplacement.
+    multi = parse_ubl_invoice(str(FIX / "inv_en16931_multi_taux_remises_devises.xml"))
+    assert [(c.charge_indicator_raw, c.amount.raw_text, c.location.document_level) for c in multi.all_allowance_charges] == [
+        ("false", "10.00", True), ("true", "15.00", True)]
+    assert [c.location.path for c in multi.all_allowance_charges] == [
+        "/ubl:Invoice/cac:AllowanceCharge[1]", "/ubl:Invoice/cac:AllowanceCharge[2]"]
+    assert [[(t.category_id, t.percent, t.tax_scheme_id) for t in c.tax_categories] for c in multi.all_allowance_charges] == [
+        [("S", Decimal("20"), "VAT")], [("S", Decimal("20"), "VAT")]]
+    assert [(c.is_charge, c.amount.raw_text) for c in multi.allowance_charges] == [(False, "10.00"), (True, "15.00")]
+    assert [[(t.category_id, t.percent) for t in line.classified_tax_categories] for line in multi.lines] == [
+        [("S", Decimal("20"))], [("E", Decimal("0"))], [("S", Decimal("20"))]]
+    # Indicateur numérique (« 1 », « 0 ») : admis par le schéma, conservé tel quel.
+    numeric = parse_ubl_invoice(str(FIX / "inv_r16_brs08_indicateur_de_charge_numerique.xml"))
+    assert [(c.charge_indicator_raw, c.amount.raw_text) for c in numeric.all_allowance_charges] == [
+        ("0", "10.00"), ("1", "15.00")]
+
+    # Document conforme au schéma : second enregistrement fiscal du vendeur, remise de ligne portant deux
+    # catégories de TVA, article portant deux catégories de TVA, remise sur le prix (sans catégorie).
+    text = (FIX / "inv_en16931_valide.xml").read_text(encoding="utf-8")
+
+    def once(source, old, new):
+        assert source.count(old) == 1, old
+        return source.replace(old, new)
+
+    def category(tag, code, percent, pad):
+        return (f"{pad}<cac:{tag}>\n{pad}  <cbc:ID>{code}</cbc:ID>\n{pad}  <cbc:Percent>{percent}</cbc:Percent>\n"
+                f"{pad}  <cac:TaxScheme>\n{pad}    <cbc:ID>VAT</cbc:ID>\n{pad}  </cac:TaxScheme>\n{pad}</cac:{tag}>\n")
+
+    text = once(text, "      <cac:PartyLegalEntity>\n        <cbc:RegistrationName>Fournisseur Exemple SAS",
+                "      <cac:PartyTaxScheme>\n        <cbc:CompanyID>123456782</cbc:CompanyID>\n        <cac:TaxScheme>\n"
+                "          <cbc:ID>TAX</cbc:ID>\n        </cac:TaxScheme>\n      </cac:PartyTaxScheme>\n"
+                "      <cac:PartyLegalEntity>\n        <cbc:RegistrationName>Fournisseur Exemple SAS")
+    text = once(text, "    <cac:Item>\n",
+                "    <cac:AllowanceCharge>\n      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>\n"
+                '      <cbc:Amount currencyID="EUR">0.00</cbc:Amount>\n'
+                + category("TaxCategory", "Z", "0", "      ") + category("TaxCategory", "S", "20", "      ")
+                + "    </cac:AllowanceCharge>\n    <cac:Item>\n")
+    text = once(text, "      </cac:ClassifiedTaxCategory>\n",
+                "      </cac:ClassifiedTaxCategory>\n" + category("ClassifiedTaxCategory", "E", "0", "      "))
+    text = once(text, "    </cac:Price>\n",
+                "      <cac:AllowanceCharge>\n        <cbc:ChargeIndicator>false</cbc:ChargeIndicator>\n"
+                '        <cbc:Amount currencyID="EUR">0.00</cbc:Amount>\n      </cac:AllowanceCharge>\n    </cac:Price>\n')
+    path = tmp_path / "facture_remises_et_categories.xml"
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+    invoice = parse_ubl_invoice(str(path))
+    assert [(s.company_id, s.tax_scheme_id) for s in invoice.seller_tax_schemes] == [
+        ("FR12345678901", "VAT"), ("123456782", "TAX")]
+    assert [s.location.path[-len("cac:PartyTaxScheme[n]"):] for s in invoice.seller_tax_schemes] == [
+        "cac:PartyTaxScheme[1]", "cac:PartyTaxScheme[2]"]
+    of_line, of_price = invoice.all_allowance_charges                 # ordre du document
+    assert of_line.location.path == "/ubl:Invoice/cac:InvoiceLine/cac:AllowanceCharge"
+    assert (of_line.location.document_level, of_line.location.credit_note_line, of_line.location.direct_child_of_line) == (
+        False, 1, True)
+    assert [(t.category_id, t.percent) for t in of_line.tax_categories] == [("Z", Decimal("0")), ("S", Decimal("20"))]
+    assert of_price.location.path == "/ubl:Invoice/cac:InvoiceLine/cac:Price/cac:AllowanceCharge"
+    assert of_price.tax_categories == [] and not of_price.location.document_level
+    assert invoice.allowance_charges == []                           # vue de niveau document : inchangée
+    (line,) = invoice.lines
+    assert [(t.category_id, t.percent) for t in line.classified_tax_categories] == [
+        ("S", Decimal("20")), ("E", Decimal("0"))]
+    assert line.tax_category == line.classified_tax_categories[0]    # lecture existante : la première catégorie
+    assert len(line.allowance_charges) == 1 and line.allowance_charges[0].category.category_id == "Z"
+    # Par le vrai pipeline : document conforme au schéma, aucune violation (la remise de ligne, de montant
+    # nul, et la seconde catégorie de l'article ne changent aucun calcul).
+    result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
+    assert result.report["xsd_status"] == "PASSED" and result.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+
+
+def test_data_added_for_lot_3_agree_with_what_the_parser_already_read():
+    """Toutes les fixtures lisibles : les champs ajoutés décrivent les mêmes éléments que les lectures
+    existantes, qui ne changent pas (remises et charges de niveau document, première catégorie de l'article,
+    identifiants de TVA non vides du vendeur)."""
+    parsed = 0
+    for path in sorted(FIX.glob("inv_*.xml")):
+        if path.name == "inv_xml_malforme.xml":
+            continue
+        invoice = parse_ubl_invoice(str(path))
+        parsed += 1
+        document_level = [c for c in invoice.all_allowance_charges if c.location.document_level]
+        assert [(c.charge_indicator_raw, c.amount) for c in document_level] == [
+            (c.charge_indicator_raw, c.amount) for c in invoice.allowance_charges], path.name
+        assert [c.tax_categories[:1] for c in document_level] == [
+            [c.category] if c.category is not None else [] for c in invoice.allowance_charges], path.name
+        for line in invoice.all_lines:
+            assert line.classified_tax_categories[:1] == ([line.tax_category] if line.tax_category is not None else [])
+        assert [s.company_id for s in invoice.seller_tax_schemes if s.company_id] == (
+            invoice.seller.vat_identifiers if invoice.seller is not None else []), path.name
+        # Chaque catégorie d'article du document est lue par l'une des lignes ou reste hors ligne.
+        from_lines = sum(len(line.classified_tax_categories) for line in invoice.all_lines)
+        assert from_lines <= len(invoice.classified_tax_category_codes), path.name
+    assert parsed == EXPECTED_FIXTURE_COUNT - 1
 
 
 # ============================================================

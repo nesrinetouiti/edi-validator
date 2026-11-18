@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """R16-a — règles EN 16931 de la facture UBL (ruleset EN16931_CORE_INVOICE) :
 lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10 et BR-11 ;
-lot 2 : BR-12, BR-13, BR-14, BR-CO-10, BR-CO-13, BR-CO-15 et BR-CO-16.
+lot 2 : BR-12, BR-13, BR-14, BR-CO-10, BR-CO-13, BR-CO-15 et BR-CO-16 ;
+lot 3 : BR-45, BR-47, BR-48, BR-CO-18, BR-CO-14, BR-CO-17, BR-S-01, BR-S-02, BR-S-08 et BR-S-09.
 
 Couvre : la composition (liste fermée, ordre, couverture, aucune règle hors
 lot), chaque règle par sa fixture à travers le vrai pipeline, les cas valides
@@ -29,8 +30,17 @@ from pathlib import Path
 import pytest
 
 from messages import message_templates as mt
-from models.credit_note import CreditNote, CreditNoteParty, MonetaryAmount, XmlLocation
-from models.ubl_invoice import UblInvoice, UblInvoiceLine
+from models.credit_note import (
+    CreditNote,
+    CreditNoteParty,
+    CreditNoteTaxSubtotal,
+    CreditNoteTaxTotal,
+    MonetaryAmount,
+    TaxCategory,
+    TaxCategoryOccurrence,
+    XmlLocation,
+)
+from models.ubl_invoice import UblAllowanceCharge, UblInvoice, UblInvoiceLine, UblPartyTaxScheme
 from parsers.ubl_creditnote_parser import parse_ubl_creditnote
 from parsers.ubl_invoice_parser import parse_ubl_invoice
 from parsers.ubl_parser import parse_ubl
@@ -62,10 +72,12 @@ RULESET = "EN16931_CORE_INVOICE"
 CN_RULESET = "EN16931_CORE_CREDITNOTE"
 BASELINE = "AIFE_BASE_INVOICE_V3_19"
 
-# Liste fermée des lots livrés, dans l'ordre d'exécution (lot 1 puis lot 2).
+# Liste fermée des lots livrés, dans l'ordre d'exécution (lot 1, lot 2, puis lot 3).
 LOT1_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11")
 LOT2_RULE_IDS = ("BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16")
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
+LOT3_RULE_IDS = ("BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08",
+                 "BR-S-09")
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in LOT_RULE_IDS)
 # coverage_id de la liste fermée de la facture (LISTE_FERMEE_LOT_R16.csv), recopiés ici
 # pour que le test ne dépende pas d'un fichier documentaire non versionné.
@@ -75,21 +87,37 @@ LOT_COVERAGE = {
     "BR-11": "COV-INV-06",
     "BR-12": "COV-INV-07", "BR-13": "COV-INV-07", "BR-14": "COV-INV-07",
     "BR-CO-10": "COV-INV-08", "BR-CO-13": "COV-INV-10", "BR-CO-15": "COV-INV-12", "BR-CO-16": "COV-INV-13",
+    # lot 3
+    "BR-45": "COV-INV-15", "BR-47": "COV-INV-15", "BR-48": "COV-INV-15", "BR-CO-18": "COV-INV-15",
+    "BR-CO-14": "COV-INV-11", "BR-CO-17": "COV-INV-14",
+    "BR-S-01": "COV-INV-17", "BR-S-02": "COV-INV-17", "BR-S-08": "COV-INV-17", "BR-S-09": "COV-INV-14",
 }
 DELIVERED_COVERAGES = ["COV-INV-02", "COV-INV-03", "COV-INV-04", "COV-INV-05", "COV-INV-06",
-                       "COV-INV-07", "COV-INV-08", "COV-INV-10", "COV-INV-12", "COV-INV-13"]
+                       "COV-INV-07", "COV-INV-08", "COV-INV-10", "COV-INV-11", "COV-INV-12", "COV-INV-13",
+                       "COV-INV-14", "COV-INV-15", "COV-INV-17"]
 # Règles livrées pour l'avoir mais hors de la liste fermée de la facture : jamais exécutées sur une facture.
 CREDIT_NOTE_ONLY_RULES = ("BR-29", "BR-53", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18", "BR-E-01")
 # Règles livrées pour la facture seulement : jamais exécutées sur un avoir.
-INVOICE_ONLY_RULES = ("BR-11", "BR-CO-10", "BR-CO-16")
+INVOICE_ONLY_RULES = ("BR-11", "BR-CO-10", "BR-CO-16",
+                      "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08")       # lot 3
+# Lot 3 : règles déjà livrées pour l'avoir et rendues communes ; règles nouvelles, pour la facture seulement.
+LOT3_COMMON_RULES = ("BR-45", "BR-47", "BR-48", "BR-S-09")
+LOT3_INVOICE_ONLY_RULES = ("BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08")
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in inv_rules.IMPLEMENTATIONS}
 CN_CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
-RECOMMENDATION_VERBS = ("Indiquez ", "Ajoutez ", "Renseignez ", "Vérifiez ", "Complétez ", "Faites figurer ")
+# « Recalculez » : recommandation de BR-S-09, reprise telle quelle du registre de l'avoir (lot 3).
+RECOMMENDATION_VERBS = ("Indiquez ", "Ajoutez ", "Renseignez ", "Vérifiez ", "Complétez ", "Faites figurer ",
+                        "Recalculez ")
 
 SELLER = "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party"
 BUYER = "/ubl:Invoice/cac:AccountingCustomerParty/cac:Party"
 TOTAL = "/ubl:Invoice/cac:LegalMonetaryTotal"
-# règle -> (champ, nom de champ publié, emplacement XML de la donnée)
+TAX_TOTAL = "/ubl:Invoice/cac:TaxTotal"
+BREAKDOWN = TAX_TOTAL + "/cac:TaxSubtotal"
+LINE_BREAKDOWN = "/ubl:Invoice/cac:InvoiceLine/cac:TaxTotal/cac:TaxSubtotal"
+# règle -> (champ, nom de champ publié, emplacement XML de la donnée). Pour les règles du lot 3 qui portent
+# sur une ventilation, l'emplacement est celui d'une facture à un seul total de TVA de niveau document et une
+# seule ventilation ; les autres cas sont dans VIOLATION_LOCATIONS.
 RULE_DETAILS = {
     "BR-02": ("BT-1", "Numéro de la facture", "/ubl:Invoice/cbc:ID"),
     "BR-04": ("BT-3", "Code de type de la facture", "/ubl:Invoice/cbc:InvoiceTypeCode"),
@@ -107,6 +135,17 @@ RULE_DETAILS = {
     "BR-CO-13": ("BT-109", "Montant total hors TVA", TOTAL + "/cbc:TaxExclusiveAmount"),
     "BR-CO-15": ("BT-112", "Montant total TTC", TOTAL + "/cbc:TaxInclusiveAmount"),
     "BR-CO-16": ("BT-115", "Montant à payer", TOTAL + "/cbc:PayableAmount"),
+    # lot 3
+    "BR-45": ("BT-116", "Base imposable de la ventilation de TVA", BREAKDOWN + "/cbc:TaxableAmount"),
+    "BR-47": ("BT-118", "Code de catégorie de TVA de la ventilation", BREAKDOWN + "/cac:TaxCategory/cbc:ID"),
+    "BR-48": ("BT-119", "Taux de TVA de la ventilation", BREAKDOWN + "/cac:TaxCategory/cbc:Percent"),
+    "BR-CO-18": ("BG-23", "Ventilation de TVA", BREAKDOWN),
+    "BR-CO-14": ("BT-110", "Montant total de TVA", TAX_TOTAL + "/cbc:TaxAmount"),
+    "BR-CO-17": ("BT-117", "Montant de TVA de la ventilation", BREAKDOWN + "/cbc:TaxAmount"),
+    "BR-S-01": ("BT-118", "Ventilation de TVA de catégorie S", BREAKDOWN),
+    "BR-S-02": ("BT-31", "Identifiant de TVA du vendeur", SELLER + "/cac:PartyTaxScheme/cbc:CompanyID"),
+    "BR-S-08": ("BT-116", "Base imposable de la ventilation de TVA", BREAKDOWN + "/cbc:TaxableAmount"),
+    "BR-S-09": ("BT-117", "Montant de TVA de la ventilation", BREAKDOWN + "/cbc:TaxAmount"),
 }
 # règle -> élément dont la ligne XML est publiée (None : élément absent, aucune ligne inventée),
 # et rang de cet élément dans le document (1 = vendeur, 2 = acheteur).
@@ -117,6 +156,46 @@ RULE_LINE_ANCHOR = {
     "BR-10": ("<cac:Party>", 2), "BR-11": ("<cac:PostalAddress>", None),     # dernière adresse : celle de l'acheteur
     # Lot 2 : ligne du bloc des totaux (un montant absent n'a pas de ligne propre).
     **{rule_id: ("<cac:LegalMonetaryTotal>", 1) for rule_id in LOT2_RULE_IDS},
+    # Lot 3 : ligne de la ventilation (première du document), du total de TVA de niveau document
+    # (premier du document) ou du vendeur.
+    **{rule_id: ("<cac:TaxSubtotal>", 1) for rule_id in ("BR-45", "BR-47", "BR-48", "BR-CO-17", "BR-S-08", "BR-S-09")},
+    **{rule_id: ("<cac:TaxTotal>", 1) for rule_id in ("BR-CO-18", "BR-CO-14", "BR-S-01")},
+    "BR-S-02": ("<cac:Party>", 1),
+}
+# (fixture, règle) -> (emplacement XML, élément dont la ligne est publiée) lorsque la violation ne porte pas
+# sur la ventilation unique de l'unique total de TVA de niveau document : seconde ventilation (indice « [2] » ;
+# « [1] » pour la première dès qu'il y en a plusieurs), second total de TVA, ou total de TVA porté par la
+# ligne de facture (dans le fichier, sa ventilation vient après celle du niveau document).
+VIOLATION_LOCATIONS = {
+    ("inv_r16_br45_base_imposable_absente.xml", "BR-45"): (
+        BREAKDOWN + "[2]/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_br45_ventilation_de_ligne_sans_base.xml", "BR-45"): (
+        LINE_BREAKDOWN + "/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_br47_code_categorie_absent.xml", "BR-47"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:ID", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_br47_br48_regime_non_tva.xml", "BR-47"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:ID", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_br47_br48_regime_non_tva.xml", "BR-48"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:Percent", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_br48_taux_absent.xml", "BR-48"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:Percent", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_brco14_second_total_tva_incoherent.xml", "BR-CO-14"): (
+        TAX_TOTAL + "[2]/cbc:TaxAmount", ("<cac:TaxTotal>", 2)),
+    ("inv_r16_brco17_sans_taux_montant_non_nul.xml", "BR-CO-17"): (
+        BREAKDOWN + "[2]/cbc:TaxAmount", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_brco17_ventilation_de_ligne_incoherente.xml", "BR-CO-17"): (
+        LINE_BREAKDOWN + "/cbc:TaxAmount", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_brs08_plusieurs_taux_base_incoherente.xml", "BR-S-08"): (
+        BREAKDOWN + "[1]/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 1)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-45"): (BREAKDOWN + "[2]/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-47"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:ID", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-48"): (
+        BREAKDOWN + "[2]/cac:TaxCategory/cbc:Percent", ("<cac:TaxSubtotal>", 2)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-CO-17"): (BREAKDOWN + "[1]/cbc:TaxAmount", ("<cac:TaxSubtotal>", 1)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-08"): (
+        BREAKDOWN + "[1]/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 1)),
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-09"): (BREAKDOWN + "[1]/cbc:TaxAmount", ("<cac:TaxSubtotal>", 1)),
 }
 
 # fixture -> règles violées attendues, dans l'ordre d'exécution (d'après les assertions)
@@ -149,21 +228,26 @@ FIXTURE_VIOLATIONS = [
     ("inv_r16_br13_total_ht_absent.xml", ["BR-13", "BR-CO-13", "BR-CO-15"]),
     ("inv_r16_br14_total_ttc_absent.xml", ["BR-14", "BR-CO-15", "BR-CO-16"]),
     # somme des lignes = somme des montants nets de TOUTES les lignes du document, arrondie au centime
-    ("inv_r16_brco10_montant_ligne_incoherent.xml", ["BR-CO-10"]),
+    # (lot 3) la base imposable de la ventilation, 200.00, ne correspond plus à la ligne de 190.00 : BR-S-08
+    ("inv_r16_brco10_montant_ligne_incoherent.xml", ["BR-CO-10", "BR-S-08"]),
     ("inv_r16_brco10_arrondi_accepte.xml", []),                  # 200.004 arrondi au centime = 200.00
     ("inv_r16_brco10_arrondi_refuse.xml", ["BR-CO-10"]),         # 200.005 arrondi au centime = 200.01
     ("inv_r16_brco10_plusieurs_lignes.xml", []),                 # 120.00 + 80.00 = 200.00
     ("inv_r16_brco10_plusieurs_lignes_somme_arrondie.xml", ["BR-CO-10"]),   # 100.004 × 2 = 200.008 → 200.01
-    ("inv_r16_brco10_ligne_imbriquee_comptee.xml", []),          # 150.00 + 50.00 (ligne imbriquée) = 200.00
+    # 150.00 + 50.00 (ligne imbriquée) = 200.00 : BR-CO-10 satisfaite. (lot 3) BR-S-08 ne somme que les lignes de
+    # niveau document : la base imposable de 200.00 ne correspond pas à la seule ligne de niveau document, 150.00.
+    ("inv_r16_brco10_ligne_imbriquee_comptee.xml", ["BR-S-08"]),
     ("inv_r16_brco10_ligne_imbriquee_non_comptee.xml", ["BR-CO-10"]),       # 200.00 + 50.00 (ligne imbriquée) = 250.00
     # total hors TVA = somme des lignes − remises + charges
     ("inv_r16_brco13_remise_non_deduite.xml", ["BR-CO-13"]),
     ("inv_r16_brco13_arrondi_accepte.xml", []),                  # 200.004 arrondi au centime = 200.00
     ("inv_r16_brco13_arrondi_refuse.xml", ["BR-CO-13"]),         # 200.005 arrondi au centime = 200.01
     # total TTC = total hors TVA + TVA, un seul total de TVA dans la devise du document
-    ("inv_r16_brco15_tva_incoherente.xml", ["BR-CO-15"]),
-    ("inv_r16_brco15_arrondi_accepte.xml", []),                  # 240.004 arrondi au centime = 240.00
-    ("inv_r16_brco15_arrondi_refuse.xml", ["BR-CO-15"]),         # 240.005 arrondi au centime = 240.01
+    # (lot 3) ces trois fixtures modifient le montant total de TVA sans toucher à la ventilation (40.00) :
+    # BR-CO-14, qui compare le total déclaré tel quel à la somme des ventilations, est violée elle aussi.
+    ("inv_r16_brco15_tva_incoherente.xml", ["BR-CO-15", "BR-CO-14"]),
+    ("inv_r16_brco15_arrondi_accepte.xml", ["BR-CO-14"]),        # 240.004 arrondi au centime = 240.00 : BR-CO-15 satisfaite
+    ("inv_r16_brco15_arrondi_refuse.xml", ["BR-CO-15", "BR-CO-14"]),        # 240.005 arrondi au centime = 240.01
     ("inv_r16_brco15_deux_totaux_tva_meme_devise.xml", ["BR-CO-15"]),
     ("inv_r16_brco15_aucun_total_tva_dans_la_devise.xml", ["BR-CO-15"]),
     # montant à payer = total TTC − montant déjà payé + arrondi (quatre branches)
@@ -176,19 +260,94 @@ FIXTURE_VIOLATIONS = [
     ("inv_r16_brco16_arrondi_present.xml", []),
     ("inv_r16_brco16_acompte_et_arrondi.xml", []),
     ("inv_r16_brco16_acompte_et_arrondi_incoherents.xml", ["BR-CO-16"]),
-    ("inv_r16_lot2_erreurs_multiples.xml", ["BR-12", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"]),
+    # (lot 3) montant total de TVA 50.00 pour une ventilation de 40.00 : BR-CO-14 s'ajoute
+    ("inv_r16_lot2_erreurs_multiples.xml", ["BR-12", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16", "BR-CO-14"]),
+    # ---- Lot 3
+    # présence des données d'une ventilation de TVA (toute ventilation du document, celle d'une ligne comprise)
+    ("inv_r16_br45_base_imposable_absente.xml", ["BR-45"]),      # seconde ventilation, taux 0 : aucun calcul ne lit la base
+    # base absente d'une ventilation de catégorie S au taux 20 : chaque calcul qui la lit devient faux lui aussi
+    ("inv_r16_br45_base_absente_taux_normal.xml", ["BR-45", "BR-CO-17", "BR-S-08", "BR-S-09"]),
+    ("inv_r16_br45_ventilation_de_ligne_sans_base.xml", ["BR-45"]),          # ventilation du total de TVA d'une ligne
+    ("inv_r16_br47_code_categorie_absent.xml", ["BR-47"]),
+    ("inv_r16_br47_code_categorie_vide_accepte.xml", []),        # code présent mais vide : l'élément existe
+    ("inv_r16_br47_br48_regime_non_tva.xml", ["BR-47", "BR-48"]),
+    ("inv_r16_br48_taux_absent.xml", ["BR-48"]),
+    ("inv_r16_br48_categorie_o_sans_taux.xml", []),              # catégorie O : dispensée de taux
+    # au moins une ventilation dans un total de TVA de niveau document
+    ("inv_r16_brco18_ventilation_absente.xml", ["BR-CO-18", "BR-S-01"]),     # article S, plus aucune ventilation S
+    ("inv_r16_brco18_ventilation_absente_article_exonere.xml", ["BR-CO-18"]),
+    ("inv_r16_brco18_ventilation_de_ligne_seulement.xml", ["BR-CO-18"]),     # la ventilation d'une ligne ne compte pas
+    # montant total de TVA = somme des montants de TVA des ventilations, arrondie au centime
+    ("inv_r16_brco14_total_tva_incoherent.xml", ["BR-CO-14"]),   # 40.00 déclaré, ventilation 39.50
+    ("inv_r16_brco14_arrondi_accepte.xml", []),                  # 40.004 arrondi au centime = 40.00
+    ("inv_r16_brco14_arrondi_refuse.xml", ["BR-CO-14"]),         # 40.005 arrondi au centime = 40.01
+    ("inv_r16_brco14_plusieurs_ventilations.xml", []),           # 20.00 + 10.00 = 30.00
+    ("inv_r16_brco14_plusieurs_ventilations_somme_arrondie.xml", ["BR-CO-14"]),   # 20.003 + 10.002 = 30.005 → 30.01
+    ("inv_r16_brco14_second_total_tva_incoherent.xml", ["BR-CO-14"]),        # chaque total de TVA de niveau document
+    # montant de TVA d'une ventilation = base × taux (200.00 × 20 % = 40.00), à moins d'une unité près, bornes exclues
+    ("inv_r16_brco17_marge_haute_acceptee.xml", []),             # 40.99 − 1 = 39.99 < 40.00
+    ("inv_r16_brco17_marge_haute_refusee.xml", ["BR-CO-17", "BR-S-09"]),     # 41.00 − 1 = 40.00, non inférieur à 40.00
+    ("inv_r16_brco17_marge_basse_acceptee.xml", []),             # 39.01 + 1 = 40.01 > 40.00
+    ("inv_r16_brco17_marge_basse_refusee.xml", ["BR-CO-17", "BR-S-09"]),     # 39.00 + 1 = 40.00, non supérieur à 40.00
+    ("inv_r16_brco17_taux_nul_montant_arrondi_a_zero.xml", []),  # taux 0 : 0.49 s'arrondit à 0
+    ("inv_r16_brco17_taux_nul_montant_non_nul.xml", ["BR-CO-17"]),           # taux 0 : 0.50 s'arrondit à 1
+    ("inv_r16_brco17_sans_taux_montant_non_nul.xml", ["BR-CO-17"]),          # aucun taux : 5.00 ne s'arrondit pas à 0
+    ("inv_r16_brco17_ventilation_de_ligne_incoherente.xml", ["BR-CO-17"]),   # ventilation d'une ligne : hors de BR-S-09
+    # catégorie S déclarée par un article, une remise ou une charge ⇔ ventilation de catégorie S
+    ("inv_r16_brs01_categorie_absente_de_la_ventilation.xml", ["BR-S-01"]),
+    ("inv_r16_brs01_ventilation_sans_article.xml", ["BR-S-01", "BR-S-08"]),
+    ("inv_r16_brs01_charge_sans_ventilation.xml", ["BR-S-01"]),  # la catégorie S n'est déclarée que par une charge
+    ("inv_r16_brs01_charge_seule_avec_ventilation.xml", []),
+    # article de catégorie S : identifiant fiscal du vendeur, ou identifiant de TVA de son représentant fiscal
+    ("inv_r16_brs02_identifiant_tva_vendeur_absent.xml", ["BR-S-02"]),
+    ("inv_r16_brs02_representant_fiscal_seul.xml", []),
+    ("inv_r16_brs02_representant_fiscal_hors_regime_tva.xml", ["BR-S-02"]),
+    ("inv_r16_brs02_identifiant_vendeur_vide_accepte.xml", []),  # identifiant présent mais vide : l'élément existe
+    ("inv_r16_brs02_regime_fiscal_vendeur_sans_identifiant.xml", ["BR-S-02"]),
+    ("inv_r16_brs02_categorie_article_hors_regime_tva.xml", ["BR-S-02"]),
+    # base imposable d'une ventilation S = lignes + charges − remises de niveau document (ici 200.00), à moins
+    # d'une unité près, bornes exclues
+    ("inv_r16_brs08_base_incoherente.xml", ["BR-S-08"]),
+    ("inv_r16_brs08_marge_haute_acceptee.xml", []),              # 200.99 − 1 = 199.99 < 200.00
+    ("inv_r16_brs08_marge_haute_refusee.xml", ["BR-S-08"]),      # 201.00 − 1 = 200.00, non inférieur à 200.00
+    ("inv_r16_brs08_marge_basse_acceptee.xml", []),              # 199.01 + 1 = 200.01 > 200.00
+    ("inv_r16_brs08_marge_basse_refusee.xml", ["BR-S-08"]),      # 199.00 + 1 = 200.00, non supérieur à 200.00
+    # base 200.70 pour une ligne de 199.70 : l'assertion calcule « base − 1 » en virgule flottante
+    # (199.69999999999998…), valeur inférieure à 199.70 — elle est vraie, bien que l'écart soit d'une unité
+    ("inv_r16_brs08_marge_binaire_acceptee.xml", []),
+    ("inv_r16_brs08_plusieurs_taux_base_incoherente.xml", ["BR-S-08"]),
+    ("inv_r16_brs08_taux_sans_ligne.xml", ["BR-S-08"]),
+    ("inv_r16_brs08_remise_non_deduite.xml", ["BR-S-08"]),
+    # seconde branche de l'assertion : base égale aux seules charges de niveau document, sans la ligne de 200.00
+    ("inv_r16_brs08_base_sans_les_lignes_acceptee.xml", []),
+    ("inv_r16_brs08_indicateur_de_charge_numerique.xml", []),    # indicateur « 1 » / « 0 » : charge / remise
+    ("inv_r16_brs09_montant_tva_incoherent.xml", ["BR-CO-17", "BR-S-09"]),
+    ("inv_r16_brs09_taux_arrondi_a_zero.xml", ["BR-S-09"]),      # taux 0.4 : BR-CO-17 n'exige qu'un montant arrondi à 0
+    ("inv_r16_lot3_erreurs_multiples.xml",
+     ["BR-45", "BR-47", "BR-48", "BR-CO-14", "BR-CO-17", "BR-S-02", "BR-S-08", "BR-S-09"]),
 ]
 # Une fixture où la règle est seule en violation. BR-12, BR-13 et BR-14 n'en ont pas : un total
 # absent rend aussi fausse l'égalité officielle de chaque calcul qui l'utilise (voir ABSENT_TOTAL_FIXTURE).
+# Lot 3 : les fixtures « montant de ligne incohérent » (BR-CO-10) et « TVA incohérente » (BR-CO-15) violent
+# désormais aussi une règle du lot 3 ; ces deux règles sont rattachées ici à une autre de leurs fixtures
+# existantes, où elles restent seules en violation.
 RULE_FIXTURE = {
     "BR-02": "inv_r16_br02_numero_vide.xml", "BR-04": "inv_r16_br04_type_absent.xml",
     "BR-05": "inv_r16_br05_devise_absente.xml", "BR-06": "inv_r16_br06_nom_vendeur_absent.xml",
     "BR-07": "inv_r16_br07_nom_acheteur_vide.xml", "BR-08": "inv_r16_br08_adresse_vendeur_absente.xml",
     "BR-09": "inv_r16_br09_pays_vendeur_absent.xml", "BR-10": "inv_r16_br10_adresse_acheteur_absente.xml",
     "BR-11": "inv_r16_br11_pays_acheteur_absent.xml",
-    "BR-CO-10": "inv_r16_brco10_montant_ligne_incoherent.xml",
-    "BR-CO-13": "inv_r16_brco13_remise_non_deduite.xml", "BR-CO-15": "inv_r16_brco15_tva_incoherente.xml",
+    "BR-CO-10": "inv_r16_brco10_arrondi_refuse.xml",
+    "BR-CO-13": "inv_r16_brco13_remise_non_deduite.xml",
+    "BR-CO-15": "inv_r16_brco15_deux_totaux_tva_meme_devise.xml",
     "BR-CO-16": "inv_r16_brco16_montant_a_payer_incoherent.xml",
+    # lot 3
+    "BR-45": "inv_r16_br45_base_imposable_absente.xml", "BR-47": "inv_r16_br47_code_categorie_absent.xml",
+    "BR-48": "inv_r16_br48_taux_absent.xml", "BR-CO-18": "inv_r16_brco18_ventilation_absente_article_exonere.xml",
+    "BR-CO-14": "inv_r16_brco14_total_tva_incoherent.xml", "BR-CO-17": "inv_r16_brco17_taux_nul_montant_non_nul.xml",
+    "BR-S-01": "inv_r16_brs01_categorie_absente_de_la_ventilation.xml",
+    "BR-S-02": "inv_r16_brs02_identifiant_tva_vendeur_absent.xml",
+    "BR-S-08": "inv_r16_brs08_base_incoherente.xml", "BR-S-09": "inv_r16_brs09_taux_arrondi_a_zero.xml",
 }
 # règle de présence -> (fixture, calculs qui ne peuvent plus être vérifiés)
 ABSENT_TOTAL_FIXTURE = {
@@ -220,6 +379,43 @@ RECEIVED_VALUES = {
     ("inv_r16_lot2_erreurs_multiples.xml", "BR-CO-13"): "200.00",
     ("inv_r16_lot2_erreurs_multiples.xml", "BR-CO-15"): "240.00",
     ("inv_r16_lot2_erreurs_multiples.xml", "BR-CO-16"): "240.00",
+    # ---- Lot 3 (fixtures existantes, puis nouvelles) : montant vérifié, tel que déclaré ; régime de taxe
+    # déclaré pour une ventilation qui n'est pas rattachée au régime de la TVA
+    ("inv_r16_brco10_montant_ligne_incoherent.xml", "BR-S-08"): "200.00",
+    ("inv_r16_brco10_ligne_imbriquee_comptee.xml", "BR-S-08"): "200.00",
+    ("inv_r16_brco15_tva_incoherente.xml", "BR-CO-14"): "50.00",
+    ("inv_r16_brco15_arrondi_accepte.xml", "BR-CO-14"): "40.004",
+    ("inv_r16_brco15_arrondi_refuse.xml", "BR-CO-14"): "40.005",
+    ("inv_r16_lot2_erreurs_multiples.xml", "BR-CO-14"): "50.00",
+    ("inv_r16_br45_base_absente_taux_normal.xml", "BR-CO-17"): "40.00",
+    ("inv_r16_br45_base_absente_taux_normal.xml", "BR-S-09"): "40.00",
+    ("inv_r16_br47_br48_regime_non_tva.xml", "BR-47"): "GST",
+    ("inv_r16_br47_br48_regime_non_tva.xml", "BR-48"): "GST",
+    ("inv_r16_brco14_total_tva_incoherent.xml", "BR-CO-14"): "40.00",
+    ("inv_r16_brco14_arrondi_refuse.xml", "BR-CO-14"): "40.00",
+    ("inv_r16_brco14_plusieurs_ventilations_somme_arrondie.xml", "BR-CO-14"): "30.00",
+    ("inv_r16_brco14_second_total_tva_incoherent.xml", "BR-CO-14"): "44.00",
+    ("inv_r16_brco17_marge_haute_refusee.xml", "BR-CO-17"): "41.00",
+    ("inv_r16_brco17_marge_haute_refusee.xml", "BR-S-09"): "41.00",
+    ("inv_r16_brco17_marge_basse_refusee.xml", "BR-CO-17"): "39.00",
+    ("inv_r16_brco17_marge_basse_refusee.xml", "BR-S-09"): "39.00",
+    ("inv_r16_brco17_taux_nul_montant_non_nul.xml", "BR-CO-17"): "0.50",
+    ("inv_r16_brco17_sans_taux_montant_non_nul.xml", "BR-CO-17"): "5.00",
+    ("inv_r16_brco17_ventilation_de_ligne_incoherente.xml", "BR-CO-17"): "50.00",
+    ("inv_r16_brs01_ventilation_sans_article.xml", "BR-S-08"): "200.00",
+    ("inv_r16_brs08_base_incoherente.xml", "BR-S-08"): "203.00",
+    ("inv_r16_brs08_marge_haute_refusee.xml", "BR-S-08"): "201.00",
+    ("inv_r16_brs08_marge_basse_refusee.xml", "BR-S-08"): "199.00",
+    ("inv_r16_brs08_plusieurs_taux_base_incoherente.xml", "BR-S-08"): "105.00",
+    ("inv_r16_brs08_taux_sans_ligne.xml", "BR-S-08"): "200.00",
+    ("inv_r16_brs08_remise_non_deduite.xml", "BR-S-08"): "200.00",
+    ("inv_r16_brs09_montant_tva_incoherent.xml", "BR-CO-17"): "50.00",
+    ("inv_r16_brs09_montant_tva_incoherent.xml", "BR-S-09"): "50.00",
+    ("inv_r16_brs09_taux_arrondi_a_zero.xml", "BR-S-09"): "0.40",
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-CO-14"): "40.00",
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-CO-17"): "50.00",
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-08"): "203.00",
+    ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-09"): "50.00",
 }
 
 
@@ -326,12 +522,17 @@ def test_lot_composition_is_closed_ordered_and_traceable():
         assert coverage_id == LOT_COVERAGE[rule_id]
     # Couvertures distinctes livrées : aucun double comptage.
     assert sorted(set(LOT_COVERAGE.values())) == DELIVERED_COVERAGES
-    assert len(LOT_RULE_IDS) == len(set(LOT_RULE_IDS)) == len(LOT_COVERAGE) == 16
-    # Ordre d'exécution : le lot 2 suit le lot 1, dans l'ordre convenu.
+    assert len(LOT_RULE_IDS) == len(set(LOT_RULE_IDS)) == len(LOT_COVERAGE) == 26
+    # Ordre d'exécution : le lot 2 suit le lot 1, le lot 3 suit le lot 2, dans l'ordre convenu.
     assert inv_rules.IMPLEMENTATION_IDS[:9] == tuple("EN16931-INV." + rule_id for rule_id in LOT1_RULE_IDS)
-    assert inv_rules.IMPLEMENTATION_IDS[9:] == (
+    assert inv_rules.IMPLEMENTATION_IDS[9:16] == (
         "EN16931-INV.BR-12", "EN16931-INV.BR-13", "EN16931-INV.BR-14", "EN16931-INV.BR-CO-10",
         "EN16931-INV.BR-CO-13", "EN16931-INV.BR-CO-15", "EN16931-INV.BR-CO-16")
+    assert inv_rules.IMPLEMENTATION_IDS[16:] == (
+        "EN16931-INV.BR-45", "EN16931-INV.BR-47", "EN16931-INV.BR-48", "EN16931-INV.BR-CO-18",
+        "EN16931-INV.BR-CO-14", "EN16931-INV.BR-CO-17",
+        "EN16931-INV.BR-S-01", "EN16931-INV.BR-S-02", "EN16931-INV.BR-S-08", "EN16931-INV.BR-S-09")
+    assert set(LOT3_COMMON_RULES) | set(LOT3_INVOICE_ONLY_RULES) == set(LOT3_RULE_IDS)
     # Aucune règle hors lot : ni règle de l'avoir hors liste fermée, ni BR-01 / BR-03 / BR-15 (détection, XSD).
     assert not set(CREDIT_NOTE_ONLY_RULES) & set(LOT_RULE_IDS)
     assert not {"BR-01", "BR-03", "BR-15"} & set(LOT_RULE_IDS)
@@ -346,6 +547,14 @@ def test_common_rules_are_the_same_functions_as_the_credit_note_ones():
     assert CHECKS["BR-11"] is cn_rules.check_br_11
     assert CHECKS["BR-CO-10"] is cn_rules.check_br_co_10
     assert CHECKS["BR-CO-16"] is cn_rules.check_br_co_16
+    # Lot 3 : six règles nouvelles, écrites dans le module commun et livrées pour la facture seulement ;
+    # BR-45, BR-47, BR-48 et BR-S-09 sont les fonctions de l'avoir (vérifié par la boucle ci-dessus).
+    assert [CHECKS[rule_id] for rule_id in LOT3_INVOICE_ONLY_RULES] == [
+        cn_rules.check_br_co_18, cn_rules.check_br_co_14, cn_rules.check_br_co_17,
+        cn_rules.check_br_s_01, cn_rules.check_br_s_02, cn_rules.check_br_s_08]
+    assert [CHECKS[rule_id] for rule_id in LOT3_COMMON_RULES] == [
+        cn_rules.check_cn_br_45, cn_rules.check_cn_br_47, cn_rules.check_cn_br_48, cn_rules.check_cn_br_s_09]
+    assert not set(LOT3_INVOICE_ONLY_RULES) & set(CN_CHECKS)
     assert "BR-11" not in CN_CHECKS and len(cn_rules.IMPLEMENTATIONS) == 30
     assert not any(i.endswith(".BR-11") for i in get_ruleset(CN_RULESET).implementation_ids)
     # Identifiants d'implémentation disjoints entre les trois compositions.
@@ -424,15 +633,46 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
         "en16931.BR-02", "en16931.BR-04", "en16931.BR-05.feminin", "en16931.BR-06", "en16931.BR-07",
         "en16931.BR-08", "en16931.BR-09", "en16931.BR-10", "en16931.BR-11",
         "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
+        "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
+        "en16931.BR-48.absent", "en16931.BR-48.regime",
         "en16931.BR-CO-10.ecart", "en16931.BR-CO-10.operande",
         "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande",
+        "en16931.BR-CO-14.ecart", "en16931.BR-CO-14.operande",
         "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
         "en16931.BR-CO-16.acompte", "en16931.BR-CO-16.acompte_arrondi", "en16931.BR-CO-16.arrondi",
-        "en16931.BR-CO-16.egalite", "en16931.BR-CO-16.operande")
+        "en16931.BR-CO-16.egalite", "en16931.BR-CO-16.operande",
+        "en16931.BR-CO-17.ecart", "en16931.BR-CO-17.operande", "en16931.BR-CO-17.regime",
+        "en16931.BR-CO-17.sans_taux", "en16931.BR-CO-17.taux_nul",
+        "en16931.BR-CO-18",
+        "en16931.BR-S-01.sans_origine", "en16931.BR-S-01.ventilation_absente",
+        "en16931.BR-S-02.identifiant", "en16931.BR-S-02.regime",
+        "en16931.BR-S-08.ecart", "en16931.BR-S-08.operande", "en16931.BR-S-08.sans_origine",
+        "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande")
     assert {template_id.split(".")[1] for template_id in mt.EN16931_INVOICE_REGISTRY.template_ids()} == set(LOT_RULE_IDS)
-    assert len(mt.EN16931_INVOICE_TEMPLATES) == 24
-    # Valeurs attendues par chaque formulation du lot 2 (les autres n'attendent que le nom du document).
+    assert len(mt.EN16931_INVOICE_TEMPLATES) == 46               # 24 (lots 1 et 2) + 7 repris de l'avoir + 15 nouveaux
+    # Valeurs attendues par chaque formulation des lots 2 et 3 (les autres n'attendent que le nom du document).
     lot2_placeholders = {
+        # lot 3 — gabarits repris de l'avoir
+        "en16931.BR-45": {"occurrence"},
+        "en16931.BR-47.absent": {"occurrence"}, "en16931.BR-47.regime": {"occurrence"},
+        "en16931.BR-48.absent": {"occurrence"}, "en16931.BR-48.regime": {"occurrence"},
+        "en16931.BR-S-09.ecart": {"ventilation", "observed", "taxable", "rate", "expected"},
+        "en16931.BR-S-09.operande": {"ventilation", "missing"},
+        # lot 3 — gabarits propres à la facture
+        "en16931.BR-CO-18": {"document", "de_document"},
+        "en16931.BR-CO-14.ecart": {"total", "observed", "basis", "expected"},
+        "en16931.BR-CO-14.operande": {"total", "de_document"},
+        "en16931.BR-CO-17.ecart": {"ventilation", "observed", "taxable", "rate", "expected"},
+        "en16931.BR-CO-17.taux_nul": {"ventilation", "observed", "rate"},
+        "en16931.BR-CO-17.sans_taux": {"ventilation", "observed"},
+        "en16931.BR-CO-17.regime": {"ventilation", "observed"},
+        "en16931.BR-CO-17.operande": {"ventilation", "missing"},
+        "en16931.BR-S-01.ventilation_absente": {"de_document"},
+        "en16931.BR-S-01.sans_origine": {"de_document"},
+        "en16931.BR-S-02.identifiant": set(), "en16931.BR-S-02.regime": set(),
+        "en16931.BR-S-08.ecart": {"ventilation", "observed", "rate", "expected", "detail"},
+        "en16931.BR-S-08.sans_origine": {"ventilation", "rate"},
+        "en16931.BR-S-08.operande": {"ventilation"},
         "en16931.BR-CO-10.ecart": {"observed", "basis", "expected"},
         "en16931.BR-CO-10.operande": {"missing", "de_document"},
         "en16931.BR-CO-13.ecart": {"observed", "expected", "operands"},
@@ -458,12 +698,20 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
                         "en16931.BR-09", "en16931.BR-10",
                         "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
                         "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande",
-                        "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva"):
+                        "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
+                        # lot 3
+                        "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
+                        "en16931.BR-48.absent", "en16931.BR-48.regime",
+                        "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande"):
         assert mt.EN16931_INVOICE_REGISTRY.get_template(template_id) == mt.EN16931_REGISTRY.get_template(template_id)
     # Le registre de l'avoir ne reçoit rien : ni BR-11, ni BR-CO-10, ni BR-CO-16, ni la formulation accordée au féminin.
     credit_note_ids = mt.EN16931_REGISTRY.template_ids()
     assert "en16931.BR-11" not in credit_note_ids and "en16931.BR-05.feminin" not in credit_note_ids
     assert not any(template_id.startswith(("en16931.BR-CO-16", "en16931.BR-CO-10")) for template_id in credit_note_ids)
+    # Lot 3 : aucune formulation des six règles nouvelles dans le registre de l'avoir.
+    assert not any(template_id.split(".")[1] in LOT3_INVOICE_ONLY_RULES for template_id in credit_note_ids)
+    assert {template_id for template_id in mt.EN16931_INVOICE_REGISTRY.template_ids()
+            if template_id.split(".")[1] in LOT3_INVOICE_ONLY_RULES}.isdisjoint(credit_note_ids)
     assert len(credit_note_ids) == len(mt.EN16931_CREDITNOTE_TEMPLATES) == 37      # inchangé depuis R14
     assert mt.EN16931_REGISTRY.get_template("en16931.BR-05").recommendation_pattern == (
         "Indiquez le code de la devise dans laquelle {document} est établi, puis relancez la validation.")
@@ -482,10 +730,24 @@ def test_invoice_template_render_is_exact_and_fails_closed():
         mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-05.feminin", {"document": "la facture"})
     with pytest.raises(mt.TemplateRenderError):                   # formulation de l'avoir : absente de ce registre
         mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-05", values)
+    # Lot 3 : BR-S-09 et BR-45, hors lot jusqu'au lot 2, sont désormais livrées (voir plus bas) ; la liste
+    # des règles hors lot garde le même nombre d'entrées, avec BR-E-01 et BR-53 à leur place.
     for outside in ("en16931.BR-21", "en16931.BR-29", "en16931.BR-CL-18", "en16931.BR-01", "en16931.BR-CO-11",
-                    "en16931.BR-S-09.ecart", "en16931.BR-45"):
+                    "en16931.BR-E-01.aucune", "en16931.BR-53"):
         with pytest.raises(mt.TemplateRenderError):               # règle hors lot : aucun template
             mt.EN16931_INVOICE_REGISTRY.render(outside, values)
+    assert "en16931.BR-E-01.aucune" in mt.EN16931_REGISTRY and "en16931.BR-53" in mt.EN16931_REGISTRY
+    # Lot 3 : rendu exact d'un gabarit repris de l'avoir et d'un gabarit propre à la facture.
+    rendered = mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-45", {"occurrence": "ventilation de TVA n° 2"})
+    assert rendered.message == "La base imposable est absente de la ventilation de TVA n° 2."
+    rendered = mt.EN16931_INVOICE_REGISTRY.render(
+        "en16931.BR-CO-14.ecart",
+        {"total": "Le montant total de TVA", "observed": "40.00 EUR", "basis": "au montant de TVA de sa ventilation",
+         "expected": "39.50 EUR"})
+    assert rendered.message == ("Le montant total de TVA indiqué (40.00 EUR) ne correspond pas au montant de TVA de "
+                                "sa ventilation, soit 39.50 EUR.")
+    with pytest.raises(mt.TemplateRenderError):
+        mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-CO-14.ecart", {"total": "Le montant total de TVA"})
     # Lot 2 : rendu exact d'une formulation de calcul, et refus si une valeur manque.
     rendered = mt.EN16931_INVOICE_REGISTRY.render(
         "en16931.BR-CO-16.acompte",
@@ -1022,8 +1284,8 @@ def test_br_co_16_not_evaluable_is_reported_and_never_counted_as_evaluated(monke
     assert scope["detail_non_evaluees"] == [{
         "regle": "BR-CO-16", "statut": "NON_EVALUABLE", "motif": "VALEUR_ILLISIBLE",
         "explication": "une valeur nécessaire au contrôle n'a pas pu être lue dans le document"}]
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, 15, 1)
-    assert "(15 règle(s) évaluée(s))" in scope["mention"]
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, 25, 1)
+    assert "(25 règle(s) évaluée(s))" in scope["mention"]
 
 
 def test_an_unreadable_amount_is_never_a_violation_nor_a_success_for_the_shared_calculations():
@@ -1122,6 +1384,918 @@ def test_a_credit_note_with_an_incoherent_amount_due_is_still_accepted(tmp_path)
 
 
 # ============================================================
+# Lot 3 — ventilations de TVA et TVA au taux normal, appelées directement sur le modèle
+# ============================================================
+# Les attendus de chaque table sont calculés à la main d'après l'assertion officielle (fichier source
+# EN16931-UBL-validation-preprocessed.sch : lignes 94, 127, 128, 217, 220 à 224, 330 et 331), jamais
+# d'après le résultat du moteur. Trois distinctions y sont exercées pour chaque règle : la profondeur
+# (partout dans le document, ou niveau document seulement), l'existence d'un élément par opposition à son
+# contenu, et les branches de l'assertion.
+
+LINE_TAX_TOTAL = "/ubl:Invoice/cac:InvoiceLine/cac:TaxTotal"
+
+
+def _category(code="S", percent="20", scheme="VAT"):
+    """Catégorie de TVA telle que lue : code (None = élément absent, '' = vide), taux, régime."""
+    return TaxCategory(category_id=code, percent_raw=percent, percent=None if percent is None else Decimal(percent),
+                       tax_scheme_id=scheme)
+
+
+def _subtotal(taxable="200.00", tax="40.00", code="S", percent="20", scheme="VAT", line=68):
+    return CreditNoteTaxSubtotal(
+        taxable_amount=None if taxable is None else _amount(taxable), tax_amount=None if tax is None else _amount(tax),
+        category=_category(code, percent, scheme), source_line=line)
+
+
+def _tax_total(amount="40.00", *subtotals, path=TAX_TOTAL, document_level=True, invoice_line=None, line=66):
+    return CreditNoteTaxTotal(
+        tax_amount=None if amount is None else _amount(amount), subtotals=list(subtotals), source_line=line,
+        location=XmlLocation(path=path, line=line, document_level=document_level, credit_note_line=invoice_line))
+
+
+def _line_total(amount, *subtotals):
+    """Total de TVA porté par la ligne de facture n° 1 (pas de niveau document)."""
+    return _tax_total(amount, *subtotals, path=LINE_TAX_TOTAL, document_level=False, invoice_line=1, line=90)
+
+
+def _with_tax(*totals, model=None):
+    """Facture de référence dont tous les totaux de TVA sont remplacés : `all_tax_totals`, et sa vue de
+    niveau document `tax_totals` (mêmes objets, comme le fait le parser)."""
+    model = _invoice() if model is None else model
+    model.all_tax_totals = list(totals)
+    model.tax_totals = [total for total in totals if total.location.document_level]
+    return model
+
+
+def _one(taxable="200.00", tax="40.00", code="S", percent="20", scheme="VAT", amount=None):
+    """Facture de référence dont l'unique ventilation de niveau document est remplacée."""
+    return _with_tax(_tax_total(tax if amount is None else amount, _subtotal(taxable, tax, code, percent, scheme)))
+
+
+def test_lot_3_rules_have_no_violation_on_the_valid_invoices():
+    for model in (_invoice(), _multi(), parse_ubl_invoice(str(FIX / "inv_en16931_valide_ubl_2_1.xml"))):
+        for rule_id in LOT3_RULE_IDS:
+            assert CHECKS[rule_id](model) == [], rule_id
+            assert _scope_of(rule_id, model) == EVALUATED, rule_id
+    # La facture à plusieurs taux exerce chaque collection : deux totaux de TVA de niveau document (dont un
+    # sans ventilation), deux ventilations (S et E), une remise et une charge de niveau document.
+    multi = _multi()
+    assert [len(total.subtotals) for total in multi.tax_totals] == [2, 0]
+    assert [(c.charge_indicator_raw, c.amount.raw_text) for c in multi.all_allowance_charges] == [
+        ("false", "10.00"), ("true", "15.00")]
+
+
+# ---- BR-45, BR-47, BR-48 : règles communes (contexte : toute ventilation de tout total de TVA du document)
+
+def test_br_45_47_48_check_every_breakdown_of_the_document():
+    # Deux ventilations au niveau document : chacune est contrôlée, seule la fautive est signalée.
+    model = _with_tax(_tax_total("40.00", _subtotal(), _subtotal(None, "0.00", None, None, "VAT", line=79)))
+    for rule_id, tag in (("BR-45", "/cbc:TaxableAmount"), ("BR-47", "/cac:TaxCategory/cbc:ID"),
+                         ("BR-48", "/cac:TaxCategory/cbc:Percent")):
+        (error,) = CHECKS[rule_id](model)
+        assert (error.rule_id, error.code, error.line) == (rule_id, "REJ_SEMAN", 79)
+        assert error.xml_tag == BREAKDOWN + "[2]" + tag and error.received_value is None
+        assert (error.bt, error.field_name) == RULE_DETAILS[rule_id][:2]
+        assert _scope_of(rule_id, model) == EVALUATED
+    # Ventilation du total de TVA d'une ligne de facture : même contrôle, emplacement réel.
+    of_line = _with_tax(_tax_total("40.00", _subtotal()), _line_total("0.00", _subtotal(None, "0.00", None, None)))
+    for rule_id in ("BR-45", "BR-47", "BR-48"):
+        (error,) = CHECKS[rule_id](of_line)
+        assert error.xml_tag.startswith(LINE_TAX_TOTAL + "/cac:TaxSubtotal/") and error.line == 68
+    # Deux totaux de TVA de niveau document : chaque ventilation de chacun, désignée sans ambiguïté.
+    two = _with_tax(_tax_total("40.00", _subtotal(), path=TAX_TOTAL + "[1]"),
+                    _tax_total("44.00", _subtotal(None), path=TAX_TOTAL + "[2]", line=80))
+    (error,) = CHECKS["BR-45"](two)
+    assert error.xml_tag == TAX_TOTAL + "[2]/cac:TaxSubtotal/cbc:TaxableAmount"
+    assert error.message == "La base imposable est absente de la ventilation de TVA n° 1 du total de TVA n° 2."
+    # Plusieurs ventilations fautives : une violation par ventilation.
+    several = _with_tax(_tax_total("40.00", _subtotal(None), _subtotal(None)), _line_total("0.00", _subtotal(None)))
+    assert _ids(CHECKS["BR-45"](several)) == ["BR-45"] * 3
+
+
+@pytest.mark.parametrize("code, percent, scheme, violated", [
+    # (code de catégorie, taux, régime) -> règles violées parmi BR-47 et BR-48
+    ("S", "20", "VAT", []), ("E", "0", "VAT", []),
+    (None, "20", "VAT", ["BR-47"]),                   # cbc:ID absent
+    ("", "20", "VAT", []),                            # cbc:ID présent mais vide : l'élément existe
+    ("S", None, "VAT", ["BR-48"]),                    # taux absent
+    ("O", None, "VAT", []), (" O ", None, "VAT", []),             # catégorie O : dispensée de taux
+    ("o", None, "VAT", ["BR-48"]),                    # le code est comparé tel quel : « o » n'est pas « O »
+    ("", None, "VAT", ["BR-48"]), (None, None, "VAT", ["BR-47", "BR-48"]),
+    ("S", "20", "GST", ["BR-47", "BR-48"]),           # catégorie hors du régime de la TVA
+    ("S", "20", None, ["BR-47", "BR-48"]), ("S", "20", "", ["BR-47", "BR-48"]),
+    ("S", "20", "vat", []), ("S", "20", " Vat ", []),             # régime : majuscules et espaces XML ignorés
+    ("O", None, "GST", ["BR-47", "BR-48"]),           # hors régime : la dispense de la catégorie O ne joue pas
+])
+def test_br_47_and_br_48_existence_content_and_tax_scheme(code, percent, scheme, violated):
+    model = _one(code=code, percent=percent, scheme=scheme, tax="0.00")
+    assert _ids(CHECKS["BR-47"](model) + CHECKS["BR-48"](model)) == violated
+    for error in CHECKS["BR-47"](model) + CHECKS["BR-48"](model):
+        # Hors régime de la TVA : le régime déclaré est publié ; élément absent : rien à publier.
+        assert error.received_value == (scheme if not (scheme or "").strip().upper() == "VAT" else None)
+
+
+def test_br_45_is_about_the_existence_of_the_taxable_amount_only():
+    for raw in ("0", "0.00", "-200.00", "200.004"):
+        assert CHECKS["BR-45"](_one(taxable=raw, tax="0.00", percent="0")) == []
+    assert _ids(CHECKS["BR-45"](_one(taxable=None, tax="0.00", percent="0"))) == ["BR-45"]
+
+
+def test_breakdown_presence_rules_three_scope_states_and_undetermined_precondition():
+    # Non applicable : aucune ventilation dans tout le document (un total sans ventilation ne suffit pas).
+    without = _with_tax(_tax_total("40.00"))
+    none = _with_tax()
+    for rule_id in ("BR-45", "BR-47", "BR-48"):
+        for model in (without, none):
+            assert CHECKS[rule_id](model) == [] and _scope_of(rule_id, model) == NOT_APPLICABLE
+        # Évaluée dès qu'une ventilation existe, même portée par une ligne seulement.
+        assert _scope_of(rule_id, _with_tax(_tax_total("40.00"), _line_total("0.00", _subtotal()))) == EVALUATED
+        # Totaux de TVA non déterminés par le parser : précondition indisponible, jamais une violation.
+        with pytest.raises(ValueError, match="TAX_TOTALS_UNDETERMINED"):
+            CHECKS[rule_id](_invoice(all_tax_totals=None))
+
+
+def test_shared_breakdown_rules_behave_for_an_invoice_as_for_a_credit_note():
+    """BR-45, BR-47, BR-48 et BR-S-09 : mêmes fonctions, mêmes textes (aucun ne nomme le document) ; seuls
+    la racine de l'emplacement XML et le libellé d'une ligne dépendent du type de document."""
+    def faulty(model):
+        model.all_tax_totals = [
+            _tax_total("50.00", _subtotal(None, "50.00"), path=model_root(model) + "/cac:TaxTotal"),
+            _tax_total("0.00", _subtotal("10.00", "9.00", None, None, "GST"), document_level=False, invoice_line=1,
+                       path=model_root(model) + "/cac:Line/cac:TaxTotal", line=90)]
+        model.tax_totals = model.all_tax_totals[:1]
+        return model
+
+    def model_root(model):
+        return "/ubl:Invoice" if isinstance(model, UblInvoice) else "/cn:CreditNote"
+
+    invoice, credit_note = faulty(_invoice()), faulty(_credit_note())
+    for rule_id in LOT3_COMMON_RULES:
+        of_invoice, of_credit_note = CHECKS[rule_id](invoice), CN_CHECKS[rule_id](credit_note)
+        assert of_invoice and len(of_invoice) == len(of_credit_note), rule_id
+        for mine, theirs in zip(of_invoice, of_credit_note):
+            assert mine.message == theirs.message.replace("ligne d'avoir", "ligne de facture")
+            assert mine.recommendation == theirs.recommendation
+            assert (mine.bt, mine.field_name, mine.line, mine.received_value, mine.expected_value) == (
+                theirs.bt, theirs.field_name, theirs.line, theirs.received_value, theirs.expected_value)
+            assert mine.xml_tag == theirs.xml_tag.replace("/cn:CreditNote", "/ubl:Invoice")
+    # Le libellé de la ligne est celui du type de document.
+    assert "de la ligne de facture n° 1" in CHECKS["BR-47"](invoice)[-1].message
+    assert "de la ligne d'avoir n° 1" in CN_CHECKS["BR-47"](credit_note)[-1].message
+
+
+# ---- BR-CO-18 : au moins une ventilation dans un total de TVA de niveau document
+
+def test_br_co_18_requires_a_breakdown_in_a_document_level_tax_total():
+    assert CHECKS["BR-CO-18"](_invoice()) == []
+    # Total de TVA sans ventilation.
+    (error,) = CHECKS["BR-CO-18"](_with_tax(_tax_total("40.00")))
+    assert (error.rule_id, error.code, error.bt, error.field_name, error.xml_tag) == (
+        "BR-CO-18", "REJ_SEMAN") + RULE_DETAILS["BR-CO-18"]
+    assert error.line == 66 and error.received_value is None and error.expected_value is None
+    # Aucun total de TVA : violation, sans ligne inventée.
+    (error,) = CHECKS["BR-CO-18"](_with_tax())
+    assert error.line is None
+    # Profondeur : la ventilation du total de TVA d'une ligne ne compte pas (chemin relatif à la racine).
+    assert _ids(CHECKS["BR-CO-18"](_with_tax(_tax_total("40.00"), _line_total("40.00", _subtotal())))) == ["BR-CO-18"]
+    assert _ids(CHECKS["BR-CO-18"](_with_tax(_line_total("40.00", _subtotal())))) == ["BR-CO-18"]
+    # Plusieurs totaux de niveau document : une ventilation dans l'un d'eux suffit, où qu'il soit.
+    assert CHECKS["BR-CO-18"](_with_tax(_tax_total("40.00", path=TAX_TOTAL + "[1]"),
+                                        _tax_total("44.00", _subtotal(), path=TAX_TOTAL + "[2]"))) == []
+    # Existence seulement : une ventilation incomplète ou d'une autre catégorie satisfait la règle.
+    assert CHECKS["BR-CO-18"](_one(taxable=None, tax="0.00", code=None, percent=None, scheme=None)) == []
+    # Contexte racine : la règle est toujours évaluée.
+    for model in (_invoice(), _with_tax(), _with_tax(_tax_total("40.00"))):
+        assert _scope_of("BR-CO-18", model) == EVALUATED
+
+
+# ---- BR-CO-14 : montant total de TVA = somme des montants de TVA des ventilations, arrondie au centime
+
+@pytest.mark.parametrize("declared, taxes, violated", [
+    ("40.00", ["40.00"], False), ("40", ["40.00"], False), ("40.00", ["39.50"], True), ("40.00", ["41.00"], True),
+    ("40.00", ["40.004"], False),                     # 40.004 arrondi au centime = 40.00
+    ("40.00", ["40.005"], True),                      # 40.005 arrondi au centime = 40.01
+    ("40.01", ["40.005"], False),
+    ("40.004", ["40.004"], True),                     # seule la somme est arrondie, pas le total déclaré
+    # Plusieurs ventilations : la somme est arrondie une seule fois.
+    ("30.00", ["20.00", "10.00"], False), ("30.00", ["20.00", "20.00"], True),
+    ("30.00", ["20.002", "10.002"], False),           # 30.004 arrondi au centime = 30.00
+    ("30.00", ["20.003", "10.002"], True),            # 30.005 arrondi au centime = 30.01
+    ("30.01", ["20.003", "10.002"], False),           # (un arrondi par ventilation aurait donné 30.00)
+    ("0.00", ["20.00", "-20.00"], False), ("40.00", ["40.00", "0"], False),
+    # Montants négatifs : signes conservés ; un demi est arrondi vers +infini.
+    ("-40.00", ["-40.00"], False), ("-40.00", ["40.00"], True),
+    ("-40.00", ["-40.005"], False),                   # -40.005 arrondi au centime = -40.00
+    ("-40.01", ["-40.006"], False),                   # -40.006 arrondi au centime = -40.01
+])
+def test_br_co_14_total_vat_amount(declared, taxes, violated):
+    model = _with_tax(_tax_total(declared, *[_subtotal(tax=tax) for tax in taxes]))
+    errors = CHECKS["BR-CO-14"](model)
+    assert _ids(errors) == (["BR-CO-14"] if violated else [])
+    assert _scope_of("BR-CO-14", model) == EVALUATED
+    if violated:
+        error = errors[0]
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS["BR-CO-14"]
+        assert error.line == 66 and error.received_value == declared
+        assert Decimal(error.expected_value) != Decimal(declared)
+        assert Decimal(error.expected_value).as_tuple().exponent == -2      # somme arrondie au centime
+
+
+def test_br_co_14_checks_each_document_level_tax_total_that_has_breakdowns():
+    # Deux totaux de niveau document : chacun est comparé à ses propres ventilations.
+    first = _tax_total("40.00", _subtotal(), path=TAX_TOTAL + "[1]")
+    second = _tax_total("44.00", _subtotal(tax="40.00"), path=TAX_TOTAL + "[2]", line=80)
+    (error,) = CHECKS["BR-CO-14"](_with_tax(first, second))
+    assert (error.xml_tag, error.line, error.received_value, error.expected_value) == (
+        TAX_TOTAL + "[2]/cbc:TaxAmount", 80, "44.00", "40.00")
+    both = _with_tax(_tax_total("41.00", _subtotal(), path=TAX_TOTAL + "[1]"), second)
+    assert [e.xml_tag for e in CHECKS["BR-CO-14"](both)] == [TAX_TOTAL + "[1]/cbc:TaxAmount", TAX_TOTAL + "[2]/cbc:TaxAmount"]
+    # Un total sans ventilation satisfait l'assertion, quel que soit son montant.
+    assert CHECKS["BR-CO-14"](_with_tax(_tax_total("40.00", _subtotal(), path=TAX_TOTAL + "[1]"),
+                                        _tax_total("38.50", path=TAX_TOTAL + "[2]"))) == []
+    # Profondeur : le total de TVA d'une ligne n'est pas visé, même incohérent.
+    assert CHECKS["BR-CO-14"](_with_tax(_tax_total("40.00", _subtotal()), _line_total("99.00", _subtotal()))) == []
+    # Une ventilation sans montant (impossible après le XSD) n'apporte rien à la somme, comme dans l'assertion.
+    partial = _with_tax(_tax_total("40.00", _subtotal(), _subtotal(tax=None)))
+    assert CHECKS["BR-CO-14"](partial) == [] and _scope_of("BR-CO-14", partial) == EVALUATED
+
+
+def test_br_co_14_three_scope_states_and_absent_operand():
+    # Non applicable : aucun total de TVA de niveau document ne porte de ventilation.
+    for model in (_with_tax(), _with_tax(_tax_total("40.00")), _with_tax(_line_total("99.00", _subtotal()))):
+        assert CHECKS["BR-CO-14"](model) == [] and _scope_of("BR-CO-14", model) == NOT_APPLICABLE
+    # Opérande absent (impossible après le XSD) : l'égalité officielle est fausse — violation, sans somme publiée.
+    absent = _with_tax(_tax_total(None, _subtotal()))
+    (error,) = CHECKS["BR-CO-14"](absent)
+    assert error.expected_value is None and error.received_value is None and _scope_of("BR-CO-14", absent) == EVALUATED
+    # Non évaluable : montant présent mais illisible — ni violation, ni succès, ni exception.
+    for incoherent in ("40.00", "99.00"):
+        declared = _with_tax(_tax_total(incoherent, _subtotal()))
+        declared.tax_totals[0].tax_amount = _unreadable()
+        of_breakdown = _with_tax(_tax_total(incoherent, _subtotal()))
+        of_breakdown.tax_totals[0].subtotals[0].tax_amount = _unreadable()
+        for model in (declared, of_breakdown):
+            assert CHECKS["BR-CO-14"](model) == [] and _scope_of("BR-CO-14", model) == UNREADABLE
+
+
+# ---- BR-CO-17 : montant de TVA d'une ventilation = base imposable × taux (trois branches)
+
+SANS_TAUX, TAUX_NUL, REGIME, ECART, OPERANDE = "sans_taux", "taux_nul", "regime", "ecart", "operande"
+BR_CO_17_MARKERS = {
+    ECART: "ne correspond pas à sa base imposable", TAUX_NUL: "alors que son taux de TVA est de",
+    SANS_TAUX: "alors qu'aucun taux de TVA n'est indiqué", REGIME: "n'est pas rattachée au régime de la TVA",
+    OPERANDE: "ne peut pas être vérifié",
+}
+
+
+@pytest.mark.parametrize("taxable, percent, scheme, tax, variant", [
+    # --- Taux dont l'arrondi à l'entier n'est pas nul : base × taux arrondi au centime, à moins d'une unité près.
+    ("200.00", "20", "VAT", "40.00", None),
+    ("200.00", "20", "VAT", "40.99", None),            # 40.99 − 1 = 39.99 < 40.00
+    ("200.00", "20", "VAT", "41.00", ECART),           # 41.00 − 1 = 40.00, non inférieur à 40.00
+    ("200.00", "20", "VAT", "39.01", None),            # 39.01 + 1 = 40.01 > 40.00
+    ("200.00", "20", "VAT", "39.00", ECART),           # 39.00 + 1 = 40.00, non supérieur à 40.00
+    ("200.00", "20", "VAT", "50.00", ECART), ("200.00", "20", "VAT", "0.00", ECART),
+    ("200.02", "20", "VAT", "41.00", ECART),           # 40.004 arrondi au centime = 40.00 : 40.00 n'est pas < 40.00
+    ("200.03", "20", "VAT", "41.00", None),            # 40.006 arrondi au centime = 40.01 : 40.00 < 40.01 < 42.00
+    ("200.00", "20.0", "VAT", "40.00", None), ("200.00", "5.5", "VAT", "11.00", None),
+    ("200.00", "5.5", "VAT", "12.00", ECART),          # 12.00 − 1 = 11.00, non inférieur à 11.00
+    # Valeurs absolues : le signe des montants est neutralisé.
+    ("-200.00", "20", "VAT", "-40.00", None), ("-200.00", "20", "VAT", "40.00", None),
+    ("200.00", "20", "VAT", "-40.00", None), ("-200.00", "20", "VAT", "-41.00", ECART),
+    # Régime de la TVA : majuscules et espaces XML ignorés.
+    ("200.00", "20", " vat ", "41.00", ECART), ("200.00", "20", "Vat", "40.00", None),
+    # Taux 0.5 : son arrondi à l'entier vaut 1 — branche du calcul (1000.00 × 0.5 % = 5.00).
+    ("1000.00", "0.5", "VAT", "5.00", None), ("1000.00", "0.5", "VAT", "0.49", ECART),
+    # Taux négatif dont l'arrondi n'est pas nul : le produit est négatif, aucun montant n'est à moins d'une unité.
+    ("1000.00", "-0.51", "VAT", "0.00", ECART),
+    # --- Taux dont l'arrondi à l'entier est nul : le montant de TVA doit s'arrondir à zéro ; la base n'est pas lue.
+    ("200.00", "0", "VAT", "0.00", None), ("200.00", "0", "VAT", "0.49", None),
+    ("200.00", "0", "VAT", "0.50", TAUX_NUL),          # 0.50 s'arrondit à 1
+    ("200.00", "0", "VAT", "-0.50", None),             # -0.50 s'arrondit à 0 (demi vers +infini)
+    ("200.00", "0", "VAT", "-0.51", TAUX_NUL),         # -0.51 s'arrondit à -1
+    ("200.00", "0.00", "VAT", "40.00", TAUX_NUL),
+    ("1000.00", "0.4", "VAT", "0.40", None),           # taux 0.4 : arrondi nul — le produit (4.00) n'est pas exigé
+    ("1000.00", "0.4", "VAT", "4.00", TAUX_NUL), ("1000.00", "0.49", "VAT", "0.49", None),
+    ("1000.00", "-0.5", "VAT", "0.00", None),          # -0.5 s'arrondit à 0
+    (None, "0", "VAT", "0.00", None),                  # base absente : cette branche ne la lit pas
+    # --- Aucun taux lu (taux absent, ou catégorie hors du régime de la TVA) : montant arrondi à zéro exigé.
+    ("200.00", None, "VAT", "0.00", None), ("200.00", None, "VAT", "0.49", None),
+    ("200.00", None, "VAT", "5.00", SANS_TAUX), ("200.00", None, "VAT", "0.50", SANS_TAUX),
+    ("200.00", "20", "GST", "40.00", REGIME),          # taux présent mais hors régime : il n'est pas lu
+    ("200.00", "20", "GST", "0.00", None), ("200.00", "20", None, "40.00", REGIME),
+    ("200.00", None, "GST", "5.00", REGIME), (None, None, "VAT", "0.00", None),
+    # --- Opérande absent : la branche qui le lit est fausse.
+    (None, "20", "VAT", "40.00", OPERANDE), ("200.00", "20", "VAT", None, OPERANDE), (None, "20", "VAT", None, OPERANDE),
+    ("200.00", "0", "VAT", None, OPERANDE), ("200.00", None, "VAT", None, OPERANDE), ("200.00", "20", "GST", None, OPERANDE),
+])
+def test_br_co_17_category_tax_amount(taxable, percent, scheme, tax, variant):
+    model = _one(taxable=taxable, tax=tax, percent=percent, scheme=scheme, amount="40.00")
+    errors = CHECKS["BR-CO-17"](model)
+    assert _ids(errors) == ([] if variant is None else ["BR-CO-17"])
+    assert _scope_of("BR-CO-17", model) == EVALUATED
+    if variant is not None:
+        error = errors[0]
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS["BR-CO-17"]
+        assert error.line == 68 and error.received_value == tax
+        assert [name for name, marker in BR_CO_17_MARKERS.items() if marker in error.message] == [variant]
+        # Un montant calculé n'est publié que pour la branche qui en calcule un.
+        assert (error.expected_value is not None) == (variant == ECART)
+
+
+def test_br_co_17_uses_the_xpath_rounding_to_the_nearest_integer():
+    """fn:round : entier le plus proche, demis vers +infini (0.5 → 1, -0.5 → 0)."""
+    for value, expected in (("0.49", "0"), ("0.5", "1"), ("0.50", "1"), ("-0.5", "0"), ("-0.50", "0"), ("-0.51", "-1"),
+                            ("1.5", "2"), ("-1.5", "-1"), ("0", "0"), ("20", "20"), ("0.4", "0")):
+        assert cn_rules._round0(Decimal(value)) == Decimal(expected), value
+
+
+def test_br_co_17_checks_every_breakdown_of_the_document_and_br_s_09_only_the_document_level_ones():
+    """BR-CO-17 a pour contexte toute ventilation (celle d'un total de TVA de ligne comprise) ; BR-S-09
+    seulement les ventilations de catégorie S des totaux de TVA de niveau document."""
+    of_line = _with_tax(_tax_total("40.00", _subtotal()), _line_total("50.00", _subtotal(tax="50.00")))
+    (error,) = CHECKS["BR-CO-17"](of_line)
+    assert error.xml_tag == LINE_TAX_TOTAL + "/cac:TaxSubtotal/cbc:TaxAmount" and error.expected_value == "40.00"
+    assert CHECKS["BR-S-09"](of_line) == [] and CHECKS["BR-CO-14"](of_line) == []
+    # Au niveau document, une ventilation S incohérente viole les deux règles ; une ventilation d'une autre
+    # catégorie ne viole que BR-CO-17.
+    assert _ids(CHECKS["BR-CO-17"](_one(tax="50.00")) + CHECKS["BR-S-09"](_one(tax="50.00"))) == ["BR-CO-17", "BR-S-09"]
+    other = _one(tax="50.00", code="Z")
+    assert _ids(CHECKS["BR-CO-17"](other)) == ["BR-CO-17"] and CHECKS["BR-S-09"](other) == []
+    # Une violation par ventilation fautive, dans l'ordre du document.
+    several = _with_tax(_tax_total("40.00", _subtotal(tax="50.00"), _subtotal(), _subtotal(tax="5.00", percent=None, line=90)))
+    assert [e.xml_tag for e in CHECKS["BR-CO-17"](several)] == [
+        BREAKDOWN + "[1]/cbc:TaxAmount", BREAKDOWN + "[3]/cbc:TaxAmount"]
+
+
+def test_br_co_17_and_br_s_09_differ_when_the_rate_rounds_to_zero():
+    """Taux 0.4 % : BR-CO-17 n'exige qu'un montant de TVA arrondi à zéro ; BR-S-09 exige toujours le produit
+    de la base par le taux (1000.00 × 0.4 % = 4.00), à moins d'une unité près."""
+    model = _one(taxable="1000.00", tax="0.40", percent="0.4")
+    assert CHECKS["BR-CO-17"](model) == []
+    (error,) = CHECKS["BR-S-09"](model)
+    assert error.expected_value == "4.00" and error.received_value == "0.40"
+    reverse = _one(taxable="200.00", tax="0.60", percent="0")       # 0.60 − 1 < 0.00 < 0.60 + 1, mais 0.60 s'arrondit à 1
+    assert _ids(CHECKS["BR-CO-17"](reverse)) == ["BR-CO-17"] and CHECKS["BR-S-09"](reverse) == []
+
+
+def test_br_co_17_three_scope_states():
+    # Non applicable : aucune ventilation dans le document.
+    for model in (_with_tax(), _with_tax(_tax_total("40.00"))):
+        assert CHECKS["BR-CO-17"](model) == [] and _scope_of("BR-CO-17", model) == NOT_APPLICABLE
+    # Évaluée dès qu'une ventilation existe, même portée par une ligne seulement.
+    assert _scope_of("BR-CO-17", _with_tax(_tax_total("40.00"), _line_total("40.00", _subtotal()))) == EVALUATED
+    # Non évaluable : montant ou taux présent mais illisible — ni violation, ni succès, ni exception.
+    for incoherent in ("40.00", "99.00"):
+        tax = _one(tax=incoherent)
+        tax.tax_totals[0].subtotals[0].tax_amount = _unreadable()
+        taxable = _one(tax=incoherent)
+        taxable.tax_totals[0].subtotals[0].taxable_amount = _unreadable()
+        rate = _one(tax=incoherent)
+        rate.tax_totals[0].subtotals[0].category = TaxCategory(category_id="S", percent_raw="abc", percent=None,
+                                                               tax_scheme_id="VAT")
+        for model in (tax, taxable, rate):
+            assert CHECKS["BR-CO-17"](model) == [] and _scope_of("BR-CO-17", model) == UNREADABLE
+    # Le taux d'une catégorie hors du régime de la TVA n'est pas lu : illisible, il ne change rien.
+    not_read = _one(tax="0.00", scheme="GST")
+    not_read.tax_totals[0].subtotals[0].category = TaxCategory(category_id="S", percent_raw="abc", percent=None,
+                                                               tax_scheme_id="GST")
+    assert CHECKS["BR-CO-17"](not_read) == [] and _scope_of("BR-CO-17", not_read) == EVALUATED
+
+
+# ---- BR-S-09 : règle commune (ventilations de catégorie S des totaux de TVA de niveau document)
+
+@pytest.mark.parametrize("taxable, percent, tax, violated", [
+    ("200.00", "20", "40.00", False), ("200.00", "20", "40.99", False), ("200.00", "20", "41.00", True),
+    ("200.00", "20", "39.01", False), ("200.00", "20", "39.00", True),
+    ("-200.00", "20", "-40.00", False), ("200.00", "20", "-40.00", False),         # valeurs absolues
+    ("200.00", "0", "0.99", False), ("200.00", "0", "1.00", True),                 # taux 0 : 1.00 − 1 n'est pas < 0.00
+    ("1000.00", "0.4", "0.40", True),                 # 1000.00 × 0.4 % = 4.00 : 0.40 + 1 n'est pas > 4.00
+    ("1000.00", "0.4", "3.01", False),
+])
+def test_br_s_09_standard_rated_tax_amount_on_an_invoice(taxable, percent, tax, violated):
+    model = _one(taxable=taxable, tax=tax, percent=percent)
+    errors = CHECKS["BR-S-09"](model)
+    assert _ids(errors) == (["BR-S-09"] if violated else [])
+    assert _scope_of("BR-S-09", model) == EVALUATED
+    if violated:
+        assert (errors[0].bt, errors[0].field_name, errors[0].xml_tag) == RULE_DETAILS["BR-S-09"]
+        assert errors[0].line == 68 and errors[0].received_value == tax
+
+
+def test_br_s_09_context_and_operands_on_an_invoice():
+    # Contexte : catégorie S ET régime VAT, niveau document. Sinon la règle n'a pas de contexte.
+    for model in (_one(code="Z", tax="99.00"), _one(code="s", tax="99.00"), _one(scheme="GST", tax="99.00"),
+                  _one(code=None, tax="99.00"), _with_tax(_tax_total("40.00"), _line_total("99.00", _subtotal(tax="99.00")))):
+        assert CHECKS["BR-S-09"](model) == [] and _scope_of("BR-S-09", model) == NOT_APPLICABLE
+    assert _ids(CHECKS["BR-S-09"](_one(code=" S ", scheme=" vat ", tax="99.00"))) == ["BR-S-09"]
+    # Chaque total de TVA de niveau document est visé.
+    two = _with_tax(_tax_total("40.00", _subtotal(), path=TAX_TOTAL + "[1]"),
+                    _tax_total("99.00", _subtotal(tax="99.00"), path=TAX_TOTAL + "[2]"))
+    assert [e.xml_tag for e in CHECKS["BR-S-09"](two)] == [TAX_TOTAL + "[2]/cac:TaxSubtotal/cbc:TaxAmount"]
+    # Opérande absent : violation, sans montant calculé (comportement de l'avoir).
+    for absent in (_one(taxable=None), _one(percent=None), _one(tax=None)):
+        (error,) = CHECKS["BR-S-09"](absent)
+        assert error.expected_value is None
+    # Montant ou taux illisible : défaillance technique, comme pour l'avoir (règle commune).
+    unreadable = _one()
+    unreadable.tax_totals[0].subtotals[0].tax_amount = _unreadable()
+    with pytest.raises(ValueError, match="AMOUNT_UNREADABLE"):
+        CHECKS["BR-S-09"](unreadable)
+    rate = _one()
+    rate.tax_totals[0].subtotals[0].category = TaxCategory(category_id="S", percent_raw="abc", percent=None,
+                                                           tax_scheme_id="VAT")
+    with pytest.raises(ValueError, match="PERCENT_UNREADABLE"):
+        CHECKS["BR-S-09"](rate)
+
+
+# ---- BR-S-01 : catégorie S déclarée (article, remise, charge) ⇔ ventilation de catégorie S
+
+def _occurrence(code, scheme="VAT"):
+    return TaxCategoryOccurrence(code=code, scheme=scheme, location=XmlLocation(
+        path="/ubl:Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory", line=95, credit_note_line=1))
+
+
+def _charge(indicator="true", amount="10.00", categories=(("S", "20"),), document_level=True):
+    return UblAllowanceCharge(
+        charge_indicator_raw=indicator, amount=None if amount is None else _amount(amount),
+        tax_categories=[_category(code, percent) for code, percent in categories],
+        location=XmlLocation(path="/ubl:Invoice/cac:AllowanceCharge" if document_level
+                             else "/ubl:Invoice/cac:InvoiceLine/cac:AllowanceCharge",
+                             line=60, document_level=document_level, credit_note_line=None if document_level else 1))
+
+
+def _standard(items=("S",), charges=(), breakdowns=("S",), line_breakdowns=()):
+    """Facture de référence dont les catégories déclarées sont remplacées : articles (code de chaque
+    cac:ClassifiedTaxCategory du document), remises et charges, ventilations de niveau document (code de
+    chacune) et ventilations du total de TVA d'une ligne."""
+    totals = [_tax_total("40.00", *[_subtotal(code=code) for code in breakdowns])]
+    if line_breakdowns:
+        totals.append(_line_total("40.00", *[_subtotal(code=code) for code in line_breakdowns]))
+    model = _with_tax(*totals)
+    model.classified_tax_category_codes = [_occurrence(code) for code in items]
+    model.all_allowance_charges = list(charges)
+    return model
+
+
+ABSENTE, SANS_ORIGINE = "ne contient aucune ventilation pour cette catégorie", "ne relève de cette catégorie"
+
+
+@pytest.mark.parametrize("items, charge_codes, breakdowns, outcome", [
+    (["S"], [], ["S"], None), (["S", "E"], [], ["E", "S"], None),
+    (["S"], [], ["Z"], ABSENTE), (["S"], [], [], ABSENTE),
+    (["Z"], [], ["S"], SANS_ORIGINE), ([], [], ["S"], SANS_ORIGINE),
+    (["Z"], ["S"], ["S"], None),                      # la catégorie S n'est déclarée que par une remise ou charge
+    (["Z"], ["S"], ["Z"], ABSENTE), ([], ["S"], [], ABSENTE),
+    (["Z"], ["Z"], ["Z"], None), ([], [], [], None),  # aucune catégorie S nulle part : rien à vérifier
+    # Contenu comparé (après retrait des espaces XML) : seul « S » compte.
+    ([" S "], [], ["S"], None), (["S"], [], ["\tS\n"], None),
+    (["s"], [], ["S"], SANS_ORIGINE), (["SS"], [], ["S"], SANS_ORIGINE),
+    ([""], [], ["S"], SANS_ORIGINE), ([None], [], ["S"], SANS_ORIGINE),            # code vide ou absent
+    (["S"], [], [""], ABSENTE), (["S"], [], [None], ABSENTE),
+])
+def test_br_s_01_standard_rated_category_and_breakdown(items, charge_codes, breakdowns, outcome):
+    model = _standard(items, [_charge(categories=((code, "20"),)) for code in charge_codes], breakdowns)
+    errors = CHECKS["BR-S-01"](model)
+    assert _ids(errors) == ([] if outcome is None else ["BR-S-01"])
+    if outcome is not None:
+        error = errors[0]
+        assert outcome in error.message
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS["BR-S-01"]
+        assert error.line == 66 and error.received_value is None and error.expected_value is None
+    declared = "S" in [str(code).strip() for code in items + charge_codes]
+    in_breakdown = "S" in [str(code).strip() for code in breakdowns]
+    assert _scope_of("BR-S-01", model) == (EVALUATED if declared or in_breakdown else NOT_APPLICABLE)
+
+
+def test_br_s_01_depth_tax_scheme_and_repeated_categories():
+    # Profondeur : une remise ou charge de ligne compte (« // ») ; la ventilation du total de TVA d'une
+    # ligne ne compte pas (chemin relatif à la racine).
+    assert CHECKS["BR-S-01"](_standard(["Z"], [_charge(document_level=False)], ["S"])) == []
+    assert ABSENTE in CHECKS["BR-S-01"](_standard(["S"], [], ["Z"], line_breakdowns=["S"]))[0].message
+    assert CHECKS["BR-S-01"](_standard(["Z"], [], ["Z"], line_breakdowns=["S"])) == []
+    # Chaque catégorie d'une remise ou charge est lue, pas seulement la première.
+    second = _charge(categories=(("Z", "0"), ("S", "20")))
+    assert CHECKS["BR-S-01"](_standard(["Z"], [second], ["S"])) == []
+    assert ABSENTE in CHECKS["BR-S-01"](_standard(["Z"], [second], ["Z"]))[0].message
+    # Une remise ou charge sans catégorie ne déclare rien.
+    assert SANS_ORIGINE in CHECKS["BR-S-01"](_standard(["Z"], [_charge(categories=())], ["S"]))[0].message
+    # Aucun des trois comptes ne teste le régime de taxe.
+    without_scheme = _standard(["S"], [], ["S"])
+    without_scheme.classified_tax_category_codes = [_occurrence("S", scheme="GST")]
+    without_scheme.tax_totals[0].subtotals[0].category = _category("S", "20", "GST")
+    assert CHECKS["BR-S-01"](without_scheme) == [] and _scope_of("BR-S-01", without_scheme) == EVALUATED
+    # Aucun total de TVA : violation sans ligne inventée.
+    none = _standard(["S"], [], [])
+    none.all_tax_totals, none.tax_totals = [], []
+    assert CHECKS["BR-S-01"](none)[0].line is None
+    # Listes non déterminées par le parser : précondition indisponible, jamais une violation.
+    with pytest.raises(ValueError, match="ALLOWANCE_CHARGES_UNDETERMINED"):
+        CHECKS["BR-S-01"](_invoice(all_allowance_charges=None))
+    with pytest.raises(ValueError, match="TAX_CATEGORY_CODES_UNDETERMINED"):
+        CHECKS["BR-S-01"](_invoice(classified_tax_category_codes=None))
+
+
+# ---- BR-S-02 : article de catégorie S → identifiant fiscal du vendeur ou de son représentant fiscal
+
+def _scheme(company_id, scheme="VAT"):
+    return UblPartyTaxScheme(company_id=company_id, tax_scheme_id=scheme)
+
+
+def _identified(items=(("S", "VAT"),), seller=(), representative=()):
+    """Facture de référence dont les catégories d'article (code, régime), les enregistrements fiscaux du
+    vendeur et ceux du représentant fiscal (identifiant, régime) sont remplacés."""
+    model = _invoice()
+    model.classified_tax_category_codes = [_occurrence(code, scheme) for code, scheme in items]
+    model.seller_tax_schemes = [_scheme(*entry) for entry in seller]
+    model.tax_representative_tax_schemes = [_scheme(*entry) for entry in representative]
+    return model
+
+
+IDENTIFIANT, HORS_REGIME = "n'est indiqué", "aucun n'est rattaché au régime de la TVA"
+
+
+@pytest.mark.parametrize("items, seller, representative, outcome", [
+    # Identifiant du vendeur : n'importe lequel de ses enregistrements fiscaux, quel que soit le régime.
+    ([("S", "VAT")], [("FR12345678901", "VAT")], [], None),
+    ([("S", "VAT")], [("123", "TAX")], [], None), ([("S", "VAT")], [("123", None)], [], None),
+    ([("S", "VAT")], [(None, "VAT"), ("123", "TAX")], [], None),
+    ([("S", "VAT")], [("", "VAT")], [], None),        # identifiant présent mais vide : l'élément existe
+    ([("S", "VAT")], [], [], IDENTIFIANT),
+    ([("S", "VAT")], [(None, "VAT")], [], IDENTIFIANT),           # enregistrement fiscal sans identifiant
+    # Représentant fiscal : son identifiant doit relever du régime de la TVA.
+    ([("S", "VAT")], [], [("FR11122233344", "VAT")], None),
+    ([("S", "VAT")], [], [("FR11122233344", " vat ")], None),
+    ([("S", "VAT")], [], [("", "VAT")], None),        # élément vide : il existe
+    ([("S", "VAT")], [], [("FR11122233344", "TAX")], IDENTIFIANT),
+    ([("S", "VAT")], [], [("FR11122233344", None)], IDENTIFIANT),
+    ([("S", "VAT")], [], [(None, "VAT")], IDENTIFIANT),
+    ([("S", "VAT")], [(None, "VAT")], [("X", "TAX"), ("FR11122233344", "VAT")], None),
+    # Article de catégorie S hors du régime de la TVA : l'assertion est fausse quels que soient les identifiants.
+    ([("S", "GST")], [("FR12345678901", "VAT")], [], HORS_REGIME),
+    ([("S", None)], [("FR12345678901", "VAT")], [("FR11122233344", "VAT")], HORS_REGIME),
+    ([("S", "GST")], [], [], HORS_REGIME),
+    ([("S", "GST"), ("S", "vat")], [("FR12345678901", "VAT")], [], None),          # un article S de régime VAT suffit
+    ([("S", "GST"), ("S", "VAT")], [], [], IDENTIFIANT),
+    # Aucun article de catégorie S : rien à vérifier, même sans aucun identifiant.
+    ([("Z", "VAT")], [], [], None), ([], [], [], None), ([("s", "VAT")], [], [], None), ([(None, "VAT")], [], [], None),
+    ([(" S ", "VAT")], [], [], IDENTIFIANT),          # espaces XML ignorés : c'est la catégorie S
+])
+def test_br_s_02_seller_tax_identifier(items, seller, representative, outcome):
+    model = _identified(items, seller, representative)
+    errors = CHECKS["BR-S-02"](model)
+    assert _ids(errors) == ([] if outcome is None else ["BR-S-02"])
+    if outcome is not None:
+        error = errors[0]
+        assert outcome in error.message
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS["BR-S-02"]
+        assert error.line == model.seller.source_line and error.received_value is None
+    standard = any((code or "").strip() == "S" for code, _scheme_id in items)
+    assert _scope_of("BR-S-02", model) == (EVALUATED if standard else NOT_APPLICABLE)
+
+
+def test_br_s_02_reads_what_the_parser_declares_and_never_guesses():
+    # Les identifiants de TVA non vides déjà lus pour le vendeur (`seller.vat_identifiers`) ne sont pas
+    # la donnée de la règle : elle lit l'existence de l'élément, dans les champs prévus pour cela.
+    model = _identified(seller=[("", "VAT")])
+    model.seller.vat_identifiers = []
+    assert CHECKS["BR-S-02"](model) == []
+    model = _identified(seller=[])
+    model.seller.vat_identifiers = ["FR12345678901"]
+    assert _ids(CHECKS["BR-S-02"](model)) == ["BR-S-02"]
+    # Vendeur absent du modèle : violation sans ligne inventée.
+    absent = _identified(seller=[])
+    absent.seller = None
+    assert CHECKS["BR-S-02"](absent)[0].line is None
+    # Listes non déterminées par le parser : précondition indisponible, jamais une violation.
+    for attribute in ("seller_tax_schemes", "tax_representative_tax_schemes"):
+        with pytest.raises(ValueError, match="PARTY_TAX_SCHEMES_UNDETERMINED"):
+            CHECKS["BR-S-02"](_invoice(**{attribute: None}))
+    with pytest.raises(ValueError, match="TAX_CATEGORY_CODES_UNDETERMINED"):
+        CHECKS["BR-S-02"](_invoice(classified_tax_category_codes=None))
+
+
+# ---- BR-S-08 : base imposable d'une ventilation S = lignes + charges − remises de niveau document
+
+def _rated_line(amount, categories=(("S", "20"),), line_id="1"):
+    """Ligne de facture : montant net et catégories de TVA de l'article (code, taux)."""
+    return UblInvoiceLine(line_id=line_id, line_extension_amount=None if amount is None else _amount(amount),
+                          classified_tax_categories=[_category(code, percent) for code, percent in categories],
+                          source_line=90)
+
+
+def _base(taxable, percent="20", lines=(("200.00", (("S", "20"),)),), nested=(), charges=()):
+    """Facture de référence dont la ventilation S de niveau document (base, taux), les lignes de niveau
+    document, les lignes imbriquées et les remises et charges du document sont remplacées."""
+    model = _one(taxable=taxable, percent=percent, tax="0.00")
+    model.lines = [_rated_line(amount, categories, str(i)) for i, (amount, categories) in enumerate(lines, 1)]
+    model.nested_lines = [_rated_line(amount, categories, f"N{i}") for i, (amount, categories) in enumerate(nested, 1)]
+    model.all_allowance_charges = list(charges)
+    return model
+
+
+BASE_ECART, BASE_SANS_ORIGINE, BASE_ABSENTE = (
+    "ne correspond pas au montant soumis à ce taux", "n'est soumise à ce taux", "elle est absente")
+S20, S10, Z20 = (("S", "20"),), (("S", "10"),), (("Z", "20"),)
+
+
+@pytest.mark.parametrize("taxable, lines, charges, outcome", [
+    # Une ligne de 200.00 : la base doit s'en écarter de moins d'une unité (bornes exclues).
+    ("200.00", [("200.00", S20)], [], None), ("200", [("200.00", S20)], [], None),
+    ("200.99", [("200.00", S20)], [], None),           # 200.99 − 1 = 199.99 < 200.00
+    ("201.00", [("200.00", S20)], [], BASE_ECART),     # 201.00 − 1 = 200.00, non inférieur à 200.00
+    ("199.01", [("200.00", S20)], [], None),           # 199.01 + 1 = 200.01 > 200.00
+    ("199.00", [("200.00", S20)], [], BASE_ECART),     # 199.00 + 1 = 200.00, non supérieur à 200.00
+    ("203.00", [("200.00", S20)], [], BASE_ECART), ("0.00", [("200.00", S20)], [], BASE_ECART),
+    # Plusieurs lignes : seules celles de catégorie S au taux de la ventilation sont additionnées.
+    ("200.00", [("120.00", S20), ("80.00", S20)], [], None),
+    ("120.00", [("120.00", S20), ("80.00", S10)], [], None), ("200.00", [("120.00", S20), ("80.00", S10)], [], BASE_ECART),
+    ("120.00", [("120.00", S20), ("80.00", Z20)], [], None),
+    ("170.00", [("200.00", S20), ("-30.00", S20)], [], None),                      # signes conservés
+    ("-200.00", [("-200.00", S20)], [], None), ("-200.00", [("200.00", S20)], [], BASE_ECART),
+    # Taux comparés comme des nombres.
+    ("200.00", [("200.00", (("S", "20.0"),))], [], None), ("200.00", [("200.00", (("S", "20.00"),))], [], None),
+    # Aucune ligne, remise ni charge de catégorie S à ce taux.
+    ("200.00", [("200.00", S10)], [], BASE_SANS_ORIGINE), ("200.00", [("200.00", Z20)], [], BASE_SANS_ORIGINE),
+    ("200.00", [("200.00", (("S", None),))], [], BASE_SANS_ORIGINE), ("0.00", [], [], BASE_SANS_ORIGINE),
+    # Les deux prédicats d'une ligne sont indépendants : une catégorie de code S, et une catégorie à ce taux.
+    ("200.00", [("200.00", (("Z", "20"), ("S", "10")))], [], None),
+    ("200.00", [("200.00", (("S", "20"), ("Z", "0")))], [], None),
+    ("200.00", [("200.00", (("Z", "20"), ("E", "10")))], [], BASE_SANS_ORIGINE),
+    # Charges (indicateur vrai) ajoutées, remises (indicateur faux) retranchées — niveau document.
+    ("175.00", [("170.00", S20)], [("true", "15.00", S20), ("false", "10.00", S20)], None),
+    ("170.00", [("170.00", S20)], [("true", "15.00", S20), ("false", "10.00", S20)], BASE_ECART),
+    ("175.00", [("170.00", S20)], [("1", "15.00", S20), ("0", "10.00", S20)], None),          # « 1 » / « 0 »
+    ("175.00", [("170.00", S20)], [(" true ", "15.00", S20), ("false\n", "10.00", S20)], None),   # espaces XML
+    ("185.00", [("170.00", S20)], [("true", "15.00", S20), ("false", "10.00", S10)], None),   # remise à un autre taux
+    ("190.00", [("200.00", S20)], [("false", "10.00", S20)], None),
+    ("200.00", [("200.00", S20)], [("false", "10.00", S20)], BASE_ECART),
+    # La catégorie S n'est portée que par une charge de niveau document.
+    ("10.00", [("200.00", Z20)], [("true", "10.00", S20)], None),
+    ("210.00", [("200.00", Z20)], [("true", "10.00", S20)], BASE_ECART),
+    # Seconde branche de l'assertion (lignes d'avoir : aucune dans une facture) : dès qu'une remise ou charge
+    # de catégorie S à ce taux existe, la base peut aussi correspondre aux seules charges − remises.
+    ("300.00", [("200.00", S20)], [("true", "100.00", S20)], None),                # première branche : 200 + 100
+    ("100.00", [("200.00", S20)], [("true", "100.00", S20)], None),                # seconde branche : 100, sans la ligne
+    ("100.99", [("200.00", S20)], [("true", "100.00", S20)], None),
+    ("101.00", [("200.00", S20)], [("true", "100.00", S20)], BASE_ECART),
+    ("200.00", [("200.00", S20)], [("true", "100.00", S20)], BASE_ECART),          # ni 300.00 ni 100.00
+    ("-10.00", [("200.00", S20)], [("false", "10.00", S20)], None),                # seconde branche : − remise
+    # Sans remise ni charge à ce taux, la seconde branche est fausse même si la base est proche de zéro.
+    ("0.50", [("200.00", S20)], [], BASE_ECART), ("0.50", [("200.00", S20)], [("true", "100.00", S10)], BASE_ECART),
+    # Base imposable absente : aucune branche ne peut être vraie.
+    (None, [("200.00", S20)], [], BASE_ABSENTE), (None, [], [], BASE_ABSENTE),
+])
+def test_br_s_08_standard_rated_taxable_amount(taxable, lines, charges, outcome):
+    model = _base(taxable, lines=lines,
+                  charges=[_charge(indicator, amount, categories) for indicator, amount, categories in charges])
+    errors = CHECKS["BR-S-08"](model)
+    assert _ids(errors) == ([] if outcome is None else ["BR-S-08"])
+    assert _scope_of("BR-S-08", model) == EVALUATED
+    if outcome is not None:
+        error = errors[0]
+        assert outcome in error.message
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS["BR-S-08"]
+        assert error.line == 68 and error.received_value == taxable
+        # Un montant calculé n'est publié que lorsqu'il y a quelque chose à additionner.
+        assert (error.expected_value is not None) == (outcome is BASE_ECART)
+
+
+def test_br_s_08_margin_is_computed_as_the_official_assertion_writes_it():
+    """« cbc:TaxableAmount - 1 » et « cbc:TaxableAmount + 1 » portent, dans l'assertion, sur la valeur non
+    typée de l'élément : XPath 2.0 fait alors le calcul en virgule flottante binaire (xs:double), puis le
+    résultat est converti en décimal sans arrondi. Lorsque la base s'écarte des lignes d'exactement une
+    unité, le résultat dépend donc de l'erreur de représentation binaire de la base."""
+    # Faits d'arithmétique binaire sur lesquels reposent les attendus ci-dessous (IEEE 754 double).
+    assert Decimal(200.70 - 1) < Decimal("199.70") and Decimal(200.70 + 1) < Decimal("201.70")
+    assert Decimal(200.30 - 1) > Decimal("199.30") and Decimal(200.30 + 1) > Decimal("201.30")
+    assert Decimal(201.00 - 1) == Decimal("200.00") and Decimal(199.00 + 1) == Decimal("200.00")
+    assert cn_rules._untyped_plus(_amount("200.70"), -1) == Decimal(200.70 - 1)
+    assert cn_rules._untyped_plus(_amount("200.70"), 1) == Decimal(200.70 + 1)
+
+    def violated(taxable, line):
+        return _ids(CHECKS["BR-S-08"](_base(taxable, lines=[(line, S20)]))) == ["BR-S-08"]
+
+    # Base 200.70 : « base − 1 » vaut un peu moins de 199.70 — la borne basse est acceptée, la borne haute refusée.
+    assert not violated("200.70", "199.70") and violated("200.70", "201.70")
+    # Base 200.30 : « base ± 1 » vaut un peu plus que le nombre exact — borne basse refusée, borne haute acceptée.
+    assert violated("200.30", "199.30") and not violated("200.30", "201.30")
+    # Base exactement représentable : les deux bornes sont refusées, comme en arithmétique décimale.
+    assert violated("201.00", "200.00") and violated("199.00", "200.00")
+    assert violated("200.50", "199.50") and violated("200.50", "201.50")
+    # Hors de ces bornes exactes, le calcul binaire ne change rien.
+    assert not violated("200.70", "199.71") and violated("200.70", "199.69")
+    assert not violated("200.30", "201.29") and violated("200.30", "201.31")
+
+
+def test_br_s_08_existence_reads_the_whole_document_and_sums_read_the_document_level_only():
+    # Ligne imbriquée de catégorie S à ce taux : elle justifie le taux (« // »), mais n'entre pas dans la
+    # somme (« ../../../ » : enfants directs de la racine).
+    nested_only = _base("0.50", lines=[("200.00", Z20)], nested=[("200.00", S20)])
+    assert CHECKS["BR-S-08"](nested_only) == []                    # 0.50 − 1 < 0.00 < 0.50 + 1
+    (error,) = CHECKS["BR-S-08"](_base("200.00", lines=[("200.00", Z20)], nested=[("200.00", S20)]))
+    assert BASE_ECART in error.message and error.expected_value == "0.00"
+    (error,) = CHECKS["BR-S-08"](_base("200.00", lines=[("150.00", S20)], nested=[("50.00", S20)]))
+    assert error.expected_value == "150.00"
+    # Remise de ligne de catégorie S à ce taux : elle justifie le taux, sans entrer dans la somme.
+    line_allowance = [_charge("false", "10.00", S20, document_level=False)]
+    assert CHECKS["BR-S-08"](_base("0.50", lines=[("200.00", Z20)], charges=line_allowance)) == []
+    (error,) = CHECKS["BR-S-08"](_base("190.00", lines=[("200.00", S20)], charges=line_allowance))
+    assert error.expected_value == "200.00"
+    # Remise sans emplacement connu (modèle construit sans parser) : traitée comme de niveau document.
+    unlocated = _charge("false", "10.00", S20)
+    unlocated.location = None
+    assert CHECKS["BR-S-08"](_base("190.00", charges=[unlocated])) == []
+    # Chaque catégorie d'une remise ou charge est lue (prédicats indépendants, comme pour une ligne).
+    two_categories = [_charge("true", "10.00", (("Z", "20"), ("S", "0")))]
+    assert CHECKS["BR-S-08"](_base("210.00", charges=two_categories)) == []
+    # Indicateur absent (impossible après le XSD) : il n'est égal ni à vrai ni à faux — la remise ou charge
+    # justifie le taux, mais n'entre dans aucune des deux sommes.
+    assert CHECKS["BR-S-08"](_base("200.00", charges=[_charge(None, "10.00", S20)])) == []
+    assert _ids(CHECKS["BR-S-08"](_base("210.00", charges=[_charge(None, "10.00", S20)]))) == ["BR-S-08"]
+    # Indicateur présent mais qui n'est pas un booléen (impossible après le XSD), au niveau document : la
+    # comparaison de l'assertion ne peut pas être évaluée — ni violation, ni succès.
+    for taxable in ("200.00", "999.00"):
+        not_boolean = _base(taxable, charges=[_charge("oui", "10.00", Z20)])
+        assert CHECKS["BR-S-08"](not_boolean) == [] and _scope_of("BR-S-08", not_boolean) == UNREADABLE
+    # Le même indicateur sur une remise de ligne n'est pas lu par les sommes : la règle reste évaluée.
+    of_line = _base("200.00", charges=[_charge("oui", "10.00", S20, document_level=False)])
+    assert CHECKS["BR-S-08"](of_line) == [] and _scope_of("BR-S-08", of_line) == EVALUATED
+    # Une ligne sans montant net (impossible après le XSD) n'apporte rien à la somme.
+    assert CHECKS["BR-S-08"](_base("200.00", lines=[("200.00", S20), (None, S20)])) == []
+    # Le régime de taxe d'un article n'est pas testé par cette règle.
+    without_scheme = _base("200.00")
+    without_scheme.lines[0].classified_tax_categories = [_category("S", "20", "GST")]
+    assert CHECKS["BR-S-08"](without_scheme) == []
+
+
+def test_br_s_08_context_is_each_document_level_standard_rated_breakdown_with_a_rate():
+    # Catégorie S ET régime VAT, niveau document, avec un taux : sinon la règle n'a rien à vérifier.
+    incoherent = dict(taxable="999.00", tax="0.00")
+    line_level = _with_tax(_tax_total("0.00"), _line_total("0.00", _subtotal("999.00", "0.00")))
+    for model in (_one(code="Z", **incoherent), _one(scheme="GST", **incoherent), _one(code="s", **incoherent),
+                  _one(code=None, **incoherent), _one(percent=None, **incoherent), line_level, _with_tax()):
+        assert CHECKS["BR-S-08"](model) == [] and _scope_of("BR-S-08", model) == NOT_APPLICABLE
+    assert _ids(CHECKS["BR-S-08"](_one(code=" S ", scheme=" vat ", **incoherent))) == ["BR-S-08"]
+    # Chaque total de TVA de niveau document est visé ; une violation par ventilation fautive.
+    two = _with_tax(_tax_total("0.00", _subtotal("999.00", "0.00"), path=TAX_TOTAL + "[1]"),
+                    _tax_total("0.00", _subtotal("200.00", "0.00"), _subtotal("999.00", "0.00", "S", "10"),
+                               path=TAX_TOTAL + "[2]"))
+    assert [e.xml_tag for e in CHECKS["BR-S-08"](two)] == [
+        TAX_TOTAL + "[1]/cac:TaxSubtotal/cbc:TaxableAmount", TAX_TOTAL + "[2]/cac:TaxSubtotal[2]/cbc:TaxableAmount"]
+    # Plusieurs taux : chaque ventilation est comparée aux lignes de son propre taux.
+    lines = [("100.00", S20), ("100.00", S10)]
+    rates = _with_tax(_tax_total("0.00", _subtotal("100.00", "0.00"), _subtotal("100.00", "0.00", "S", "10")),
+                      model=_base("0", lines=lines))
+    assert CHECKS["BR-S-08"](rates) == []
+    swapped = _with_tax(_tax_total("0.00", _subtotal("120.00", "0.00"), _subtotal("80.00", "0.00", "S", "10")),
+                        model=_base("0", lines=lines))
+    assert _ids(CHECKS["BR-S-08"](swapped)) == ["BR-S-08", "BR-S-08"]
+
+
+def test_br_s_08_three_scope_states_and_undetermined_preconditions():
+    assert _scope_of("BR-S-08", _invoice()) == EVALUATED
+    assert _scope_of("BR-S-08", _one(code="Z")) == NOT_APPLICABLE
+    # Non évaluable : montant ou taux présent mais illisible — ni violation, ni succès, ni exception.
+    for taxable in ("200.00", "999.00"):
+        base = _base(taxable)
+        base.tax_totals[0].subtotals[0].taxable_amount = _unreadable()
+        of_line = _base(taxable)
+        of_line.lines[0].line_extension_amount = _unreadable()
+        line_rate = _base(taxable)
+        line_rate.lines[0].classified_tax_categories = [TaxCategory(category_id="S", percent_raw="abc", percent=None)]
+        charge = _base(taxable, charges=[_charge()])
+        charge.all_allowance_charges[0].amount = _unreadable()
+        charge_rate = _base(taxable, charges=[_charge()])
+        charge_rate.all_allowance_charges[0].tax_categories = [TaxCategory(category_id="S", percent_raw="abc")]
+        for model in (base, of_line, line_rate, charge, charge_rate):
+            assert CHECKS["BR-S-08"](model) == [] and _scope_of("BR-S-08", model) == UNREADABLE
+    # Données non déterminées par le parser : précondition indisponible, jamais une violation.
+    with pytest.raises(ValueError, match="ALLOWANCE_CHARGES_UNDETERMINED"):
+        CHECKS["BR-S-08"](_invoice(all_allowance_charges=None))
+    undetermined = _invoice()
+    undetermined.lines[0].classified_tax_categories = None
+    with pytest.raises(ValueError, match="LINE_TAX_CATEGORIES_UNDETERMINED"):
+        CHECKS["BR-S-08"](undetermined)
+
+
+def test_xs_boolean_reading_of_the_charge_indicator():
+    for raw, expected in (("true", True), ("1", True), (" true ", True), ("false", False), ("0", False), ("\n0\t", False),
+                          ("TRUE", None), ("oui", None), ("", None), (None, None), ("2", None)):
+        assert cn_rules._xs_boolean(raw) is expected, raw
+
+
+# ---- Les six règles nouvelles : livrées pour la facture seulement
+
+def test_lot_3_new_rules_are_not_delivered_for_the_credit_note():
+    credit_note_ids = get_ruleset(CN_RULESET).implementation_ids
+    assert credit_note_ids == cn_rules.IMPLEMENTATION_IDS and len(credit_note_ids) == 30
+    credit_note_rules = {rule_id for _i, rule_id, _c, _f in cn_rules.IMPLEMENTATIONS}
+    new_functions = [CHECKS[rule_id] for rule_id in LOT3_INVOICE_ONLY_RULES]
+    for rule_id in LOT3_INVOICE_ONLY_RULES:
+        assert rule_id not in credit_note_rules and rule_id not in CN_CHECKS
+        assert not any(i.endswith("." + rule_id) for i in credit_note_ids)
+        assert not any(i.endswith("." + rule_id) for i in IMPLEMENTATION_BINDINGS if i.startswith("EN16931-CN."))
+        with pytest.raises(KeyError):
+            cn_rules.evaluation_scope("EN16931-CN." + rule_id, _credit_note())
+    assert not any(function in new_functions for _i, _r, _c, function in cn_rules.IMPLEMENTATIONS)
+    # BR-S-01, BR-S-02 et BR-S-08 lisent des données que seul le modèle de la facture porte : elles
+    # refusent l'avoir (code propre) comme tout autre modèle.
+    credit_note = _credit_note()
+    for attribute in ("all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes"):
+        assert not hasattr(credit_note, attribute)
+    for rule_id in ("BR-S-01", "BR-S-02", "BR-S-08"):
+        with pytest.raises(TypeError, match="UBL_INVOICE_MODEL_REQUIRED"):
+            CHECKS[rule_id](credit_note)
+        with pytest.raises(TypeError, match="UBL_INVOICE_MODEL_REQUIRED"):
+            cn_rules.SHARED_SCOPES[rule_id](credit_note)
+        with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):      # modèle du service historique
+            CHECKS[rule_id](parse_ubl(str(AIFE_INVOICE)))
+    # BR-CO-18, BR-CO-14 et BR-CO-17 sont écrites pour les deux types de document, comme BR-CO-16 : sur un
+    # avoir cohérent, rien à dire ; sur un avoir incohérent, aucun texte n'existe (jamais une violation publiée).
+    for rule_id in ("BR-CO-18", "BR-CO-14", "BR-CO-17"):
+        assert CHECKS[rule_id](_credit_note()) == []
+    without_breakdown = _credit_note()
+    without_breakdown.tax_totals[0].subtotals = []
+    incoherent = _credit_note()
+    incoherent.tax_totals[0].tax_amount = _amount("999.00")
+    incoherent.tax_totals[0].subtotals[0].tax_amount = _amount("555.00")
+    for rule_id, model in (("BR-CO-18", without_breakdown), ("BR-CO-14", incoherent), ("BR-CO-17", incoherent)):
+        with pytest.raises(mt.TemplateRenderError):
+            CHECKS[rule_id](model)
+
+
+def test_a_credit_note_is_not_checked_by_the_lot_3_invoice_only_rules(tmp_path):
+    """Par le vrai pipeline : un avoir dont le montant total de TVA ne correspond plus à sa ventilation
+    (BR-CO-14) et dont le vendeur n'a plus d'identifiant fiscal (BR-S-02) ne reçoit aucune de ces violations —
+    ces règles ne sont pas dans sa composition."""
+    text = (CN_FIX / "cn_en16931_valide.xml").read_text(encoding="utf-8")
+    reference = parse_ubl_creditnote(str(CN_FIX / "cn_en16931_valide.xml"))
+    (subtotal,) = reference.tax_totals[0].subtotals
+    declared = subtotal.tax_amount.raw_text
+    # Montant de TVA de la ventilation diminué de 0.50 : dans la marge de BR-S-09 (livrée pour l'avoir),
+    # mais plus égal au montant total de TVA.
+    lowered = str(Decimal(declared) - Decimal("0.50"))
+    start = text.index("<cac:TaxSubtotal>")
+    position = text.index(">" + declared + "</cbc:TaxAmount>", start)
+    text = text[:position] + ">" + lowered + text[position + 1 + len(declared):]
+    # Enregistrement fiscal du vendeur retiré.
+    begin = text.index("<cac:PartyTaxScheme>")
+    end = text.index("</cac:PartyTaxScheme>", begin) + len("</cac:PartyTaxScheme>")
+    assert begin < text.index("</cac:AccountingSupplierParty>")
+    text = text[:begin].rstrip(" ") + text[end:].lstrip("\r\n")
+    path = tmp_path / "avoir_hors_lot_3.xml"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    parsed = parse_ubl_creditnote(str(path))
+    assert parsed.tax_totals[0].subtotals[0].tax_amount.raw_text == lowered
+    assert parsed.tax_totals[0].tax_amount.raw_text == declared and parsed.seller.vat_identifiers == []
+    result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
+    assert result.trace.xsd_status is XsdStatus.PASSED and result.trace.ruleset_used == (CN_RULESET,)
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+    assert result.trace.rule_result.executed_implementation_ids == cn_rules.IMPLEMENTATION_IDS
+
+
+def test_lots_1_and_2_do_not_read_the_data_added_to_the_invoice_model_for_lot_3():
+    """Les champs ajoutés au modèle de la facture ne servent qu'aux règles du lot 3 : sans eux, les règles
+    des lots 1 et 2 donnent exactement le même résultat sur chaque fixture ; seules BR-S-01, BR-S-02 et
+    BR-S-08 en dépendent."""
+    for name, _expected in FIXTURE_VIOLATIONS:
+        model = parse_ubl_invoice(str(FIX / name))
+        before = {rule_id: CHECKS[rule_id](model) for rule_id in LOT1_RULE_IDS + LOT2_RULE_IDS}
+        before_scope = {rule_id: _scope_of(rule_id, model) for rule_id in LOT1_RULE_IDS + LOT2_RULE_IDS}
+        model.all_allowance_charges = model.seller_tax_schemes = model.tax_representative_tax_schemes = None
+        for line in model.all_lines:
+            line.classified_tax_categories = None
+        for rule_id in LOT1_RULE_IDS + LOT2_RULE_IDS + ("BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17",
+                                                         "BR-S-09"):
+            if rule_id in before:
+                assert CHECKS[rule_id](model) == before[rule_id], (name, rule_id)
+                assert _scope_of(rule_id, model) == before_scope[rule_id], (name, rule_id)
+            else:
+                CHECKS[rule_id](model)                              # aucune exception : ces règles ne les lisent pas
+    with pytest.raises(DispatchError) as raised:
+        dispatch_rules(_invoice(all_allowance_charges=None), _resolution(RULESET))
+    assert raised.value.implementation_id == "EN16931-INV.BR-S-01"
+    assert raised.value.partial.executed_rulesets == () and raised.value.partial.errors == ()
+
+
+def test_lot_3_not_applicable_and_not_evaluable_rules_are_reported_and_never_counted_as_evaluated(tmp_path):
+    # Article exonéré, total de TVA sans ventilation : six règles du lot 3 n'ont pas de contexte.
+    result = _run("inv_r16_brco18_ventilation_absente_article_exonere.xml", tmp_path / "a")
+    scope = result.report["portee_validation"]
+    assert [d["regle"] for d in scope["detail_non_evaluees"]] == [
+        "BR-45", "BR-47", "BR-48", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09"]
+    assert {d["statut"] for d in scope["detail_non_evaluees"]} == {"NON_APPLICABLE"}
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 17, 17)
+    assert (scope["regles_en_violation"], scope["violations"]) == (1, 1) and _rules(result.report) == ["BR-CO-18"]
+    # Montant illisible (impossible après le XSD) : les règles nouvelles sont non évaluables, jamais violées.
+    model = _one(tax="99.00")
+    model.tax_totals[0].subtotals[0].taxable_amount = _unreadable()
+    assert _scope_of("BR-CO-17", model) == UNREADABLE and _scope_of("BR-S-08", model) == UNREADABLE
+    assert CHECKS["BR-CO-17"](model) == [] and CHECKS["BR-S-08"](model) == []
+
+
+# ============================================================
 # Pipeline réel
 # ============================================================
 
@@ -1180,10 +2354,12 @@ def test_fixture_violations_through_the_real_pipeline(tmp_path, name, expected):
         rule_id = entry["regle"]
         assert entry["niveau"] == "REGLE METIER" and entry["code"] == "REJ_SEMAN"
         assert entry["recommandation"].startswith(RECOMMENDATION_VERBS), entry["recommandation"]
-        # Détails techniques complets, publiés à part.
-        assert (entry["champ_bt"], entry["nom_champ"], entry["balise_xml"]) == RULE_DETAILS[rule_id]
+        # Détails techniques complets, publiés à part. Lot 3 : l'emplacement et la ligne d'une violation qui
+        # ne porte pas sur la ventilation unique du total de TVA de niveau document sont dans VIOLATION_LOCATIONS.
+        bt, field_name, xpath = RULE_DETAILS[rule_id]
+        xpath, anchor = VIOLATION_LOCATIONS.get((name, rule_id), (xpath, RULE_LINE_ANCHOR[rule_id]))
+        assert (entry["champ_bt"], entry["nom_champ"], entry["balise_xml"]) == (bt, field_name, xpath)
         assert entry["balise_xml"].startswith("/ubl:Invoice")
-        anchor = RULE_LINE_ANCHOR[rule_id]
         assert entry["ligne"] == (None if anchor is None else _line_of(name, *anchor)), rule_id
         # Valeur publiée : aucune pour une donnée absente ou vide ; le montant déclaré pour un calcul.
         assert entry["valeur_recue"] == RECEIVED_VALUES.get((name, rule_id)), rule_id
@@ -1302,7 +2478,7 @@ def test_partial_scope_notice_on_a_document_without_violation(tmp_path):
     assert scope == {
         "couverture": "PARTIELLE", "referentiel": "EN 16931",
         "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge "
-                    "(16 règle(s) évaluée(s)). La conformité complète à EN 16931 n'a pas été établie."),
+                    "(26 règle(s) évaluée(s)). La conformité complète à EN 16931 n'a pas été établie."),
         "regles_appelees": N_RULES, "regles_applicables": N_RULES, "regles_evaluees": N_RULES,
         "regles_non_evaluees": 0, "regles_en_violation": 0, "violations": 0, "detail_non_evaluees": [],
     }
@@ -1315,10 +2491,10 @@ def test_partial_scope_notice_with_violations(tmp_path):
     scope = report["portee_validation"]
     assert report["code_statut"] == 251 and report["compliance_status"] == "NON_COMPLIANT"
     assert scope["mention"] == (
-        "5 violation(s) détectée(s) sur les 14 règle(s) évaluée(s) du périmètre actuellement pris en charge. "
+        "5 violation(s) détectée(s) sur les 24 règle(s) évaluée(s) du périmètre actuellement pris en charge. "
         "Ce périmètre est partiel : l'absence d'autre anomalie au regard de EN 16931 n'est pas établie.")
     assert (scope["violations"], scope["regles_en_violation"]) == (5, 5)
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 14, 14)
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 24, 24)
     # BR-08 violée (adresse du vendeur absente) → BR-09 non applicable ; BR-05 violée (devise du
     # document absente) → BR-CO-15, qui porte sur cette devise, n'a pas de contexte.
     assert scope["detail_non_evaluees"] == [
@@ -1343,8 +2519,8 @@ def test_partial_scope_counts_not_applicable_and_not_evaluable_rules_separately(
         "regle": "BR-06", "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
         "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être "
                        "évaluée sans ambiguïté"}]
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, N_RULES, 15)
-    assert scope["regles_non_evaluees"] == 1 and "(15 règle(s) évaluée(s))" in scope["mention"]
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, N_RULES, 25)
+    assert scope["regles_non_evaluees"] == 1 and "(25 règle(s) évaluée(s))" in scope["mention"]
     assert result.trace.rule_scope.not_evaluable == (("BR-06", "VALEURS_MULTIPLES"),)
     assert "BR-06" in result.trace.rule_scope.called and "BR-06" not in result.trace.rule_scope.evaluated
 
@@ -1536,7 +2712,10 @@ def test_credit_note_only_rules_refuse_an_invoice():
     même appelées directement, elles ne s'exécutent pas sur une facture."""
     invoice = parse_ubl_invoice(str(FIX / "inv_en16931_multi_taux_remises_devises.xml"))
     outside = [rule_id for rule_id in CN_CHECKS if rule_id not in LOT_RULE_IDS]
-    assert len(outside) == 17 and set(CREDIT_NOTE_ONLY_RULES) <= set(outside)
+    # 30 règles de l'avoir, dont 17 communes à la facture depuis le lot 3 (13 jusqu'au lot 2) : 13 restent
+    # propres à l'avoir.
+    assert len(outside) == 13 and set(CREDIT_NOTE_ONLY_RULES) <= set(outside)
+    assert set(outside) == set(CREDIT_NOTE_ONLY_RULES) | {"BR-21", "BR-22", "BR-24", "BR-25", "BR-26", "BR-50"}
     for rule_id in outside:
         with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):
             CN_CHECKS[rule_id](invoice)
@@ -1565,8 +2744,13 @@ def test_rules_outside_the_closed_list_never_fire_on_an_invoice(monkeypatch, tmp
                 "  <cac:PaymentMeans>\n    <cbc:PaymentMeansCode>999</cbc:PaymentMeansCode>\n"
                 "    <cbc:PaymentID>REF-B</cbc:PaymentID>\n  </cac:PaymentMeans>\n"
                 "  <cac:TaxTotal>\n")                                                         # UBL-SR-44/47, BR-CL-16
-    text = once(text, "      <cac:ClassifiedTaxCategory>\n        <cbc:ID>S</cbc:ID>\n",
-                "      <cac:ClassifiedTaxCategory>\n        <cbc:ID>X</cbc:ID>\n")           # BR-CL-18
+    # BR-CL-18 : une seconde catégorie de TVA, de code X, est ajoutée à l'article (le schéma en autorise
+    # plusieurs). Jusqu'au lot 2, le code S de l'unique catégorie était remplacé par X ; depuis le lot 3,
+    # l'article doit rester de catégorie S pour que le document ne viole aucune règle livrée (BR-S-01, BR-S-08).
+    text = once(text, "      </cac:ClassifiedTaxCategory>\n",
+                "      </cac:ClassifiedTaxCategory>\n      <cac:ClassifiedTaxCategory>\n        <cbc:ID>X</cbc:ID>\n"
+                "        <cbc:Percent>20</cbc:Percent>\n        <cac:TaxScheme>\n          <cbc:ID>VAT</cbc:ID>\n"
+                "        </cac:TaxScheme>\n      </cac:ClassifiedTaxCategory>\n")
     path = tmp_path / "facture_hors_liste_fermee.xml"
     path.write_text(text, encoding="utf-8", newline="\n")
 
@@ -1574,7 +2758,7 @@ def test_rules_outside_the_closed_list_never_fire_on_an_invoice(monkeypatch, tmp
     model = parse_ubl_invoice(str(path))
     assert model.tax_currency_code == "USD" and model.period.end_date < model.period.start_date
     assert model.all_payment_means_codes == ["30", "999"] and model.all_payment_ids == ["REF-A", "REF-B"]
-    assert [c.code for c in model.classified_tax_category_codes] == ["X"]
+    assert [c.code for c in model.classified_tax_category_codes] == ["S", "X"]
 
     spies = RuleSpies(monkeypatch)
     result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
@@ -1621,9 +2805,14 @@ def test_catalogue_expectations_match_the_engine(tmp_path):
     with (FIX / "CATALOGUE_FIXTURES_INVOICE_EN16931.csv").open(encoding="utf-8", newline="") as stream:
         rows = {row["fixture"]: row for row in csv.DictReader(stream)}
     rule_fixtures = sorted(path.name for path in FIX.glob("inv_r16_*.xml"))
+    lot3_fixtures = [name for name in rule_fixtures
+                     if name.startswith(("inv_r16_br45_", "inv_r16_br47_", "inv_r16_br48_", "inv_r16_brco14_",
+                                         "inv_r16_brco17_", "inv_r16_brco18_", "inv_r16_brs", "inv_r16_lot3_"))]
     lot2_fixtures = [name for name in rule_fixtures
-                     if name.startswith(("inv_r16_br12_", "inv_r16_br13_", "inv_r16_br14_", "inv_r16_brco", "inv_r16_lot2_"))]
-    assert (len(rule_fixtures), len(lot2_fixtures)) == (43, 28) and set(rule_fixtures) <= set(rows)
+                     if name.startswith(("inv_r16_br12_", "inv_r16_br13_", "inv_r16_br14_", "inv_r16_brco", "inv_r16_lot2_"))
+                     and name not in lot3_fixtures]
+    # 15 (lot 1) + 28 (lot 2) + 49 (lot 3) ; jusqu'au lot 2 : (43, 28).
+    assert (len(rule_fixtures), len(lot2_fixtures), len(lot3_fixtures)) == (92, 28, 49) and set(rule_fixtures) <= set(rows)
     # Chaque fixture de règle est aussi dans la table de ce fichier, avec le même attendu.
     table = dict(FIXTURE_VIOLATIONS)
     assert set(rule_fixtures) <= set(table)
@@ -1644,6 +2833,6 @@ def test_catalogue_expectations_match_the_engine(tmp_path):
         normalized = data.replace(b"\r\n", b"\n")
         assert b"\r" not in normalized, name
         comment = normalized.decode("utf-8").split("\n")[1]
-        lot = "2" if name in lot2_fixtures else "1"
+        lot = "3" if name in lot3_fixtures else "2" if name in lot2_fixtures else "1"
         assert comment.startswith(f"<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator R16-a lot {lot} - "), name
         assert comment.endswith(" -->") and "--" not in comment[4:-3], name

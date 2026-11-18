@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""R16-a, lots 1 et 2 — qualité des messages et recommandations de la facture EN 16931.
+"""R16-a, lots 1 à 3 — qualité des messages et recommandations de la facture EN 16931.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
-rapport pour les 16 règles livrées pour la facture. Il applique le même critère
+rapport pour les 26 règles livrées pour la facture. Il applique le même critère
 anti-artefacts que pour l'avoir (tests/test_creditnote_messages.py) : français
 courant, phrase complète, aucun identifiant de règle ou de champ, aucun chemin
 XML, aucun marqueur de template dans le texte affiché. Les identifiants restent
@@ -11,9 +11,11 @@ publiés dans leurs champs techniques.
 La table RULE_MESSAGES a été écrite d'après les textes convenus pour la
 facture (les phrases de l'avoir, avec « la facture » et l'accord qui en
 découle ; BR-11 sur le modèle de BR-09 ; BR-CO-16 sur le modèle de BR-CO-15,
-avec une formulation par branche de l'assertion), puis confrontée au vrai
-pipeline et relue ligne à ligne ; elle n'est jamais régénérée pour faire passer
-un test.
+avec une formulation par branche de l'assertion ; lot 3 : BR-45, BR-47, BR-48
+et BR-S-09 reprennent les phrases de l'avoir, BR-CO-14, BR-CO-17, BR-CO-18,
+BR-S-01, BR-S-02 et BR-S-08 ont une formulation par cas de l'assertion), puis
+confrontée au vrai pipeline et relue ligne à ligne ; elle n'est jamais
+régénérée pour faire passer un test.
 """
 from __future__ import annotations
 
@@ -25,14 +27,63 @@ from pathlib import Path
 
 import pytest
 
-from models.credit_note import MonetaryAmount
-from models.ubl_invoice import UblInvoiceLine
+from models.credit_note import (
+    CreditNoteTaxSubtotal,
+    CreditNoteTaxTotal,
+    MonetaryAmount,
+    TaxCategory,
+    TaxCategoryOccurrence,
+    XmlLocation,
+)
+from models.ubl_invoice import UblAllowanceCharge, UblInvoiceLine
 from parsers.ubl_invoice_parser import parse_ubl_invoice
 from pipeline.validator import validate_document, validate_invoice
 from rules.common import en16931_invoice as inv_rules
 from tests.test_creditnote_messages import ENGINE_MESSAGES as CREDIT_NOTE_ENGINE_MESSAGES
 from tests.test_creditnote_messages import RULE_MESSAGES as CREDIT_NOTE_RULE_MESSAGES
 from tests.test_creditnote_messages import assert_reads_like_plain_french
+
+# Lot 3 — recommandations exactes, une par formulation (écrites une fois ; les messages sont en toutes
+# lettres dans la table).
+ADVICE_BASE = "Ajoutez la base imposable de cette ventilation de TVA, puis relancez la validation."
+ADVICE_CATEGORY = "Indiquez le code de la catégorie de TVA de cette ventilation, puis relancez la validation."
+ADVICE_SCHEME = "Indiquez « VAT » comme régime de taxe de cette ventilation, puis relancez la validation."
+ADVICE_RATE = ("Indiquez le taux de TVA de cette ventilation, puis relancez la validation. Seule la catégorie "
+               "« hors champ de la TVA » (code O) dispense de taux.")
+ADVICE_COMPLETE = "Complétez cette ventilation de TVA, puis relancez la validation."
+ADVICE_NO_BREAKDOWN = ("Ajoutez au récapitulatif de TVA de la facture au moins une ventilation (base imposable, "
+                       "montant de TVA, catégorie et taux), puis relancez la validation.")
+ADVICE_TOTAL = ("Vérifiez le montant de TVA de chaque ventilation et le montant total de TVA, puis corrigez la donnée "
+                "erronée. Relancez ensuite la validation.")
+ADVICE_AMOUNT = ("Vérifiez la base imposable, le taux et le montant de TVA de cette ventilation, puis corrigez la "
+                 "donnée erronée. Relancez ensuite la validation.")
+ADVICE_ZERO_RATE = ("Vérifiez le taux et le montant de TVA de cette ventilation, puis corrigez la donnée erronée. "
+                    "Relancez ensuite la validation.")
+ADVICE_NO_RATE = ("Indiquez le taux de TVA de cette ventilation ou corrigez son montant de TVA, puis relancez la "
+                  "validation.")
+ADVICE_ADD_STANDARD = ("Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), "
+                       "puis relancez la validation.")
+ADVICE_CHECK_STANDARD = ("Vérifiez la catégorie de TVA des articles, des remises et des charges, ainsi que les "
+                         "ventilations du récapitulatif de TVA, puis corrigez la donnée erronée. Relancez ensuite la "
+                         "validation.")
+ADVICE_IDENTIFIER = ("Indiquez l'identifiant de TVA du vendeur, son identifiant fiscal ou l'identifiant de TVA de son "
+                     "représentant fiscal, puis relancez la validation.")
+ADVICE_ITEM_SCHEME = ("Indiquez « VAT » comme régime de taxe de la catégorie de TVA de ces articles, puis relancez "
+                      "la validation.")
+ADVICE_TAXABLE = ("Vérifiez le montant net des lignes, les remises et les charges soumis à ce taux, puis corrigez la "
+                  "base imposable de cette ventilation ou la donnée erronée. Relancez ensuite la validation.")
+ADVICE_RATES = ("Vérifiez le taux de TVA des lignes, des remises et des charges, ainsi que celui de cette ventilation, "
+                "puis corrigez la donnée erronée. Relancez ensuite la validation.")
+ADVICE_RECOMPUTE = ("Recalculez le montant de TVA de cette ventilation (base imposable × taux), puis corrigez le "
+                    "montant ou la donnée erronée. Relancez ensuite la validation.")
+# Lot 3 — messages qui reviennent dans plusieurs fixtures.
+NO_BREAKDOWN = "Aucune ventilation de TVA ne figure dans la facture."
+STANDARD_WITHOUT_BREAKDOWN = (
+    "Des articles, remises ou charges relèvent de la catégorie de TVA « taux normal » (code S), mais le "
+    "récapitulatif de TVA de la facture ne contient aucune ventilation pour cette catégorie.")
+NO_SELLER_IDENTIFIER = (
+    "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais ni l'identifiant de TVA du vendeur, "
+    "ni son identifiant fiscal, ni l'identifiant de TVA de son représentant fiscal n'est indiqué.")
 
 # fixture, règle, message exact, recommandation exacte
 RULE_MESSAGES = [
@@ -170,6 +221,144 @@ RULE_MESSAGES = [
      "ne correspond pas au total TTC (240.00 EUR) diminué du montant déjà payé (100.00 EUR), soit 140.00 EUR.",
      "Vérifiez le montant total TTC, le montant déjà payé et l'arrondi, puis corrigez le montant à payer ou la "
      "donnée erronée. Relancez ensuite la validation."),
+    # ---- Lot 3 : violations que les règles du lot 3 ajoutent à des fixtures des lots précédents (à la suite
+    # de celles déjà listées plus haut pour la même fixture, dans l'ordre d'exécution)
+    ('inv_r16_brco10_montant_ligne_incoherent.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (200.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 190.00 EUR (somme des lignes : 190.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brco10_ligne_imbriquee_comptee.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (200.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 150.00 EUR (somme des lignes : 150.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brco15_tva_incoherente.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (50.00 EUR) ne correspond pas au montant de TVA de sa ventilation, soit "
+     "40.00 EUR.", ADVICE_TOTAL),
+    ('inv_r16_brco15_arrondi_accepte.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (40.004 EUR) ne correspond pas au montant de TVA de sa ventilation, soit "
+     "40.00 EUR.", ADVICE_TOTAL),
+    ('inv_r16_brco15_arrondi_refuse.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (40.005 EUR) ne correspond pas au montant de TVA de sa ventilation, soit "
+     "40.00 EUR.", ADVICE_TOTAL),
+    # ---- Lot 3 : chaque fixture avec toutes ses violations, dans l'ordre d'exécution
+    ('inv_r16_br45_base_imposable_absente.xml', 'BR-45',
+     "La base imposable est absente de la ventilation de TVA n° 2.", ADVICE_BASE),
+    ('inv_r16_br45_base_absente_taux_normal.xml', 'BR-45',
+     "La base imposable est absente de la ventilation de TVA n° 1.", ADVICE_BASE),
+    ('inv_r16_br45_base_absente_taux_normal.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : la base imposable est absente.",
+     ADVICE_COMPLETE),
+    ('inv_r16_br45_base_absente_taux_normal.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 ne peut pas être vérifiée : elle est absente.", ADVICE_COMPLETE),
+    ('inv_r16_br45_base_absente_taux_normal.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : la base imposable est absente.",
+     ADVICE_COMPLETE),
+    ('inv_r16_br45_ventilation_de_ligne_sans_base.xml', 'BR-45',
+     "La base imposable est absente de la ventilation de TVA n° 1 de la ligne de facture n° 1.", ADVICE_BASE),
+    ('inv_r16_br47_code_categorie_absent.xml', 'BR-47',
+     "La catégorie de TVA n'est pas indiquée dans la ventilation de TVA n° 2.", ADVICE_CATEGORY),
+    ('inv_r16_br47_br48_regime_non_tva.xml', 'BR-47',
+     "La ventilation de TVA n° 2 n'est pas rattachée au régime de la TVA.", ADVICE_SCHEME),
+    ('inv_r16_br47_br48_regime_non_tva.xml', 'BR-48',
+     "La ventilation de TVA n° 2 n'est pas rattachée au régime de la TVA ; son taux ne peut pas être pris en compte.",
+     ADVICE_SCHEME),
+    ('inv_r16_br48_taux_absent.xml', 'BR-48',
+     "Le taux de TVA est absent de la ventilation de TVA n° 2.", ADVICE_RATE),
+    ('inv_r16_brco18_ventilation_absente.xml', 'BR-CO-18', NO_BREAKDOWN, ADVICE_NO_BREAKDOWN),
+    ('inv_r16_brco18_ventilation_absente.xml', 'BR-S-01', STANDARD_WITHOUT_BREAKDOWN, ADVICE_ADD_STANDARD),
+    ('inv_r16_brco18_ventilation_absente_article_exonere.xml', 'BR-CO-18', NO_BREAKDOWN, ADVICE_NO_BREAKDOWN),
+    ('inv_r16_brco18_ventilation_de_ligne_seulement.xml', 'BR-CO-18', NO_BREAKDOWN, ADVICE_NO_BREAKDOWN),
+    ('inv_r16_brco14_total_tva_incoherent.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (40.00 EUR) ne correspond pas au montant de TVA de sa ventilation, soit "
+     "39.50 EUR.", ADVICE_TOTAL),
+    ('inv_r16_brco14_arrondi_refuse.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (40.00 EUR) ne correspond pas au montant de TVA de sa ventilation, soit "
+     "40.01 EUR.", ADVICE_TOTAL),
+    ('inv_r16_brco14_plusieurs_ventilations_somme_arrondie.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (30.00 EUR) ne correspond pas à la somme des montants de TVA de ses "
+     "2 ventilations, soit 30.01 EUR.", ADVICE_TOTAL),
+    ('inv_r16_brco14_second_total_tva_incoherent.xml', 'BR-CO-14',
+     "Le montant du total de TVA n° 2 indiqué (44.00 USD) ne correspond pas au montant de TVA de sa ventilation, "
+     "soit 40.00 USD.", ADVICE_TOTAL),
+    ('inv_r16_brco17_marge_haute_refusee.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 (41.00 EUR) ne correspond pas à sa base imposable (200.00 EUR) "
+     "multipliée par son taux (20 %), soit 40.00 EUR.", ADVICE_AMOUNT),
+    ('inv_r16_brco17_marge_haute_refusee.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 (41.00) ne correspond pas à sa base imposable (200.00) multipliée "
+     "par son taux (20 %), soit 40.00.", ADVICE_RECOMPUTE),
+    ('inv_r16_brco17_marge_basse_refusee.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 (39.00 EUR) ne correspond pas à sa base imposable (200.00 EUR) "
+     "multipliée par son taux (20 %), soit 40.00 EUR.", ADVICE_AMOUNT),
+    ('inv_r16_brco17_marge_basse_refusee.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 (39.00) ne correspond pas à sa base imposable (200.00) multipliée "
+     "par son taux (20 %), soit 40.00.", ADVICE_RECOMPUTE),
+    ('inv_r16_brco17_taux_nul_montant_non_nul.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 (0.50 EUR) n'est pas nul, alors que son taux de TVA est de 0 %.",
+     ADVICE_ZERO_RATE),
+    ('inv_r16_brco17_sans_taux_montant_non_nul.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 2 (5.00 EUR) n'est pas nul, alors qu'aucun taux de TVA n'est indiqué "
+     "pour cette ventilation.", ADVICE_NO_RATE),
+    ('inv_r16_brco17_ventilation_de_ligne_incoherente.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 de la ligne de facture n° 1 (50.00 EUR) ne correspond pas à sa base "
+     "imposable (200.00 EUR) multipliée par son taux (20 %), soit 40.00 EUR.", ADVICE_AMOUNT),
+    ('inv_r16_brs01_categorie_absente_de_la_ventilation.xml', 'BR-S-01', STANDARD_WITHOUT_BREAKDOWN, ADVICE_ADD_STANDARD),
+    ('inv_r16_brs01_ventilation_sans_article.xml', 'BR-S-01',
+     "Le récapitulatif de TVA de la facture contient une ventilation pour la catégorie « taux normal » (code S), "
+     "mais aucun article, aucune remise ni aucune charge ne relève de cette catégorie.", ADVICE_CHECK_STANDARD),
+    ('inv_r16_brs01_ventilation_sans_article.xml', 'BR-S-08',
+     "La ventilation n° 1 porte sur la catégorie de TVA « taux normal » (code S) au taux de 20 %, mais aucune ligne, "
+     "remise ou charge de cette catégorie n'est soumise à ce taux.", ADVICE_RATES),
+    ('inv_r16_brs01_charge_sans_ventilation.xml', 'BR-S-01', STANDARD_WITHOUT_BREAKDOWN, ADVICE_ADD_STANDARD),
+    ('inv_r16_brs02_identifiant_tva_vendeur_absent.xml', 'BR-S-02', NO_SELLER_IDENTIFIER, ADVICE_IDENTIFIER),
+    ('inv_r16_brs02_representant_fiscal_hors_regime_tva.xml', 'BR-S-02', NO_SELLER_IDENTIFIER, ADVICE_IDENTIFIER),
+    ('inv_r16_brs02_regime_fiscal_vendeur_sans_identifiant.xml', 'BR-S-02', NO_SELLER_IDENTIFIER, ADVICE_IDENTIFIER),
+    ('inv_r16_brs02_categorie_article_hors_regime_tva.xml', 'BR-S-02',
+     "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais aucun n'est rattaché au régime de "
+     "la TVA.", ADVICE_ITEM_SCHEME),
+    ('inv_r16_brs08_base_incoherente.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (203.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 200.00 EUR (somme des lignes : 200.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brs08_marge_haute_refusee.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (201.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 200.00 EUR (somme des lignes : 200.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brs08_marge_basse_refusee.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (199.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 200.00 EUR (somme des lignes : 200.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brs08_plusieurs_taux_base_incoherente.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (105.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 100.00 EUR (somme des lignes : 100.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brs08_taux_sans_ligne.xml', 'BR-S-08',
+     "La ventilation n° 1 porte sur la catégorie de TVA « taux normal » (code S) au taux de 10 %, mais aucune ligne, "
+     "remise ou charge de cette catégorie n'est soumise à ce taux.", ADVICE_RATES),
+    ('inv_r16_brs08_remise_non_deduite.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (200.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 190.00 EUR (somme des lignes : 200.00 EUR, remises : 10.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_brs09_montant_tva_incoherent.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 (50.00 EUR) ne correspond pas à sa base imposable (200.00 EUR) "
+     "multipliée par son taux (20 %), soit 40.00 EUR.", ADVICE_AMOUNT),
+    ('inv_r16_brs09_montant_tva_incoherent.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 (50.00) ne correspond pas à sa base imposable (200.00) multipliée "
+     "par son taux (20 %), soit 40.00.", ADVICE_RECOMPUTE),
+    ('inv_r16_brs09_taux_arrondi_a_zero.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 (0.40) ne correspond pas à sa base imposable (1000.00) multipliée "
+     "par son taux (0.4 %), soit 4.00.", ADVICE_RECOMPUTE),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-45',
+     "La base imposable est absente de la ventilation de TVA n° 2.", ADVICE_BASE),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-47',
+     "La catégorie de TVA n'est pas indiquée dans la ventilation de TVA n° 2.", ADVICE_CATEGORY),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-48',
+     "Le taux de TVA est absent de la ventilation de TVA n° 2.", ADVICE_RATE),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-CO-14',
+     "Le montant total de TVA indiqué (40.00 EUR) ne correspond pas à la somme des montants de TVA de ses "
+     "2 ventilations, soit 50.00 EUR.", ADVICE_TOTAL),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-CO-17',
+     "Le montant de TVA de la ventilation n° 1 (50.00 EUR) ne correspond pas à sa base imposable (203.00 EUR) "
+     "multipliée par son taux (20 %), soit 40.60 EUR.", ADVICE_AMOUNT),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-S-02', NO_SELLER_IDENTIFIER, ADVICE_IDENTIFIER),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-S-08',
+     "La base imposable de la ventilation n° 1 (203.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+     "ce taux, soit 200.00 EUR (somme des lignes : 200.00 EUR).", ADVICE_TAXABLE),
+    ('inv_r16_lot3_erreurs_multiples.xml', 'BR-S-09',
+     "Le montant de TVA de la ventilation n° 1 (50.00) ne correspond pas à sa base imposable (203.00) multipliée "
+     "par son taux (20 %), soit 40.60.", ADVICE_RECOMPUTE),
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -178,6 +367,9 @@ DELIVERED_RULES = tuple(rule_id for _impl, rule_id, _cov, _function in inv_rules
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in inv_rules.IMPLEMENTATIONS}
 # Règles du lot 2 communes à l'avoir et à la facture (BR-CO-16 n'est livrée que pour la facture).
 LOT2_COMMON_RULES = ("BR-12", "BR-13", "BR-14", "BR-CO-13", "BR-CO-15")
+# Règles du lot 3 communes à l'avoir et à la facture (les six autres ne sont livrées que pour la facture).
+LOT3_COMMON_RULES = ("BR-45", "BR-47", "BR-48", "BR-S-09")
+LOT3_RULES = ("BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09")
 # Fautes d'accord ou d'élision qu'une substitution mécanique du nom du document pourrait produire.
 _AGREEMENT_SLIPS = ("de le ", "de l'facture", "l'facture", "le facture", "du facture", "la avoir", "de la avoir",
                     "est établi,", "est établi.", "facture n'est pas renseignés")
@@ -211,12 +403,12 @@ def test_the_agreement_check_still_catches_a_masculine_agreement_with_the_invoic
 
 
 # ============================================================
-# Les 16 règles : message et recommandation exacts, par le vrai pipeline
+# Les 26 règles : message et recommandation exacts, par le vrai pipeline
 # ============================================================
 
 def test_the_table_covers_every_delivered_rule():
     assert {rule for _fixture, rule, _m, _r in RULE_MESSAGES} == set(DELIVERED_RULES)
-    assert len(DELIVERED_RULES) == 16
+    assert len(DELIVERED_RULES) == 26 and DELIVERED_RULES[16:] == LOT3_RULES
 
 
 @pytest.mark.parametrize("fixture, rule_id, message, recommendation", RULE_MESSAGES,
@@ -232,10 +424,15 @@ def test_rule_message_and_recommendation_are_exact(tmp_path, fixture, rule_id, m
     assert (entry["message"], entry["recommandation"]) == (message, recommendation)
     assert_reads_like_plain_french_for_an_invoice(message, context=rule_id)
     assert_reads_like_plain_french_for_an_invoice(recommendation, context=rule_id)
-    # Le message dit ce qui ne va pas, la recommandation dit quoi faire.
-    assert recommendation.endswith((", puis relancez la validation.", " Relancez ensuite la validation."))
+    # Le message dit ce qui ne va pas, la recommandation dit quoi faire. Lot 3 : deux recommandations reprises
+    # telles quelles du registre de l'avoir ajoutent une fin (« … dispense de taux. », BR-48) et un verbe
+    # (« Recalculez », BR-S-09) à ceux des lots 1 et 2.
+    assert recommendation.endswith((", puis relancez la validation.", " Relancez ensuite la validation.",
+                                    " (code O) dispense de taux."))
     assert recommendation.startswith(("Indiquez ", "Ajoutez ", "Renseignez ", "Vérifiez ", "Complétez ",
-                                      "Faites figurer "))
+                                      "Faites figurer ", "Recalculez "))
+    assert (recommendation.endswith(" dispense de taux.")) == (recommendation == ADVICE_RATE)
+    assert recommendation.startswith("Recalculez ") == (recommendation == ADVICE_RECOMPUTE)
     assert message != recommendation
     # Détails techniques publiés à part, complets.
     assert entry["code"] == "REJ_SEMAN" and entry["champ_bt"].startswith(("BT-", "BG-"))
@@ -247,9 +444,13 @@ def test_rule_message_and_recommendation_are_exact(tmp_path, fixture, rule_id, m
 def test_recommendations_of_the_calculation_rules_never_state_the_value_to_enter():
     """Une recommandation dit quoi vérifier ; elle ne contient aucun montant
     (le montant calculé figure dans le message, pas dans la consigne)."""
+    checked = set()
     for _fixture, rule_id, _message, recommendation in RULE_MESSAGES:
-        if rule_id.startswith("BR-CO-"):
+        # Lot 3 : même exigence pour les règles de la TVA au taux normal (BR-S-…) et pour les ventilations.
+        if rule_id.startswith(("BR-CO-", "BR-S-")) or rule_id in LOT3_RULES:
             assert not any(character.isdigit() for character in recommendation), (rule_id, recommendation)
+            checked.add(rule_id)
+    assert checked == {"BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"} | set(LOT3_RULES)
 
 
 def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
@@ -260,7 +461,10 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
     seen = set()
     with (FIX / "CATALOGUE_FIXTURES_INVOICE_EN16931.csv").open(encoding="utf-8", newline="") as stream:
         fixtures = [row["fixture"] for row in csv.DictReader(stream) if row["regles_violees"]]
-    assert len(fixtures) == 31                                    # 12 du lot 1, 19 du lot 2
+    # 12 du lot 1, 21 du lot 2, 34 du lot 3. Jusqu'au lot 2 : 31 (12 + 19) ; deux fixtures du lot 2 sans
+    # violation jusque-là en reçoivent une d'une règle du lot 3 (ligne imbriquée comptée : BR-S-08 ;
+    # total TTC arrondi accepté : BR-CO-14).
+    assert len(fixtures) == 67
     for name in fixtures:
         entries = _business(_run(name, tmp_path / name).report)
         assert entries, name
@@ -271,7 +475,7 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
             assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=name)
             assert (entry["regle"], entry["message"], entry["recommandation"]) in table, name
             seen.add(entry["regle"])
-    assert seen == set(DELIVERED_RULES)                           # les 16 règles sont passées par le critère
+    assert seen == set(DELIVERED_RULES)                           # les 26 règles sont passées par le critère
 
 
 def test_common_rules_say_the_same_thing_as_for_the_credit_note_with_the_invoice_named():
@@ -348,12 +552,15 @@ def test_lot_2_multiple_violations_give_one_readable_message_each(tmp_path):
                      "de la TVA (50.00), soit 250.00."),
         ("BR-CO-16", "Le montant à payer indiqué (240.00 EUR) ne correspond pas au total TTC (240.00 EUR) diminué "
                      "du montant déjà payé (100.00 EUR), soit 140.00 EUR."),
+        # Lot 3 : le montant total de TVA de cette fixture (50.00) ne correspond pas non plus à sa ventilation.
+        ("BR-CO-14", "Le montant total de TVA indiqué (50.00 EUR) ne correspond pas au montant de TVA de sa "
+                     "ventilation, soit 40.00 EUR."),
     ]
-    assert len({e["message"] for e in entries}) == 5
+    assert len({e["message"] for e in entries}) == 6              # 5 jusqu'au lot 2
     # Les deux calculs privés de la somme des lignes donnent la même consigne (compléter les totaux).
     assert [e["recommandation"] for e in entries].count(
         "Complétez les totaux de la facture, puis relancez la validation.") == 2
-    assert len({e["recommandation"] for e in entries}) == 4
+    assert len({e["recommandation"] for e in entries}) == 5      # 4 jusqu'au lot 2
     for entry in entries:
         assert_reads_like_plain_french_for_an_invoice(entry["message"], context=entry["regle"])
         assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=entry["regle"])
@@ -518,6 +725,258 @@ def test_br_co_16_rounding_formulations_state_the_comparison_actually_made():
         "Le montant à payer indiqué (240.004 EUR), une fois l'arrondi (0 EUR) retiré, s'établit à 240.00 EUR et "
         "ne correspond pas au montant total TTC (240.004 EUR).")
     assert error.expected_value is None
+
+
+# ============================================================
+# Lot 3 — règles communes, erreurs multiples et formulations sans fixture dédiée
+# ============================================================
+
+def test_lot_3_common_rules_say_the_same_thing_as_for_the_credit_note():
+    """BR-45, BR-47, BR-48 et BR-S-09 : mêmes gabarits que pour l'avoir (aucun ne nomme le document). Toute
+    recommandation de la facture est celle de l'avoir ; lorsque la ventilation et les montants des deux
+    fixtures sont les mêmes, le message l'est aussi."""
+    credit_note = {(rule, message, recommendation)
+                   for _fixture, rule, message, recommendation in CREDIT_NOTE_RULE_MESSAGES if rule in LOT3_COMMON_RULES}
+    credit_note_advice = {(rule, recommendation) for rule, _message, recommendation in credit_note}
+    invoice = {(rule, message, recommendation)
+               for _fixture, rule, message, recommendation in RULE_MESSAGES if rule in LOT3_COMMON_RULES}
+    assert {rule for rule, _m, _r in invoice} == set(LOT3_COMMON_RULES)
+    for rule, _message, recommendation in invoice:
+        assert (rule, recommendation) in credit_note_advice, (rule, recommendation)
+    identical = invoice & credit_note
+    assert {(rule, message) for rule, message, _r in identical} == {
+        ("BR-45", "La base imposable est absente de la ventilation de TVA n° 1."),
+        ("BR-S-09", "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : la base imposable est absente."),
+        ("BR-S-09", "Le montant de TVA de la ventilation n° 1 (50.00) ne correspond pas à sa base imposable (200.00) "
+                    "multipliée par son taux (20 %), soit 40.00."),
+    }
+    # Les fixtures de la facture placent l'anomalie de BR-47 et BR-48 sur une seconde ventilation : au rang
+    # de la ventilation près, ce sont les phrases de l'avoir.
+    renumbered = {(rule, message.replace("n° 2", "n° 1")) for rule, message, _r in invoice}
+    credit_note_messages = {(rule, message) for rule, message, _r in credit_note}
+    for expected in (
+            ("BR-47", "La ventilation de TVA n° 1 n'est pas rattachée au régime de la TVA."),
+            ("BR-47", "La catégorie de TVA n'est pas indiquée dans la ventilation de TVA n° 1."),
+            ("BR-48", "La ventilation de TVA n° 1 n'est pas rattachée au régime de la TVA ; son taux ne peut pas être "
+                      "pris en compte."),
+            ("BR-48", "Le taux de TVA est absent de la ventilation de TVA n° 1.")):
+        assert expected in renumbered and expected in credit_note_messages, expected
+
+
+def test_lot_3_multiple_violations_give_one_readable_message_each(tmp_path):
+    entries = _business(_run("inv_r16_lot3_erreurs_multiples.xml", tmp_path).report)
+    assert [(e["regle"], e["message"]) for e in entries] == [
+        ("BR-45", "La base imposable est absente de la ventilation de TVA n° 2."),
+        ("BR-47", "La catégorie de TVA n'est pas indiquée dans la ventilation de TVA n° 2."),
+        ("BR-48", "Le taux de TVA est absent de la ventilation de TVA n° 2."),
+        ("BR-CO-14", "Le montant total de TVA indiqué (40.00 EUR) ne correspond pas à la somme des montants de TVA de "
+                     "ses 2 ventilations, soit 50.00 EUR."),
+        ("BR-CO-17", "Le montant de TVA de la ventilation n° 1 (50.00 EUR) ne correspond pas à sa base imposable "
+                     "(203.00 EUR) multipliée par son taux (20 %), soit 40.60 EUR."),
+        ("BR-S-02", NO_SELLER_IDENTIFIER),
+        ("BR-S-08", "La base imposable de la ventilation n° 1 (203.00 EUR), au taux de 20 %, ne correspond pas au "
+                    "montant soumis à ce taux, soit 200.00 EUR (somme des lignes : 200.00 EUR)."),
+        ("BR-S-09", "Le montant de TVA de la ventilation n° 1 (50.00) ne correspond pas à sa base imposable (203.00) "
+                    "multipliée par son taux (20 %), soit 40.60."),
+    ]
+    assert len({e["message"] for e in entries}) == 8 and len({e["recommandation"] for e in entries}) == 8
+    for entry in entries:
+        assert_reads_like_plain_french_for_an_invoice(entry["message"], context=entry["regle"])
+        assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=entry["regle"])
+
+
+TAX_TOTAL = "/ubl:Invoice/cac:TaxTotal"
+
+
+def _breakdown(taxable="200.00", tax="40.00", code="S", percent="20", scheme="VAT", currency="EUR"):
+    return CreditNoteTaxSubtotal(
+        taxable_amount=None if taxable is None else _amount(taxable, currency),
+        tax_amount=None if tax is None else _amount(tax, currency),
+        category=TaxCategory(category_id=code, percent_raw=percent, percent=None if percent is None else Decimal(percent),
+                             tax_scheme_id=scheme),
+        source_line=68)
+
+
+def _tax_total(amount, *breakdowns, path=TAX_TOTAL, document_level=True, invoice_line=None, currency="EUR"):
+    return CreditNoteTaxTotal(
+        tax_amount=None if amount is None else _amount(amount, currency), subtotals=list(breakdowns), source_line=66,
+        location=XmlLocation(path=path, line=66, document_level=document_level, credit_note_line=invoice_line))
+
+
+def _taxed(*totals, model=None):
+    """Facture de référence dont les totaux de TVA sont remplacés (tous, et la vue de niveau document)."""
+    model = _reference() if model is None else model
+    model.all_tax_totals = list(totals)
+    model.tax_totals = [total for total in totals if total.location.document_level]
+    return model
+
+
+def test_tax_breakdowns_are_designated_without_ambiguity():
+    # Deux totaux de TVA de niveau document : le rang du total est donné.
+    two = _taxed(_tax_total("40.00", _breakdown(), path=TAX_TOTAL + "[1]"),
+                 _tax_total("99.00", _breakdown(None, "99.00"), path=TAX_TOTAL + "[2]"))
+    assert _only(CHECKS["BR-45"](two)).message == (
+        "La base imposable est absente de la ventilation de TVA n° 1 du total de TVA n° 2.")
+    assert _only(CHECKS["BR-S-09"](two)).message == (
+        "Le montant de TVA de la ventilation n° 1 du total de TVA n° 2 ne peut pas être vérifié : la base imposable "
+        "est absente.")
+    assert _only(CHECKS["BR-CO-17"](two)).message == (
+        "Le montant de TVA de la ventilation n° 1 du total de TVA n° 2 ne peut pas être vérifié : la base imposable "
+        "est absente.")
+    # Total de TVA d'une ligne de facture : la ligne est nommée.
+    of_line = _taxed(_tax_total("40.00", _breakdown()),
+                     _tax_total("9.00", _breakdown(), _breakdown("10.00", "9.00"), document_level=False, invoice_line=3,
+                                path="/ubl:Invoice/cac:InvoiceLine[3]/cac:TaxTotal"))
+    error = _only(CHECKS["BR-CO-17"](of_line))
+    assert error.message == (
+        "Le montant de TVA de la ventilation n° 2 de la ligne de facture n° 3 (9.00 EUR) ne correspond pas à sa base "
+        "imposable (10.00 EUR) multipliée par son taux (20 %), soit 2.00 EUR.")
+    assert error.xml_tag == "/ubl:Invoice/cac:InvoiceLine[3]/cac:TaxTotal/cac:TaxSubtotal[2]/cbc:TaxAmount"
+    # Total de TVA ni au niveau document ni dans une ligne.
+    nested = _taxed(_tax_total("40.00", _breakdown()),
+                    _tax_total("0.00", _breakdown(None, "0.00", "E", "0"), document_level=False,
+                               path="/ubl:Invoice/cac:AllowanceCharge/cac:TaxTotal"))
+    error = _only(CHECKS["BR-45"](nested))
+    assert error.message == (
+        "La base imposable est absente de la ventilation de TVA n° 1 d'un total de TVA placé hors de l'en-tête.")
+    assert error.xml_tag == "/ubl:Invoice/cac:AllowanceCharge/cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount"
+
+
+def test_br_co_14_names_the_total_counts_its_breakdowns_and_shows_declared_amounts():
+    absent = _taxed(_tax_total(None, _breakdown()))
+    error = _only(CHECKS["BR-CO-14"](absent))
+    assert error.message == "Le montant total de TVA ne peut pas être vérifié : il est absent."
+    assert error.recommendation == "Complétez le récapitulatif de TVA de la facture, puis relancez la validation."
+    assert error.expected_value is None
+    second = _taxed(_tax_total("40.00", _breakdown(), path=TAX_TOTAL + "[1]"),
+                    _tax_total(None, _breakdown(), path=TAX_TOTAL + "[2]"))
+    assert _only(CHECKS["BR-CO-14"](second)).message == (
+        "Le montant du total de TVA n° 2 ne peut pas être vérifié : il est absent.")
+    # Trois ventilations ; montants tels que déclarés, chacun avec sa devise.
+    three = _taxed(_tax_total("60.5", _breakdown(tax="20.00", currency="USD"), _breakdown(tax="20", currency="USD"),
+                              _breakdown(tax="20.004", currency="USD"), currency="USD"))
+    error = _only(CHECKS["BR-CO-14"](three))
+    assert error.message == (
+        "Le montant total de TVA indiqué (60.5 USD) ne correspond pas à la somme des montants de TVA de ses "
+        "3 ventilations, soit 60.00 USD.")
+    assert (error.recommendation, error.received_value, error.expected_value) == (ADVICE_TOTAL, "60.5", "60.00")
+    # Devises déclarées différentes : la somme calculée n'en reçoit aucune.
+    mixed = _taxed(_tax_total("40.00", _breakdown(tax="39.50", currency="USD")))
+    assert _only(CHECKS["BR-CO-14"](mixed)).message == (
+        "Le montant total de TVA indiqué (40.00 EUR) ne correspond pas au montant de TVA de sa ventilation, soit 39.50.")
+
+
+def test_br_co_17_formulations_without_a_dedicated_fixture():
+    # Catégorie hors du régime de la TVA : son taux n'est pas pris en compte.
+    error = _only(CHECKS["BR-CO-17"](_taxed(_tax_total("40.00", _breakdown(scheme="GST")))))
+    assert error.message == (
+        "Le montant de TVA de la ventilation n° 1 (40.00 EUR) n'est pas nul, alors que cette ventilation n'est pas "
+        "rattachée au régime de la TVA ; son taux ne peut pas être pris en compte.")
+    assert (error.recommendation, error.received_value, error.expected_value) == (ADVICE_SCHEME, "40.00", None)
+    # Taux dont l'arrondi à l'entier est nul : il est cité tel que déclaré.
+    assert _only(CHECKS["BR-CO-17"](_taxed(_tax_total("4.00", _breakdown("1000.00", "4.00", percent="0.4"))))).message == (
+        "Le montant de TVA de la ventilation n° 1 (4.00 EUR) n'est pas nul, alors que son taux de TVA est de 0.4 %.")
+    # Opérandes absents : la donnée vérifiée n'est pas nommée deux fois.
+    error = _only(CHECKS["BR-CO-17"](_taxed(_tax_total("40.00", _breakdown(None, None)))))
+    assert error.message == (
+        "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : il est absent, de même que la base "
+        "imposable.")
+    assert (error.recommendation, error.received_value) == (ADVICE_COMPLETE, None)
+    assert _only(CHECKS["BR-CO-17"](_taxed(_tax_total("40.00", _breakdown(tax=None))))).message == (
+        "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : il est absent.")
+    assert _only(CHECKS["BR-CO-17"](_taxed(_tax_total("0.00", _breakdown(tax=None, percent="0"))))).message == (
+        "Le montant de TVA de la ventilation n° 1 ne peut pas être vérifié : il est absent.")
+    # Montants et taux tels que déclarés ; devises différentes : le montant calculé n'en reçoit aucune.
+    mixed = _taxed(_tax_total("50", _breakdown("200", "50", percent="20.0", currency="USD")))
+    mixed.tax_totals[0].subtotals[0].taxable_amount = _amount("200", currency="EUR")
+    error = _only(CHECKS["BR-CO-17"](mixed))
+    assert error.message == (
+        "Le montant de TVA de la ventilation n° 1 (50 USD) ne correspond pas à sa base imposable (200 EUR) multipliée "
+        "par son taux (20.0 %), soit 40.00.")
+    assert (error.recommendation, error.received_value, error.expected_value) == (ADVICE_AMOUNT, "50", "40.00")
+
+
+def _rated_line(text, line_id, code="S", percent="20", currency="EUR"):
+    return UblInvoiceLine(
+        line_id=line_id, line_extension_amount=_amount(text, currency=currency), source_line=90,
+        classified_tax_categories=[TaxCategory(category_id=code, percent_raw=percent, percent=Decimal(percent),
+                                               tax_scheme_id="VAT")])
+
+
+def _charge(indicator, text, percent="20", currency="EUR"):
+    return UblAllowanceCharge(
+        charge_indicator_raw=indicator, amount=_amount(text, currency=currency),
+        tax_categories=[TaxCategory(category_id="S", percent_raw=percent, percent=Decimal(percent), tax_scheme_id="VAT")],
+        location=XmlLocation(path="/ubl:Invoice/cac:AllowanceCharge", line=60, document_level=True))
+
+
+def test_br_s_08_says_what_was_added_up():
+    # Lignes, charges et remises soumises au taux de la ventilation : chaque somme est donnée.
+    model = _taxed(_tax_total("0.00", _breakdown("170.00", "0.00")))
+    model.lines = [_rated_line("200.00", "1"), _rated_line("-30.00", "2"), _rated_line("80.00", "3", percent="10")]
+    model.all_allowance_charges = [_charge("true", "15.00"), _charge("false", "10.00"), _charge("true", "7.00", "10")]
+    error = _only(CHECKS["BR-S-08"](model))
+    assert error.message == (
+        "La base imposable de la ventilation n° 1 (170.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+        "ce taux, soit 175.00 EUR (somme des lignes : 170.00 EUR, charges : 15.00 EUR, remises : 10.00 EUR).")
+    assert (error.recommendation, error.received_value, error.expected_value) == (ADVICE_TAXABLE, "170.00", "175.00")
+    # Seule une charge porte ce taux : la somme des lignes est nulle, et le message le montre.
+    only_charge = _taxed(_tax_total("0.00", _breakdown("210.00", "0.00")))
+    only_charge.lines = [_rated_line("200.00", "1", code="Z")]
+    only_charge.all_allowance_charges = [_charge("true", "10.00")]
+    assert _only(CHECKS["BR-S-08"](only_charge)).message == (
+        "La base imposable de la ventilation n° 1 (210.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+        "ce taux, soit 10.00 EUR (somme des lignes : 0.00 EUR, charges : 10.00 EUR).")
+    # Somme qui n'est pas exacte au centime : toutes ses décimales, aucun arrondi d'affichage.
+    precise = _taxed(_tax_total("0.00", _breakdown("210", "0.00", percent="5.5")))
+    precise.lines = [_rated_line("200.005", "1", percent="5.5")]
+    precise.all_allowance_charges = []
+    error = _only(CHECKS["BR-S-08"](precise))
+    assert error.message == (
+        "La base imposable de la ventilation n° 1 (210 EUR), au taux de 5.5 %, ne correspond pas au montant soumis à "
+        "ce taux, soit 200.005 EUR (somme des lignes : 200.005 EUR).")
+    assert error.expected_value == "200.005"
+    # Devises déclarées différentes : les montants calculés n'en reçoivent aucune.
+    mixed = _taxed(_tax_total("0.00", _breakdown("200.00", "0.00")))
+    mixed.lines = [_rated_line("190.00", "1", currency="USD")]
+    mixed.all_allowance_charges = []
+    assert _only(CHECKS["BR-S-08"](mixed)).message == (
+        "La base imposable de la ventilation n° 1 (200.00 EUR), au taux de 20 %, ne correspond pas au montant soumis à "
+        "ce taux, soit 190.00 (somme des lignes : 190.00).")
+    # Deux totaux de TVA de niveau document : le rang du total est donné ; base absente.
+    two = _taxed(_tax_total("40.00", _breakdown(), path=TAX_TOTAL + "[1]"),
+                 _tax_total("0.00", _breakdown(None, "0.00"), _breakdown("999.00", "0.00", percent="7"),
+                            path=TAX_TOTAL + "[2]"))
+    first, second = CHECKS["BR-S-08"](two)
+    assert first.message == (
+        "La base imposable de la ventilation n° 1 du total de TVA n° 2 ne peut pas être vérifiée : elle est absente.")
+    assert first.recommendation == ADVICE_COMPLETE
+    assert second.message == (
+        "La ventilation n° 2 du total de TVA n° 2 porte sur la catégorie de TVA « taux normal » (code S) au taux de "
+        "7 %, mais aucune ligne, remise ou charge de cette catégorie n'est soumise à ce taux.")
+    assert second.recommendation == ADVICE_RATES
+    for error in (first, second):
+        assert_reads_like_plain_french_for_an_invoice(error.message)
+
+
+def test_br_co_18_and_br_s_messages_do_not_depend_on_the_amounts():
+    """BR-CO-18, BR-S-01 et BR-S-02 : une phrase par cas de l'assertion, sans valeur variable autre que le
+    nom du document."""
+    without = _taxed()
+    error = _only(CHECKS["BR-CO-18"](without))
+    assert (error.message, error.recommendation) == (NO_BREAKDOWN, ADVICE_NO_BREAKDOWN)
+    assert _only(CHECKS["BR-S-01"](without)).message == STANDARD_WITHOUT_BREAKDOWN
+    model = _reference()
+    model.seller_tax_schemes = []
+    error = _only(CHECKS["BR-S-02"](model))
+    assert (error.message, error.recommendation) == (NO_SELLER_IDENTIFIER, ADVICE_IDENTIFIER)
+    model.classified_tax_category_codes = [
+        TaxCategoryOccurrence(code="S", scheme="GST", location=model.classified_tax_category_codes[0].location)]
+    error = _only(CHECKS["BR-S-02"](model))
+    assert error.message == (
+        "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais aucun n'est rattaché au régime "
+        "de la TVA.")
+    assert error.recommendation == ADVICE_ITEM_SCHEME
 
 
 # ============================================================

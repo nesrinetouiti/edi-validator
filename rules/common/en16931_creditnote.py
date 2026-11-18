@@ -35,8 +35,13 @@
 # « /ubl:Invoice | /cn:CreditNote »). BR-CO-16 (montant à payer) est écrite de
 # la même façon, mais n'est livrée que pour la facture. BR-CO-10 (somme des
 # lignes) n'accepte que la facture : elle lit toutes les lignes du document, y
-# compris les lignes imbriquées, que seul le modèle de la facture porte. Les
-# autres règles des lots 2 à 5 n'acceptent que l'avoir.
+# compris les lignes imbriquées, que seul le modèle de la facture porte.
+#
+# R16-a, lot 3 — BR-45, BR-47, BR-48 (ventilations de TVA) et BR-S-09 (TVA au
+# taux normal) deviennent communes de la même façon. BR-CO-18, BR-CO-14,
+# BR-CO-17, BR-S-01, BR-S-02 et BR-S-08 sont nouvelles et ne sont livrées que
+# pour la facture (voir la section « R16-a, lot 3 »). Les autres règles des
+# lots 2 à 5 n'acceptent que l'avoir.
 #
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
@@ -500,26 +505,34 @@ def check_cn_br_14(model: object) -> List[RuleError]:
 # document, devise de comptabilisation), mais aussi cac:TaxTotal porté par une
 # ligne d'avoir ou par un élément imbriqué, que le XSD autorise. Une violation
 # par ventilation fautive ; aucune occurrence n'est laissée de côté.
+# R16-a, lot 3 : règles communes à l'avoir et à la facture (règle de contexte
+# ligne 219 du fichier source, assertions lignes 220, 222 et 223). Le contexte
+# ne dépend pas du type de document ; pour une facture, il vise de même le
+# cac:TaxTotal d'une ligne de facture, d'une remise ou charge, ou d'un élément
+# imbriqué (`all_tax_totals` du modèle : chaque cac:TaxTotal du document).
+# Dans le pattern, aucune règle antérieure à la ligne 219 ne vise un élément
+# cac:TaxSubtotal : chaque ventilation est bien traitée par cette règle.
 
-def _all_tax_totals(credit_note: CreditNote) -> List[CreditNoteTaxTotal]:
-    return _determined(credit_note.all_tax_totals, "TAX_TOTALS_UNDETERMINED")
+def _all_tax_totals(document) -> List[CreditNoteTaxTotal]:
+    return _determined(document.all_tax_totals, "TAX_TOTALS_UNDETERMINED")
 
 
-def _breakdowns(credit_note: CreditNote, totals: Optional[List[CreditNoteTaxTotal]] = None,
+def _breakdowns(document, totals: Optional[List[CreditNoteTaxTotal]] = None,
                 ) -> Iterator[Tuple[str, str, CreditNoteTaxSubtotal]]:
     """(emplacement XML, désignation, ventilation) pour chaque cac:TaxSubtotal des
     totaux de TVA donnés (par défaut : tous ceux du document)."""
+    kind = _document_kind(document)
     if totals is None:
-        totals = _all_tax_totals(credit_note)
+        totals = _all_tax_totals(document)
     document_level = [t for t in totals if t.location is None or t.location.document_level]
     for tax_total in totals:
         location = tax_total.location
         if location is None or location.document_level:
             position = 1 + next(i for i, t in enumerate(document_level) if t is tax_total)
-            base = location.path if location is not None else f"{_XPATH_ROOT}/cac:TaxTotal[{position}]"
+            base = location.path if location is not None else f"{kind.xpath_root}/cac:TaxTotal[{position}]"
             suffix = f" du total de TVA n° {position}" if len(document_level) > 1 else ""
         elif location.credit_note_line is not None:
-            base, suffix = location.path, f" de la ligne d'avoir n° {location.credit_note_line}"
+            base, suffix = location.path, f" de la {kind.line_label} n° {location.credit_note_line}"
         else:
             base, suffix = location.path, " d'un total de TVA placé hors de l'en-tête"
         several = len(tax_total.subtotals) > 1
@@ -528,8 +541,8 @@ def _breakdowns(credit_note: CreditNote, totals: Optional[List[CreditNoteTaxTota
             yield xpath, f"n° {index}{suffix}", subtotal
 
 
-def _scope_breakdowns(credit_note: CreditNote) -> Scope:
-    if not any(tax_total.subtotals for tax_total in _all_tax_totals(credit_note)):
+def _scope_breakdowns(document) -> Scope:
+    if not any(tax_total.subtotals for tax_total in _all_tax_totals(document)):
         return _NOT_APPLICABLE
     return _EVALUATED
 
@@ -540,15 +553,16 @@ def _is_vat_scheme(scheme_id: Optional[str]) -> bool:
 
 
 def check_cn_br_45(model: object) -> List[RuleError]:
-    """BR-45 — exists(cbc:TaxableAmount) : base imposable de chaque ventilation (BT-116)."""
-    credit_note = _require_credit_note(model)
+    """BR-45 — exists(cbc:TaxableAmount) : base imposable de chaque ventilation (BT-116).
+    R16-a, lot 3 : règle commune à l'avoir et à la facture (assertion ligne 220)."""
+    kind = _document_kind(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _breakdowns(credit_note):
+    for xpath, label, subtotal in _breakdowns(model):
         if subtotal.taxable_amount is None:
             errors.append(_violation(
                 "BR-45", bt="BT-116", field_name="Base imposable de la ventilation de TVA",
                 xpath=xpath + "/cbc:TaxableAmount", line=subtotal.source_line,
-                values={"occurrence": "ventilation de TVA " + label},
+                values={"occurrence": "ventilation de TVA " + label}, kind=kind,
             ))
     return errors
 
@@ -558,10 +572,11 @@ def check_cn_br_47(model: object) -> List[RuleError]:
     code de catégorie de TVA de chaque ventilation (BT-118). Violée si
     l'élément cbc:ID est absent, ou si la catégorie n'est pas rattachée au
     régime « VAT ». Un cbc:ID présent mais vide satisfait l'existence (le
-    contenu du code d'une ventilation relève de BR-CL-17, hors périmètre)."""
-    credit_note = _require_credit_note(model)
+    contenu du code d'une ventilation relève de BR-CL-17, hors périmètre).
+    R16-a, lot 3 : règle commune à l'avoir et à la facture (assertion ligne 222)."""
+    kind = _document_kind(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _breakdowns(credit_note):
+    for xpath, label, subtotal in _breakdowns(model):
         category = subtotal.category
         scheme_id = category.tax_scheme_id if category is not None else None
         if not _is_vat_scheme(scheme_id):
@@ -573,17 +588,18 @@ def check_cn_br_47(model: object) -> List[RuleError]:
         errors.append(_violation(
             "BR-47", bt="BT-118", field_name="Code de catégorie de TVA de la ventilation",
             xpath=xpath + "/cac:TaxCategory/cbc:ID", line=subtotal.source_line,
-            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received,
+            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received, kind=kind,
         ))
     return errors
 
 
 def check_cn_br_48(model: object) -> List[RuleError]:
     """BR-48 — exists(cac:TaxCategory[VAT]/cbc:Percent) or cac:TaxCategory[VAT]/normalize-space(cbc:ID)='O' :
-    taux de TVA de chaque ventilation (BT-119), sauf catégorie O."""
-    credit_note = _require_credit_note(model)
+    taux de TVA de chaque ventilation (BT-119), sauf catégorie O.
+    R16-a, lot 3 : règle commune à l'avoir et à la facture (assertion ligne 223)."""
+    kind = _document_kind(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _breakdowns(credit_note):
+    for xpath, label, subtotal in _breakdowns(model):
         category = subtotal.category
         scheme_id = category.tax_scheme_id if category is not None else None
         if not _is_vat_scheme(scheme_id):
@@ -595,7 +611,7 @@ def check_cn_br_48(model: object) -> List[RuleError]:
         errors.append(_violation(
             "BR-48", bt="BT-119", field_name="Taux de TVA de la ventilation",
             xpath=xpath + "/cac:TaxCategory/cbc:Percent", line=subtotal.source_line,
-            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received,
+            variant=variant, values={"occurrence": "ventilation de TVA " + label}, received=received, kind=kind,
         ))
     return errors
 
@@ -1369,19 +1385,24 @@ def check_br_co_10(model: object) -> List[RuleError]:
         expected=f"{expected:.2f}", **common)]
 
 
-def _standard_rated_breakdowns(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
-    """Contexte de BR-S-09 : /*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory
-    [normalize-space(cbc:ID) = 'S'][régime VAT] — totaux de niveau document."""
+def _standard_rated_breakdowns(document) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
+    """Contexte de BR-S-08 et de BR-S-09 (règle ligne 329 du fichier source) :
+    /*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[normalize-space(cbc:ID) = 'S']
+    [régime VAT] — « /* » : les cac:TaxTotal de niveau document seulement
+    (`tax_totals`), quel que soit leur nombre ; le cac:TaxTotal d'une ligne
+    n'est pas visé. Dans le pattern, les règles antérieures de même forme
+    visent une autre catégorie (AE, E, G, K, L, M, O) : aucune ne capte une
+    catégorie S."""
     return [
-        entry for entry in _breakdowns(credit_note, credit_note.tax_totals)
+        entry for entry in _breakdowns(document, document.tax_totals)
         if entry[2].category is not None
         and _normalize_space(entry[2].category.category_id) == "S"
         and _is_vat_scheme(entry[2].category.tax_scheme_id)
     ]
 
 
-def _scope_br_s_09(credit_note: CreditNote) -> Scope:
-    if not _standard_rated_breakdowns(credit_note):
+def _scope_br_s_09(document) -> Scope:
+    if not _standard_rated_breakdowns(document):
         return _NOT_APPLICABLE
     return _EVALUATED
 
@@ -1389,10 +1410,13 @@ def _scope_br_s_09(credit_note: CreditNote) -> Scope:
 def check_cn_br_s_09(model: object) -> List[RuleError]:
     """BR-S-09 — pour chaque ventilation de catégorie S :
     |BT-117| − 1 < round(|BT-116| × (BT-119 ÷ 100) × 100) ÷ 100 < |BT-117| + 1.
-    Les valeurs absolues neutralisent le signe des montants d'un avoir."""
-    credit_note = _require_credit_note(model)
+    Les valeurs absolues neutralisent le signe des montants d'un avoir.
+    R16-a, lot 3 : règle commune à l'avoir et à la facture (assertion ligne
+    331 du fichier source ; les marges « − 1 » et « + 1 » sont celles de
+    l'assertion)."""
+    kind = _document_kind(model)
     errors: List[RuleError] = []
-    for xpath, label, subtotal in _standard_rated_breakdowns(credit_note):
+    for xpath, label, subtotal in _standard_rated_breakdowns(model):
         tax = _decimal_of(subtotal.tax_amount)
         taxable = _decimal_of(subtotal.taxable_amount)
         rate = subtotal.category.percent
@@ -1400,7 +1424,7 @@ def check_cn_br_s_09(model: object) -> List[RuleError]:
             raise ValueError("PERCENT_UNREADABLE")
         common = dict(
             bt="BT-117", field_name="Montant de TVA de la ventilation", xpath=xpath + "/cbc:TaxAmount",
-            line=subtotal.source_line, received=_shown(subtotal.tax_amount) or None,
+            line=subtotal.source_line, received=_shown(subtotal.tax_amount) or None, kind=kind,
         )
         if tax is None or taxable is None or rate is None:
             errors.append(_violation(
@@ -1462,6 +1486,562 @@ def check_cn_br_e_01(model: object) -> List[RuleError]:
         variant="aucune" if breakdowns == 0 else "plusieurs", values={"count": str(breakdowns)},
         received=str(breakdowns), expected="1",
     )]
+
+
+# ============================================================
+# R16-a, lot 3 — ventilations de TVA et TVA au taux normal : BR-CO-18,
+# BR-CO-14, BR-CO-17, BR-S-01, BR-S-02 et BR-S-08, livrées pour la facture
+# seulement
+# ============================================================
+# Fichier source : EN16931-UBL-validation-preprocessed.sch, pattern UBL-model.
+# Trois distinctions sont faites pour chaque assertion :
+#   1. profondeur — « // » lit partout dans le document ; un chemin relatif à
+#      la racine (« cac:TaxTotal/… » dans la règle de contexte racine,
+#      « /ubl:Invoice/cac:TaxTotal », « ../../../cac:InvoiceLine ») ne lit que
+#      le niveau document ; le contexte « cac:TaxTotal/cac:TaxSubtotal » vise
+#      toute ventilation du document, celle d'un cac:TaxTotal de ligne comprise ;
+#   2. ordre des règles du pattern — un nœud n'est traité que par la première
+#      règle dont le contexte lui correspond. Relevé pour les contextes du lot :
+#      aucune règle antérieure ne vise la racine (ligne 76), un cac:TaxTotal
+#      (ligne 216), un cac:TaxSubtotal (ligne 219), ni un cac:TaxCategory de
+#      code S d'une ventilation de niveau document (ligne 329 ; les règles de
+#      même forme qui précèdent visent les codes AE, E, G, K, L, M et O) ;
+#   3. existence et contenu — exists(x) est vrai pour un élément vide ;
+#      normalize-space(x) = 'S' compare un contenu.
+# Opérande absent qui rend l'assertion fausse : règle violée, le message dit
+# quelle donnée manque. Opérande présent mais illisible (impossible après le
+# XSD) : règle NON ÉVALUABLE, ni violation ni succès.
+# BR-CO-18, BR-CO-14 et BR-CO-17 sont écrites pour les deux types de document
+# (comme BR-CO-16) ; BR-S-01, BR-S-02 et BR-S-08 lisent des données que seul
+# le modèle de la facture porte et refusent tout autre modèle. Aucune ne
+# figure dans la composition de l'avoir, et leurs textes n'existent que dans
+# le registre de la facture.
+
+def _round0(value: Decimal) -> Decimal:
+    """fn:round(value) : entier le plus proche, demis arrondis vers +infini."""
+    return (value + _HALF).to_integral_value(rounding=ROUND_FLOOR)
+
+
+def _unreadable(*amounts: Optional[MonetaryAmount]) -> bool:
+    """Un des montants est présent mais illisible (impossible après le XSD)."""
+    return any(amount is not None and amount.value is None for amount in amounts)
+
+
+def _unreadable_rate(category) -> bool:
+    return category is not None and category.percent_raw is not None and category.percent is None
+
+
+def _is_standard_rated(code: Optional[str]) -> bool:
+    """normalize-space(cbc:ID) = 'S' (faux lorsque cbc:ID est absent ou vide)."""
+    return _normalize_space(code) == "S"
+
+
+def _first_tax_total_line(document) -> Optional[int]:
+    return document.tax_totals[0].source_line if document.tax_totals else None
+
+
+# ------------------------------------------------------------
+# BR-CO-18 — au moins une ventilation de TVA
+# ------------------------------------------------------------
+# Règle de contexte « /ubl:Invoice | /cn:CreditNote » (ligne 76), assertion
+# ligne 94 : exists(cac:TaxTotal/cac:TaxSubtotal).
+# Chemin relatif à la racine : seules comptent les ventilations d'un
+# cac:TaxTotal de niveau document (`tax_totals`). Une ventilation portée par
+# le cac:TaxTotal d'une ligne ne satisfait pas la règle. Le contexte est la
+# racine : la règle est toujours évaluée.
+
+def check_br_co_18(model: object) -> List[RuleError]:
+    """BR-CO-18 — le document porte au moins une ventilation de TVA (BG-23) dans
+    un total de TVA de niveau document (assertion ligne 94 du fichier source).
+    R16-a, lot 3 : livrée pour la facture seulement."""
+    kind = _document_kind(model)
+    if any(tax_total.subtotals for tax_total in model.tax_totals):
+        return []
+    return [_violation(
+        "BR-CO-18", bt="BG-23", field_name="Ventilation de TVA",
+        xpath=kind.xpath_root + "/cac:TaxTotal/cac:TaxSubtotal", line=_first_tax_total_line(model), kind=kind,
+    )]
+
+
+# ------------------------------------------------------------
+# BR-CO-14 — montant total de TVA = somme des montants de TVA des ventilations
+# ------------------------------------------------------------
+# Règle de contexte « /ubl:Invoice/cac:TaxTotal | /cn:CreditNote/cac:TaxTotal »
+# (ligne 216), assertion ligne 217 :
+#   (xs:decimal(child::cbc:TaxAmount)
+#    = round((sum(cac:TaxSubtotal/xs:decimal(cbc:TaxAmount)) * 10 * 10)) div 100)
+#   or not(cac:TaxSubtotal)
+# Contexte : CHAQUE cac:TaxTotal de niveau document (`tax_totals`) — celui de
+# la devise du document comme celui de la devise de comptabilisation ; le
+# cac:TaxTotal d'une ligne n'est pas visé. Un total sans ventilation satisfait
+# l'assertion (« or not(cac:TaxSubtotal) ») : la règle ne porte que sur les
+# totaux qui en ont. Seule la somme est arrondie au centime ; le montant
+# déclaré est comparé tel quel. Une ventilation sans montant (impossible
+# après le XSD) n'apporte rien à la somme, comme dans l'assertion.
+
+def _summed_tax_totals(document) -> List[Tuple[str, str, CreditNoteTaxTotal]]:
+    """(emplacement XML, désignation du montant, total) pour chaque cac:TaxTotal
+    de niveau document qui porte au moins une ventilation."""
+    kind = _document_kind(document)
+    totals = list(document.tax_totals)
+    entries = []
+    for position, tax_total in enumerate(totals, 1):
+        if not tax_total.subtotals:
+            continue
+        location = tax_total.location
+        base = location.path if location is not None else f"{kind.xpath_root}/cac:TaxTotal[{position}]"
+        label = f"Le montant du total de TVA n° {position}" if len(totals) > 1 else "Le montant total de TVA"
+        entries.append((base, label, tax_total))
+    return entries
+
+
+def _scope_br_co_14(document) -> Scope:
+    entries = _summed_tax_totals(document)
+    if not entries:
+        return _NOT_APPLICABLE
+    for _xpath, _label, tax_total in entries:
+        if _unreadable(tax_total.tax_amount, *(subtotal.tax_amount for subtotal in tax_total.subtotals)):
+            return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def check_br_co_14(model: object) -> List[RuleError]:
+    """BR-CO-14 — pour chaque total de TVA de niveau document qui porte des
+    ventilations : montant total de TVA (BT-110) = Σ montants de TVA des
+    ventilations (BT-117), la somme étant arrondie au centime (assertion ligne
+    217 du fichier source). R16-a, lot 3 : livrée pour la facture seulement."""
+    kind = _document_kind(model)
+    if _scope_br_co_14(model)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for xpath, label, tax_total in _summed_tax_totals(model):
+        declared = _decimal_of(tax_total.tax_amount)
+        common = dict(
+            bt="BT-110", field_name="Montant total de TVA", xpath=xpath + "/cbc:TaxAmount",
+            line=tax_total.source_line, received=_shown(tax_total.tax_amount) or None, kind=kind,
+        )
+        if declared is None:
+            errors.append(_violation("BR-CO-14", variant="operande", values={"total": label}, **common))
+            continue
+        amounts = [subtotal.tax_amount for subtotal in tax_total.subtotals if subtotal.tax_amount is not None]
+        expected = _round2(sum((amount.value for amount in amounts), Decimal(0)))
+        if declared == expected:
+            continue
+        count = len(tax_total.subtotals)
+        basis = ("au montant de TVA de sa ventilation" if count == 1
+                 else f"à la somme des montants de TVA de ses {count} ventilations")
+        currency = _common_currency(tax_total.tax_amount, *amounts)
+        errors.append(_violation(
+            "BR-CO-14", variant="ecart",
+            values={"total": label, "observed": _shown_money(tax_total.tax_amount), "basis": basis,
+                    "expected": _with_currency(f"{expected:.2f}", currency)},
+            expected=f"{expected:.2f}", **common))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-CO-17 — montant de TVA d'une ventilation = base imposable × taux
+# ------------------------------------------------------------
+# Règle de contexte « cac:TaxTotal/cac:TaxSubtotal » (ligne 219), assertion
+# ligne 224. En notant T le taux lu par
+# cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/xs:decimal(cbc:Percent)
+# (aucune valeur si le taux est absent ou si la catégorie n'est pas rattachée
+# au régime VAT) :
+#   (round(T) = 0 and (round(xs:decimal(cbc:TaxAmount)) = 0))
+#   or (round(T) != 0
+#       and ((abs(xs:decimal(cbc:TaxAmount)) - 1
+#               < round(abs(xs:decimal(cbc:TaxableAmount)) * (T div 100) * 10 * 10) div 100)
+#        and (abs(xs:decimal(cbc:TaxAmount)) + 1
+#               > round(abs(xs:decimal(cbc:TaxableAmount)) * (T div 100) * 10 * 10) div 100)))
+#   or (not(exists(T)) and (round(xs:decimal(cbc:TaxAmount)) = 0))
+# Trois branches :
+#   - taux dont l'arrondi à l'entier est nul (0, 0.4, -0.5…) : le montant de
+#     TVA doit s'arrondir à zéro à l'entier ; la base imposable n'est pas lue ;
+#   - autre taux : le montant de TVA, à moins d'une unité près (les « − 1 » et
+#     « + 1 » sont ceux de l'assertion), doit correspondre à la base imposable
+#     multipliée par le taux, ce produit étant arrondi au centime ;
+#   - aucun taux lu : le montant de TVA doit s'arrondir à zéro à l'entier.
+# round() est fn:round (demis vers +infini) : 0.49 et -0.50 s'arrondissent à
+# zéro, 0.50 et -0.51 non.
+# Contexte : toute ventilation de tout cac:TaxTotal du document
+# (`all_tax_totals`) — niveau document, ligne de facture, remise ou charge,
+# élément imbriqué. Un montant de TVA absent (impossible après le XSD) rend
+# chaque branche fausse ; une base imposable absente rend fausse la branche
+# qui la lit.
+
+def _br_co_17_rate(subtotal: CreditNoteTaxSubtotal) -> Tuple[bool, Optional[Decimal]]:
+    """(la catégorie est rattachée au régime VAT, taux lu par l'assertion ou None)."""
+    category = subtotal.category
+    vat = category is not None and _is_vat_scheme(category.tax_scheme_id)
+    rate = category.percent if vat and category.percent_raw is not None else None
+    return vat, rate
+
+
+def _scope_br_co_17(document) -> Scope:
+    subtotals = [subtotal for _xpath, _label, subtotal in _breakdowns(document)]
+    if not subtotals:
+        return _NOT_APPLICABLE
+    for subtotal in subtotals:
+        category = subtotal.category
+        rate_read = category is not None and _is_vat_scheme(category.tax_scheme_id)
+        if _unreadable(subtotal.tax_amount, subtotal.taxable_amount) or (rate_read and _unreadable_rate(category)):
+            return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def check_br_co_17(model: object) -> List[RuleError]:
+    """BR-CO-17 — pour chaque ventilation de TVA du document : montant de TVA
+    (BT-117) = base imposable (BT-116) × taux (BT-119) ÷ 100, selon les trois
+    branches de l'assertion (ligne 224 du fichier source). R16-a, lot 3 :
+    livrée pour la facture seulement."""
+    kind = _document_kind(model)
+    if _scope_br_co_17(model)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _breakdowns(model):
+        vat, rate = _br_co_17_rate(subtotal)
+        tax = _decimal_of(subtotal.tax_amount)
+        taxable = _decimal_of(subtotal.taxable_amount)
+        values = {"ventilation": "ventilation " + label, "observed": _shown_money(subtotal.tax_amount)}
+        expected = None
+        if rate is None or _round0(rate) == 0:
+            # Taux nul à l'entier, ou aucun taux lu : le montant de TVA doit s'arrondir à zéro.
+            if tax is not None and _round0(tax) == 0:
+                continue
+            if tax is None:
+                variant = "operande"
+                values["missing"] = _missing((("le montant de TVA", False, tax),))
+            elif rate is not None:
+                variant = "taux_nul"
+                values["rate"] = _normalize_space(subtotal.category.percent_raw)
+            else:
+                variant = "sans_taux" if vat else "regime"
+        elif tax is None or taxable is None:
+            variant = "operande"
+            values["missing"] = _missing((("le montant de TVA", False, tax), ("la base imposable", True, taxable)))
+        else:
+            expected = _round2(abs(taxable) * (rate / Decimal(100)))
+            if abs(tax) - 1 < expected and abs(tax) + 1 > expected:
+                continue
+            variant = "ecart"
+            currency = _common_currency(subtotal.tax_amount, subtotal.taxable_amount)
+            values.update(taxable=_shown_money(subtotal.taxable_amount),
+                          rate=_normalize_space(subtotal.category.percent_raw),
+                          expected=_with_currency(f"{expected:.2f}", currency))
+        errors.append(_violation(
+            "BR-CO-17", bt="BT-117", field_name="Montant de TVA de la ventilation", xpath=xpath + "/cbc:TaxAmount",
+            line=subtotal.source_line, variant=variant, values=values,
+            received=_shown(subtotal.tax_amount) or None,
+            expected=f"{expected:.2f}" if expected is not None else None, kind=kind))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-S-01 — catégorie « taux normal » (S) déclarée ⇔ ventilation de catégorie S
+# ------------------------------------------------------------
+# Règle de contexte racine (ligne 76), assertion ligne 127 :
+#   ((count(//cac:AllowanceCharge/cac:TaxCategory[normalize-space(cbc:ID) = 'S'])
+#     + count(//cac:ClassifiedTaxCategory[normalize-space(cbc:ID) = 'S'])) > 0
+#    and count(cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[normalize-space(cbc:ID) = 'S']) > 0)
+#   or ((… même somme …) = 0
+#    and count(cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[normalize-space(cbc:ID) = 'S']) = 0)
+# Les deux membres sont une équivalence : une catégorie S est déclarée par un
+# article, une remise ou une charge si et seulement si une ventilation de
+# niveau document porte la catégorie S. La règle est donc violée dans les deux
+# sens (catégorie S déclarée sans ventilation S ; ventilation S sans rien qui
+# la justifie).
+# Profondeur : remises, charges et articles sont lus partout (« // » : niveau
+# document, lignes, éléments imbriqués ; chaque cac:TaxCategory d'une remise
+# ou charge) ; les ventilations ne le sont qu'au niveau document. Aucun des
+# trois comptes ne teste le régime de taxe. Contenu comparé : un cbc:ID absent
+# ou vide n'est pas « S ».
+
+def _standard_rated_counts(invoice: UblInvoice) -> Tuple[int, int]:
+    """(catégories S déclarées par une remise, une charge ou un article du
+    document ; ventilations de niveau document de catégorie S)."""
+    charges = _determined(invoice.all_allowance_charges, "ALLOWANCE_CHARGES_UNDETERMINED")
+    classified = _determined(invoice.classified_tax_category_codes, "TAX_CATEGORY_CODES_UNDETERMINED")
+    declared = sum(
+        1 for charge in charges for category in charge.tax_categories if _is_standard_rated(category.category_id)
+    ) + sum(1 for occurrence in classified if _is_standard_rated(occurrence.code))
+    breakdowns = sum(
+        1 for tax_total in invoice.tax_totals for subtotal in tax_total.subtotals
+        if subtotal.category is not None and _is_standard_rated(subtotal.category.category_id)
+    )
+    return declared, breakdowns
+
+
+def _scope_br_s_01(document) -> Scope:
+    if _standard_rated_counts(_require_invoice(document)) == (0, 0):
+        return _NOT_APPLICABLE
+    return _EVALUATED
+
+
+def check_br_s_01(model: object) -> List[RuleError]:
+    """BR-S-01 — une catégorie « taux normal » (S) déclarée par un article, une
+    remise ou une charge (BT-151, BT-95, BT-102) a une ventilation de TVA de
+    catégorie S (BT-118) au niveau document, et réciproquement (assertion ligne
+    127 du fichier source). R16-a, lot 3 : livrée pour la facture seulement."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    declared, breakdowns = _standard_rated_counts(invoice)
+    if (declared > 0) == (breakdowns > 0):
+        return []
+    return [_violation(
+        "BR-S-01", bt="BT-118", field_name="Ventilation de TVA de catégorie S",
+        xpath=kind.xpath_root + "/cac:TaxTotal/cac:TaxSubtotal", line=_first_tax_total_line(invoice),
+        variant="ventilation_absente" if declared else "sans_origine", kind=kind,
+    )]
+
+
+# ------------------------------------------------------------
+# BR-S-02 — article au taux normal : identifiant fiscal du vendeur
+# ------------------------------------------------------------
+# Règle de contexte racine (ligne 76), assertion ligne 128 :
+#   (exists(//cac:ClassifiedTaxCategory[normalize-space(cbc:ID) = 'S']
+#                                      [cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT'])
+#    and (exists(//cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme/cbc:CompanyID)
+#         or exists(//cac:TaxRepresentativeParty
+#                     /cac:PartyTaxScheme[cac:TaxScheme/(normalize-space(upper-case(cbc:ID)) = 'VAT')]
+#                     /cbc:CompanyID)))
+#   or not(exists(//cac:ClassifiedTaxCategory[normalize-space(cbc:ID) = 'S']))
+# Tout est lu partout dans le document (« // »). Trois points :
+#   - le second membre ne teste pas le régime de taxe : dès qu'un article est
+#     de catégorie S, il faut qu'un article de catégorie S soit rattaché au
+#     régime VAT, sinon l'assertion est fausse quels que soient les identifiants ;
+#   - l'identifiant du vendeur est celui de N'IMPORTE LEQUEL de ses
+#     cac:PartyTaxScheme (identifiant de TVA BT-31 ou identifiant fiscal BT-32,
+#     aucun régime exigé) ; celui du représentant fiscal (BT-63) doit relever
+#     du régime VAT ;
+#   - exists(cbc:CompanyID) : l'existence de l'élément suffit, même vide.
+
+def _standard_rated_items(invoice: UblInvoice) -> Tuple[bool, bool]:
+    """(un article de catégorie S existe ; un article de catégorie S rattaché au
+    régime VAT existe)."""
+    classified = _determined(invoice.classified_tax_category_codes, "TAX_CATEGORY_CODES_UNDETERMINED")
+    standard = [occurrence for occurrence in classified if _is_standard_rated(occurrence.code)]
+    return bool(standard), any(_is_vat_scheme(occurrence.scheme) for occurrence in standard)
+
+
+def _seller_tax_identifier_exists(invoice: UblInvoice) -> bool:
+    """Un cbc:CompanyID existe dans un cac:PartyTaxScheme du vendeur, ou dans un
+    cac:PartyTaxScheme de régime VAT du représentant fiscal."""
+    seller = _determined(invoice.seller_tax_schemes, "PARTY_TAX_SCHEMES_UNDETERMINED")
+    representative = _determined(invoice.tax_representative_tax_schemes, "PARTY_TAX_SCHEMES_UNDETERMINED")
+    return any(scheme.company_id is not None for scheme in seller) or any(
+        scheme.company_id is not None and _is_vat_scheme(scheme.tax_scheme_id) for scheme in representative)
+
+
+def _scope_br_s_02(document) -> Scope:
+    if not _standard_rated_items(_require_invoice(document))[0]:
+        return _NOT_APPLICABLE
+    return _EVALUATED
+
+
+def check_br_s_02(model: object) -> List[RuleError]:
+    """BR-S-02 — une facture dont un article est de catégorie « taux normal »
+    (S) porte l'identifiant de TVA du vendeur (BT-31), son identifiant fiscal
+    (BT-32) ou l'identifiant de TVA de son représentant fiscal (BT-63)
+    (assertion ligne 128 du fichier source). R16-a, lot 3 : livrée pour la
+    facture seulement."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    standard, standard_vat = _standard_rated_items(invoice)
+    identifier = _seller_tax_identifier_exists(invoice)
+    if not standard or (standard_vat and identifier):
+        return []
+    seller = invoice.seller
+    return [_violation(
+        "BR-S-02", bt="BT-31", field_name="Identifiant de TVA du vendeur",
+        xpath=kind.xpath_seller + "/cac:PartyTaxScheme/cbc:CompanyID",
+        line=seller.source_line if seller is not None else None,
+        variant="identifiant" if standard_vat else "regime", kind=kind,
+    )]
+
+
+# ------------------------------------------------------------
+# BR-S-08 — base imposable d'une ventilation au taux normal
+# ------------------------------------------------------------
+# Règle de contexte ligne 329 (voir _standard_rated_breakdowns : ventilations
+# de niveau document de catégorie S et de régime VAT), assertion ligne 330. En
+# notant, pour un taux $rate :
+#   L(x) = x[cac:Item/cac:ClassifiedTaxCategory/normalize-space(cbc:ID) = 'S']
+#           [cac:Item/cac:ClassifiedTaxCategory/xs:decimal(cbc:Percent) = $rate]
+#   A    = cac:AllowanceCharge[cac:TaxCategory/normalize-space(cbc:ID) = 'S']
+#           [cac:TaxCategory/xs:decimal(cbc:Percent) = $rate]
+#   S(x) = sum(../../../L(x)/xs:decimal(cbc:LineExtensionAmount))
+#          + sum(../../../A[cbc:ChargeIndicator = true()]/xs:decimal(cbc:Amount))
+#          - sum(../../../A[cbc:ChargeIndicator = false()]/xs:decimal(cbc:Amount))
+# l'assertion est :
+#   every $rate in xs:decimal(cbc:Percent) satisfies (
+#     ((exists(//L(cac:InvoiceLine)) or exists(//A))
+#      and ((../xs:decimal(cbc:TaxableAmount - 1) < S(cac:InvoiceLine))
+#       and (../xs:decimal(cbc:TaxableAmount + 1) > S(cac:InvoiceLine))))
+#     or (exists(//L(cac:CreditNoteLine)) or exists(//A))
+#     and ((../xs:decimal(cbc:TaxableAmount - 1) < S(cac:CreditNoteLine))
+#      and (../xs:decimal(cbc:TaxableAmount + 1) > S(cac:CreditNoteLine))))
+# « and » liant plus fort que « or », elle a deux branches : celle des lignes
+# de facture, OU celle des lignes d'avoir. Vérifié sur le texte : la seconde
+# n'est pas réservée à l'avoir. Le schéma n'admet aucune cac:CreditNoteLine
+# dans une facture ; son terme d'existence « exists(//A) » et ses sommes de
+# remises et de charges restent pourtant vrais pour une facture. Une facture
+# satisfait donc AUSSI l'assertion lorsqu'une remise ou une charge de
+# catégorie S à ce taux existe et que la base imposable correspond, à moins
+# d'une unité près, aux seules charges diminuées des remises de niveau
+# document — sans compter aucune ligne. Les deux branches sont évaluées ; la
+# règle n'est violée que si aucune n'est vraie.
+# Profondeur : les termes d'existence lisent partout (« // » : `all_lines`,
+# `all_allowance_charges`) ; les sommes ne lisent que les enfants directs de
+# la racine (« ../../../ » : `lines`, remises et charges de niveau document).
+# Une ligne imbriquée peut donc justifier le taux sans entrer dans la somme.
+# Prédicats : les deux prédicats d'une ligne (ou d'une remise ou charge) sont
+# indépendants — une catégorie de code S, et une catégorie portant le taux —
+# et ne testent pas le régime de taxe ; un article ou une remise peut porter
+# plusieurs catégories (`classified_tax_categories`, `tax_categories`).
+# cbc:ChargeIndicator = true() : comparaison à un booléen ; la valeur du
+# document est convertie en xs:boolean (« true » et « 1 », « false » et « 0 »).
+# Marges : « cbc:TaxableAmount - 1 » et « cbc:TaxableAmount + 1 » sont écrits
+# sur la valeur non typée de l'élément. En XPath 2.0, un opérande non typé
+# d'une opération arithmétique est converti en xs:double : la base imposable
+# plus ou moins une unité est donc calculée en virgule flottante binaire, puis
+# convertie en décimal (valeur exacte du nombre flottant) avant d'être
+# comparée aux sommes, qui sont décimales. L'écart n'a d'effet que lorsque la
+# base diffère des sommes d'exactement une unité : selon le sens de l'erreur
+# de représentation binaire de la base, l'assertion est alors vraie ou fausse
+# (par exemple, base 200.70 pour des lignes de 199.70 : vraie ; base 201.00
+# pour des lignes de 200.00 : fausse). Ce calcul est reproduit tel quel ;
+# aucune tolérance n'est ajoutée ni retirée.
+# Un taux absent rend l'assertion vraie (« every » sur une suite vide) : la
+# règle ne porte que sur les ventilations de catégorie S qui portent un taux.
+# Une base imposable absente rend les deux branches fausses. Un indicateur de
+# remise ou charge absent (impossible après le XSD) n'est égal ni à vrai ni à
+# faux : l'élément n'entre dans aucune des deux sommes.
+
+def _xs_boolean(raw: Optional[str]) -> Optional[bool]:
+    """Valeur xs:boolean d'un texte (« true », « 1 », « false », « 0 ») ; None sinon."""
+    text = _normalize_space(raw)
+    if text in ("true", "1"):
+        return True
+    if text in ("false", "0"):
+        return False
+    return None
+
+
+def _standard_rated_at(categories, rate: Decimal) -> bool:
+    """Les deux prédicats de l'assertion, indépendants : une des catégories a le
+    code S, et une des catégories porte le taux."""
+    return any(_is_standard_rated(category.category_id) for category in categories) and any(
+        category.percent is not None and category.percent == rate for category in categories)
+
+
+def _line_categories(line) -> list:
+    return _determined(line.classified_tax_categories, "LINE_TAX_CATEGORIES_UNDETERMINED")
+
+
+def _untyped_plus(amount: MonetaryAmount, delta: int) -> Decimal:
+    """xs:decimal(cbc:TaxableAmount ± 1) : opération sur une valeur non typée,
+    donc en xs:double, convertie ensuite en décimal sans arrondi."""
+    return Decimal(float(amount.value) + delta)
+
+
+def _rated_standard_breakdowns(invoice: UblInvoice) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
+    """Ventilations de niveau document de catégorie S et de régime VAT qui
+    portent un taux."""
+    return [entry for entry in _standard_rated_breakdowns(invoice) if entry[2].category.percent_raw is not None]
+
+
+def _document_level(location) -> bool:
+    return location is None or location.document_level
+
+
+def _scope_br_s_08(document) -> Scope:
+    invoice = _require_invoice(document)
+    entries = _rated_standard_breakdowns(invoice)
+    if not entries:
+        return _NOT_APPLICABLE
+    charges = _determined(invoice.all_allowance_charges, "ALLOWANCE_CHARGES_UNDETERMINED")
+    categories = [subtotal.category for _xpath, _label, subtotal in entries]
+    categories += [category for line in invoice.all_lines for category in _line_categories(line)]
+    categories += [category for charge in charges for category in charge.tax_categories]
+    amounts = [subtotal.taxable_amount for _xpath, _label, subtotal in entries]
+    amounts += [line.line_extension_amount for line in invoice.lines]
+    document_charges = [charge for charge in charges if _document_level(charge.location)]
+    amounts += [charge.amount for charge in document_charges]
+    # Indicateur présent mais qui n'est pas un booléen (impossible après le XSD) : la comparaison
+    # « cbc:ChargeIndicator = true() » de l'assertion ne peut pas être évaluée.
+    indicators = [charge.charge_indicator_raw for charge in document_charges]
+    if (any(_unreadable_rate(category) for category in categories) or _unreadable(*amounts)
+            or any(raw is not None and _xs_boolean(raw) is None for raw in indicators)):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def _total(amounts: List[MonetaryAmount]) -> Decimal:
+    return sum((amount.value for amount in amounts), Decimal(0))
+
+
+def check_br_s_08(model: object) -> List[RuleError]:
+    """BR-S-08 — pour chaque ventilation de niveau document de catégorie « taux
+    normal » (S) : base imposable (BT-116) = Σ montants nets des lignes
+    (BT-131) + Σ charges (BT-99) − Σ remises (BT-92) de niveau document, de
+    catégorie S et au même taux, à moins d'une unité près, selon les deux
+    branches de l'assertion (ligne 330 du fichier source). R16-a, lot 3 :
+    livrée pour la facture seulement."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    if _scope_br_s_08(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    charges = _determined(invoice.all_allowance_charges, "ALLOWANCE_CHARGES_UNDETERMINED")
+    errors: List[RuleError] = []
+    for xpath, label, subtotal in _rated_standard_breakdowns(invoice):
+        rate = subtotal.category.percent
+        values = {"ventilation": "ventilation " + label, "rate": _normalize_space(subtotal.category.percent_raw)}
+        common = dict(
+            bt="BT-116", field_name="Base imposable de la ventilation de TVA", xpath=xpath + "/cbc:TaxableAmount",
+            line=subtotal.source_line, received=_shown(subtotal.taxable_amount) or None, kind=kind,
+        )
+        taxable = subtotal.taxable_amount
+        if taxable is None:
+            errors.append(_violation("BR-S-08", variant="operande",
+                                     values={"ventilation": values["ventilation"]}, **common))
+            continue
+        # Existence : partout dans le document.
+        line_exists = any(_standard_rated_at(_line_categories(line), rate) for line in invoice.all_lines)
+        charge_exists = any(_standard_rated_at(charge.tax_categories, rate) for charge in charges)
+        # Sommes : enfants directs de la racine seulement.
+        line_amounts = [
+            line.line_extension_amount for line in invoice.lines
+            if line.line_extension_amount is not None and _standard_rated_at(_line_categories(line), rate)
+        ]
+        document_charges = [
+            charge for charge in charges
+            if _document_level(charge.location) and charge.amount is not None
+            and _standard_rated_at(charge.tax_categories, rate)
+        ]
+        charge_amounts = [c.amount for c in document_charges if _xs_boolean(c.charge_indicator_raw) is True]
+        allowance_amounts = [c.amount for c in document_charges if _xs_boolean(c.charge_indicator_raw) is False]
+        adjustments = _total(charge_amounts) - _total(allowance_amounts)
+        with_lines = _total(line_amounts) + adjustments
+        lower, upper = _untyped_plus(taxable, -1), _untyped_plus(taxable, 1)
+        # Branche des lignes de facture.
+        if (line_exists or charge_exists) and lower < with_lines and upper > with_lines:
+            continue
+        # Branche des lignes d'avoir : aucune dans une facture, sa somme de lignes est nulle.
+        if charge_exists and lower < adjustments and upper > adjustments:
+            continue
+        if not (line_exists or charge_exists):
+            errors.append(_violation("BR-S-08", variant="sans_origine", values=values, **common))
+            continue
+        currency = _common_currency(taxable, *line_amounts, *charge_amounts, *allowance_amounts)
+        detail = ["somme des lignes : " + _with_currency(_plain(_total(line_amounts)), currency)]
+        if charge_amounts:
+            detail.append("charges : " + _with_currency(_plain(_total(charge_amounts)), currency))
+        if allowance_amounts:
+            detail.append("remises : " + _with_currency(_plain(_total(allowance_amounts)), currency))
+        values.update(observed=_shown_money(taxable), expected=_with_currency(_plain(with_lines), currency),
+                      detail=", ".join(detail))
+        errors.append(_violation("BR-S-08", variant="ecart", values=values, expected=_plain(with_lines), **common))
+    return errors
 
 
 # ============================================================
@@ -1565,6 +2145,16 @@ SHARED_SCOPES: dict[str, Callable[[object], Scope]] = {
     "BR-CO-13": _scope_monetary_total,
     "BR-CO-15": _scope_br_co_15,
     "BR-CO-16": _scope_br_co_16,
+    # R16-a, lot 3 (BR-CO-18 : contexte racine, toujours évaluée)
+    "BR-45": _scope_breakdowns,
+    "BR-47": _scope_breakdowns,
+    "BR-48": _scope_breakdowns,
+    "BR-CO-14": _scope_br_co_14,
+    "BR-CO-17": _scope_br_co_17,
+    "BR-S-01": _scope_br_s_01,
+    "BR-S-02": _scope_br_s_02,
+    "BR-S-08": _scope_br_s_08,
+    "BR-S-09": _scope_br_s_09,
 }
 
 

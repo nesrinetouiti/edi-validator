@@ -597,7 +597,14 @@ EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()
 #   - BR-CO-16 (lot 2) : règle livrée pour la facture seulement. Une
 #     formulation par branche de l'assertion (ni montant déjà payé ni arrondi,
 #     montant déjà payé seul, arrondi seul, les deux) ; chaque montant cité est
-#     suivi de la devise qu'il déclare.
+#     suivi de la devise qu'il déclare ;
+#   - BR-CO-18, BR-CO-14, BR-CO-17, BR-S-01, BR-S-02 et BR-S-08 (lot 3) :
+#     règles livrées pour la facture seulement. Une formulation par cas de
+#     l'assertion ; les montants cités sont suivis de la devise qu'ils
+#     déclarent. Pour les règles à marge (BR-CO-17, BR-S-08), le message dit
+#     simplement que le montant ne correspond pas : la marge n'est pas un
+#     résultat attendu. BR-45, BR-47, BR-48 et BR-S-09 (lot 3) reprennent les
+#     templates de l'avoir.
 
 # Templates de l'avoir repris tels quels (liste fermée, complétée à chaque lot).
 _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
@@ -607,6 +614,10 @@ _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
     "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande",
     "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
+    # Lot 3 — ventilations de TVA et TVA au taux normal
+    "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
+    "en16931.BR-48.absent", "en16931.BR-48.regime",
+    "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
 )
 
 # (règle, variante ou None, message, recommandation)
@@ -650,6 +661,70 @@ _EN16931_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("BR-CO-16", "operande",
      "Le montant à payer ne peut pas être vérifié : {missing}.",
      "Complétez les totaux {de_document}, " + _RELANCER),
+    # ---- Lot 3 — ventilations de TVA
+    ("BR-CO-18", None,
+     "Aucune ventilation de TVA ne figure dans {document}.",
+     "Ajoutez au récapitulatif de TVA {de_document} au moins une ventilation (base imposable, montant de TVA, "
+     "catégorie et taux), " + _RELANCER),
+    ("BR-CO-14", "ecart",
+     "{total} indiqué ({observed}) ne correspond pas {basis}, soit {expected}.",
+     "Vérifiez le montant de TVA de chaque ventilation et le montant total de TVA, puis corrigez la donnée "
+     "erronée. Relancez ensuite la validation."),
+    ("BR-CO-14", "operande",
+     "{total} ne peut pas être vérifié : il est absent.",
+     "Complétez le récapitulatif de TVA {de_document}, " + _RELANCER),
+    ("BR-CO-17", "ecart",
+     "Le montant de TVA de la {ventilation} ({observed}) ne correspond pas à sa base imposable ({taxable}) "
+     "multipliée par son taux ({rate} %), soit {expected}.",
+     "Vérifiez la base imposable, le taux et le montant de TVA de cette ventilation, puis corrigez la donnée "
+     "erronée. Relancez ensuite la validation."),
+    ("BR-CO-17", "taux_nul",
+     "Le montant de TVA de la {ventilation} ({observed}) n'est pas nul, alors que son taux de TVA est de {rate} %.",
+     "Vérifiez le taux et le montant de TVA de cette ventilation, puis corrigez la donnée erronée. "
+     "Relancez ensuite la validation."),
+    ("BR-CO-17", "sans_taux",
+     "Le montant de TVA de la {ventilation} ({observed}) n'est pas nul, alors qu'aucun taux de TVA n'est indiqué "
+     "pour cette ventilation.",
+     "Indiquez le taux de TVA de cette ventilation ou corrigez son montant de TVA, " + _RELANCER),
+    ("BR-CO-17", "regime",
+     "Le montant de TVA de la {ventilation} ({observed}) n'est pas nul, alors que cette ventilation n'est pas "
+     "rattachée au régime de la TVA ; son taux ne peut pas être pris en compte.",
+     "Indiquez « VAT » comme régime de taxe de cette ventilation, " + _RELANCER),
+    ("BR-CO-17", "operande",
+     "Le montant de TVA de la {ventilation} ne peut pas être vérifié : {missing}.",
+     "Complétez cette ventilation de TVA, " + _RELANCER),
+    # ---- Lot 3 — TVA au taux normal (catégorie S)
+    ("BR-S-01", "ventilation_absente",
+     "Des articles, remises ou charges relèvent de la catégorie de TVA « taux normal » (code S), mais le "
+     "récapitulatif de TVA {de_document} ne contient aucune ventilation pour cette catégorie.",
+     "Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), " + _RELANCER),
+    ("BR-S-01", "sans_origine",
+     "Le récapitulatif de TVA {de_document} contient une ventilation pour la catégorie « taux normal » (code S), "
+     "mais aucun article, aucune remise ni aucune charge ne relève de cette catégorie.",
+     "Vérifiez la catégorie de TVA des articles, des remises et des charges, ainsi que les ventilations du "
+     "récapitulatif de TVA, puis corrigez la donnée erronée. Relancez ensuite la validation."),
+    ("BR-S-02", "identifiant",
+     "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais ni l'identifiant de TVA du "
+     "vendeur, ni son identifiant fiscal, ni l'identifiant de TVA de son représentant fiscal n'est indiqué.",
+     "Indiquez l'identifiant de TVA du vendeur, son identifiant fiscal ou l'identifiant de TVA de son "
+     "représentant fiscal, " + _RELANCER),
+    ("BR-S-02", "regime",
+     "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais aucun n'est rattaché au régime "
+     "de la TVA.",
+     "Indiquez « VAT » comme régime de taxe de la catégorie de TVA de ces articles, " + _RELANCER),
+    ("BR-S-08", "ecart",
+     "La base imposable de la {ventilation} ({observed}), au taux de {rate} %, ne correspond pas au montant "
+     "soumis à ce taux, soit {expected} ({detail}).",
+     "Vérifiez le montant net des lignes, les remises et les charges soumis à ce taux, puis corrigez la base "
+     "imposable de cette ventilation ou la donnée erronée. Relancez ensuite la validation."),
+    ("BR-S-08", "sans_origine",
+     "La {ventilation} porte sur la catégorie de TVA « taux normal » (code S) au taux de {rate} %, mais aucune "
+     "ligne, remise ou charge de cette catégorie n'est soumise à ce taux.",
+     "Vérifiez le taux de TVA des lignes, des remises et des charges, ainsi que celui de cette ventilation, "
+     "puis corrigez la donnée erronée. Relancez ensuite la validation."),
+    ("BR-S-08", "operande",
+     "La base imposable de la {ventilation} ne peut pas être vérifiée : elle est absente.",
+     "Complétez cette ventilation de TVA, " + _RELANCER),
 )
 
 EN16931_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

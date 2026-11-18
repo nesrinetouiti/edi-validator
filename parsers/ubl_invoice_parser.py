@@ -29,7 +29,7 @@ from models.credit_note import (
     TaxCategoryOccurrence,
     XmlLocation,
 )
-from models.ubl_invoice import UblInvoice, UblInvoiceLine
+from models.ubl_invoice import UblAllowanceCharge, UblInvoice, UblInvoiceLine, UblPartyTaxScheme
 from parsers.ubl_creditnote_parser import (
     NS,
     _allowance_charge,
@@ -152,6 +152,29 @@ def _category_occurrence(node, root) -> TaxCategoryOccurrence:
     )
 
 
+def _allowance_charge_occurrence(node, root) -> UblAllowanceCharge:
+    """Lit un cac:AllowanceCharge là où il se trouve (R16-a, lot 3) : indicateur,
+    montant, chaque cac:TaxCategory et emplacement réel."""
+    return UblAllowanceCharge(
+        charge_indicator_raw=_text(node, "cbc:ChargeIndicator"),
+        amount=_amount(node, "cbc:Amount"),
+        tax_categories=[
+            _tax_category(category) for category in node.xpath("cac:TaxCategory", namespaces=NS)
+        ],
+        location=_location(node, root),
+    )
+
+
+def _party_tax_scheme(node, root) -> UblPartyTaxScheme:
+    """Lit un cac:PartyTaxScheme (R16-a, lot 3). cbc:CompanyID : texte brut, ''
+    pour un élément présent et vide, None s'il est absent."""
+    return UblPartyTaxScheme(
+        company_id=_raw_text(node, "cbc:CompanyID"),
+        tax_scheme_id=_text(node, "cac:TaxScheme/cbc:ID"),
+        location=_location(node, root),
+    )
+
+
 def _invoice_line(node, root) -> UblInvoiceLine:
     """Lit une cac:InvoiceLine, de niveau document ou imbriquée : même lecture,
     avec l'emplacement réel de l'élément."""
@@ -169,6 +192,12 @@ def _invoice_line(node, root) -> UblInvoiceLine:
         period=_period(_first(node, "cac:InvoicePeriod")),
         source_line=_line(node),
         location=_location(node, root),
+        # R16-a, lot 3 : chaque catégorie de TVA de l'article (la première est
+        # aussi `tax_category`).
+        classified_tax_categories=[
+            _tax_category(category)
+            for category in node.xpath("cac:Item/cac:ClassifiedTaxCategory", namespaces=NS)
+        ],
     )
 
 
@@ -287,5 +316,20 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
     invoice.nested_lines = [
         _invoice_line(node, root) for node in root.xpath(".//cac:InvoiceLine", namespaces=NS)
         if node.getparent() is not root
+    ]
+
+    # --- R16-a, lot 3 : données lues par BR-S-01, BR-S-02 et BR-S-08 ---
+    # Mêmes axes que les assertions (« // » : où que ce soit dans le document).
+    invoice.all_allowance_charges = [
+        _allowance_charge_occurrence(node, root)
+        for node in root.xpath(".//cac:AllowanceCharge", namespaces=NS)
+    ]
+    invoice.seller_tax_schemes = [
+        _party_tax_scheme(node, root)
+        for node in root.xpath(".//cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme", namespaces=NS)
+    ]
+    invoice.tax_representative_tax_schemes = [
+        _party_tax_scheme(node, root)
+        for node in root.xpath(".//cac:TaxRepresentativeParty/cac:PartyTaxScheme", namespaces=NS)
     ]
     return invoice

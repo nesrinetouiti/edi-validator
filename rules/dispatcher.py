@@ -141,7 +141,8 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
     # règles livrées sont écrites pour l'avoir et la facture : fonctions du
     # module commun, qui tirent du type du modèle reçu ce qui en dépend (le
     # ruleset exige en outre le modèle UblInvoice ; le modèle du service
-    # historique AIFE reste refusé). BR-11, BR-CO-10 et BR-CO-16 ne sont liées
+    # historique AIFE reste refusé). BR-11, BR-CO-10 et BR-CO-16, puis (lot 3)
+    # BR-CO-18, BR-CO-14, BR-CO-17, BR-S-01, BR-S-02 et BR-S-08 ne sont liées
     # qu'à la facture.
     **{
         implementation_id: implementation

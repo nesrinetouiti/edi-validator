@@ -34,12 +34,49 @@ from models.credit_note import (
 
 
 @dataclass
+class UblPartyTaxScheme:
+    """Un cac:PartyTaxScheme tel que déclaré (R16-a, lot 3 — BR-S-02) :
+    enregistrement fiscal d'une partie.
+
+    `company_id` : texte brut de cbc:CompanyID ; None si l'élément est absent,
+    '' s'il est présent et vide (pour une assertion exists(...), un élément vide
+    existe). `tax_scheme_id` : cac:TaxScheme/cbc:ID, espaces XML de bord
+    retirés ; None s'il est absent ou vide."""
+
+    company_id: Optional[str] = None
+    tax_scheme_id: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblAllowanceCharge:
+    """Un cac:AllowanceCharge du document, où qu'il soit (R16-a, lot 3 —
+    BR-S-01, BR-S-08) : remise ou charge de niveau document, de ligne, ou
+    placée dans un autre élément.
+
+    `charge_indicator_raw` : texte de cbc:ChargeIndicator, espaces XML de bord
+    retirés (le schéma admet « true », « false », « 1 » et « 0 ») ; None s'il
+    est absent ou vide. `tax_categories` : CHAQUE cac:TaxCategory de l'élément
+    (le schéma en autorise plusieurs), dans l'ordre du document."""
+
+    charge_indicator_raw: Optional[str] = None
+    amount: Optional[MonetaryAmount] = None                     # cbc:Amount (BT-92 / BT-99 au niveau document)
+    tax_categories: List[TaxCategory] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class UblInvoiceLine:
     """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
 
     `location` (R16-a, lot 2) : emplacement réel de l'élément dans le document
     (chemin XML, ligne, niveau document ou non) ; None si le modèle n'a pas été
-    rempli par le parser."""
+    rempli par le parser.
+
+    `classified_tax_categories` (R16-a, lot 3 — BR-S-08) : CHAQUE
+    cac:Item/cac:ClassifiedTaxCategory de la ligne, dans l'ordre du document
+    (le schéma en autorise plusieurs ; `tax_category` reste la première) ;
+    None si le modèle n'a pas été rempli par le parser."""
 
     line_id: Optional[str] = None                               # BT-126
     invoiced_quantity: Optional[Quantity] = None                # BT-129 / BT-130
@@ -52,6 +89,7 @@ class UblInvoiceLine:
     period: Optional[DocumentPeriod] = None                     # BG-26
     source_line: Optional[int] = None
     location: Optional[XmlLocation] = None
+    classified_tax_categories: Optional[List[TaxCategory]] = None
 
 
 @dataclass
@@ -119,6 +157,21 @@ class UblInvoice:
     # cac:Delivery/cac:Shipment), y compris à l'intérieur d'une autre ligne.
     # Une cac:SubInvoiceLine porte un autre nom : elle n'y figure pas.
     nested_lines: List[UblInvoiceLine] = field(default_factory=list)
+
+    # --- R16-a, lot 3 — données lues par BR-S-01, BR-S-02 et BR-S-08, où
+    # qu'elles soient dans le document. None = non déterminé (modèle non rempli
+    # par le parser), [] = aucune occurrence.
+    #   all_allowance_charges : chaque cac:AllowanceCharge du document
+    #     (« //cac:AllowanceCharge ») ; `allowance_charges` reste la liste des
+    #     remises et charges de niveau document ;
+    #   seller_tax_schemes : chaque
+    #     cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme du document
+    #     (BT-31, BT-32), élément cbc:CompanyID vide compris ;
+    #   tax_representative_tax_schemes : chaque
+    #     cac:TaxRepresentativeParty/cac:PartyTaxScheme du document (BT-63).
+    all_allowance_charges: Optional[List[UblAllowanceCharge]] = None
+    seller_tax_schemes: Optional[List[UblPartyTaxScheme]] = None
+    tax_representative_tax_schemes: Optional[List[UblPartyTaxScheme]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

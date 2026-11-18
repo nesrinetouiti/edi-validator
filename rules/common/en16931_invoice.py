@@ -16,6 +16,8 @@
 #
 # Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10, BR-11.
 # Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-CO-10, BR-CO-13, BR-CO-15, BR-CO-16 (calculs).
+# Lot 3 : BR-45, BR-47, BR-48, BR-CO-18 (ventilations de TVA), BR-CO-14, BR-CO-17
+#         (calculs de TVA), BR-S-01, BR-S-02, BR-S-08, BR-S-09 (TVA au taux normal).
 #
 # Une règle livrée pour l'avoir n'entre dans cette composition que si elle
 # figure dans la liste fermée de la facture : aucune autre règle de l'avoir ne
@@ -65,6 +67,17 @@ IMPLEMENTATIONS = (
     ("EN16931-INV.BR-CO-13", "BR-CO-13", "COV-INV-10", common.check_cn_br_co_13),
     ("EN16931-INV.BR-CO-15", "BR-CO-15", "COV-INV-12", common.check_cn_br_co_15),
     ("EN16931-INV.BR-CO-16", "BR-CO-16", "COV-INV-13", common.check_br_co_16),
+    # Lot 3
+    ("EN16931-INV.BR-45", "BR-45", "COV-INV-15", common.check_cn_br_45),
+    ("EN16931-INV.BR-47", "BR-47", "COV-INV-15", common.check_cn_br_47),
+    ("EN16931-INV.BR-48", "BR-48", "COV-INV-15", common.check_cn_br_48),
+    ("EN16931-INV.BR-CO-18", "BR-CO-18", "COV-INV-15", common.check_br_co_18),
+    ("EN16931-INV.BR-CO-14", "BR-CO-14", "COV-INV-11", common.check_br_co_14),
+    ("EN16931-INV.BR-CO-17", "BR-CO-17", "COV-INV-14", common.check_br_co_17),
+    ("EN16931-INV.BR-S-01", "BR-S-01", "COV-INV-17", common.check_br_s_01),
+    ("EN16931-INV.BR-S-02", "BR-S-02", "COV-INV-17", common.check_br_s_02),
+    ("EN16931-INV.BR-S-08", "BR-S-08", "COV-INV-17", common.check_br_s_08),
+    ("EN16931-INV.BR-S-09", "BR-S-09", "COV-INV-14", common.check_cn_br_s_09),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
