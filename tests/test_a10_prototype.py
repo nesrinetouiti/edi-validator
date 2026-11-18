@@ -185,7 +185,7 @@ def _neutral(report):
     return {k: v for k, v in report.items() if k not in ("date_validation", "_filepath")}
 
 
-def _render(report, credit_note=None):
+def _render(report, credit_note=None, auto_invoice=None):
     from streamlit.testing.v1 import AppTest
 
     report = dict(report)
@@ -196,6 +196,8 @@ def _render(report, credit_note=None):
     app.session_state["rapport"] = report
     if credit_note is not None:
         app.session_state["avoir"] = credit_note
+    if auto_invoice is not None:
+        app.session_state["detection_auto"] = auto_invoice
     app.run()
     assert not app.exception
     return "\n".join(m.value for m in app.markdown)
@@ -703,3 +705,194 @@ def test_a10_prototype_credit_note_screens_never_show_machine_artefacts(name, ba
     assert len(titles) == report["nb_erreurs"]
     for title in titles:
         assert _IDENTIFIER_IN_TITLE.search(title) is None, (name, title)
+
+
+# ============================================================
+# R16-a — facture EN 16931 : détection automatique sur option explicite
+# ============================================================
+# Les factures AIFE du projet portent le même identifiant de profil que les
+# factures EN 16931 : la détection seule ne peut pas les départager. Une
+# facture suit donc le service historique AIFE, sauf option explicite de
+# l'écran ; l'option ne choisit aucun profil, le moteur l'identifie.
+
+_INV = _ROOT / "tests" / "fixtures" / "invoice_en16931"
+_INV_VALID = _INV / "inv_en16931_valide.xml"
+_INV_PROFILE = "EN16931_CORE_UBL_INVOICE"
+
+
+def _invoice_rows_with_violations():
+    with (_INV / "CATALOGUE_FIXTURES_INVOICE_EN16931.csv").open(encoding="utf-8", newline="") as stream:
+        return [row["fixture"] for row in csv.DictReader(stream) if row["regles_violees"]]
+
+
+def test_a10_prototype_automatic_detection_is_one_explicit_option_unchecked_by_default():
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute) and n.func.attr in ("checkbox", "toggle")]
+    assert len(calls) == 1 and calls[0].func.attr == "checkbox"
+    assert "value" not in {keyword.arg for keyword in calls[0].keywords} and len(calls[0].args) == 1
+    # Aucun choix de profil à l'écran : ni liste, ni bouton radio, ni cible imposée au moteur.
+    assert "st.selectbox" not in source and "st.radio" not in source and "target" not in source
+    constants = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
+                 if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "").startswith("AUTO_DETECTION_")}
+    assert constants["AUTO_DETECTION_LABEL"] == "Identifier automatiquement le profil de la facture"
+    assert constants["AUTO_DETECTION_HELP"] == (
+        "Option décochée : la facture est contrôlée selon AIFE BASE (parcours historique). "
+        "Option cochée : le profil est identifié à partir de la facture elle-même ; "
+        "à utiliser pour une facture EN 16931. "
+        "Un avoir est toujours contrôlé selon le profil qu'il déclare.")
+
+
+def test_a10_prototype_invoice_route_is_aife_unless_automatic_detection_is_requested():
+    run = _prototype_functions()["run_validation"]
+    # Sans l'option : service historique AIFE, y compris pour une facture EN 16931.
+    for path in (_INV_VALID, _INVOICE_VALID, _INVOICE_MULTI):
+        default = run(str(path), tempfile.mkdtemp())
+        assert _neutral(default) == _neutral(validate_invoice(str(path), output_dir=tempfile.mkdtemp())), path.name
+        assert "portee_validation" not in default
+    # Avec l'option : rapport du moteur multiprofil, profil identifié par le moteur.
+    auto = run(str(_INV_VALID), tempfile.mkdtemp(), auto_detection=True)
+    assert _neutral(auto) == _neutral(validate_document(str(_INV_VALID), output_dir=tempfile.mkdtemp()).report)
+    assert auto["profile_id"] == _INV_PROFILE and auto["ruleset_used"] == ["EN16931_CORE_INVOICE"]
+    written = json.loads(Path(auto["_filepath"]).read_text(encoding="utf-8"))
+    assert written["erreurs"] == auto["erreurs"]
+    # L'option n'impose aucun profil : un document sans identifiant reste non reconnu.
+    unknown = run(str(_INV / "inv_marqueur_absent.xml"), tempfile.mkdtemp(), auto_detection=True)
+    assert unknown["profile_id"] is None and unknown["compliance_status"] == "NOT_EVALUATED"
+    assert unknown["ruleset_used"] == []
+    # Un avoir suit le même parcours, option cochée ou non.
+    credit_note = _CN / "cn_en16931_valide.xml"
+    assert _neutral(run(str(credit_note), tempfile.mkdtemp(), auto_detection=True)) == _neutral(
+        run(str(credit_note), tempfile.mkdtemp()))
+
+
+def test_a10_prototype_automatic_detection_never_runs_the_aife_or_credit_note_rules(monkeypatch):
+    run = _prototype_functions()["run_validation"]
+    counts = {key: 0 for key in _dispatcher.IMPLEMENTATION_BINDINGS}
+    bindings = {}
+    for key, function in _dispatcher.IMPLEMENTATION_BINDINGS.items():
+        def make(fn, k):
+            def spy(model):
+                counts[k] += 1
+                return fn(model)
+            return spy
+        bindings[key] = make(function, key)
+    monkeypatch.setattr(_dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+
+    run(str(_INV_VALID), tempfile.mkdtemp(), auto_detection=True)
+    called = {k for k, n in counts.items() if n}
+    assert called and all(k.startswith("EN16931-INV.") for k in called)
+    for key in counts:
+        counts[key] = 0
+    # Sans l'option, aucune règle EN 16931 n'est appelée, même pour une facture EN 16931.
+    run(str(_INV_VALID), tempfile.mkdtemp())
+    run(str(_INVOICE_VALID), tempfile.mkdtemp())
+    called = {k for k, n in counts.items() if n}
+    assert called and not any(k.startswith("EN16931-") for k in called)
+
+
+def test_a10_prototype_labels_of_an_invoice_in_automatic_detection():
+    labels = _prototype_functions()["result_labels"]
+    report = validate_document(str(_INV_VALID), output_dir=tempfile.mkdtemp()).report
+    assert labels(report, False, True) == {
+        "document": "Facture", "ok_value": "AUCUNE ANOMALIE",
+        "ok_center": "Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+                     "la conformité complète à EN 16931 n'est pas établie",
+        "ko_value": "REJETÉE", "ko_center": "Facture non conforme — corrections requises",
+        "no_error_caption": report["portee_validation"]["mention"],
+        "scope": report["portee_validation"],
+    }
+    refused = labels({"compliance_status": "NOT_EVALUATED", "document_type": "INCONNU"}, False, True)
+    assert refused == {
+        "document": "Facture", "ok_value": "ACCEPTÉE",
+        "ok_center": "Facture acceptée — aucune non-conformité détectée",
+        "ko_value": "NON ÉVALUÉ",
+        "ko_center": "Contrôle non conclu — la conformité de la facture n'a pas été évaluée",
+        "no_error_caption": "Facture acceptée : aucune non-conformité détectée selon les contrôles appliqués.",
+        "scope": None,
+    }
+    # Un avoir reste un avoir ; sans l'option, les libellés historiques sont inchangés.
+    assert labels({"document_type": "CreditNote"}, False, True)["document"] == "Avoir"
+    assert labels({"document_type": "CreditNote"}, False, True) == labels({"document_type": "CreditNote"}, True)
+    assert labels({"document_type": "Invoice", "code_statut": 251})["ko_value"] == "REJETÉE"
+    assert "AIFE v3.1" in labels({"document_type": "Invoice"})["no_error_caption"]
+
+
+def test_a10_prototype_rendering_of_a_valid_invoice_in_automatic_detection():
+    report = validate_document(str(_INV_VALID), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report, auto_invoice=True))
+    scope = report["portee_validation"]
+    assert '<div class="status-value">AUCUNE ANOMALIE</div>' in page and "✓\u00a0Aucune anomalie — contrôle partiel" in page
+    assert ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+            "la conformité complète à EN 16931 n'est pas établie") in page
+    assert '<div class="status-value">ACCEPTÉE</div>' not in page and "✓\u00a0Conforme" not in page
+    assert '<div class="kpi-label">Facture ID</div>' in page and "Avoir" not in page
+    line = "Profil appliqué : Facture EN 16931 — identifiant technique : EN16931_CORE_UBL_INVOICE"
+    assert f'<div class="kpi-val" title="{line}">Facture EN 16931</div>' in page and f">{line}</div>" in page
+    assert "Portée du contrôle — couverture partielle" in page and _html.escape(scope["mention"]) in page
+    assert f'Règles appelées : <b>{scope["regles_appelees"]}</b>' in page
+    assert page.count(f"Règles métier EN 16931 ({scope['regles_appelees']}) &nbsp;&rarr;&nbsp;") == 1
+    assert "Règles métier (19)" not in page and "selon les contrôles AIFE v3.1 appliqués." not in page
+    assert report["statut"] == "ACCEPTEE" and report["code_statut"] == 250 and report["profil"] == _INV_PROFILE
+
+
+@pytest.mark.parametrize("name", _invoice_rows_with_violations())
+def test_a10_prototype_invoice_violation_cards_are_readable_for_every_delivered_rule(name):
+    report = validate_document(str(_INV / name), output_dir=tempfile.mkdtemp()).report
+    assert report["nb_erreurs"] >= 1 and report["profil"] == _INV_PROFILE
+    page = _visible(_render(report, auto_invoice=True))
+    assert "Facture non conforme — corrections requises" in page and '<div class="status-value">REJETÉE</div>' in page
+    assert "Avoir" not in page and "/cn:CreditNote" not in page and "Règle métier non respectée" not in page
+    titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
+    assert len(titles) == report["nb_erreurs"]
+    for entry, title in zip(report["erreurs"], titles):
+        assert entry["niveau"] == "REGLE METIER"
+        assert title == entry["nom_champ"] and title[0].isupper(), (name, title)
+        assert _IDENTIFIER_IN_TITLE.search(title) is None, (name, title)
+        assert f"<b>Référence technique :</b> REJ_SEMAN — {entry['regle']}</span>" in page
+        assert f'<div class="desc-block">{_html.escape(entry["message"], quote=False)}</div>' in page
+        assert f'<div class="action-block">{_html.escape(entry["recommandation"], quote=False)}</div>' in page
+    assert "<b>Emplacement XML :</b> /ubl:Invoice" in page
+    assert f'en violation : <b>{report["portee_validation"]["regles_en_violation"]}</b>' in page
+
+
+@pytest.mark.parametrize("name, banner, profile, step", [
+    ("inv_marqueur_absent.xml", "NON ÉVALUÉ", "Non reconnu", "Règles métier (non exécutées)"),
+    ("inv_en16931_ubl_2_2.xml", "NON ÉVALUÉ", "Non pris en charge", "Règles métier (non exécutées)"),
+    ("inv_en16931_ubl_2_0.xml", "NON ÉVALUÉ", "Non pris en charge", "Règles métier (non exécutées)"),
+    ("inv_en16931_erreurs_xsd_multiples.xml", "REJETÉE", "Facture EN 16931", "Règles métier (non exécutées)"),
+])
+def test_a10_prototype_invoice_refusals_in_automatic_detection(name, banner, profile, step):
+    report = validate_document(str(_INV / name), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report, auto_invoice=True))
+    assert f'<div class="status-value">{banner}</div>' in page
+    assert f">{profile}</div>" in page and ">INCONNU</div>" not in page and ">UNSUPPORTED</div>" not in page
+    assert page.count(step + " &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    assert "Avoir" not in page and "l'avoir" not in page
+    if banner == "NON ÉVALUÉ":
+        assert "Contrôle non conclu — la conformité de la facture n'a pas été évaluée" in page
+        assert "Facture non conforme" not in page and '<div class="kpi-label">Nb messages</div>' in page
+        assert "contrôle non conclu" in page and "✕\u00a0Non évalué" in page
+    else:
+        assert "Facture non conforme — corrections requises" in page and "Structure du document</div>" in page
+    body = _re.sub(r"<[^>]*>", "", page.split('<div class="app-header">')[1])
+    for artefact in ("Traceback", "None"):
+        assert artefact not in body, (name, artefact)
+
+
+def test_a10_prototype_incident_in_automatic_detection_is_contained_and_names_the_invoice():
+    page = _render_state(None, detection_auto=True, incident=True)
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "Contrôle interrompu — la conformité de la facture n'a pas été évaluée" in page
+    assert "l'avoir" not in page and "Règles métier (19)" not in page
+    for artefact in ("Traceback", "OSError", "Errno", ".py"):
+        assert artefact not in page.split("status-banner ko")[1], artefact
+    # Avoir : libellé inchangé.
+    assert "la conformité de l'avoir n'a pas été évaluée" in _render_state(None, avoir=True, incident=True)
+
+
+def test_a10_prototype_aife_rendering_ignores_the_option_when_it_is_not_set():
+    for path in (_INVOICE_VALID, _INVOICE_MULTI):
+        report = validate_invoice(str(path), output_dir=tempfile.mkdtemp())
+        assert _render(report) == _render(report, auto_invoice=False)

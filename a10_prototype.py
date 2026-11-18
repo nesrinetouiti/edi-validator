@@ -1298,6 +1298,12 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
 # UBL) : service historique AIFE, inchangé. Avoir UBL : moteur multiprofil en
 # détection automatique — seuls les profils réellement activés sont reconnus,
 # aucun profil n'est imposé ni choisi par l'interface.
+# Facture d'un autre profil (EN 16931) : les factures AIFE du projet portent le
+# même identifiant de profil que les factures EN 16931 ; la détection seule ne
+# peut donc pas les départager. La détection automatique d'une facture est une
+# option explicite de l'écran, décochée par défaut : sans elle, le parcours
+# historique AIFE est suivi à l'identique. L'option ne choisit aucun profil :
+# c'est le moteur qui l'identifie à partir du document.
 
 def is_ubl_credit_note(path: str) -> bool:
     """True si la détection du moteur reconnaît un avoir UBL (racine CreditNote)."""
@@ -1307,19 +1313,23 @@ def is_ubl_credit_note(path: str) -> bool:
         return False
 
 
-def run_validation(tmp_path: str, output_dir: str) -> dict:
-    """Rapport JSON canonique du moteur unique pour le fichier transmis."""
-    if is_ubl_credit_note(tmp_path):
+def run_validation(tmp_path: str, output_dir: str, auto_detection: bool = False) -> dict:
+    """Rapport JSON canonique du moteur unique pour le fichier transmis.
+    `auto_detection` : option explicite de l'écran — le document est confié au
+    moteur multiprofil, qui identifie lui-même son profil."""
+    if auto_detection or is_ubl_credit_note(tmp_path):
         return validate_document(tmp_path, output_dir=output_dir).report
     return validate_invoice(tmp_path, output_dir=output_dir)
 
 
-def result_labels(rapport: dict, credit_note: bool = False) -> dict:
+def result_labels(rapport: dict, credit_note: bool = False, auto_invoice: bool = False) -> dict:
     """Libellés d'affichage du résultat. Facture : libellés historiques, à
     l'identique. Avoir : libellés tirés des statuts réels du rapport (conforme,
     non conforme, non évalué) et de sa mention de portée partielle.
     `credit_note` : le fichier transmis a été reconnu comme un avoir UBL au
-    routage (un rapport de refus précoce ne publie pas le type du document)."""
+    routage (un rapport de refus précoce ne publie pas le type du document).
+    `auto_invoice` : facture contrôlée en détection automatique (option de
+    l'écran) — mêmes libellés que l'avoir, accordés à « la facture »."""
     labels = {
         "document": "Facture",
         "ok_value": "ACCEPTÉE",
@@ -1332,10 +1342,16 @@ def result_labels(rapport: dict, credit_note: bool = False) -> dict:
         ),
         "scope": None,
     }
-    if not credit_note and rapport.get("document_type") != "CreditNote":
+    is_credit_note = credit_note or rapport.get("document_type") == "CreditNote"
+    if not is_credit_note and not auto_invoice:
         return labels
+    if is_credit_note:
+        document, accepted, of_document, rejected = "Avoir", "Avoir accepté", "de l'avoir", "Avoir non conforme"
+    else:
+        document, accepted, of_document, rejected = (
+            "Facture", "Facture acceptée", "de la facture", "Facture non conforme")
     scope = rapport.get("portee_validation")
-    labels["document"] = "Avoir"
+    labels["document"] = document
     labels["scope"] = scope
     if scope is not None:
         # Contrôle partiel : le résultat positif ne vaut pas conformité complète.
@@ -1346,22 +1362,33 @@ def result_labels(rapport: dict, credit_note: bool = False) -> dict:
         )
         labels["no_error_caption"] = scope["mention"]
     else:
-        labels["ok_center"] = "Avoir accepté — aucune non-conformité détectée"
+        labels["ok_center"] = f"{accepted} — aucune non-conformité détectée"
         labels["no_error_caption"] = (
-            "Avoir accepté : aucune non-conformité détectée selon les contrôles appliqués."
+            f"{accepted} : aucune non-conformité détectée selon les contrôles appliqués."
         )
     if rapport.get("compliance_status") == "NOT_EVALUATED":
         labels["ko_value"] = "NON ÉVALUÉ"
-        labels["ko_center"] = "Contrôle non conclu — la conformité de l'avoir n'a pas été évaluée"
+        labels["ko_center"] = f"Contrôle non conclu — la conformité {of_document} n'a pas été évaluée"
     else:
-        labels["ko_center"] = "Avoir non conforme — corrections requises"
+        labels["ko_center"] = f"{rejected} — corrections requises"
     return labels
 
 
 # Présentation des avoirs : libellés français affichés à la place des codes du
 # rapport. Le rapport JSON n'est pas modifié ; les codes restent consultables
 # (détails de chaque message, ligne « Profil », rapport JSON complet).
-CREDIT_NOTE_PROFILE_LABELS = {"EN16931_CORE_UBL_CREDITNOTE": "Avoir EN 16931"}
+# Même présentation pour une facture contrôlée en détection automatique.
+CREDIT_NOTE_PROFILE_LABELS = {
+    "EN16931_CORE_UBL_CREDITNOTE": "Avoir EN 16931",
+    "EN16931_CORE_UBL_INVOICE": "Facture EN 16931",
+}
+AUTO_DETECTION_LABEL = "Identifier automatiquement le profil de la facture"
+AUTO_DETECTION_HELP = (
+    "Option décochée : la facture est contrôlée selon AIFE BASE (parcours historique). "
+    "Option cochée : le profil est identifié à partir de la facture elle-même ; "
+    "à utiliser pour une facture EN 16931. "
+    "Un avoir est toujours contrôlé selon le profil qu'il déclare."
+)
 CREDIT_NOTE_ENGINE_TITLES = {
     "UNKNOWN_PROFILE": "Profil de facturation non reconnu",
     "PROFILE_MARKERS_INSUFFICIENT": "Profil de facturation mal identifié",
@@ -1393,11 +1420,12 @@ def credit_note_error_title(err: dict) -> tuple[str, str]:
     return CREDIT_NOTE_ENGINE_TITLES.get(code, f"{code} — {regle}"), technical
 
 
-def credit_note_presentation(rapport: dict, credit_note: bool = False):
-    """Éléments d'affichage propres aux avoirs ; None pour une facture (rendu
-    historique inchangé). Aucun statut n'est calculé ici : seuls les libellés
-    des valeurs publiées par le rapport sont traduits."""
-    if not credit_note and rapport.get("document_type") != "CreditNote":
+def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invoice: bool = False):
+    """Éléments d'affichage propres aux avoirs — et aux factures contrôlées en
+    détection automatique (`auto_invoice`) ; None pour une facture du parcours
+    historique (rendu inchangé). Aucun statut n'est calculé ici : seuls les
+    libellés des valeurs publiées par le rapport sont traduits."""
+    if not credit_note and not auto_invoice and rapport.get("document_type") != "CreditNote":
         return None
     profil, profile_id = rapport.get("profil", "—"), rapport.get("profile_id")
     name = CREDIT_NOTE_PROFILE_LABELS.get(profile_id, profile_id)
@@ -1436,7 +1464,7 @@ def credit_note_presentation(rapport: dict, credit_note: bool = False):
     }
 
 
-def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
+def run_validation_with_progress(tmp_path: str, output_dir: str, auto_detection: bool = False) -> dict:
     placeholder = st.empty()
     steps = [
         "Analyse du fichier XML...",
@@ -1451,16 +1479,20 @@ def run_validation_with_progress(tmp_path: str, output_dir: str) -> dict:
         )
         time.sleep(0.30)
     try:
-        rapport = run_validation(tmp_path, output_dir)
+        if auto_detection:
+            rapport = run_validation(tmp_path, output_dir, auto_detection=True)
+        else:
+            rapport = run_validation(tmp_path, output_dir)
     finally:
         placeholder.empty()
     return rapport
 
 
 def run_validation_contained(tmp_path: str, output_dir: str, credit_note: bool, runner=None):
-    """(rapport, incident). Avoir : un incident technique du moteur est contenu,
-    aucune trace technique n'est affichée et aucun rapport n'est présenté.
-    Facture : comportement historique, l'incident n'est pas intercepté."""
+    """(rapport, incident). Avoir (et facture en détection automatique) : un
+    incident technique du moteur est contenu, aucune trace technique n'est
+    affichée et aucun rapport n'est présenté. Facture du parcours historique :
+    comportement historique, l'incident n'est pas intercepté."""
     runner = runner or run_validation_with_progress
     try:
         return runner(tmp_path, output_dir), False
@@ -1560,8 +1592,17 @@ if uploaded_file is not None:
             st.session_state.uploader_key += 1
             st.session_state.rapport = None
             st.session_state.avoir = False
+            st.session_state.detection_auto = False
             st.session_state.incident = False
             st.rerun()
+
+    # Option explicite, décochée par défaut : sans elle, une facture suit le
+    # parcours historique AIFE.
+    detection_auto = st.checkbox(
+        AUTO_DETECTION_LABEL,
+        key=f"detection_auto_option_{st.session_state.uploader_key}",
+        help=AUTO_DETECTION_HELP,
+    )
 
     if lancer:
         with tempfile.NamedTemporaryFile(
@@ -1572,8 +1613,14 @@ if uploaded_file is not None:
         output_dir = "reports/json/a10_tests"
         os.makedirs(output_dir, exist_ok=True)
         st.session_state.avoir = is_ubl_credit_note(tmp_path)
+        # Un avoir reste présenté comme un avoir, que l'option soit cochée ou non.
+        st.session_state.detection_auto = bool(detection_auto) and not st.session_state.avoir
+        runner = None
+        if st.session_state.detection_auto:
+            def runner(path, folder):
+                return run_validation_with_progress(path, folder, auto_detection=True)
         rapport, st.session_state.incident = run_validation_contained(
-            tmp_path, output_dir, st.session_state.avoir)
+            tmp_path, output_dir, st.session_state.avoir or st.session_state.detection_auto, runner)
         os.unlink(tmp_path)
         st.session_state.rapport = rapport
 
@@ -1585,8 +1632,9 @@ if st.session_state.rapport is not None:
     code    = rapport["code_statut"]
     statut  = rapport["statut"]
     nb_err  = rapport["nb_erreurs"]
-    labels  = result_labels(rapport, st.session_state.get("avoir", False))
-    avoir_view = credit_note_presentation(rapport, st.session_state.get("avoir", False))
+    auto_invoice = st.session_state.get("detection_auto", False)
+    labels  = result_labels(rapport, st.session_state.get("avoir", False), auto_invoice)
+    avoir_view = credit_note_presentation(rapport, st.session_state.get("avoir", False), auto_invoice)
     errors_text = f"{nb_err} erreur(s) détectée(s)"
     if avoir_view is not None and avoir_view["count_text"]:
         errors_text = avoir_view["count_text"]
@@ -1840,12 +1888,14 @@ if st.session_state.rapport is not None:
     st.markdown('</div>', unsafe_allow_html=True)
 
 elif st.session_state.get("incident"):
-    # Avoir : incident technique du moteur, aucun rapport produit. Aucune trace
-    # technique n'est affichée ; la conformité n'est pas évaluée.
+    # Avoir (ou facture en détection automatique) : incident technique du
+    # moteur, aucun rapport produit. Aucune trace technique n'est affichée ; la
+    # conformité n'est pas évaluée.
     header_slot.markdown(
         HEADER_HTML.replace(PIPELINE_RULES_STEP, CREDIT_NOTE_RULES_NOT_RUN),
         unsafe_allow_html=True)
-    st.markdown("""
+    incident_document = "de la facture" if st.session_state.get("detection_auto") else "de l'avoir"
+    st.markdown(f"""
     <div class="status-banner ko">
       <div class="status-left">
         <span class="status-dot"></span>
@@ -1855,7 +1905,7 @@ elif st.session_state.get("incident"):
         </div>
       </div>
       <div class="status-center">
-        Contrôle interrompu — la conformité de l'avoir n'a pas été évaluée
+        Contrôle interrompu — la conformité {incident_document} n'a pas été évaluée
       </div>
       <div class="status-right">
         <div class="status-errors">Aucun rapport produit</div>
