@@ -40,8 +40,17 @@
 # R16-a, lot 3 — BR-45, BR-47, BR-48 (ventilations de TVA) et BR-S-09 (TVA au
 # taux normal) deviennent communes de la même façon. BR-CO-18, BR-CO-14,
 # BR-CO-17, BR-S-01, BR-S-02 et BR-S-08 sont nouvelles et ne sont livrées que
-# pour la facture (voir la section « R16-a, lot 3 »). Les autres règles des
-# lots 2 à 5 n'acceptent que l'avoir.
+# pour la facture (voir la section « R16-a, lot 3 »).
+#
+# R16-a, lot 4 — BR-21, BR-22, BR-25 et BR-26 (lignes) deviennent communes :
+# pour un avoir, elles lisent comme avant ses lignes de niveau document ; pour
+# une facture, toute cac:InvoiceLine du document, ligne imbriquée comprise.
+# BR-24 (montant net de ligne) reste propre à l'avoir : le schéma de la facture
+# impose cet élément dans toute cac:InvoiceLine, la règle y est interceptée
+# par le XSD et n'est pas livrée pour la facture. BR-23 (unité de mesure de la
+# quantité), BR-CO-11 et BR-CO-12 (totaux des remises et des charges) sont
+# nouvelles et ne sont livrées que pour la facture (voir la section « R16-a,
+# lot 4 »). Les autres règles des lots 2 à 5 n'acceptent que l'avoir.
 #
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
@@ -622,12 +631,63 @@ def check_cn_br_48(model: object) -> List[RuleError]:
 # Contexte officiel : cac:CreditNoteLine (chaque ligne d'avoir de niveau
 # document ; une sous-ligne porte un autre nom et n'est pas visée). Une
 # violation par ligne fautive et par règle.
+#
+# R16-a, lot 4 : BR-21, BR-22, BR-25 et BR-26 deviennent communes à l'avoir et
+# à la facture ; BR-24 reste propre à l'avoir (voir plus bas). Fichier source
+# EN16931-UBL-validation-preprocessed.sch, pattern UBL-model, règle de contexte
+# « cac:InvoiceLine | cac:CreditNoteLine » (ligne 138) :
+#   BR-21 (ligne 139)  normalize-space(cbc:ID) != ''
+#   BR-22 (ligne 140)  exists(cbc:InvoicedQuantity) or exists(cbc:CreditedQuantity)
+#   BR-23 (ligne 141)  exists(cbc:InvoicedQuantity/@unitCode) or exists(cbc:CreditedQuantity/@unitCode)
+#   BR-24 (ligne 142)  exists(cbc:LineExtensionAmount)        [avoir seulement]
+#   BR-25 (ligne 143)  normalize-space(cac:Item/cbc:Name) != ''
+#   BR-26 (ligne 144)  exists(cac:Price/cbc:PriceAmount)
+# Trois distinctions, comme au lot 3 :
+#   1. profondeur — le contexte « cac:InvoiceLine » est relatif : il vise TOUTE
+#      cac:InvoiceLine du document, y compris une ligne imbriquée (le schéma
+#      UBL 2.1 en admet dans un cac:GoodsItem, par exemple
+#      /ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine).
+#      Pour une facture, les règles lisent donc `all_lines` et publient
+#      l'emplacement réel de la ligne. Une cac:SubInvoiceLine est un autre
+#      élément : elle n'est pas visée. Pour un avoir, rien ne change : les
+#      règles lisent les lignes de niveau document de son modèle ;
+#   2. ordre des règles du pattern — un nœud n'est traité que par la première
+#      règle dont le contexte lui correspond. Relevé : les règles qui précèdent
+#      la ligne 138 ont pour contexte cac:AdditionalDocumentReference (ligne
+#      24), cbc:EndpointID de l'acheteur (27), cac:PostalAddress de l'acheteur
+#      (30), cbc:PrimaryAccountNumberID (33), cac:Address d'un lieu de
+#      livraison (36), les cac:AllowanceCharge enfants de la racine (39 et 48),
+#      cac:LegalMonetaryTotal (57) et la racine (76). Aucune ne capte une
+#      cac:InvoiceLine : chaque ligne est bien traitée par la règle 138 ;
+#   3. existence et contenu — BR-21 et BR-25 comparent un contenu
+#      (normalize-space(x) != '' : un élément absent, vide ou fait d'espaces
+#      XML viole la règle) ; BR-22, BR-23, BR-24 et BR-26 testent une existence
+#      (un élément présent, même vide, satisfait la règle ; un attribut
+#      unitCode vide existe).
+# Dans une facture, le schéma n'admet pas cbc:CreditedQuantity dans une
+# cac:InvoiceLine (et réciproquement) : chaque type de document ne lit que sa
+# propre quantité. Il impose cbc:ID, cbc:LineExtensionAmount et cac:Item dans
+# toute cac:InvoiceLine, de niveau document ou imbriquée, et cbc:PriceAmount
+# dans tout cac:Price : après le XSD, BR-21 n'est violée que par un identifiant
+# vide, BR-26 que par l'absence de cac:Price.
+# BR-24 ne peut donc jamais être violée par une facture : elle est interceptée
+# par le XSD, comme BR-03, BR-15, BR-16, BR-31, BR-36, BR-46 et BR-49, et n'est
+# pas livrée pour la facture (elle ne figure pas dans sa composition, et son
+# texte n'est pas repris dans son registre). Sa fonction garde sa lecture
+# d'origine et n'accepte que l'avoir, comme les autres règles propres à l'avoir.
+# BR-23 est écrite de la même façon, pour les deux types de document, mais
+# n'est livrée que pour la facture (son texte n'existe que dans le registre de
+# la facture).
 
-def _line_label(position: int, line: CreditNoteLine) -> str:
+# Désignation d'une ligne de facture qui n'est pas de niveau document.
+_NESTED_LINE = "placée à l'intérieur d'un autre élément"
+
+
+def _line_label(position: int, line, kind: _DocumentKind = _CREDIT_NOTE_KIND) -> str:
     """« ligne d'avoir n° 2 », suivie de son identifiant lorsqu'il est lisible
-    et différent de sa position."""
+    et différent de sa position. `kind` : type du document ; par défaut l'avoir."""
     identifier = _normalize_space(line.line_id)
-    label = f"ligne d'avoir n° {position}"
+    label = f"{kind.line_label} n° {position}"
     if identifier and identifier != str(position):
         label += f" (identifiant « {identifier} »)"
     return label
@@ -641,40 +701,127 @@ def _credit_note_lines(credit_note: CreditNote) -> Iterator[Tuple[str, str, Cred
         yield xpath, _line_label(position, line), line
 
 
-def _scope_lines(credit_note: CreditNote) -> Scope:
-    if not credit_note.lines:
+def _ordinal(position: int) -> str:
+    """« 1re », « 2e », « 3e »… (accord au féminin : une ligne)."""
+    return "1re" if position == 1 else f"{position}e"
+
+
+def _invoice_lines(invoice: UblInvoice) -> List[Tuple[str, str, object]]:
+    """(emplacement XML réel, désignation, ligne) pour chaque cac:InvoiceLine du
+    document : les lignes de niveau document, puis les lignes imbriquées.
+
+    Une ligne de niveau document est désignée comme une ligne d'avoir (« ligne
+    de facture n° 2 », avec son identifiant s'il diffère de sa position). Une
+    ligne imbriquée n'a pas de position parmi les lignes de la facture : elle
+    est désignée par sa situation (« ligne de facture placée à l'intérieur d'un
+    autre élément »), précédée de son rang lorsque le document en porte
+    plusieurs (« 2e ligne de facture placée… »), et suivie de son identifiant
+    lorsqu'il est lisible. L'emplacement publié est le chemin réel de la ligne
+    (`location.path`) ; sans emplacement connu (modèle construit sans parser),
+    il est reconstitué pour une ligne de niveau document, et laissé général
+    pour une ligne imbriquée."""
+    kind = _INVOICE_KIND
+    base = f"{kind.xpath_root}/{kind.line_element}"
+    entries: List[Tuple[str, str, object]] = []
+    several = len(invoice.lines) > 1
+    for position, line in enumerate(invoice.lines, 1):
+        xpath = line.location.path if line.location is not None else (f"{base}[{position}]" if several else base)
+        entries.append((xpath, _line_label(position, line, kind), line))
+    nested = list(invoice.nested_lines)
+    for position, line in enumerate(nested, 1):
+        label = f"{kind.line_label} {_NESTED_LINE}"
+        if len(nested) > 1:
+            label = f"{_ordinal(position)} {label}"
+        identifier = _normalize_space(line.line_id)
+        if identifier:
+            label += f" (identifiant « {identifier} »)"
+        xpath = line.location.path if line.location is not None else f"{kind.xpath_root}//{kind.line_element}"
+        entries.append((xpath, label, line))
+    return entries
+
+
+def _document_lines(document) -> List[Tuple[str, str, object]]:
+    """Lignes visées par les règles de ligne : pour une facture, toute
+    cac:InvoiceLine du document ; pour un avoir, ses lignes de niveau document
+    (lecture d'origine, inchangée)."""
+    if _document_kind(document) is _INVOICE_KIND:
+        return _invoice_lines(document)
+    return list(_credit_note_lines(document))
+
+
+def _scope_lines(document) -> Scope:
+    if not _document_lines(document):
         return _NOT_APPLICABLE
     return _EVALUATED
 
 
 def _line_violation(rule_id: str, bt: str, field_name: str, tag: str, xpath: str, label: str,
-                    line: CreditNoteLine) -> RuleError:
+                    line, kind: _DocumentKind = _CREDIT_NOTE_KIND, variant: Optional[str] = None,
+                    source_line: Optional[int] = None) -> RuleError:
+    """Violation d'une règle de ligne. `source_line` : ligne XML publiée, par
+    défaut celle de la ligne du document."""
     return _violation(
         rule_id, bt=bt, field_name=field_name, xpath=xpath + "/" + tag,
-        line=line.source_line, values={"ligne": label},
+        line=line.source_line if source_line is None else source_line,
+        variant=variant, values={"ligne": label}, kind=kind,
     )
 
 
 def check_cn_br_21(model: object) -> List[RuleError]:
-    """BR-21 — normalize-space(cbc:ID) != '' : identifiant de chaque ligne (BT-126)."""
-    credit_note = _require_credit_note(model)
+    """BR-21 — normalize-space(cbc:ID) != '' : identifiant de chaque ligne (BT-126).
+    R16-a, lot 4 : règle commune à l'avoir et à la facture (assertion ligne 139)."""
+    kind = _document_kind(model)
     return [
-        _line_violation("BR-21", "BT-126", "Identifiant de ligne", "cbc:ID", xpath, label, line)
-        for xpath, label, line in _credit_note_lines(credit_note) if _blank(line.line_id)
+        _line_violation("BR-21", "BT-126", "Identifiant de ligne", "cbc:ID", xpath, label, line, kind)
+        for xpath, label, line in _document_lines(model) if _blank(line.line_id)
     ]
 
 
 def check_cn_br_22(model: object) -> List[RuleError]:
-    """BR-22 — exists(cbc:CreditedQuantity) : quantité créditée de chaque ligne (BT-129)."""
-    credit_note = _require_credit_note(model)
+    """BR-22 — exists(cbc:InvoicedQuantity) or exists(cbc:CreditedQuantity) :
+    quantité de chaque ligne (BT-129), créditée pour un avoir, facturée pour
+    une facture. Un élément présent, même vide, satisfait la règle.
+    R16-a, lot 4 : règle commune à l'avoir et à la facture (assertion ligne
+    140) ; la recommandation nomme la quantité du type de document (formulation
+    propre à la facture)."""
+    kind = _document_kind(model)
     return [
-        _line_violation("BR-22", "BT-129", "Quantité créditée", "cbc:CreditedQuantity", xpath, label, line)
-        for xpath, label, line in _credit_note_lines(credit_note) if line.credited_quantity is None
+        _line_violation("BR-22", "BT-129", kind.quantity_field_name, kind.quantity_element, xpath, label, line, kind,
+                        variant="facture" if kind is _INVOICE_KIND else None)
+        for xpath, label, line in _document_lines(model) if getattr(line, kind.quantity_attribute) is None
     ]
 
 
+def check_br_23(model: object) -> List[RuleError]:
+    """BR-23 — exists(cbc:InvoicedQuantity/@unitCode) or
+    exists(cbc:CreditedQuantity/@unitCode) : unité de mesure de la quantité de
+    chaque ligne (BT-130). L'attribut doit exister ; un attribut vide existe.
+    Quantité absente : l'attribut n'existe pas non plus, la règle est violée
+    (comme BR-22) et le message dit que la quantité manque.
+    R16-a, lot 4 : livrée pour la facture seulement (assertion ligne 141 du
+    fichier source) ; elle ne figure pas dans la composition de l'avoir et son
+    texte n'existe que dans le registre de la facture."""
+    kind = _document_kind(model)
+    field_name = "Unité de mesure de la " + kind.quantity_field_name[0].lower() + kind.quantity_field_name[1:]
+    errors: List[RuleError] = []
+    for xpath, label, line in _document_lines(model):
+        quantity = getattr(line, kind.quantity_attribute)
+        if quantity is not None and quantity.unit_code is not None:
+            continue
+        errors.append(_line_violation(
+            "BR-23", "BT-130", field_name, kind.quantity_element + "/@unitCode", xpath, label, line, kind,
+            variant="operande" if quantity is None else "absente",
+            # Quantité présente : sa propre ligne XML ; sinon celle de la ligne du document.
+            source_line=quantity.source_line if quantity is not None else None,
+        ))
+    return errors
+
+
 def check_cn_br_24(model: object) -> List[RuleError]:
-    """BR-24 — exists(cbc:LineExtensionAmount) : montant net de chaque ligne (BT-131)."""
+    """BR-24 — exists(cbc:LineExtensionAmount) : montant net de chaque ligne (BT-131).
+    Règle de l'avoir seulement : pour une facture, le schéma impose cet élément
+    dans toute cac:InvoiceLine (interception par le XSD) ; la règle n'est pas
+    livrée pour la facture et refuse son modèle."""
     credit_note = _require_credit_note(model)
     return [
         _line_violation("BR-24", "BT-131", "Montant net de ligne", "cbc:LineExtensionAmount", xpath, label, line)
@@ -683,23 +830,25 @@ def check_cn_br_24(model: object) -> List[RuleError]:
 
 
 def check_cn_br_25(model: object) -> List[RuleError]:
-    """BR-25 — normalize-space(cac:Item/cbc:Name) != '' : nom de l'article (BT-153)."""
-    credit_note = _require_credit_note(model)
+    """BR-25 — normalize-space(cac:Item/cbc:Name) != '' : nom de l'article (BT-153).
+    R16-a, lot 4 : règle commune à l'avoir et à la facture (assertion ligne 143)."""
+    kind = _document_kind(model)
     return [
-        _line_violation("BR-25", "BT-153", "Nom de l'article", "cac:Item/cbc:Name", xpath, label, line)
-        for xpath, label, line in _credit_note_lines(credit_note) if _blank(line.item_name)
+        _line_violation("BR-25", "BT-153", "Nom de l'article", "cac:Item/cbc:Name", xpath, label, line, kind)
+        for xpath, label, line in _document_lines(model) if _blank(line.item_name)
     ]
 
 
 def check_cn_br_26(model: object) -> List[RuleError]:
     """BR-26 — exists(cac:Price/cbc:PriceAmount) : prix net unitaire (BT-146). Un
     cac:Price présent sans cbc:PriceAmount est rejeté par le XSD : seule
-    l'absence de cac:Price atteint cette règle."""
-    credit_note = _require_credit_note(model)
+    l'absence de cac:Price atteint cette règle.
+    R16-a, lot 4 : règle commune à l'avoir et à la facture (assertion ligne 144)."""
+    kind = _document_kind(model)
     return [
         _line_violation("BR-26", "BT-146", "Prix net unitaire de l'article", "cac:Price/cbc:PriceAmount",
-                        xpath, label, line)
-        for xpath, label, line in _credit_note_lines(credit_note) if line.price_amount is None
+                        xpath, label, line, kind)
+        for xpath, label, line in _document_lines(model) if line.price_amount is None
     ]
 
 
@@ -2045,6 +2194,161 @@ def check_br_s_08(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# R16-a, lot 4 — totaux des remises et des charges de niveau document :
+# BR-CO-11 et BR-CO-12, livrées pour la facture seulement
+# ============================================================
+# Fichier source : EN16931-UBL-validation-preprocessed.sch, pattern UBL-model,
+# règle de contexte cac:LegalMonetaryTotal (ligne 57).
+# BR-CO-11 (ligne 63) :
+#   xs:decimal(cbc:AllowanceTotalAmount)
+#     = (round(sum(../cac:AllowanceCharge[cbc:ChargeIndicator=false()]/xs:decimal(cbc:Amount)) * 10 * 10) div 100)
+#   or (not(cbc:AllowanceTotalAmount) and not(../cac:AllowanceCharge[cbc:ChargeIndicator=false()]))
+# BR-CO-12 (ligne 64) :
+#   xs:decimal(cbc:ChargeTotalAmount)
+#     = (round(sum(../cac:AllowanceCharge[cbc:ChargeIndicator=true()]/xs:decimal(cbc:Amount)) * 10 * 10) div 100)
+#   or (not(cbc:ChargeTotalAmount) and not(../cac:AllowanceCharge[cbc:ChargeIndicator=true()]))
+# Même forme pour les deux règles : le total déclaré (BT-107 pour les remises,
+# BT-108 pour les charges) est égal à la somme des montants (BT-92, BT-99) des
+# remises — ou des charges — de niveau document ; ou bien il n'y a ni total ni
+# remise (ou charge) de niveau document.
+#   1. profondeur — « ../cac:AllowanceCharge » : les enfants directs du parent
+#      du bloc des totaux, c'est-à-dire de la racine (`allowance_charges` du
+#      modèle). Une remise ou une charge portée par une ligne, ou placée dans
+#      un autre élément, n'entre ni dans la somme ni dans le test de présence ;
+#   2. ordre des règles du pattern — les règles qui précèdent la ligne 57 ont
+#      pour contexte cac:AdditionalDocumentReference (ligne 24), cbc:EndpointID
+#      de l'acheteur (27), cac:PostalAddress de l'acheteur (30),
+#      cbc:PrimaryAccountNumberID (33), cac:Address d'un lieu de livraison (36)
+#      et les cac:AllowanceCharge enfants de la racine (39 et 48). Aucune ne
+#      capte un cac:LegalMonetaryTotal : le bloc des totaux est bien traité par
+#      la règle 57 ;
+#   3. existence et contenu — « cbc:ChargeIndicator = false() » compare la
+#      valeur du document à un booléen : elle est convertie en xs:boolean
+#      (« false » et « 0 » valent faux, « true » et « 1 » valent vrai), comme
+#      pour BR-S-08. « not(cbc:AllowanceTotalAmount) » teste l'absence de
+#      l'élément.
+# Seule la somme est arrondie au centime ; le total déclaré est comparé tel
+# quel. Sans aucune remise (ou charge) de niveau document, la somme vaut zéro :
+# un total déclaré nul satisfait donc la première branche, un total déclaré
+# non nul viole la règle. Total absent alors qu'une remise (ou charge) de
+# niveau document existe : les deux branches sont fausses — la règle est
+# violée, et le message dit que le total manque. Une remise sans montant
+# (impossible après le XSD) n'apporte rien à la somme, mais compte pour le
+# test de présence, comme dans l'assertion.
+# Montant présent mais illisible, ou indicateur qui n'est pas un booléen
+# (impossibles après le XSD) : règle NON ÉVALUABLE, ni violation ni succès. Un
+# indicateur absent (impossible après le XSD) n'est égal ni à vrai ni à faux :
+# l'élément n'est ni une remise ni une charge.
+# Les deux règles sont écrites pour les deux types de document (comme
+# BR-CO-16) ; elles ne figurent pas dans la composition de l'avoir, et leurs
+# textes n'existent que dans le registre de la facture.
+
+@dataclass(frozen=True)
+class _AllowanceTotalRule:
+    """Ce qui distingue BR-CO-11 (remises) de BR-CO-12 (charges)."""
+
+    rule_id: str
+    charge: bool                      # valeur de cbc:ChargeIndicator des éléments additionnés
+    attribute: str                    # total déclaré, dans le bloc des totaux du modèle
+    tag: str
+    bt: str
+    field_name: str
+    singular: str                     # « remise » / « charge »
+    plural: str
+    absent_variant: str               # formulation « total déclaré sans remise (ou charge) »
+
+
+_BR_CO_11 = _AllowanceTotalRule(
+    rule_id="BR-CO-11", charge=False, attribute="allowance_total_amount", tag="cbc:AllowanceTotalAmount",
+    bt="BT-107", field_name="Total des remises de niveau document",
+    singular="remise", plural="remises", absent_variant="sans_remise")
+_BR_CO_12 = _AllowanceTotalRule(
+    rule_id="BR-CO-12", charge=True, attribute="charge_total_amount", tag="cbc:ChargeTotalAmount",
+    bt="BT-108", field_name="Total des charges de niveau document",
+    singular="charge", plural="charges", absent_variant="sans_charge")
+
+
+def _summed_allowance_charges(document, charge: bool) -> list:
+    """../cac:AllowanceCharge[cbc:ChargeIndicator = false()] (remises) ou
+    [… = true()] (charges) : remises ou charges de niveau document seulement."""
+    return [item for item in document.allowance_charges if _xs_boolean(item.charge_indicator_raw) is charge]
+
+
+def _scope_allowance_total(document, rule: _AllowanceTotalRule) -> Scope:
+    total = document.monetary_total
+    if total is None:
+        return _NOT_APPLICABLE
+    # Indicateur présent mais qui n'est pas un booléen : la comparaison de l'assertion ne peut pas être évaluée.
+    if any(item.charge_indicator_raw is not None and _xs_boolean(item.charge_indicator_raw) is None
+           for item in document.allowance_charges):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    amounts = [item.amount for item in _summed_allowance_charges(document, rule.charge)]
+    if _unreadable(getattr(total, rule.attribute), *amounts):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def _scope_br_co_11(document) -> Scope:
+    return _scope_allowance_total(document, _BR_CO_11)
+
+
+def _scope_br_co_12(document) -> Scope:
+    return _scope_allowance_total(document, _BR_CO_12)
+
+
+def _check_allowance_total(model: object, rule: _AllowanceTotalRule) -> List[RuleError]:
+    kind = _document_kind(model)
+    if _scope_allowance_total(model, rule)[0] != SCOPE_EVALUATED:
+        return []
+    total = model.monetary_total
+    declared_amount = getattr(total, rule.attribute)
+    declared = _decimal_of(declared_amount)
+    items = _summed_allowance_charges(model, rule.charge)
+    common = dict(
+        bt=rule.bt, field_name=rule.field_name, xpath=kind.xpath_total + "/" + rule.tag, line=total.source_line,
+        received=_shown(declared_amount) or None, kind=kind,
+    )
+    scope = f"à l'ensemble {kind.de_document}"
+    if declared is None:
+        if not items:
+            return []                                 # seconde branche : ni total, ni remise (ou charge)
+        presence = (f"qu'une {rule.singular} est appliquée {scope}" if len(items) == 1
+                    else f"que {len(items)} {rule.plural} sont appliquées {scope}")
+        return [_violation(rule.rule_id, variant="operande", values={"presence": presence}, **common)]
+    amounts = [item.amount for item in items if item.amount is not None]
+    expected = _round2(_total(amounts))
+    if declared == expected:
+        return []
+    currency = _common_currency(declared_amount, *amounts)
+    values = {"observed": _shown_money(declared_amount)}
+    if not items:
+        return [_violation(rule.rule_id, variant=rule.absent_variant, values=values,
+                           expected=f"{expected:.2f}", **common)]
+    basis = (f"au montant de la {rule.singular} appliquée {scope}" if len(items) == 1
+             else f"à la somme des montants des {len(items)} {rule.plural} appliquées {scope}")
+    values.update(basis=basis, expected=_with_currency(f"{expected:.2f}", currency))
+    return [_violation(rule.rule_id, variant="ecart", values=values, expected=f"{expected:.2f}", **common)]
+
+
+def check_br_co_11(model: object) -> List[RuleError]:
+    """BR-CO-11 — contexte cac:LegalMonetaryTotal : total des remises de niveau
+    document (BT-107) = Σ montants des remises de niveau document (BT-92), la
+    somme étant arrondie au centime ; ou ni total ni remise de niveau document
+    (assertion ligne 63 du fichier source). R16-a, lot 4 : livrée pour la
+    facture seulement."""
+    return _check_allowance_total(model, _BR_CO_11)
+
+
+def check_br_co_12(model: object) -> List[RuleError]:
+    """BR-CO-12 — contexte cac:LegalMonetaryTotal : total des charges de niveau
+    document (BT-108) = Σ montants des charges de niveau document (BT-99), la
+    somme étant arrondie au centime ; ou ni total ni charge de niveau document
+    (assertion ligne 64 du fichier source). R16-a, lot 4 : livrée pour la
+    facture seulement."""
+    return _check_allowance_total(model, _BR_CO_12)
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -2155,6 +2459,14 @@ SHARED_SCOPES: dict[str, Callable[[object], Scope]] = {
     "BR-S-02": _scope_br_s_02,
     "BR-S-08": _scope_br_s_08,
     "BR-S-09": _scope_br_s_09,
+    # R16-a, lot 4
+    "BR-21": _scope_lines,
+    "BR-22": _scope_lines,
+    "BR-23": _scope_lines,
+    "BR-25": _scope_lines,
+    "BR-26": _scope_lines,
+    "BR-CO-11": _scope_br_co_11,
+    "BR-CO-12": _scope_br_co_12,
 }
 
 

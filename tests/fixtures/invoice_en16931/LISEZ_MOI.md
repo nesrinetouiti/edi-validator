@@ -20,6 +20,7 @@ déclaration de version et de structure, avec les éléments propres à la factu
 | Règles métier, lot 1 (R16-a) | `inv_r16_br02_*.xml` à `inv_r16_br11_*.xml`, `inv_r16_lot1_*.xml` | voir ci-dessous |
 | Règles métier, lot 2 (R16-a) | `inv_r16_br12_*.xml` à `inv_r16_br14_*.xml`, `inv_r16_brco10_*.xml`, `inv_r16_brco13_*.xml`, `inv_r16_brco15_*.xml`, `inv_r16_brco16_*.xml`, `inv_r16_lot2_*.xml` | voir ci-dessous |
 | Règles métier, lot 3 (R16-a) | `inv_r16_br45_*.xml` à `inv_r16_br48_*.xml`, `inv_r16_brco14_*.xml`, `inv_r16_brco17_*.xml`, `inv_r16_brco18_*.xml`, `inv_r16_brs*.xml`, `inv_r16_lot3_*.xml` | voir ci-dessous |
+| Règles métier, lot 4 (R16-a) | `inv_r16_br21_*.xml` à `inv_r16_br26_*.xml`, `inv_r16_brco11_*.xml`, `inv_r16_brco12_*.xml`, `inv_r16_lot4_*.xml` | voir ci-dessous |
 
 ## Règles métier — lot 1 (R16-a)
 
@@ -73,13 +74,13 @@ ligne placée à l'intérieur d'un autre élément (le schéma en autorise sous
 | `inv_r16_brco10_arrondi_refuse.xml` | montant net de la ligne 200.005 | BR-CO-10 (200.005 arrondi au centime = 200.01) |
 | `inv_r16_brco10_plusieurs_lignes.xml` | deux lignes, 120.00 et 80.00 | aucune violation |
 | `inv_r16_brco10_plusieurs_lignes_somme_arrondie.xml` | deux lignes de 100.004 | BR-CO-10 (200.008 arrondi au centime = 200.01 ; un arrondi ligne par ligne aurait donné 200.00) |
-| `inv_r16_brco10_ligne_imbriquee_comptee.xml` | ligne imbriquée de 50.00 ajoutée, ligne de niveau document ramenée à 150.00 | BR-CO-10 satisfaite : le total n'est juste qu'en comptant la ligne imbriquée ; depuis le lot 3, BR-S-08 (la base imposable de 200.00 est comparée aux seules lignes de niveau document, 150.00) |
-| `inv_r16_brco10_ligne_imbriquee_non_comptee.xml` | ligne imbriquée de 50.00 ajoutée, rien d'autre | BR-CO-10 : le total n'est juste qu'en ignorant la ligne imbriquée (200.00 + 50.00 = 250.00) |
+| `inv_r16_brco10_ligne_imbriquee_comptee.xml` | ligne imbriquée de 50.00 ajoutée, ligne de niveau document ramenée à 150.00 | BR-CO-10 satisfaite : le total n'est juste qu'en comptant la ligne imbriquée ; depuis le lot 3, BR-S-08 (la base imposable de 200.00 est comparée aux seules lignes de niveau document, 150.00) ; depuis le lot 4, BR-22, BR-23 et BR-26 (la ligne imbriquée n'a ni quantité ni prix) |
+| `inv_r16_brco10_ligne_imbriquee_non_comptee.xml` | ligne imbriquée de 50.00 ajoutée, rien d'autre | BR-CO-10 : le total n'est juste qu'en ignorant la ligne imbriquée (200.00 + 50.00 = 250.00) ; depuis le lot 4, BR-22, BR-23 et BR-26 aussi (la ligne imbriquée n'a ni quantité ni prix) |
 | `inv_r16_br13_total_ht_absent.xml` | montant total hors TVA absent | BR-13, BR-CO-13, BR-CO-15 |
 | `inv_r16_br14_total_ttc_absent.xml` | montant total TTC absent | BR-14, BR-CO-15, BR-CO-16 |
-| `inv_r16_brco13_remise_non_deduite.xml` | total des remises 10.00 ajouté, non déduit du total hors TVA | BR-CO-13 |
-| `inv_r16_brco13_arrondi_accepte.xml` | total des charges 0.004 ajouté | aucune violation (200.004 arrondi au centime = 200.00) |
-| `inv_r16_brco13_arrondi_refuse.xml` | total des charges 0.005 ajouté | BR-CO-13 (200.005 arrondi au centime = 200.01) |
+| `inv_r16_brco13_remise_non_deduite.xml` | total des remises 10.00 ajouté, non déduit du total hors TVA | BR-CO-13 ; depuis le lot 4, BR-CO-11 aussi (total des remises déclaré sans aucune remise de niveau document) |
+| `inv_r16_brco13_arrondi_accepte.xml` | total des charges 0.004 ajouté | BR-CO-13 satisfaite (200.004 arrondi au centime = 200.00) ; depuis le lot 4, BR-CO-12 (total des charges déclaré sans aucune charge de niveau document) |
+| `inv_r16_brco13_arrondi_refuse.xml` | total des charges 0.005 ajouté | BR-CO-13 (200.005 arrondi au centime = 200.01) ; depuis le lot 4, BR-CO-12 aussi |
 | `inv_r16_brco15_tva_incoherente.xml` | montant total de TVA 50.00 au lieu de 40.00 | BR-CO-15 ; depuis le lot 3, BR-CO-14 aussi (la ventilation porte toujours 40.00) |
 | `inv_r16_brco15_arrondi_accepte.xml` | montant total de TVA 40.004 | BR-CO-15 satisfaite (240.004 arrondi au centime = 240.00) ; depuis le lot 3, BR-CO-14 (40.004 est comparé tel quel à la ventilation de 40.00) |
 | `inv_r16_brco15_arrondi_refuse.xml` | montant total de TVA 40.005 | BR-CO-15 (240.005 arrondi au centime = 240.01) ; depuis le lot 3, BR-CO-14 aussi |
@@ -184,6 +185,80 @@ Ce que les règles lisent, et où :
 
 Un montant ou un taux non numérique, une ventilation sans montant de TVA ou sans catégorie, un total de
 TVA sans montant sont rejetés par le contrôle de structure : aucune fixture métier ne peut les représenter.
+
+## Règles métier — lot 4 (R16-a)
+
+Règles du lot : BR-21, BR-22, BR-23, BR-25, BR-26 (données de chaque ligne de facture), BR-CO-11
+(total des remises de niveau document) et BR-CO-12 (total des charges de niveau document). Les 33 fichiers
+sont dérivés de `inv_en16931_valide.xml` (une ligne de 200.00 : identifiant 1, quantité 2 en unité C62,
+article nommé, prix 100.00 ; ni remise ni charge, aucun total de remises ou de charges). Chaque fichier
+modifie ce qu'il faut pour isoler son cas ; lorsqu'une remise ou une charge est ajoutée, la ventilation de
+TVA et les totaux sont ajustés pour que les règles des lots 1 à 3 restent satisfaites. Tous restent
+conformes au schéma UBL 2.1 Invoice. Dans un même fichier, une règle n'est violée qu'une fois.
+
+Ce que les règles lisent, et où :
+
+- BR-21, BR-22, BR-23, BR-25 et BR-26 contrôlent **chaque** ligne de facture du document, y compris une ligne placée à
+  l'intérieur d'un autre élément (le schéma en admet dans `cac:Delivery/cac:Shipment/cac:GoodsItem`). Une
+  sous-ligne (`cac:SubInvoiceLine`) est un autre élément : elle n'est pas contrôlée. Les lignes imbriquées
+  des fichiers de ce lot ont un montant net de 0.00, pour ne changer ni la somme des lignes ni la base
+  imposable.
+- BR-21 et BR-25 comparent un **contenu** : un identifiant ou un nom vide, ou fait d'espaces, viole la
+  règle ; un espace insécable est une valeur. BR-22, BR-23 et BR-26 vérifient qu'un élément ou un
+  attribut **existe** : une unité de mesure présente mais vide satisfait BR-23.
+- Sans quantité, l'unité de mesure n'existe pas non plus : BR-22 et BR-23 sont alors violées ensemble.
+- BR-CO-11 et BR-CO-12 ne lisent que les remises et charges **de niveau document** (enfants directs de la
+  racine) : une remise portée par une ligne n'entre pas dans la somme. L'indicateur d'une remise vaut
+  « false » ou « 0 », celui d'une charge « true » ou « 1 ». La somme est arrondie au centime, une seule
+  fois ; le total déclaré est comparé tel quel. Sans remise de niveau document, un total des remises
+  absent ou nul est accepté, un total non nul ne l'est pas ; avec une remise, le total est exigé. De même
+  pour les charges.
+
+| Fichier | Ce qui est modifié | Règles en violation attendues |
+|---|---|---|
+| `inv_r16_br21_identifiant_ligne_vide.xml` | identifiant de la ligne présent mais vide | BR-21 |
+| `inv_r16_br21_identifiant_ligne_espaces_xml.xml` | identifiant de la ligne fait d'espaces | BR-21 |
+| `inv_r16_br21_identifiant_ligne_espace_insecable.xml` | identifiant de la ligne fait d'un espace insécable | aucune violation (c'est une valeur) |
+| `inv_r16_br21_deuxieme_ligne_sans_identifiant.xml` | deux lignes (120.00 et 80.00), identifiant de la seconde vide | BR-21, pour la ligne n° 2 seulement |
+| `inv_r16_br21_ligne_imbriquee_sans_identifiant.xml` | ligne imbriquée complète, sauf son identifiant vide | BR-21, pour la ligne imbriquée |
+| `inv_r16_br22_quantite_absente.xml` | quantité facturée retirée | BR-22, BR-23 (l'unité de mesure n'existe pas sans la quantité) |
+| `inv_r16_br22_deuxieme_ligne_sans_quantite.xml` | deux lignes, la seconde sans quantité | BR-22, BR-23, pour la ligne n° 2 seulement |
+| `inv_r16_br23_unite_absente.xml` | quantité sans unité de mesure | BR-23 |
+| `inv_r16_br23_unite_vide_acceptee.xml` | unité de mesure présente mais vide | aucune violation (l'attribut existe) |
+| `inv_r16_br23_ligne_imbriquee_sans_unite.xml` | ligne imbriquée complète, sauf l'unité de mesure | BR-23, pour la ligne imbriquée |
+| `inv_r16_br25_nom_article_absent.xml` | nom de l'article retiré | BR-25 |
+| `inv_r16_br25_nom_article_vide.xml` | nom de l'article présent mais vide | BR-25 |
+| `inv_r16_br25_premiere_ligne_sans_nom.xml` | deux lignes, article de la première sans nom | BR-25, pour la ligne n° 1 seulement |
+| `inv_r16_br25_deux_lignes_imbriquees_une_sans_nom.xml` | deux lignes imbriquées, article de la seconde sans nom | BR-25, pour la seconde ligne imbriquée seulement |
+| `inv_r16_br26_prix_absent.xml` | prix de l'article retiré | BR-26 |
+| `inv_r16_br26_ligne_imbriquee_sans_prix.xml` | ligne imbriquée complète, sauf le prix | BR-26, pour la ligne imbriquée |
+| `inv_r16_brco11_total_remises_incoherent.xml` | remise de 10.00, total des remises 12.00 | BR-CO-11 |
+| `inv_r16_brco11_arrondi_accepte.xml` | remise de 10.004, total des remises 10.00 | aucune violation (10.004 arrondi au centime = 10.00) |
+| `inv_r16_brco11_arrondi_refuse.xml` | remise de 10.005, total des remises 10.00 | BR-CO-11 (10.005 arrondi au centime = 10.01) |
+| `inv_r16_brco11_total_absent_avec_remise.xml` | remise de 10.00, aucun total des remises | BR-CO-11 |
+| `inv_r16_brco11_remise_de_ligne_non_comptee.xml` | remise de 10.00 portée par la ligne, aucun total des remises | aucune violation (ni total, ni remise de niveau document) |
+| `inv_r16_brco11_total_sans_remise_de_niveau_document.xml` | remise de 10.00 portée par la ligne, total des remises 10.00 | BR-CO-11 (la remise d'une ligne n'entre pas dans la somme) |
+| `inv_r16_brco11_plusieurs_remises.xml` | remises de 6.00 et 4.00, total des remises 10.00 | aucune violation |
+| `inv_r16_brco11_plusieurs_remises_somme_arrondie.xml` | remises de 5.002 et 5.003, total des remises 10.00 | BR-CO-11 (10.005 arrondi au centime = 10.01) |
+| `inv_r16_brco11_indicateur_numerique_total_incoherent.xml` | remise de 10.00 d'indicateur « 0 », total des remises 12.00 | BR-CO-11 (la remise est comptée : somme 10.00) |
+| `inv_r16_brco11_total_exact_remise_non_deduite.xml` | remise de 10.00, total des remises 10.00, total hors TVA laissé à 200.00 | BR-CO-13 seule (BR-CO-11 satisfaite) |
+| `inv_r16_brco12_total_charges_incoherent.xml` | charge de 15.00, total des charges 17.00 | BR-CO-12 |
+| `inv_r16_brco12_arrondi_accepte.xml` | charge de 15.004, total des charges 15.00 | aucune violation (15.004 arrondi au centime = 15.00) |
+| `inv_r16_brco12_arrondi_refuse.xml` | charge de 15.005, total des charges 15.00 | BR-CO-12 (15.005 arrondi au centime = 15.01) |
+| `inv_r16_brco12_total_absent_avec_charge.xml` | charge de 15.00, aucun total des charges | BR-CO-12 |
+| `inv_r16_brco12_indicateur_numerique_total_incoherent.xml` | charge de 15.00 d'indicateur « 1 », total des charges 17.00 | BR-CO-12 (la charge est comptée : somme 15.00) |
+| `inv_r16_brco11_brco12_totaux_inverses.xml` | remise de 10.00 et charge de 15.00, totaux déclarés inversés | BR-CO-11, BR-CO-12 |
+| `inv_r16_lot4_erreurs_multiples.xml` | ligne sans identifiant, sans quantité, sans nom d'article et sans prix ; remise de 10.00 pour un total de 12.00 ; charge de 15.00 pour un total de 17.00 | BR-21, BR-22, BR-23, BR-25, BR-26, BR-CO-11, BR-CO-12 |
+
+BR-24 (montant net de chaque ligne) n'est pas livrée pour la facture : le schéma impose le montant net de
+toute ligne de facture, de niveau document ou imbriquée ; une ligne qui en est privée est rejetée par le
+contrôle de structure avant toute règle. La règle reste livrée pour l'avoir. De même, une ligne
+sans identifiant ni article, une quantité vide, un prix sans montant, une remise sans montant ou dont
+l'indicateur n'est pas un booléen sont rejetés par le contrôle de structure.
+
+Cinq fichiers du lot 2 changent d'attendu avec ce lot (voir leur tableau) : les deux fichiers à ligne
+imbriquée, dont la ligne imbriquée n'a ni quantité ni prix, et les trois fichiers qui déclarent un total
+de remises ou de charges sans aucune remise ni charge de niveau document.
 
 À savoir : les factures AIFE du projet (`data/`) portent le même identifiant de profil
 (`urn:cen.eu:en16931:2017`). Le service historique AIFE BASE continue de les valider selon AIFE ; la

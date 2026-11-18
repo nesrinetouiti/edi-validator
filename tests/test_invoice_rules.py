@@ -2,7 +2,9 @@
 """R16-a — règles EN 16931 de la facture UBL (ruleset EN16931_CORE_INVOICE) :
 lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10 et BR-11 ;
 lot 2 : BR-12, BR-13, BR-14, BR-CO-10, BR-CO-13, BR-CO-15 et BR-CO-16 ;
-lot 3 : BR-45, BR-47, BR-48, BR-CO-18, BR-CO-14, BR-CO-17, BR-S-01, BR-S-02, BR-S-08 et BR-S-09.
+lot 3 : BR-45, BR-47, BR-48, BR-CO-18, BR-CO-14, BR-CO-17, BR-S-01, BR-S-02, BR-S-08 et BR-S-09 ;
+lot 4 : BR-21, BR-22, BR-23, BR-25, BR-26, BR-CO-11 et BR-CO-12 (BR-24, interceptée par le contrôle de
+structure pour une facture, n'est pas livrée).
 
 Couvre : la composition (liste fermée, ordre, couverture, aucune règle hors
 lot), chaque règle par sa fixture à travers le vrai pipeline, les cas valides
@@ -31,11 +33,13 @@ import pytest
 
 from messages import message_templates as mt
 from models.credit_note import (
+    AllowanceCharge,
     CreditNote,
     CreditNoteParty,
     CreditNoteTaxSubtotal,
     CreditNoteTaxTotal,
     MonetaryAmount,
+    Quantity,
     TaxCategory,
     TaxCategoryOccurrence,
     XmlLocation,
@@ -72,12 +76,13 @@ RULESET = "EN16931_CORE_INVOICE"
 CN_RULESET = "EN16931_CORE_CREDITNOTE"
 BASELINE = "AIFE_BASE_INVOICE_V3_19"
 
-# Liste fermée des lots livrés, dans l'ordre d'exécution (lot 1, lot 2, puis lot 3).
+# Liste fermée des lots livrés, dans l'ordre d'exécution (lot 1, lot 2, lot 3, puis lot 4).
 LOT1_RULE_IDS = ("BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11")
 LOT2_RULE_IDS = ("BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16")
 LOT3_RULE_IDS = ("BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08",
                  "BR-S-09")
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS
+LOT4_RULE_IDS = ("BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12")
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in LOT_RULE_IDS)
 # coverage_id de la liste fermée de la facture (LISTE_FERMEE_LOT_R16.csv), recopiés ici
 # pour que le test ne dépende pas d'un fichier documentaire non versionné.
@@ -91,23 +96,34 @@ LOT_COVERAGE = {
     "BR-45": "COV-INV-15", "BR-47": "COV-INV-15", "BR-48": "COV-INV-15", "BR-CO-18": "COV-INV-15",
     "BR-CO-14": "COV-INV-11", "BR-CO-17": "COV-INV-14",
     "BR-S-01": "COV-INV-17", "BR-S-02": "COV-INV-17", "BR-S-08": "COV-INV-17", "BR-S-09": "COV-INV-14",
+    # lot 4
+    "BR-21": "COV-INV-16", "BR-22": "COV-INV-16", "BR-23": "COV-INV-16", "BR-25": "COV-INV-16",
+    "BR-26": "COV-INV-16", "BR-CO-11": "COV-INV-09", "BR-CO-12": "COV-INV-09",
 }
 DELIVERED_COVERAGES = ["COV-INV-02", "COV-INV-03", "COV-INV-04", "COV-INV-05", "COV-INV-06",
-                       "COV-INV-07", "COV-INV-08", "COV-INV-10", "COV-INV-11", "COV-INV-12", "COV-INV-13",
-                       "COV-INV-14", "COV-INV-15", "COV-INV-17"]
+                       "COV-INV-07", "COV-INV-08", "COV-INV-09", "COV-INV-10", "COV-INV-11", "COV-INV-12",
+                       "COV-INV-13", "COV-INV-14", "COV-INV-15", "COV-INV-16", "COV-INV-17"]
 # Règles livrées pour l'avoir mais hors de la liste fermée de la facture : jamais exécutées sur une facture.
 CREDIT_NOTE_ONLY_RULES = ("BR-29", "BR-53", "UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18", "BR-E-01")
 # Règles livrées pour la facture seulement : jamais exécutées sur un avoir.
 INVOICE_ONLY_RULES = ("BR-11", "BR-CO-10", "BR-CO-16",
-                      "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08")       # lot 3
+                      "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08",       # lot 3
+                      "BR-23", "BR-CO-11", "BR-CO-12")                                           # lot 4
 # Lot 3 : règles déjà livrées pour l'avoir et rendues communes ; règles nouvelles, pour la facture seulement.
 LOT3_COMMON_RULES = ("BR-45", "BR-47", "BR-48", "BR-S-09")
 LOT3_INVOICE_ONLY_RULES = ("BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08")
+# Lot 4 : règles de ligne déjà livrées pour l'avoir et rendues communes ; règles nouvelles, pour la facture seulement.
+LOT4_COMMON_RULES = ("BR-21", "BR-22", "BR-25", "BR-26")
+LOT4_INVOICE_ONLY_RULES = ("BR-23", "BR-CO-11", "BR-CO-12")
+# Règles de la règle de contexte des lignes que le contrôle de structure intercepte pour une facture : elles ne
+# sont pas livrées (le schéma impose le montant net de toute ligne de facture ; BR-24 reste propre à l'avoir).
+LINE_RULES_INTERCEPTED_BY_THE_XSD = ("BR-24",)
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in inv_rules.IMPLEMENTATIONS}
 CN_CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cn_rules.IMPLEMENTATIONS}
-# « Recalculez » : recommandation de BR-S-09, reprise telle quelle du registre de l'avoir (lot 3).
+# « Recalculez » : recommandation de BR-S-09, reprise telle quelle du registre de l'avoir (lot 3) ; « Attribuez » :
+# recommandation de BR-21, reprise de même (lot 4).
 RECOMMENDATION_VERBS = ("Indiquez ", "Ajoutez ", "Renseignez ", "Vérifiez ", "Complétez ", "Faites figurer ",
-                        "Recalculez ")
+                        "Recalculez ", "Attribuez ")
 
 SELLER = "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party"
 BUYER = "/ubl:Invoice/cac:AccountingCustomerParty/cac:Party"
@@ -115,6 +131,9 @@ TOTAL = "/ubl:Invoice/cac:LegalMonetaryTotal"
 TAX_TOTAL = "/ubl:Invoice/cac:TaxTotal"
 BREAKDOWN = TAX_TOTAL + "/cac:TaxSubtotal"
 LINE_BREAKDOWN = "/ubl:Invoice/cac:InvoiceLine/cac:TaxTotal/cac:TaxSubtotal"
+LINE = "/ubl:Invoice/cac:InvoiceLine"
+# Ligne de facture placée dans un autre élément (le schéma en admet dans un cac:GoodsItem).
+NESTED_LINE = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
 # règle -> (champ, nom de champ publié, emplacement XML de la donnée). Pour les règles du lot 3 qui portent
 # sur une ventilation, l'emplacement est celui d'une facture à un seul total de TVA de niveau document et une
 # seule ventilation ; les autres cas sont dans VIOLATION_LOCATIONS.
@@ -146,6 +165,15 @@ RULE_DETAILS = {
     "BR-S-02": ("BT-31", "Identifiant de TVA du vendeur", SELLER + "/cac:PartyTaxScheme/cbc:CompanyID"),
     "BR-S-08": ("BT-116", "Base imposable de la ventilation de TVA", BREAKDOWN + "/cbc:TaxableAmount"),
     "BR-S-09": ("BT-117", "Montant de TVA de la ventilation", BREAKDOWN + "/cbc:TaxAmount"),
+    # lot 4 : pour les règles de ligne, l'emplacement est celui d'une facture à une seule ligne de niveau document ;
+    # les autres cas (plusieurs lignes, ligne imbriquée) sont dans VIOLATION_LOCATIONS.
+    "BR-21": ("BT-126", "Identifiant de ligne", LINE + "/cbc:ID"),
+    "BR-22": ("BT-129", "Quantité facturée", LINE + "/cbc:InvoicedQuantity"),
+    "BR-23": ("BT-130", "Unité de mesure de la quantité facturée", LINE + "/cbc:InvoicedQuantity/@unitCode"),
+    "BR-25": ("BT-153", "Nom de l'article", LINE + "/cac:Item/cbc:Name"),
+    "BR-26": ("BT-146", "Prix net unitaire de l'article", LINE + "/cac:Price/cbc:PriceAmount"),
+    "BR-CO-11": ("BT-107", "Total des remises de niveau document", TOTAL + "/cbc:AllowanceTotalAmount"),
+    "BR-CO-12": ("BT-108", "Total des charges de niveau document", TOTAL + "/cbc:ChargeTotalAmount"),
 }
 # règle -> élément dont la ligne XML est publiée (None : élément absent, aucune ligne inventée),
 # et rang de cet élément dans le document (1 = vendeur, 2 = acheteur).
@@ -161,6 +189,9 @@ RULE_LINE_ANCHOR = {
     **{rule_id: ("<cac:TaxSubtotal>", 1) for rule_id in ("BR-45", "BR-47", "BR-48", "BR-CO-17", "BR-S-08", "BR-S-09")},
     **{rule_id: ("<cac:TaxTotal>", 1) for rule_id in ("BR-CO-18", "BR-CO-14", "BR-S-01")},
     "BR-S-02": ("<cac:Party>", 1),
+    # Lot 4 : ligne de la ligne de facture (première du fichier) ; bloc des totaux pour BR-CO-11 et BR-CO-12.
+    **{rule_id: ("<cac:InvoiceLine>", 1) for rule_id in ("BR-21", "BR-22", "BR-23", "BR-25", "BR-26")},
+    "BR-CO-11": ("<cac:LegalMonetaryTotal>", 1), "BR-CO-12": ("<cac:LegalMonetaryTotal>", 1),
 }
 # (fixture, règle) -> (emplacement XML, élément dont la ligne est publiée) lorsque la violation ne porte pas
 # sur la ventilation unique de l'unique total de TVA de niveau document : seconde ventilation (indice « [2] » ;
@@ -196,6 +227,28 @@ VIOLATION_LOCATIONS = {
     ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-08"): (
         BREAKDOWN + "[1]/cbc:TaxableAmount", ("<cac:TaxSubtotal>", 1)),
     ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-09"): (BREAKDOWN + "[1]/cbc:TaxAmount", ("<cac:TaxSubtotal>", 1)),
+    # ---- Lot 4 : emplacement réel de la ligne fautive. Dans les fichiers à ligne imbriquée, celle-ci précède les
+    # lignes de niveau document (première balise cac:InvoiceLine du fichier). BR-23 publie la ligne XML de la
+    # quantité lorsqu'elle existe (attribut absent), celle de la ligne de facture sinon.
+    **{(name, rule_id): (NESTED_LINE + tag, ("<cac:InvoiceLine>", 1))
+       for name in ("inv_r16_brco10_ligne_imbriquee_comptee.xml", "inv_r16_brco10_ligne_imbriquee_non_comptee.xml")
+       for rule_id, tag in (("BR-22", "/cbc:InvoicedQuantity"), ("BR-23", "/cbc:InvoicedQuantity/@unitCode"),
+                            ("BR-26", "/cac:Price/cbc:PriceAmount"))},
+    ("inv_r16_br21_deuxieme_ligne_sans_identifiant.xml", "BR-21"): (LINE + "[2]/cbc:ID", ("<cac:InvoiceLine>", 2)),
+    ("inv_r16_br21_ligne_imbriquee_sans_identifiant.xml", "BR-21"): (NESTED_LINE + "/cbc:ID", ("<cac:InvoiceLine>", 1)),
+    ("inv_r16_br22_deuxieme_ligne_sans_quantite.xml", "BR-22"): (
+        LINE + "[2]/cbc:InvoicedQuantity", ("<cac:InvoiceLine>", 2)),
+    ("inv_r16_br22_deuxieme_ligne_sans_quantite.xml", "BR-23"): (
+        LINE + "[2]/cbc:InvoicedQuantity/@unitCode", ("<cac:InvoiceLine>", 2)),
+    ("inv_r16_br23_unite_absente.xml", "BR-23"): (
+        LINE + "/cbc:InvoicedQuantity/@unitCode", ("<cbc:InvoicedQuantity>", 1)),
+    ("inv_r16_br23_ligne_imbriquee_sans_unite.xml", "BR-23"): (
+        NESTED_LINE + "/cbc:InvoicedQuantity/@unitCode", ("<cbc:InvoicedQuantity>", 1)),
+    ("inv_r16_br25_premiere_ligne_sans_nom.xml", "BR-25"): (LINE + "[1]/cac:Item/cbc:Name", ("<cac:InvoiceLine>", 1)),
+    ("inv_r16_br25_deux_lignes_imbriquees_une_sans_nom.xml", "BR-25"): (
+        NESTED_LINE + "[2]/cac:Item/cbc:Name", ("<cac:InvoiceLine>", 2)),
+    ("inv_r16_br26_ligne_imbriquee_sans_prix.xml", "BR-26"): (
+        NESTED_LINE + "/cac:Price/cbc:PriceAmount", ("<cac:InvoiceLine>", 1)),
 }
 
 # fixture -> règles violées attendues, dans l'ordre d'exécution (d'après les assertions)
@@ -236,12 +289,18 @@ FIXTURE_VIOLATIONS = [
     ("inv_r16_brco10_plusieurs_lignes_somme_arrondie.xml", ["BR-CO-10"]),   # 100.004 × 2 = 200.008 → 200.01
     # 150.00 + 50.00 (ligne imbriquée) = 200.00 : BR-CO-10 satisfaite. (lot 3) BR-S-08 ne somme que les lignes de
     # niveau document : la base imposable de 200.00 ne correspond pas à la seule ligne de niveau document, 150.00.
-    ("inv_r16_brco10_ligne_imbriquee_comptee.xml", ["BR-S-08"]),
-    ("inv_r16_brco10_ligne_imbriquee_non_comptee.xml", ["BR-CO-10"]),       # 200.00 + 50.00 (ligne imbriquée) = 250.00
+    # (lot 4) les règles de ligne visent toute ligne du document : la ligne imbriquée de ces deux fixtures n'a ni
+    # quantité (BR-22 ; l'attribut unitCode n'existe donc pas non plus : BR-23) ni prix (BR-26). Elle a un
+    # identifiant et un nom d'article : BR-21 et BR-25 sont satisfaites.
+    ("inv_r16_brco10_ligne_imbriquee_comptee.xml", ["BR-S-08", "BR-22", "BR-23", "BR-26"]),
+    # 200.00 + 50.00 (ligne imbriquée) = 250.00
+    ("inv_r16_brco10_ligne_imbriquee_non_comptee.xml", ["BR-CO-10", "BR-22", "BR-23", "BR-26"]),
     # total hors TVA = somme des lignes − remises + charges
-    ("inv_r16_brco13_remise_non_deduite.xml", ["BR-CO-13"]),
-    ("inv_r16_brco13_arrondi_accepte.xml", []),                  # 200.004 arrondi au centime = 200.00
-    ("inv_r16_brco13_arrondi_refuse.xml", ["BR-CO-13"]),         # 200.005 arrondi au centime = 200.01
+    # (lot 4) ces trois fixtures déclarent un total des remises (10.00) ou des charges (0.004, 0.005) sans aucune
+    # remise ni charge de niveau document : la somme vaut zéro, le total déclaré non nul viole BR-CO-11 ou BR-CO-12.
+    ("inv_r16_brco13_remise_non_deduite.xml", ["BR-CO-13", "BR-CO-11"]),
+    ("inv_r16_brco13_arrondi_accepte.xml", ["BR-CO-12"]),        # 200.004 arrondi au centime = 200.00 : BR-CO-13 satisfaite
+    ("inv_r16_brco13_arrondi_refuse.xml", ["BR-CO-13", "BR-CO-12"]),        # 200.005 arrondi au centime = 200.01
     # total TTC = total hors TVA + TVA, un seul total de TVA dans la devise du document
     # (lot 3) ces trois fixtures modifient le montant total de TVA sans toucher à la ventilation (40.00) :
     # BR-CO-14, qui compare le total déclaré tel quel à la somme des ventilations, est violée elle aussi.
@@ -325,12 +384,58 @@ FIXTURE_VIOLATIONS = [
     ("inv_r16_brs09_taux_arrondi_a_zero.xml", ["BR-S-09"]),      # taux 0.4 : BR-CO-17 n'exige qu'un montant arrondi à 0
     ("inv_r16_lot3_erreurs_multiples.xml",
      ["BR-45", "BR-47", "BR-48", "BR-CO-14", "BR-CO-17", "BR-S-02", "BR-S-08", "BR-S-09"]),
+    # ---- Lot 4
+    # identifiant de ligne : contenu comparé (vide ou espaces XML : violée ; un espace insécable est une valeur)
+    ("inv_r16_br21_identifiant_ligne_vide.xml", ["BR-21"]),
+    ("inv_r16_br21_identifiant_ligne_espaces_xml.xml", ["BR-21"]),
+    ("inv_r16_br21_identifiant_ligne_espace_insecable.xml", []),
+    ("inv_r16_br21_deuxieme_ligne_sans_identifiant.xml", ["BR-21"]),         # deux lignes, une seule fautive
+    ("inv_r16_br21_ligne_imbriquee_sans_identifiant.xml", ["BR-21"]),        # ligne imbriquée, complète par ailleurs
+    # quantité facturée absente : l'attribut unitCode n'existe pas non plus (BR-23)
+    ("inv_r16_br22_quantite_absente.xml", ["BR-22", "BR-23"]),
+    ("inv_r16_br22_deuxieme_ligne_sans_quantite.xml", ["BR-22", "BR-23"]),
+    # unité de mesure : existence de l'attribut (un attribut vide existe)
+    ("inv_r16_br23_unite_absente.xml", ["BR-23"]),
+    ("inv_r16_br23_unite_vide_acceptee.xml", []),
+    ("inv_r16_br23_ligne_imbriquee_sans_unite.xml", ["BR-23"]),
+    # nom de l'article : contenu comparé
+    ("inv_r16_br25_nom_article_absent.xml", ["BR-25"]),
+    ("inv_r16_br25_nom_article_vide.xml", ["BR-25"]),
+    ("inv_r16_br25_premiere_ligne_sans_nom.xml", ["BR-25"]),
+    ("inv_r16_br25_deux_lignes_imbriquees_une_sans_nom.xml", ["BR-25"]),     # seconde ligne imbriquée seulement
+    # prix net unitaire : existence
+    ("inv_r16_br26_prix_absent.xml", ["BR-26"]),
+    ("inv_r16_br26_ligne_imbriquee_sans_prix.xml", ["BR-26"]),
+    # total des remises = somme des remises de niveau document, arrondie au centime ; ou ni total ni remise
+    ("inv_r16_brco11_total_remises_incoherent.xml", ["BR-CO-11"]),           # 12.00 déclaré, remise de 10.00
+    ("inv_r16_brco11_arrondi_accepte.xml", []),                  # 10.004 arrondi au centime = 10.00
+    ("inv_r16_brco11_arrondi_refuse.xml", ["BR-CO-11"]),         # 10.005 arrondi au centime = 10.01
+    ("inv_r16_brco11_total_absent_avec_remise.xml", ["BR-CO-11"]),
+    ("inv_r16_brco11_remise_de_ligne_non_comptee.xml", []),      # ni total, ni remise de niveau document
+    ("inv_r16_brco11_total_sans_remise_de_niveau_document.xml", ["BR-CO-11"]),   # la remise d'une ligne ne compte pas
+    ("inv_r16_brco11_plusieurs_remises.xml", []),                # 6.00 + 4.00 = 10.00
+    ("inv_r16_brco11_plusieurs_remises_somme_arrondie.xml", ["BR-CO-11"]),   # 5.002 + 5.003 = 10.005 → 10.01
+    ("inv_r16_brco11_indicateur_numerique_total_incoherent.xml", ["BR-CO-11"]),  # indicateur « 0 » : remise comptée
+    # total des remises juste (BR-CO-11 satisfaite), mais non déduit du total hors TVA
+    ("inv_r16_brco11_total_exact_remise_non_deduite.xml", ["BR-CO-13"]),
+    # total des charges = somme des charges de niveau document, arrondie au centime ; ou ni total ni charge
+    ("inv_r16_brco12_total_charges_incoherent.xml", ["BR-CO-12"]),           # 17.00 déclaré, charge de 15.00
+    ("inv_r16_brco12_arrondi_accepte.xml", []),                  # 15.004 arrondi au centime = 15.00
+    ("inv_r16_brco12_arrondi_refuse.xml", ["BR-CO-12"]),         # 15.005 arrondi au centime = 15.01
+    ("inv_r16_brco12_total_absent_avec_charge.xml", ["BR-CO-12"]),
+    ("inv_r16_brco12_indicateur_numerique_total_incoherent.xml", ["BR-CO-12"]),  # indicateur « 1 » : charge comptée
+    ("inv_r16_brco11_brco12_totaux_inverses.xml", ["BR-CO-11", "BR-CO-12"]),
+    ("inv_r16_lot4_erreurs_multiples.xml", ["BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12"]),
 ]
 # Une fixture où la règle est seule en violation. BR-12, BR-13 et BR-14 n'en ont pas : un total
 # absent rend aussi fausse l'égalité officielle de chaque calcul qui l'utilise (voir ABSENT_TOTAL_FIXTURE).
 # Lot 3 : les fixtures « montant de ligne incohérent » (BR-CO-10) et « TVA incohérente » (BR-CO-15) violent
 # désormais aussi une règle du lot 3 ; ces deux règles sont rattachées ici à une autre de leurs fixtures
 # existantes, où elles restent seules en violation.
+# Lot 4 : les deux fixtures où BR-CO-13 était seule déclarent un total de remises ou de charges sans élément de
+# niveau document, et violent désormais aussi BR-CO-11 ou BR-CO-12 ; BR-CO-13 est rattachée à une fixture du lot 4
+# où la remise et son total sont cohérents. BR-22 n'a pas de fixture où elle est seule (voir
+# ABSENT_QUANTITY_FIXTURE).
 RULE_FIXTURE = {
     "BR-02": "inv_r16_br02_numero_vide.xml", "BR-04": "inv_r16_br04_type_absent.xml",
     "BR-05": "inv_r16_br05_devise_absente.xml", "BR-06": "inv_r16_br06_nom_vendeur_absent.xml",
@@ -338,7 +443,7 @@ RULE_FIXTURE = {
     "BR-09": "inv_r16_br09_pays_vendeur_absent.xml", "BR-10": "inv_r16_br10_adresse_acheteur_absente.xml",
     "BR-11": "inv_r16_br11_pays_acheteur_absent.xml",
     "BR-CO-10": "inv_r16_brco10_arrondi_refuse.xml",
-    "BR-CO-13": "inv_r16_brco13_remise_non_deduite.xml",
+    "BR-CO-13": "inv_r16_brco11_total_exact_remise_non_deduite.xml",
     "BR-CO-15": "inv_r16_brco15_deux_totaux_tva_meme_devise.xml",
     "BR-CO-16": "inv_r16_brco16_montant_a_payer_incoherent.xml",
     # lot 3
@@ -348,12 +453,22 @@ RULE_FIXTURE = {
     "BR-S-01": "inv_r16_brs01_categorie_absente_de_la_ventilation.xml",
     "BR-S-02": "inv_r16_brs02_identifiant_tva_vendeur_absent.xml",
     "BR-S-08": "inv_r16_brs08_base_incoherente.xml", "BR-S-09": "inv_r16_brs09_taux_arrondi_a_zero.xml",
+    # lot 4
+    "BR-21": "inv_r16_br21_identifiant_ligne_vide.xml", "BR-23": "inv_r16_br23_unite_absente.xml",
+    "BR-25": "inv_r16_br25_nom_article_absent.xml", "BR-26": "inv_r16_br26_prix_absent.xml",
+    "BR-CO-11": "inv_r16_brco11_total_remises_incoherent.xml",
+    "BR-CO-12": "inv_r16_brco12_total_charges_incoherent.xml",
 }
 # règle de présence -> (fixture, calculs qui ne peuvent plus être vérifiés)
 ABSENT_TOTAL_FIXTURE = {
     "BR-12": ("inv_r16_br12_somme_lignes_absente.xml", ["BR-CO-10", "BR-CO-13"]),
     "BR-13": ("inv_r16_br13_total_ht_absent.xml", ["BR-CO-13", "BR-CO-15"]),
     "BR-14": ("inv_r16_br14_total_ttc_absent.xml", ["BR-CO-15", "BR-CO-16"]),
+}
+# Lot 4 — règle de présence de la quantité -> (fixture, règles qui lisent cette quantité) : sans quantité,
+# l'attribut unitCode n'existe pas non plus, l'assertion officielle de BR-23 est fausse elle aussi.
+ABSENT_QUANTITY_FIXTURE = {
+    "BR-22": ("inv_r16_br22_quantite_absente.xml", ["BR-23"]),
 }
 # (fixture, règle) -> valeur déclarée publiée dans `valeur_recue` (montant vérifié par un calcul,
 # tel qu'il figure dans le document). Absente de cette table : aucune valeur publiée.
@@ -416,6 +531,24 @@ RECEIVED_VALUES = {
     ("inv_r16_lot3_erreurs_multiples.xml", "BR-CO-17"): "50.00",
     ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-08"): "203.00",
     ("inv_r16_lot3_erreurs_multiples.xml", "BR-S-09"): "50.00",
+    # ---- Lot 4 (fixtures existantes, puis nouvelles) : total déclaré, tel qu'il figure dans le document ; aucune
+    # valeur pour une règle de ligne (donnée absente ou vide) ni pour un total absent.
+    ("inv_r16_brco13_remise_non_deduite.xml", "BR-CO-11"): "10.00",
+    ("inv_r16_brco13_arrondi_accepte.xml", "BR-CO-12"): "0.004",
+    ("inv_r16_brco13_arrondi_refuse.xml", "BR-CO-12"): "0.005",
+    ("inv_r16_brco11_total_remises_incoherent.xml", "BR-CO-11"): "12.00",
+    ("inv_r16_brco11_arrondi_refuse.xml", "BR-CO-11"): "10.00",
+    ("inv_r16_brco11_total_sans_remise_de_niveau_document.xml", "BR-CO-11"): "10.00",
+    ("inv_r16_brco11_plusieurs_remises_somme_arrondie.xml", "BR-CO-11"): "10.00",
+    ("inv_r16_brco11_indicateur_numerique_total_incoherent.xml", "BR-CO-11"): "12.00",
+    ("inv_r16_brco11_total_exact_remise_non_deduite.xml", "BR-CO-13"): "200.00",
+    ("inv_r16_brco12_total_charges_incoherent.xml", "BR-CO-12"): "17.00",
+    ("inv_r16_brco12_arrondi_refuse.xml", "BR-CO-12"): "15.00",
+    ("inv_r16_brco12_indicateur_numerique_total_incoherent.xml", "BR-CO-12"): "17.00",
+    ("inv_r16_brco11_brco12_totaux_inverses.xml", "BR-CO-11"): "15.00",
+    ("inv_r16_brco11_brco12_totaux_inverses.xml", "BR-CO-12"): "10.00",
+    ("inv_r16_lot4_erreurs_multiples.xml", "BR-CO-11"): "12.00",
+    ("inv_r16_lot4_erreurs_multiples.xml", "BR-CO-12"): "17.00",
 }
 
 
@@ -522,20 +655,31 @@ def test_lot_composition_is_closed_ordered_and_traceable():
         assert coverage_id == LOT_COVERAGE[rule_id]
     # Couvertures distinctes livrées : aucun double comptage.
     assert sorted(set(LOT_COVERAGE.values())) == DELIVERED_COVERAGES
-    assert len(LOT_RULE_IDS) == len(set(LOT_RULE_IDS)) == len(LOT_COVERAGE) == 26
-    # Ordre d'exécution : le lot 2 suit le lot 1, le lot 3 suit le lot 2, dans l'ordre convenu.
+    assert len(LOT_RULE_IDS) == len(set(LOT_RULE_IDS)) == len(LOT_COVERAGE) == 33          # 26 jusqu'au lot 3
+    # Ordre d'exécution : le lot 2 suit le lot 1, le lot 3 suit le lot 2, le lot 4 suit le lot 3, dans l'ordre convenu.
     assert inv_rules.IMPLEMENTATION_IDS[:9] == tuple("EN16931-INV." + rule_id for rule_id in LOT1_RULE_IDS)
     assert inv_rules.IMPLEMENTATION_IDS[9:16] == (
         "EN16931-INV.BR-12", "EN16931-INV.BR-13", "EN16931-INV.BR-14", "EN16931-INV.BR-CO-10",
         "EN16931-INV.BR-CO-13", "EN16931-INV.BR-CO-15", "EN16931-INV.BR-CO-16")
-    assert inv_rules.IMPLEMENTATION_IDS[16:] == (
+    assert inv_rules.IMPLEMENTATION_IDS[16:26] == (
         "EN16931-INV.BR-45", "EN16931-INV.BR-47", "EN16931-INV.BR-48", "EN16931-INV.BR-CO-18",
         "EN16931-INV.BR-CO-14", "EN16931-INV.BR-CO-17",
         "EN16931-INV.BR-S-01", "EN16931-INV.BR-S-02", "EN16931-INV.BR-S-08", "EN16931-INV.BR-S-09")
     assert set(LOT3_COMMON_RULES) | set(LOT3_INVOICE_ONLY_RULES) == set(LOT3_RULE_IDS)
-    # Aucune règle hors lot : ni règle de l'avoir hors liste fermée, ni BR-01 / BR-03 / BR-15 (détection, XSD).
+    assert inv_rules.IMPLEMENTATION_IDS[26:] == (
+        "EN16931-INV.BR-21", "EN16931-INV.BR-22", "EN16931-INV.BR-23", "EN16931-INV.BR-25",
+        "EN16931-INV.BR-26", "EN16931-INV.BR-CO-11", "EN16931-INV.BR-CO-12")
+    assert set(LOT4_COMMON_RULES) | set(LOT4_INVOICE_ONLY_RULES) == set(LOT4_RULE_IDS)
+    assert not set(LOT4_COMMON_RULES) & set(LOT4_INVOICE_ONLY_RULES)
+    # Aucune règle hors lot : ni règle de l'avoir hors liste fermée, ni BR-01 / BR-03 / BR-15 (détection, XSD),
+    # ni (lot 4) BR-24, que le contrôle de structure intercepte pour une facture : elle n'a ni implémentation
+    # « EN16931-INV. », ni liaison, ni couverture comptée.
     assert not set(CREDIT_NOTE_ONLY_RULES) & set(LOT_RULE_IDS)
-    assert not {"BR-01", "BR-03", "BR-15"} & set(LOT_RULE_IDS)
+    assert not {"BR-01", "BR-03", "BR-15", "BR-24"} & set(LOT_RULE_IDS)
+    assert LINE_RULES_INTERCEPTED_BY_THE_XSD == ("BR-24",) and "BR-24" not in LOT_COVERAGE
+    assert not any(i.endswith(".BR-24") for i in IMPLEMENTATION_BINDINGS if i.startswith("EN16931-INV."))
+    assert not any(i.endswith(".BR-24") for i in get_ruleset(RULESET).implementation_ids)
+    assert "EN16931-CN.BR-24" in get_ruleset(CN_RULESET).implementation_ids      # livrée pour l'avoir, inchangée
     assert set(LOT_RULE_IDS) - set(CN_CHECKS) == set(INVOICE_ONLY_RULES)
 
 
@@ -555,6 +699,16 @@ def test_common_rules_are_the_same_functions_as_the_credit_note_ones():
     assert [CHECKS[rule_id] for rule_id in LOT3_COMMON_RULES] == [
         cn_rules.check_cn_br_45, cn_rules.check_cn_br_47, cn_rules.check_cn_br_48, cn_rules.check_cn_br_s_09]
     assert not set(LOT3_INVOICE_ONLY_RULES) & set(CN_CHECKS)
+    # Lot 4 : trois règles nouvelles, écrites dans le module commun et livrées pour la facture seulement ; quatre
+    # règles de ligne de l'avoir sont les mêmes fonctions (vérifié par la boucle ci-dessus). BR-24 n'est pas
+    # livrée pour la facture : aucune implémentation de la facture n'appelle sa fonction.
+    assert [CHECKS[rule_id] for rule_id in LOT4_INVOICE_ONLY_RULES] == [
+        cn_rules.check_br_23, cn_rules.check_br_co_11, cn_rules.check_br_co_12]
+    assert [CHECKS[rule_id] for rule_id in LOT4_COMMON_RULES] == [
+        cn_rules.check_cn_br_21, cn_rules.check_cn_br_22, cn_rules.check_cn_br_25, cn_rules.check_cn_br_26]
+    assert not any(function is cn_rules.check_cn_br_24 for _i, _r, _c, function in inv_rules.IMPLEMENTATIONS)
+    assert CN_CHECKS["BR-24"] is cn_rules.check_cn_br_24
+    assert not set(LOT4_INVOICE_ONLY_RULES) & set(CN_CHECKS)
     assert "BR-11" not in CN_CHECKS and len(cn_rules.IMPLEMENTATIONS) == 30
     assert not any(i.endswith(".BR-11") for i in get_ruleset(CN_RULESET).implementation_ids)
     # Identifiants d'implémentation disjoints entre les trois compositions.
@@ -633,9 +787,13 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
         "en16931.BR-02", "en16931.BR-04", "en16931.BR-05.feminin", "en16931.BR-06", "en16931.BR-07",
         "en16931.BR-08", "en16931.BR-09", "en16931.BR-10", "en16931.BR-11",
         "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
+        "en16931.BR-21", "en16931.BR-22.facture", "en16931.BR-23.absente", "en16931.BR-23.operande",
+        "en16931.BR-25", "en16931.BR-26",
         "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
         "en16931.BR-48.absent", "en16931.BR-48.regime",
         "en16931.BR-CO-10.ecart", "en16931.BR-CO-10.operande",
+        "en16931.BR-CO-11.ecart", "en16931.BR-CO-11.operande", "en16931.BR-CO-11.sans_remise",
+        "en16931.BR-CO-12.ecart", "en16931.BR-CO-12.operande", "en16931.BR-CO-12.sans_charge",
         "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande",
         "en16931.BR-CO-14.ecart", "en16931.BR-CO-14.operande",
         "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
@@ -649,9 +807,21 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
         "en16931.BR-S-08.ecart", "en16931.BR-S-08.operande", "en16931.BR-S-08.sans_origine",
         "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande")
     assert {template_id.split(".")[1] for template_id in mt.EN16931_INVOICE_REGISTRY.template_ids()} == set(LOT_RULE_IDS)
-    assert len(mt.EN16931_INVOICE_TEMPLATES) == 46               # 24 (lots 1 et 2) + 7 repris de l'avoir + 15 nouveaux
-    # Valeurs attendues par chaque formulation des lots 2 et 3 (les autres n'attendent que le nom du document).
+    # 24 (lots 1 et 2) + 7 repris de l'avoir + 15 nouveaux (lot 3) + 3 repris de l'avoir + 9 nouveaux (lot 4)
+    assert len(mt.EN16931_INVOICE_TEMPLATES) == 58               # 46 jusqu'au lot 3
+    # Valeurs attendues par chaque formulation des lots 2 à 4 (les autres n'attendent que le nom du document).
     lot2_placeholders = {
+        # lot 4 — gabarits repris de l'avoir
+        "en16931.BR-21": {"ligne"}, "en16931.BR-25": {"ligne"}, "en16931.BR-26": {"ligne"},
+        # lot 4 — gabarits propres à la facture
+        "en16931.BR-22.facture": {"ligne"},
+        "en16931.BR-23.absente": {"ligne"}, "en16931.BR-23.operande": {"ligne"},
+        "en16931.BR-CO-11.ecart": {"observed", "basis", "expected", "de_document"},
+        "en16931.BR-CO-11.sans_remise": {"observed", "de_document"},
+        "en16931.BR-CO-11.operande": {"presence", "de_document"},
+        "en16931.BR-CO-12.ecart": {"observed", "basis", "expected", "de_document"},
+        "en16931.BR-CO-12.sans_charge": {"observed", "de_document"},
+        "en16931.BR-CO-12.operande": {"presence", "de_document"},
         # lot 3 — gabarits repris de l'avoir
         "en16931.BR-45": {"occurrence"},
         "en16931.BR-47.absent": {"occurrence"}, "en16931.BR-47.regime": {"occurrence"},
@@ -702,7 +872,9 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
                         # lot 3
                         "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
                         "en16931.BR-48.absent", "en16931.BR-48.regime",
-                        "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande"):
+                        "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
+                        # lot 4
+                        "en16931.BR-21", "en16931.BR-25", "en16931.BR-26"):
         assert mt.EN16931_INVOICE_REGISTRY.get_template(template_id) == mt.EN16931_REGISTRY.get_template(template_id)
     # Le registre de l'avoir ne reçoit rien : ni BR-11, ni BR-CO-10, ni BR-CO-16, ni la formulation accordée au féminin.
     credit_note_ids = mt.EN16931_REGISTRY.template_ids()
@@ -712,6 +884,13 @@ def test_invoice_templates_are_a_closed_registry_and_the_credit_note_registry_is
     assert not any(template_id.split(".")[1] in LOT3_INVOICE_ONLY_RULES for template_id in credit_note_ids)
     assert {template_id for template_id in mt.EN16931_INVOICE_REGISTRY.template_ids()
             if template_id.split(".")[1] in LOT3_INVOICE_ONLY_RULES}.isdisjoint(credit_note_ids)
+    # Lot 4 : aucune formulation des trois règles nouvelles, ni la formulation de BR-22 propre à la facture, dans le
+    # registre de l'avoir ; la formulation de BR-22 de l'avoir (« quantité créditée ») n'est pas dans celui de la facture.
+    assert not any(template_id.split(".")[1] in LOT4_INVOICE_ONLY_RULES for template_id in credit_note_ids)
+    assert "en16931.BR-22.facture" not in credit_note_ids and "en16931.BR-22" in credit_note_ids
+    assert "en16931.BR-22" not in mt.EN16931_INVOICE_REGISTRY
+    # BR-24, interceptée par le contrôle de structure pour une facture : son gabarit reste propre à l'avoir.
+    assert "en16931.BR-24" in credit_note_ids and "en16931.BR-24" not in mt.EN16931_INVOICE_REGISTRY
     assert len(credit_note_ids) == len(mt.EN16931_CREDITNOTE_TEMPLATES) == 37      # inchangé depuis R14
     assert mt.EN16931_REGISTRY.get_template("en16931.BR-05").recommendation_pattern == (
         "Indiquez le code de la devise dans laquelle {document} est établi, puis relancez la validation.")
@@ -732,11 +911,34 @@ def test_invoice_template_render_is_exact_and_fails_closed():
         mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-05", values)
     # Lot 3 : BR-S-09 et BR-45, hors lot jusqu'au lot 2, sont désormais livrées (voir plus bas) ; la liste
     # des règles hors lot garde le même nombre d'entrées, avec BR-E-01 et BR-53 à leur place.
-    for outside in ("en16931.BR-21", "en16931.BR-29", "en16931.BR-CL-18", "en16931.BR-01", "en16931.BR-CO-11",
+    # Lot 4 : de même, BR-21 et BR-CO-11 sont désormais livrées ; BR-50 et UBL-SR-44 prennent leur place.
+    for outside in ("en16931.BR-50", "en16931.BR-29", "en16931.BR-CL-18", "en16931.BR-01", "en16931.UBL-SR-44",
                     "en16931.BR-E-01.aucune", "en16931.BR-53"):
         with pytest.raises(mt.TemplateRenderError):               # règle hors lot : aucun template
             mt.EN16931_INVOICE_REGISTRY.render(outside, values)
     assert "en16931.BR-E-01.aucune" in mt.EN16931_REGISTRY and "en16931.BR-53" in mt.EN16931_REGISTRY
+    assert "en16931.BR-50" in mt.EN16931_REGISTRY and "en16931.UBL-SR-44" in mt.EN16931_REGISTRY
+    # Lot 4 : rendu exact d'un gabarit repris de l'avoir, de la formulation de BR-22 propre à la facture et d'un
+    # gabarit propre à la facture ; la formulation de BR-22 de l'avoir est absente de ce registre.
+    rendered = mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-21", {"ligne": "ligne de facture n° 2"})
+    assert (rendered.message, rendered.recommendation) == (
+        "La ligne de facture n° 2 n'a pas d'identifiant.",
+        "Attribuez un identifiant à cette ligne, puis relancez la validation.")
+    rendered = mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-22.facture", {"ligne": "ligne de facture n° 2"})
+    assert (rendered.message, rendered.recommendation) == (
+        "La quantité est absente de la ligne de facture n° 2.",
+        "Indiquez la quantité facturée sur cette ligne, puis relancez la validation.")
+    for credit_note_only in ("en16931.BR-22", "en16931.BR-24"):
+        with pytest.raises(mt.TemplateRenderError):
+            mt.EN16931_INVOICE_REGISTRY.render(credit_note_only, {"ligne": "ligne de facture n° 2"})
+    rendered = mt.EN16931_INVOICE_REGISTRY.render(
+        "en16931.BR-CO-11.ecart",
+        {"observed": "12.00 EUR", "basis": "au montant de la remise appliquée à l'ensemble de la facture",
+         "expected": "10.00 EUR", "de_document": "de la facture"})
+    assert rendered.message == ("Le total des remises indiqué (12.00 EUR) ne correspond pas au montant de la remise "
+                                "appliquée à l'ensemble de la facture, soit 10.00 EUR.")
+    with pytest.raises(mt.TemplateRenderError):
+        mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-CO-11.ecart", {"observed": "12.00 EUR"})
     # Lot 3 : rendu exact d'un gabarit repris de l'avoir et d'un gabarit propre à la facture.
     rendered = mt.EN16931_INVOICE_REGISTRY.render("en16931.BR-45", {"occurrence": "ventilation de TVA n° 2"})
     assert rendered.message == "La base imposable est absente de la ventilation de TVA n° 2."
@@ -1284,8 +1486,8 @@ def test_br_co_16_not_evaluable_is_reported_and_never_counted_as_evaluated(monke
     assert scope["detail_non_evaluees"] == [{
         "regle": "BR-CO-16", "statut": "NON_EVALUABLE", "motif": "VALEUR_ILLISIBLE",
         "explication": "une valeur nécessaire au contrôle n'a pas pu être lue dans le document"}]
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, 25, 1)
-    assert "(25 règle(s) évaluée(s))" in scope["mention"]
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, 32, 1)
+    assert "(32 règle(s) évaluée(s))" in scope["mention"]                          # 25 jusqu'au lot 3
 
 
 def test_an_unreadable_amount_is_never_a_violation_nor_a_success_for_the_shared_calculations():
@@ -2286,13 +2488,548 @@ def test_lot_3_not_applicable_and_not_evaluable_rules_are_reported_and_never_cou
     assert [d["regle"] for d in scope["detail_non_evaluees"]] == [
         "BR-45", "BR-47", "BR-48", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09"]
     assert {d["statut"] for d in scope["detail_non_evaluees"]} == {"NON_APPLICABLE"}
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 17, 17)
+    # 17 jusqu'au lot 3 ; les sept règles du lot 4 ont toutes un contexte dans ce document.
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 24, 24)
     assert (scope["regles_en_violation"], scope["violations"]) == (1, 1) and _rules(result.report) == ["BR-CO-18"]
     # Montant illisible (impossible après le XSD) : les règles nouvelles sont non évaluables, jamais violées.
     model = _one(tax="99.00")
     model.tax_totals[0].subtotals[0].taxable_amount = _unreadable()
     assert _scope_of("BR-CO-17", model) == UNREADABLE and _scope_of("BR-S-08", model) == UNREADABLE
     assert CHECKS["BR-CO-17"](model) == [] and CHECKS["BR-S-08"](model) == []
+
+
+# ============================================================
+# Lot 4 — lignes de facture, totaux des remises et des charges, appelés directement sur le modèle
+# ============================================================
+# Les attendus de chaque table sont écrits à la main d'après l'assertion officielle (fichier source
+# EN16931-UBL-validation-preprocessed.sch : lignes 139 à 141, 143 et 144 pour les règles de ligne, 63 et 64
+# pour les totaux), jamais d'après le résultat du moteur. Trois distinctions y sont exercées : la profondeur (toute
+# ligne du document pour les règles de ligne ; enfants directs de la racine pour les remises et charges),
+# l'existence d'un élément ou d'un attribut par opposition à son contenu, et les branches de l'assertion.
+
+# Règles de ligne livrées pour la facture (BR-24, interceptée par le contrôle de structure, n'en fait pas partie).
+LINE_RULES = ("BR-21", "BR-22", "BR-23", "BR-25", "BR-26")
+NBSP = " "
+
+
+def _quantity(text="2", unit="C62", line=91):
+    """Quantité telle que lue : texte ('' = élément vide), unité (None = attribut absent, '' = attribut vide)."""
+    return Quantity(raw_text=text, value=Decimal(text) if text else None, unit_code=unit, source_line=line)
+
+
+def _full_line(line_id="1", path=LINE, document_level=True, source_line=90, **overrides):
+    """Ligne de facture complète (aucune règle de ligne violée), avec son emplacement ; `overrides` remplace
+    un champ (None = élément absent)."""
+    values = dict(
+        line_id=line_id, invoiced_quantity=_quantity(), line_extension_amount=_amount("200.00"),
+        item_name="Article exemple", price_amount=_amount("100.00"), classified_tax_categories=[_category()],
+        source_line=source_line, location=XmlLocation(path=path, line=source_line, document_level=document_level))
+    values.update(overrides)
+    return UblInvoiceLine(**values)
+
+
+def _nested(line_id="N1", position=None, source_line=70, **overrides):
+    """Ligne de facture complète placée dans un cac:GoodsItem (pas de niveau document)."""
+    path = NESTED_LINE + (f"[{position}]" if position else "")
+    return _full_line(line_id, path=path, document_level=False, source_line=source_line, **overrides)
+
+
+def _lined(lines, nested=()):
+    """Facture de référence dont les lignes de niveau document et les lignes imbriquées sont remplacées."""
+    model = _invoice()
+    model.lines, model.nested_lines = list(lines), list(nested)
+    return model
+
+
+def test_lot_4_rules_have_no_violation_on_the_valid_invoices():
+    for name in ("inv_en16931_valide.xml", "inv_en16931_multi_taux_remises_devises.xml",
+                 "inv_en16931_valide_ubl_2_1.xml", "inv_r16_brs08_indicateur_de_charge_numerique.xml"):
+        model = parse_ubl_invoice(str(FIX / name))
+        for rule_id in LOT4_RULE_IDS:
+            assert CHECKS[rule_id](model) == [], (name, rule_id)
+            assert _scope_of(rule_id, model) == EVALUATED, (name, rule_id)
+    # La facture à plusieurs taux porte une remise et une charge de niveau document, et leurs deux totaux.
+    multi = _multi()
+    assert [(c.charge_indicator_raw, c.amount.raw_text) for c in multi.allowance_charges] == [
+        ("false", "10.00"), ("true", "15.00")]
+    assert (multi.monetary_total.allowance_total_amount.raw_text,
+            multi.monetary_total.charge_total_amount.raw_text) == ("10.00", "15.00")
+    assert len(multi.lines) == 3 and multi.nested_lines == []
+    # Fixture du lot 3 aux indicateurs « 1 » et « 0 » : ses totaux (15.00 et 10.00) ne sont justes que si ces
+    # indicateurs sont lus comme vrai et faux.
+    numeric = parse_ubl_invoice(str(FIX / "inv_r16_brs08_indicateur_de_charge_numerique.xml"))
+    assert sorted((c.charge_indicator_raw, c.amount.raw_text) for c in numeric.allowance_charges) == [
+        ("0", "10.00"), ("1", "15.00")]
+    assert (numeric.monetary_total.allowance_total_amount.raw_text,
+            numeric.monetary_total.charge_total_amount.raw_text) == ("10.00", "15.00")
+
+
+# ---- BR-21, BR-22, BR-23, BR-25 et BR-26 : chaque ligne de facture du document
+
+@pytest.mark.parametrize("rule_id, overrides, violated", [
+    # BR-21 — contenu de l'identifiant (normalize-space : seuls les espaces XML sont ignorés).
+    ("BR-21", {"line_id": None}, True), ("BR-21", {"line_id": ""}, True), ("BR-21", {"line_id": " \t\r\n"}, True),
+    ("BR-21", {"line_id": NBSP}, False), ("BR-21", {"line_id": "0"}, False), ("BR-21", {"line_id": "A 1"}, False),
+    # BR-22 — existence de la quantité : un élément vide existe (impossible après le XSD).
+    ("BR-22", {"invoiced_quantity": None}, True),
+    ("BR-22", {"invoiced_quantity": Quantity(raw_text="")}, False),
+    ("BR-22", {"invoiced_quantity": _quantity("0")}, False), ("BR-22", {"invoiced_quantity": _quantity("-1")}, False),
+    ("BR-22", {"invoiced_quantity": _quantity(unit=None)}, False),               # l'unité relève de BR-23
+    # BR-23 — existence de l'attribut unitCode : un attribut vide existe.
+    ("BR-23", {"invoiced_quantity": None}, True), ("BR-23", {"invoiced_quantity": _quantity(unit=None)}, True),
+    ("BR-23", {"invoiced_quantity": _quantity("", unit=None)}, True),            # élément vide, sans attribut
+    ("BR-23", {"invoiced_quantity": _quantity(unit="")}, False), ("BR-23", {"invoiced_quantity": _quantity(unit=" ")}, False),
+    ("BR-23", {"invoiced_quantity": _quantity(unit="C62")}, False),
+    ("BR-23", {"invoiced_quantity": _quantity("")}, False),                      # élément vide, attribut présent
+    # BR-25 — contenu du nom de l'article.
+    ("BR-25", {"item_name": None}, True), ("BR-25", {"item_name": ""}, True), ("BR-25", {"item_name": "\n  \t"}, True),
+    ("BR-25", {"item_name": NBSP}, False), ("BR-25", {"item_name": "x"}, False),
+    # BR-26 — existence du prix net unitaire (un prix négatif relève d'une autre règle, hors lot).
+    ("BR-26", {"price_amount": None}, True), ("BR-26", {"price_amount": _amount("0")}, False),
+    ("BR-26", {"price_amount": _amount("-5.00")}, False), ("BR-26", {"price_amount": _unreadable("")}, False),
+])
+def test_line_rules_existence_and_content(rule_id, overrides, violated):
+    model = _lined([_full_line(**overrides)])
+    errors = CHECKS[rule_id](model)
+    assert _ids(errors) == ([rule_id] if violated else [])
+    assert _scope_of(rule_id, model) == EVALUATED
+    if violated:
+        (error,) = errors
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS[rule_id]
+        assert error.received_value is None and error.expected_value is None
+        # Ligne XML publiée : celle de la ligne de facture ; pour BR-23, celle de la quantité lorsqu'elle existe.
+        quantity = model.lines[0].invoiced_quantity
+        assert error.line == (91 if rule_id == "BR-23" and quantity is not None else 90)
+
+
+def test_each_line_rule_reads_its_own_data_only():
+    def violated(**overrides):
+        model = _lined([_full_line(**overrides)])
+        return [rule_id for rule_id in LINE_RULES if CHECKS[rule_id](model)]
+
+    assert violated() == []
+    assert violated(line_id="") == ["BR-21"]
+    assert violated(invoiced_quantity=None) == ["BR-22", "BR-23"]    # sans quantité, l'attribut n'existe pas non plus
+    assert violated(invoiced_quantity=_quantity(unit=None)) == ["BR-23"]
+    # Montant net absent (impossible après le XSD) : aucune règle de ligne de la facture ne le lit.
+    assert violated(line_extension_amount=None) == []
+    assert violated(item_name=None) == ["BR-25"]
+    assert violated(price_amount=None) == ["BR-26"]
+    assert violated(line_id=None, invoiced_quantity=None, line_extension_amount=None, item_name=" ",
+                    price_amount=None) == list(LINE_RULES)
+    # BR-23 : deux formulations, selon que la quantité existe ou non.
+    (absent,) = CHECKS["BR-23"](_lined([_full_line(invoiced_quantity=None)]))
+    (without_unit,) = CHECKS["BR-23"](_lined([_full_line(invoiced_quantity=_quantity(unit=None))]))
+    assert absent.message.endswith(" : la quantité elle-même est absente.")
+    assert not without_unit.message.endswith("absente.") and absent.recommendation != without_unit.recommendation
+    assert absent.xml_tag == without_unit.xml_tag == LINE + "/cbc:InvoicedQuantity/@unitCode"
+
+
+def test_line_rules_check_every_invoice_line_of_the_document_nested_lines_included():
+    """Le contexte officiel « cac:InvoiceLine » est relatif : il vise toute ligne du document. Deux lignes de
+    niveau document et deux lignes imbriquées ; la seconde de chaque groupe est fautive."""
+    def build(**fault):
+        second, second_nested = _full_line("2", path=LINE + "[2]", source_line=110), _nested("N2", 2, source_line=80)
+        for line in (second, second_nested):
+            for attribute, value in fault.items():
+                setattr(line, attribute, value)
+        return _lined([_full_line("1", path=LINE + "[1]"), second], [_nested("N1", 1), second_nested])
+
+    cases = (
+        ("BR-21", {"line_id": ""}, "/cbc:ID"),
+        ("BR-22", {"invoiced_quantity": None}, "/cbc:InvoicedQuantity"),
+        ("BR-23", {"invoiced_quantity": None}, "/cbc:InvoicedQuantity/@unitCode"),
+        ("BR-25", {"item_name": None}, "/cac:Item/cbc:Name"),
+        ("BR-26", {"price_amount": None}, "/cac:Price/cbc:PriceAmount"),
+    )
+    for rule_id, fault, tag in cases:
+        model = build(**fault)
+        errors = CHECKS[rule_id](model)
+        # Une violation par ligne fautive : la ligne de niveau document, puis la ligne imbriquée, chacune à
+        # son emplacement réel. Les deux lignes complètes ne sont pas signalées.
+        assert [(e.rule_id, e.xml_tag, e.line) for e in errors] == [
+            (rule_id, LINE + "[2]" + tag, 110), (rule_id, NESTED_LINE + "[2]" + tag, 80)], rule_id
+        assert all((e.bt, e.field_name) == RULE_DETAILS[rule_id][:2] for e in errors)
+        assert _scope_of(rule_id, model) == EVALUATED
+    # Seule une ligne imbriquée est fautive : la règle la voit, alors que `lines` ne la contient pas.
+    only_nested = _lined([_full_line()], [_nested(price_amount=None)])
+    (error,) = CHECKS["BR-26"](only_nested)
+    assert error.xml_tag == NESTED_LINE + "/cac:Price/cbc:PriceAmount" and error.line == 70
+    assert [line.line_id for line in only_nested.lines] == ["1"] and only_nested.get_nb_lines() == 1
+    # Trois lignes fautives de niveau document : trois violations, dans l'ordre du document.
+    three = _lined([_full_line(str(i), path=f"{LINE}[{i}]", source_line=90 + i, item_name=None) for i in (1, 2, 3)])
+    assert [e.xml_tag for e in CHECKS["BR-25"](three)] == [f"{LINE}[{i}]/cac:Item/cbc:Name" for i in (1, 2, 3)]
+
+
+def test_line_rules_scope_states():
+    without = _lined([], [])
+    for rule_id in LINE_RULES:
+        # Non applicable : aucune ligne de facture dans tout le document (impossible après le XSD).
+        assert CHECKS[rule_id](without) == [] and _scope_of(rule_id, without) == NOT_APPLICABLE
+        # Évaluée dès qu'une ligne existe, même imbriquée seulement.
+        assert _scope_of(rule_id, _lined([], [_nested()])) == EVALUATED
+        assert _scope_of(rule_id, _lined([_full_line()])) == EVALUATED
+
+
+def test_line_rules_designate_a_line_read_without_its_location():
+    """Modèle construit sans parser (aucun emplacement connu) : l'emplacement d'une ligne de niveau document est
+    reconstitué d'après sa position ; celui d'une ligne imbriquée reste général, sans chemin inventé."""
+    model = _lined([_full_line("1", location=None, item_name=None), _full_line("2", location=None, item_name=None)],
+                   [_nested("N1", location=None, item_name=None)])
+    assert [e.xml_tag for e in CHECKS["BR-25"](model)] == [
+        LINE + "[1]/cac:Item/cbc:Name", LINE + "[2]/cac:Item/cbc:Name",
+        "/ubl:Invoice//cac:InvoiceLine/cac:Item/cbc:Name"]
+    single = _lined([_full_line(location=None, item_name=None)])
+    assert CHECKS["BR-25"](single)[0].xml_tag == LINE + "/cac:Item/cbc:Name"
+    # Quantité dont la ligne XML n'est pas connue : BR-23 publie celle de la ligne de facture.
+    unlocated = _lined([_full_line(invoiced_quantity=Quantity(raw_text="2"))])
+    assert CHECKS["BR-23"](unlocated)[0].line == 90
+
+
+def test_shared_line_rules_behave_for_an_invoice_as_for_a_credit_note():
+    """BR-21, BR-22, BR-25 et BR-26 : mêmes fonctions pour l'avoir et la facture. Seuls dépendent du type
+    de document la désignation de la ligne, la racine de l'emplacement XML, l'élément et le nom de la quantité,
+    et la recommandation de BR-22 (quantité créditée / facturée)."""
+    credit_note = _credit_note()
+    credit_note.lines = credit_note.lines[:1]
+    line = credit_note.lines[0]
+    line.line_id, line.credited_quantity, line.line_extension_amount, line.item_name, line.price_amount = (
+        "", None, None, None, None)
+    invoice = _lined([_full_line(line_id="", invoiced_quantity=None, line_extension_amount=None, item_name=None,
+                                 price_amount=None, source_line=line.source_line)])
+    for rule_id in LOT4_COMMON_RULES:
+        (mine,), (theirs,) = CHECKS[rule_id](invoice), CN_CHECKS[rule_id](credit_note)
+        assert "ligne d'avoir n° 1" in theirs.message and "facture" not in theirs.message
+        assert mine.message == theirs.message.replace("ligne d'avoir", "ligne de facture")
+        assert (mine.code, mine.bt, mine.line, mine.received_value, mine.expected_value) == (
+            theirs.code, theirs.bt, theirs.line, theirs.received_value, theirs.expected_value)
+        assert mine.xml_tag == theirs.xml_tag.replace("/cn:CreditNote/cac:CreditNoteLine", LINE).replace(
+            "cbc:CreditedQuantity", "cbc:InvoicedQuantity")
+        if rule_id == "BR-22":
+            assert (theirs.field_name, mine.field_name) == ("Quantité créditée", "Quantité facturée")
+            assert theirs.recommendation == "Indiquez la quantité créditée sur cette ligne, puis relancez la validation."
+            assert mine.recommendation == "Indiquez la quantité facturée sur cette ligne, puis relancez la validation."
+        else:
+            assert mine.field_name == theirs.field_name and mine.recommendation == theirs.recommendation
+    # L'avoir garde sa lecture : ses lignes de niveau document (son modèle ne porte pas de ligne imbriquée).
+    assert not hasattr(credit_note, "nested_lines") and not hasattr(credit_note, "all_lines")
+    assert cn_rules.evaluation_scope("EN16931-CN.BR-21", credit_note) == EVALUATED
+    # BR-24 reste propre à l'avoir : même lecture, même texte qu'avant ; elle refuse le modèle de la facture.
+    (error,) = CN_CHECKS["BR-24"](credit_note)
+    assert (error.message, error.recommendation, error.xml_tag, error.field_name) == (
+        "Le montant net est absent de la ligne d'avoir n° 1.",
+        "Indiquez le montant net de cette ligne, puis relancez la validation.",
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", "Montant net de ligne")
+    with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):
+        CN_CHECKS["BR-24"](invoice)
+    assert "BR-24" not in CHECKS and "BR-24" not in cn_rules.SHARED_SCOPES
+    credit_note.lines = []
+    for rule_id in LOT4_COMMON_RULES + ("BR-24",):
+        assert CN_CHECKS[rule_id](credit_note) == []
+        assert cn_rules.evaluation_scope("EN16931-CN." + rule_id, credit_note) == NOT_APPLICABLE
+
+
+# ---- BR-CO-11 et BR-CO-12 : total des remises / des charges de niveau document
+
+# règle -> (total déclaré dans le bloc des totaux, indicateur des éléments additionnés, indicateur des autres)
+ALLOWANCE_TOTAL_RULES = {
+    "BR-CO-11": ("allowance_total_amount", "false", "true"),
+    "BR-CO-12": ("charge_total_amount", "true", "false"),
+}
+T_ECART, T_SANS, T_OPERANDE = "ne correspond pas", "n'est pas nul", "ne peut pas être vérifié"
+
+
+def _doc_item(indicator, amount, line=60):
+    """Remise ou charge de niveau document telle que lue (indicateur ou montant None = élément absent)."""
+    return AllowanceCharge(charge_indicator_raw=indicator, amount=None if amount is None else _amount(amount),
+                           source_line=line)
+
+
+def _summed(rule_id, declared, amounts, others=()):
+    """Facture de référence dont le total déclaré de la règle et les remises et charges de niveau document sont
+    remplacés : `amounts` pour les éléments que la règle additionne, `others` pour ceux de l'autre sorte."""
+    attribute, indicator, other = ALLOWANCE_TOTAL_RULES[rule_id]
+    model = _totals(**{attribute: declared})
+    model.allowance_charges = ([_doc_item(indicator, amount) for amount in amounts]
+                               + [_doc_item(other, amount) for amount in others])
+    return model
+
+
+ALLOWANCE_TOTAL_CASES = [
+    # (total déclaré, montants des remises — ou des charges — de niveau document, cas attendu, somme attendue)
+    ("10.00", ["10.00"], None, None), ("10", ["10.00"], None, None), ("10.000", ["10"], None, None),
+    ("12.00", ["10.00"], T_ECART, "10.00"), ("9.99", ["10.00"], T_ECART, "10.00"),
+    ("10.00", ["10.004"], None, None),                # 10.004 arrondi au centime = 10.00
+    ("10.00", ["10.005"], T_ECART, "10.01"),          # 10.005 arrondi au centime = 10.01 (demi vers +infini)
+    ("10.01", ["10.005"], None, None),
+    ("10.004", ["10.004"], T_ECART, "10.00"),         # seule la somme est arrondie, pas le total déclaré
+    # Plusieurs éléments : la somme est arrondie une seule fois.
+    ("10.00", ["6.00", "4.00"], None, None), ("10.00", ["6.00", "6.00"], T_ECART, "12.00"),
+    ("10.00", ["5.002", "5.002"], None, None),        # 10.004 arrondi au centime = 10.00
+    ("10.00", ["5.002", "5.003"], T_ECART, "10.01"),  # 10.005 arrondi au centime = 10.01
+    ("10.01", ["5.002", "5.003"], None, None),        # (un arrondi par élément aurait donné 10.00)
+    ("0.00", ["10.00", "-10.00"], None, None),
+    # Montants négatifs : signes conservés ; un demi est arrondi vers +infini.
+    ("-10.00", ["-10.00"], None, None), ("-10.00", ["10.00"], T_ECART, "10.00"),
+    ("-10.00", ["-10.005"], None, None),              # -10.005 arrondi au centime = -10.00
+    ("-10.01", ["-10.006"], None, None),              # -10.006 arrondi au centime = -10.01
+    # Aucun élément de niveau document : la somme vaut zéro ; un total nul la satisfait, un total non nul non.
+    ("0", [], None, None), ("0.00", [], None, None), ("-0.00", [], None, None),
+    ("10.00", [], T_SANS, "0.00"), ("0.004", [], T_SANS, "0.00"), ("-0.01", [], T_SANS, "0.00"),
+    # Total absent : seconde branche de l'assertion, vraie seulement sans élément de niveau document.
+    (None, [], None, None), (None, ["10.00"], T_OPERANDE, None), (None, ["0.00"], T_OPERANDE, None),
+    (None, ["6.00", "4.00"], T_OPERANDE, None),
+]
+
+
+@pytest.mark.parametrize("rule_id", tuple(ALLOWANCE_TOTAL_RULES))
+@pytest.mark.parametrize("declared, amounts, outcome, expected", ALLOWANCE_TOTAL_CASES)
+def test_br_co_11_and_br_co_12_document_level_totals(rule_id, declared, amounts, outcome, expected):
+    model = _summed(rule_id, declared, amounts)
+    errors = CHECKS[rule_id](model)
+    assert _ids(errors) == ([] if outcome is None else [rule_id])
+    assert _scope_of(rule_id, model) == EVALUATED
+    # L'autre règle ne lit ni ce total ni ces éléments.
+    assert CHECKS["BR-CO-12" if rule_id == "BR-CO-11" else "BR-CO-11"](model) == []
+    if outcome is not None:
+        (error,) = errors
+        assert [marker for marker in (T_ECART, T_SANS, T_OPERANDE) if marker in error.message] == [outcome]
+        assert (error.code, error.bt, error.field_name, error.xml_tag) == ("REJ_SEMAN",) + RULE_DETAILS[rule_id]
+        assert error.line == model.monetary_total.source_line
+        # Total déclaré publié tel quel ; somme attendue publiée au centime, sauf lorsque le total manque.
+        assert (error.received_value, error.expected_value) == (declared, expected)
+
+
+def test_br_co_11_and_br_co_12_read_each_item_by_its_indicator():
+    def both(model):
+        return _ids(CHECKS["BR-CO-11"](model) + CHECKS["BR-CO-12"](model))
+
+    def document(allowance_total, charge_total, *items):
+        model = _totals(allowance_total_amount=allowance_total, charge_total_amount=charge_total)
+        model.allowance_charges = [_doc_item(indicator, amount) for indicator, amount in items]
+        return model
+
+    # Une remise de 10.00 et une charge de 15.00 : chaque total est comparé aux éléments de son indicateur.
+    assert both(document("10.00", "15.00", ("false", "10.00"), ("true", "15.00"))) == []
+    swapped = document("15.00", "10.00", ("false", "10.00"), ("true", "15.00"))
+    (allowance,), (charge,) = CHECKS["BR-CO-11"](swapped), CHECKS["BR-CO-12"](swapped)
+    assert (allowance.received_value, allowance.expected_value) == ("15.00", "10.00")
+    assert (charge.received_value, charge.expected_value) == ("10.00", "15.00")
+    # « cbc:ChargeIndicator = false() » compare un booléen : « 0 » et « 1 » comptent, les espaces XML sont ignorés.
+    for false, true in (("0", "1"), (" false ", "\ttrue\n"), ("false", "1"), ("0", "true")):
+        assert both(document("10.00", "15.00", (false, "10.00"), (true, "15.00"))) == [], (false, true)
+    (error,) = CHECKS["BR-CO-11"](document("12.00", None, ("0", "10.00")))
+    assert error.expected_value == "10.00"                          # la remise d'indicateur « 0 » est comptée
+    (error,) = CHECKS["BR-CO-12"](document(None, "17.00", ("1", "15.00")))
+    assert error.expected_value == "15.00"                          # la charge d'indicateur « 1 » est comptée
+    # Une charge n'est pas une remise : total des remises déclaré, seule une charge existe.
+    only_charge = document("15.00", None, ("true", "15.00"))
+    (error,) = CHECKS["BR-CO-11"](only_charge)
+    assert T_SANS in error.message and error.expected_value == "0.00"
+    (error,) = CHECKS["BR-CO-12"](only_charge)                      # et cette charge n'a pas de total des charges
+    assert T_OPERANDE in error.message and error.expected_value is None and error.received_value is None
+    # Indicateur absent (impossible après le XSD) : l'élément n'est ni une remise ni une charge.
+    without_indicator = document(None, None, (None, "10.00"))
+    assert both(without_indicator) == [] and _scope_of("BR-CO-11", without_indicator) == EVALUATED
+    assert both(document("10.00", None, (None, "10.00"))) == ["BR-CO-11"]
+    # Élément sans montant (impossible après le XSD) : il n'apporte rien à la somme, mais il existe.
+    assert CHECKS["BR-CO-11"](_summed("BR-CO-11", "0.00", [None])) == []
+    (error,) = CHECKS["BR-CO-11"](_summed("BR-CO-11", None, [None]))
+    assert T_OPERANDE in error.message
+    (error,) = CHECKS["BR-CO-11"](_summed("BR-CO-11", "10.00", [None, "4.00"]))
+    assert T_ECART in error.message and error.expected_value == "4.00"
+
+
+def test_br_co_11_and_br_co_12_read_the_document_level_items_only():
+    """« ../cac:AllowanceCharge » : enfants directs de la racine (`allowance_charges` du modèle). Les remises et
+    charges de ligne ne figurent que dans `all_allowance_charges` (lot 3), que ces règles ne lisent pas."""
+    of_line = [_charge("false", "10.00", document_level=False), _charge("true", "15.00", document_level=False)]
+    declared = _totals(allowance_total_amount="10.00", charge_total_amount="15.00")
+    declared.allowance_charges, declared.all_allowance_charges = [], of_line
+    (allowance,), (charge,) = CHECKS["BR-CO-11"](declared), CHECKS["BR-CO-12"](declared)
+    assert T_SANS in allowance.message and T_SANS in charge.message
+    absent = _totals()
+    absent.allowance_charges, absent.all_allowance_charges = [], of_line
+    assert CHECKS["BR-CO-11"](absent) == [] and CHECKS["BR-CO-12"](absent) == []
+    absent.all_allowance_charges = None                             # liste du lot 3 non déterminée : jamais lue ici
+    assert CHECKS["BR-CO-11"](absent) == [] and CHECKS["BR-CO-12"](absent) == []
+    assert _scope_of("BR-CO-11", absent) == EVALUATED and _scope_of("BR-CO-12", absent) == EVALUATED
+    # Par le vrai parser : une remise portée par une ligne n'entre pas dans `allowance_charges`.
+    parsed = parse_ubl_invoice(str(FIX / "inv_r16_brco11_remise_de_ligne_non_comptee.xml"))
+    assert parsed.allowance_charges == [] and len(parsed.all_allowance_charges) == 1
+    assert parsed.lines[0].allowance_charges[0].amount.raw_text == "10.00"
+    assert parsed.monetary_total.allowance_total_amount is None
+
+
+def test_br_co_11_and_br_co_12_three_scope_states():
+    for rule_id, (attribute, _indicator, _other) in ALLOWANCE_TOTAL_RULES.items():
+        # 1. Évaluée dès que le bloc des totaux existe, avec ou sans total déclaré.
+        assert _scope_of(rule_id, _invoice()) == EVALUATED
+        # 2. Non applicable : pas de bloc des totaux (impossible après le XSD).
+        without_total = _invoice(monetary_total=None)
+        without_total.allowance_charges = [_doc_item("false", "10.00"), _doc_item("true", "10.00")]
+        assert CHECKS[rule_id](without_total) == [] and _scope_of(rule_id, without_total) == NOT_APPLICABLE
+        # 3. Non évaluable : total ou montant additionné illisible, ou indicateur qui n'est pas un booléen
+        #    (impossibles après le XSD) — ni violation, ni succès, ni exception.
+        for declared in ("10.00", "99.00"):
+            unreadable_total = _summed(rule_id, declared, ["10.00"])
+            setattr(unreadable_total.monetary_total, attribute, _unreadable())
+            unreadable_amount = _summed(rule_id, declared, ["10.00"])
+            unreadable_amount.allowance_charges[0].amount = _unreadable()
+            not_boolean = _summed(rule_id, declared, ["10.00"])
+            not_boolean.allowance_charges[0].charge_indicator_raw = "oui"
+            for model in (unreadable_total, unreadable_amount, not_boolean):
+                assert CHECKS[rule_id](model) == [] and _scope_of(rule_id, model) == UNREADABLE
+        # Montant illisible d'un élément de l'autre sorte : cette règle ne le lit pas.
+        other_kind = _summed(rule_id, "10.00", ["10.00"], others=["5.00"])
+        other_kind.allowance_charges[1].amount = _unreadable()
+        assert CHECKS[rule_id](other_kind) == [] and _scope_of(rule_id, other_kind) == EVALUATED
+
+
+def test_lot_4_not_evaluable_rules_are_reported_and_never_counted_as_evaluated(monkeypatch, tmp_path):
+    model = _invoice()
+    model.allowance_charges = [_doc_item("oui", "10.00")]
+    summary = summarize_rule_scope(model, dispatch_rules(model, _resolution(RULESET)))
+    assert summary.not_evaluable == (("BR-CO-11", "VALEUR_ILLISIBLE"), ("BR-CO-12", "VALEUR_ILLISIBLE"))
+    assert summary.violated == () and summary.not_applicable == ()
+    for rule_id in ("BR-CO-11", "BR-CO-12"):
+        assert rule_id in summary.called and rule_id not in summary.evaluated
+
+    def parser_with_a_non_boolean_indicator(filepath):
+        parsed = parse_ubl_invoice(filepath)
+        parsed.allowance_charges = [_doc_item("oui", "10.00")]
+        return parsed
+
+    monkeypatch.setitem(PARSER_BINDINGS, "ubl_invoice_en16931", parser_with_a_non_boolean_indicator)
+    report = _run("inv_en16931_valide.xml", tmp_path).report
+    scope = report["portee_validation"]
+    assert _rules(report) == [] and report["code_statut"] == 250
+    assert [(d["regle"], d["statut"], d["motif"]) for d in scope["detail_non_evaluees"]] == [
+        ("BR-CO-11", "NON_EVALUABLE", "VALEUR_ILLISIBLE"), ("BR-CO-12", "NON_EVALUABLE", "VALEUR_ILLISIBLE")]
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, 31, 2)
+    assert "(31 règle(s) évaluée(s))" in scope["mention"]
+
+
+def test_the_xsd_rejects_what_the_lot_4_rules_never_receive(monkeypatch, tmp_path):
+    """Ce que le contrôle de structure arrête avant les règles du lot 4 : une ligne de facture sans montant net
+    (c'est pourquoi BR-24 n'est pas livrée pour la facture), sans identifiant ou sans article ; une quantité vide ;
+    un prix sans montant ; une remise sans montant ou dont l'indicateur n'est pas un booléen ; un total non
+    numérique."""
+    text = (FIX / "inv_en16931_valide.xml").read_text(encoding="utf-8")
+
+    def once(old, new):
+        assert text.count(old) == 1, old
+        return text.replace(old, new)
+
+    amount = '    <cbc:LineExtensionAmount currencyID="EUR">200.00</cbc:LineExtensionAmount>\n    <cac:Item>\n'
+    payable = '    <cbc:PayableAmount currencyID="EUR">240.00</cbc:PayableAmount>\n'
+    allowance = ("  <cac:AllowanceCharge>\n    <cbc:ChargeIndicator>%s</cbc:ChargeIndicator>\n%s"
+                 "  </cac:AllowanceCharge>\n  <cac:TaxTotal>\n")
+    variants = {
+        "ligne_sans_montant_net": once(amount, "    <cac:Item>\n"),
+        "ligne_sans_identifiant": once("    <cbc:ID>1</cbc:ID>\n", ""),
+        "quantite_vide": once('<cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity>',
+                              '<cbc:InvoicedQuantity unitCode="C62"></cbc:InvoicedQuantity>'),
+        "prix_sans_montant": once('      <cbc:PriceAmount currencyID="EUR">100.00</cbc:PriceAmount>\n', ""),
+        "remise_sans_montant": once("  <cac:TaxTotal>\n", allowance % ("false", "")),
+        "indicateur_non_booleen": once(
+            "  <cac:TaxTotal>\n", allowance % ("oui", '    <cbc:Amount currencyID="EUR">10.00</cbc:Amount>\n')),
+        "total_des_remises_non_numerique": once(
+            payable, '    <cbc:AllowanceTotalAmount currencyID="EUR">dix</cbc:AllowanceTotalAmount>\n' + payable),
+    }
+    spies = RuleSpies(monkeypatch)
+    for name, content in variants.items():
+        path = tmp_path / (name + ".xml")
+        path.write_text(content, encoding="utf-8", newline="\n")
+        result = validate_document(str(path), output_dir=str(tmp_path / name))
+        assert result.trace.xsd_status is XsdStatus.FAILED, name
+        assert result.report["ruleset_used"] == [] and result.trace.rule_result is None, name
+        assert all(e["niveau"] != "REGLE METIER" for e in result.report["erreurs"]), name
+    assert spies.count("en16931_invoice_parser") == 0 and spies.called() == ()
+    # BR-24 n'est donc dans aucune composition de la facture ; une ligne de niveau document comme une ligne
+    # imbriquée sans montant net est rejetée de même par le contrôle de structure.
+    nested = once("  <cac:TaxTotal>\n",
+                  "  <cac:Delivery>\n    <cac:Shipment>\n      <cbc:ID>EXP-1</cbc:ID>\n      <cac:GoodsItem>\n"
+                  "        <cac:InvoiceLine>\n          <cbc:ID>N1</cbc:ID>\n          <cac:Item>\n"
+                  "            <cbc:Name>Article exemple imbrique</cbc:Name>\n          </cac:Item>\n"
+                  "        </cac:InvoiceLine>\n      </cac:GoodsItem>\n    </cac:Shipment>\n  </cac:Delivery>\n"
+                  "  <cac:TaxTotal>\n")
+    path = tmp_path / "ligne_imbriquee_sans_montant_net.xml"
+    path.write_text(nested, encoding="utf-8", newline="\n")
+    result = validate_document(str(path), output_dir=str(tmp_path / "imbriquee"))
+    assert result.trace.xsd_status is XsdStatus.FAILED and result.trace.rule_result is None
+    assert spies.count("en16931_invoice_parser") == 0 and spies.called() == ()
+    assert "BR-24" not in CHECKS and not any(i.endswith(".BR-24") for i in LOT_IMPLEMENTATION_IDS)
+
+
+# ---- Les trois règles nouvelles : livrées pour la facture seulement
+
+def test_lot_4_new_rules_are_not_delivered_for_the_credit_note():
+    credit_note_ids = get_ruleset(CN_RULESET).implementation_ids
+    assert credit_note_ids == cn_rules.IMPLEMENTATION_IDS and len(credit_note_ids) == 30
+    credit_note_rules = {rule_id for _i, rule_id, _c, _f in cn_rules.IMPLEMENTATIONS}
+    new_functions = [CHECKS[rule_id] for rule_id in LOT4_INVOICE_ONLY_RULES]
+    for rule_id in LOT4_INVOICE_ONLY_RULES:
+        assert rule_id not in credit_note_rules and rule_id not in CN_CHECKS
+        assert not any(i.endswith("." + rule_id) for i in credit_note_ids)
+        assert not any(i.endswith("." + rule_id) for i in IMPLEMENTATION_BINDINGS if i.startswith("EN16931-CN."))
+        with pytest.raises(KeyError):
+            cn_rules.evaluation_scope("EN16931-CN." + rule_id, _credit_note())
+        with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):      # modèle du service historique
+            CHECKS[rule_id](parse_ubl(str(AIFE_INVOICE)))
+    assert not any(function in new_functions for _i, _r, _c, function in cn_rules.IMPLEMENTATIONS)
+    # Les cinq règles de ligne de l'avoir restent dans sa composition, à leur place, avec leur portée.
+    assert cn_rules.IMPLEMENTATION_IDS[14:19] == (
+        "EN16931-CN.BR-21", "EN16931-CN.BR-22", "EN16931-CN.BR-24", "EN16931-CN.BR-25", "EN16931-CN.BR-26")
+    # BR-23, BR-CO-11 et BR-CO-12 sont écrites pour les deux types de document, comme BR-CO-16 : sur un avoir
+    # cohérent, rien à dire ; sur un avoir incohérent, aucun texte n'existe (jamais une violation publiée).
+    for rule_id in LOT4_INVOICE_ONLY_RULES:
+        assert CHECKS[rule_id](_credit_note()) == []
+    without_unit = _credit_note()
+    without_unit.lines[0].credited_quantity.unit_code = None
+    incoherent = _credit_note()
+    incoherent.monetary_total.allowance_total_amount = _amount("5.00")
+    incoherent.monetary_total.charge_total_amount = _amount("5.00")
+    incoherent.allowance_charges = []
+    for rule_id, model in (("BR-23", without_unit), ("BR-CO-11", incoherent), ("BR-CO-12", incoherent)):
+        with pytest.raises(mt.TemplateRenderError):
+            CHECKS[rule_id](model)
+
+
+def test_a_credit_note_is_not_checked_by_the_lot_4_invoice_only_rules(tmp_path):
+    """Par le vrai pipeline : un avoir dont la quantité créditée n'a pas d'unité de mesure (BR-23) et qui déclare
+    un total des remises sans aucune remise (BR-CO-11) ne reçoit aucune de ces violations — ces règles ne sont
+    pas dans sa composition."""
+    text = (CN_FIX / "cn_en16931_valide.xml").read_text(encoding="utf-8")
+    quantity = '<cbc:CreditedQuantity unitCode="C62">2</cbc:CreditedQuantity>'
+    assert text.count(quantity) == 1 and "AllowanceTotalAmount" not in text and "<cac:AllowanceCharge>" not in text
+    text = text.replace(quantity, "<cbc:CreditedQuantity>2</cbc:CreditedQuantity>")
+    # Total des remises de 0.004 : le total hors TVA (200.00 − 0.004, arrondi au centime) reste juste pour BR-CO-13.
+    end = text.index("</cbc:TaxInclusiveAmount>") + len("</cbc:TaxInclusiveAmount>")
+    text = text[:end] + '\n    <cbc:AllowanceTotalAmount currencyID="EUR">0.004</cbc:AllowanceTotalAmount>' + text[end:]
+    path = tmp_path / "avoir_hors_lot_4.xml"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    parsed = parse_ubl_creditnote(str(path))
+    assert parsed.lines[0].credited_quantity.unit_code is None
+    assert parsed.monetary_total.allowance_total_amount.raw_text == "0.004" and parsed.allowance_charges == []
+    result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
+    assert result.trace.xsd_status is XsdStatus.PASSED and result.trace.ruleset_used == (CN_RULESET,)
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+    assert result.trace.rule_result.executed_implementation_ids == cn_rules.IMPLEMENTATION_IDS
+
+
+def test_a_nested_invoice_line_is_checked_through_the_real_pipeline(tmp_path):
+    """Par le vrai pipeline, sur la fixture du lot 2 dont la ligne imbriquée n'a ni quantité ni prix : les règles
+    de ligne la signalent à son emplacement réel ; la ligne de niveau document, complète, n'est pas signalée."""
+    report = _run("inv_r16_brco10_ligne_imbriquee_non_comptee.xml", tmp_path).report
+    line_errors = [e for e in report["erreurs"] if e["regle"] in LINE_RULES]
+    assert [(e["regle"], e["balise_xml"]) for e in line_errors] == [
+        ("BR-22", NESTED_LINE + "/cbc:InvoicedQuantity"), ("BR-23", NESTED_LINE + "/cbc:InvoicedQuantity/@unitCode"),
+        ("BR-26", NESTED_LINE + "/cac:Price/cbc:PriceAmount")]
+    assert all("placée à l'intérieur d'un autre élément (identifiant « N1 »)" in e["message"] for e in line_errors)
+    scope = report["portee_validation"]
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (N_RULES, N_RULES, 0)
+    assert (scope["regles_en_violation"], scope["violations"]) == (4, 4)
 
 
 # ============================================================
@@ -2384,14 +3121,19 @@ def test_each_rule_is_violated_alone_by_its_fixture(tmp_path, rule_id):
 def test_every_rule_has_a_fixture_where_it_is_violated():
     # Toutes les règles livrées ont une fixture où elles sont seules en violation, sauf les trois
     # règles de présence d'un total : leur fixture viole aussi les calculs qui utilisent ce total.
-    assert set(RULE_FIXTURE) | set(ABSENT_TOTAL_FIXTURE) == set(LOT_RULE_IDS)
+    # Lot 4 : de même, la fixture de BR-22 (quantité absente) viole aussi BR-23.
+    assert set(RULE_FIXTURE) | set(ABSENT_TOTAL_FIXTURE) | set(ABSENT_QUANTITY_FIXTURE) == set(LOT_RULE_IDS)
+    assert len(RULE_FIXTURE) + len(ABSENT_TOTAL_FIXTURE) + len(ABSENT_QUANTITY_FIXTURE) == 33
     assert not set(RULE_FIXTURE) & set(ABSENT_TOTAL_FIXTURE)
+    assert set(ABSENT_QUANTITY_FIXTURE) == {"BR-22"}
     assert set(ABSENT_TOTAL_FIXTURE) == {"BR-12", "BR-13", "BR-14"}
     table = dict(FIXTURE_VIOLATIONS)
     for rule_id, name in RULE_FIXTURE.items():
         assert table[name] == [rule_id]
-    for rule_id, (name, calculations) in ABSENT_TOTAL_FIXTURE.items():
+    for rule_id, (name, calculations) in {**ABSENT_TOTAL_FIXTURE, **ABSENT_QUANTITY_FIXTURE}.items():
         assert table[name] == [rule_id] + calculations
+    # Aucune fixture ne déclare une violation d'une règle qui n'est pas livrée pour la facture.
+    assert {rule for _name, violated in FIXTURE_VIOLATIONS for rule in violated} == set(LOT_RULE_IDS)
 
 
 @pytest.mark.parametrize("rule_id", tuple(ABSENT_TOTAL_FIXTURE))
@@ -2478,7 +3220,7 @@ def test_partial_scope_notice_on_a_document_without_violation(tmp_path):
     assert scope == {
         "couverture": "PARTIELLE", "referentiel": "EN 16931",
         "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge "
-                    "(26 règle(s) évaluée(s)). La conformité complète à EN 16931 n'a pas été établie."),
+                    "(33 règle(s) évaluée(s)). La conformité complète à EN 16931 n'a pas été établie."),
         "regles_appelees": N_RULES, "regles_applicables": N_RULES, "regles_evaluees": N_RULES,
         "regles_non_evaluees": 0, "regles_en_violation": 0, "violations": 0, "detail_non_evaluees": [],
     }
@@ -2491,10 +3233,10 @@ def test_partial_scope_notice_with_violations(tmp_path):
     scope = report["portee_validation"]
     assert report["code_statut"] == 251 and report["compliance_status"] == "NON_COMPLIANT"
     assert scope["mention"] == (
-        "5 violation(s) détectée(s) sur les 24 règle(s) évaluée(s) du périmètre actuellement pris en charge. "
+        "5 violation(s) détectée(s) sur les 31 règle(s) évaluée(s) du périmètre actuellement pris en charge. "
         "Ce périmètre est partiel : l'absence d'autre anomalie au regard de EN 16931 n'est pas établie.")
     assert (scope["violations"], scope["regles_en_violation"]) == (5, 5)
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 24, 24)
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, 31, 31)
     # BR-08 violée (adresse du vendeur absente) → BR-09 non applicable ; BR-05 violée (devise du
     # document absente) → BR-CO-15, qui porte sur cette devise, n'a pas de contexte.
     assert scope["detail_non_evaluees"] == [
@@ -2519,8 +3261,8 @@ def test_partial_scope_counts_not_applicable_and_not_evaluable_rules_separately(
         "regle": "BR-06", "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
         "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être "
                        "évaluée sans ambiguïté"}]
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, N_RULES, 25)
-    assert scope["regles_non_evaluees"] == 1 and "(25 règle(s) évaluée(s))" in scope["mention"]
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (N_RULES, N_RULES, 32)
+    assert scope["regles_non_evaluees"] == 1 and "(32 règle(s) évaluée(s))" in scope["mention"]
     assert result.trace.rule_scope.not_evaluable == (("BR-06", "VALEURS_MULTIPLES"),)
     assert "BR-06" in result.trace.rule_scope.called and "BR-06" not in result.trace.rule_scope.evaluated
 
@@ -2712,10 +3454,11 @@ def test_credit_note_only_rules_refuse_an_invoice():
     même appelées directement, elles ne s'exécutent pas sur une facture."""
     invoice = parse_ubl_invoice(str(FIX / "inv_en16931_multi_taux_remises_devises.xml"))
     outside = [rule_id for rule_id in CN_CHECKS if rule_id not in LOT_RULE_IDS]
-    # 30 règles de l'avoir, dont 17 communes à la facture depuis le lot 3 (13 jusqu'au lot 2) : 13 restent
-    # propres à l'avoir.
-    assert len(outside) == 13 and set(CREDIT_NOTE_ONLY_RULES) <= set(outside)
-    assert set(outside) == set(CREDIT_NOTE_ONLY_RULES) | {"BR-21", "BR-22", "BR-24", "BR-25", "BR-26", "BR-50"}
+    # 30 règles de l'avoir, dont 21 communes à la facture depuis le lot 4 (17 au lot 3, 13 jusqu'au lot 2) :
+    # 9 restent propres à l'avoir (13 jusqu'au lot 3 : quatre règles de ligne sont devenues communes ; BR-24,
+    # interceptée par le contrôle de structure pour une facture, reste propre à l'avoir).
+    assert len(outside) == 9 and set(CREDIT_NOTE_ONLY_RULES) <= set(outside)
+    assert set(outside) == set(CREDIT_NOTE_ONLY_RULES) | {"BR-24", "BR-50"}
     for rule_id in outside:
         with pytest.raises(TypeError, match="CREDIT_NOTE_MODEL_REQUIRED"):
             CN_CHECKS[rule_id](invoice)
@@ -2805,14 +3548,18 @@ def test_catalogue_expectations_match_the_engine(tmp_path):
     with (FIX / "CATALOGUE_FIXTURES_INVOICE_EN16931.csv").open(encoding="utf-8", newline="") as stream:
         rows = {row["fixture"]: row for row in csv.DictReader(stream)}
     rule_fixtures = sorted(path.name for path in FIX.glob("inv_r16_*.xml"))
+    lot4_fixtures = [name for name in rule_fixtures
+                     if name.startswith(("inv_r16_br21_", "inv_r16_br22_", "inv_r16_br23_", "inv_r16_br25_",
+                                         "inv_r16_br26_", "inv_r16_brco11_", "inv_r16_brco12_", "inv_r16_lot4_"))]
     lot3_fixtures = [name for name in rule_fixtures
                      if name.startswith(("inv_r16_br45_", "inv_r16_br47_", "inv_r16_br48_", "inv_r16_brco14_",
                                          "inv_r16_brco17_", "inv_r16_brco18_", "inv_r16_brs", "inv_r16_lot3_"))]
     lot2_fixtures = [name for name in rule_fixtures
                      if name.startswith(("inv_r16_br12_", "inv_r16_br13_", "inv_r16_br14_", "inv_r16_brco", "inv_r16_lot2_"))
-                     and name not in lot3_fixtures]
-    # 15 (lot 1) + 28 (lot 2) + 49 (lot 3) ; jusqu'au lot 2 : (43, 28).
-    assert (len(rule_fixtures), len(lot2_fixtures), len(lot3_fixtures)) == (92, 28, 49) and set(rule_fixtures) <= set(rows)
+                     and name not in lot3_fixtures and name not in lot4_fixtures]
+    # 15 (lot 1) + 28 (lot 2) + 49 (lot 3) + 33 (lot 4) ; jusqu'au lot 2 : (43, 28) ; jusqu'au lot 3 : (92, 28, 49).
+    assert (len(rule_fixtures), len(lot2_fixtures), len(lot3_fixtures), len(lot4_fixtures)) == (125, 28, 49, 33)
+    assert set(rule_fixtures) <= set(rows) and not set(lot3_fixtures) & set(lot4_fixtures)
     # Chaque fixture de règle est aussi dans la table de ce fichier, avec le même attendu.
     table = dict(FIXTURE_VIOLATIONS)
     assert set(rule_fixtures) <= set(table)
@@ -2833,6 +3580,6 @@ def test_catalogue_expectations_match_the_engine(tmp_path):
         normalized = data.replace(b"\r\n", b"\n")
         assert b"\r" not in normalized, name
         comment = normalized.decode("utf-8").split("\n")[1]
-        lot = "3" if name in lot3_fixtures else "2" if name in lot2_fixtures else "1"
+        lot = "4" if name in lot4_fixtures else "3" if name in lot3_fixtures else "2" if name in lot2_fixtures else "1"
         assert comment.startswith(f"<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator R16-a lot {lot} - "), name
         assert comment.endswith(" -->") and "--" not in comment[4:-3], name

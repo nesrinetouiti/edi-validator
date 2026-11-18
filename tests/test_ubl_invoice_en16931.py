@@ -64,14 +64,16 @@ PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-# 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) fixtures de règles inv_r16_* ; 65 jusqu'au lot 2.
-EXPECTED_FIXTURE_COUNT = 114
+# 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) + 33 (R16-a lot 4) fixtures de règles
+# inv_r16_* ; 65 jusqu'au lot 2, 114 jusqu'au lot 3.
+EXPECTED_FIXTURE_COUNT = 147
 RULESET = "EN16931_CORE_INVOICE"
-# Implémentations des lots 1 à 3 de la facture (R16-a), dans l'ordre d'exécution.
+# Implémentations des lots 1 à 4 de la facture (R16-a), dans l'ordre d'exécution.
 INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
     "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11",
     "BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16",
-    "BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09"))
+    "BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09",
+    "BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12"))
 
 
 def _run(name, tmp_path, **kwargs):
@@ -390,19 +392,29 @@ def test_parser_never_accepts_a_credit_note():
 
 NESTED_LINE_FIXTURES = ("inv_r16_brco10_ligne_imbriquee_comptee.xml", "inv_r16_brco10_ligne_imbriquee_non_comptee.xml")
 NESTED_LINE_PATH = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+# R16-a, lot 4 : fixtures des règles de ligne dont une ligne est imbriquée (fixture -> nombre de lignes
+# imbriquées). Les règles de ligne visent toute cac:InvoiceLine du document.
+LOT4_NESTED_LINE_FIXTURES = {
+    "inv_r16_br21_ligne_imbriquee_sans_identifiant.xml": 1,
+    "inv_r16_br23_ligne_imbriquee_sans_unite.xml": 1,
+    "inv_r16_br25_deux_lignes_imbriquees_une_sans_nom.xml": 2,
+    "inv_r16_br26_ligne_imbriquee_sans_prix.xml": 1,
+}
 
 
 def test_only_the_two_dedicated_fixtures_have_a_nested_invoice_line():
     """Toutes les fixtures lisibles : `lines` = lignes de niveau document, avec
     leur emplacement réel ; `nested_lines` vide, sauf pour les deux fixtures
-    écrites pour ce cas."""
+    écrites pour ce cas au lot 2 et, depuis le lot 4, pour les quatre fixtures
+    des règles de ligne qui portent une ou deux lignes imbriquées."""
     parsed = 0
     for path in sorted(FIX.glob("inv_*.xml")):
         if path.name == "inv_xml_malforme.xml":
             continue
         invoice = parse_ubl_invoice(str(path))
         parsed += 1
-        assert len(invoice.nested_lines) == (1 if path.name in NESTED_LINE_FIXTURES else 0), path.name
+        expected_nested = 1 if path.name in NESTED_LINE_FIXTURES else LOT4_NESTED_LINE_FIXTURES.get(path.name, 0)
+        assert len(invoice.nested_lines) == expected_nested, path.name
         assert invoice.all_lines == invoice.lines + invoice.nested_lines, path.name
         assert invoice.get_nb_lines() == len(invoice.lines), path.name
         several = len(invoice.lines) > 1
@@ -486,11 +498,33 @@ def test_nested_lines_inside_a_line_are_read_in_document_order_and_sub_lines_are
     # sous-ligne de 5.00 ne compte pas) : la somme des lignes (BR-CO-10) est juste.
     # R16-a, lot 3 — attendu actualisé (jusqu'au lot 2 : aucune violation, 250) : BR-S-08 compare la base
     # imposable de la ventilation (200.00) aux seules lignes de niveau document de catégorie S (150.00) ;
-    # les lignes imbriquées n'y entrent pas. C'est la seule violation.
+    # les lignes imbriquées n'y entrent pas.
+    # R16-a, lot 4 — attendu actualisé (jusqu'au lot 3 : BR-S-08 seule) : les règles de ligne visent toute
+    # cac:InvoiceLine du document. Les deux lignes imbriquées de ce document n'ont ni quantité ni prix :
+    # pour chacune, BR-22 (quantité), BR-23 (unité de mesure : l'attribut n'existe pas sans la quantité)
+    # et BR-26 (prix) sont violées, à l'emplacement réel de la ligne. Elles ont un identifiant et un nom
+    # d'article : BR-21 et BR-25 sont satisfaites ; la sous-ligne n'est pas visée.
     result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
     assert result.report["xsd_status"] == "PASSED" and result.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
-    assert [(e["regle"], e["valeur_recue"], e["valeur_attendue"]) for e in result.report["erreurs"]] == [
-        ("BR-S-08", "200.00", "150.00")]
+    inner = inside + "/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+    assert [(e["regle"], e["valeur_recue"], e.get("valeur_attendue"), e["balise_xml"])
+            for e in result.report["erreurs"]] == [
+        ("BR-S-08", "200.00", "150.00", "/ubl:Invoice/cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount"),
+        ("BR-22", None, None, inside + "/cbc:InvoicedQuantity"),
+        ("BR-22", None, None, inner + "/cbc:InvoicedQuantity"),
+        ("BR-23", None, None, inside + "/cbc:InvoicedQuantity/@unitCode"),
+        ("BR-23", None, None, inner + "/cbc:InvoicedQuantity/@unitCode"),
+        ("BR-26", None, None, inside + "/cac:Price/cbc:PriceAmount"),
+        ("BR-26", None, None, inner + "/cac:Price/cbc:PriceAmount"),
+    ]
+    # Chaque ligne imbriquée est désignée par son rang et son identifiant ; aucune ligne XML n'est inventée.
+    quantity_errors = [e for e in result.report["erreurs"] if e["regle"] == "BR-22"]
+    assert [e["message"] for e in quantity_errors] == [
+        "La quantité est absente de la 1re ligne de facture placée à l'intérieur d'un autre élément "
+        "(identifiant « N1 »).",
+        "La quantité est absente de la 2e ligne de facture placée à l'intérieur d'un autre élément "
+        "(identifiant « N2 »)."]
+    assert [e["ligne"] for e in quantity_errors] == [first.source_line, second.source_line]
     assert result.report["code_statut"] == 251
 
 

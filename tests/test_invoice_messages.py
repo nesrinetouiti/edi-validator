@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""R16-a, lots 1 à 3 — qualité des messages et recommandations de la facture EN 16931.
+"""R16-a, lots 1 à 4 — qualité des messages et recommandations de la facture EN 16931.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
-rapport pour les 26 règles livrées pour la facture. Il applique le même critère
+rapport pour les 33 règles livrées pour la facture. Il applique le même critère
 anti-artefacts que pour l'avoir (tests/test_creditnote_messages.py) : français
 courant, phrase complète, aucun identifiant de règle ou de champ, aucun chemin
 XML, aucun marqueur de template dans le texte affiché. Les identifiants restent
@@ -13,7 +13,9 @@ facture (les phrases de l'avoir, avec « la facture » et l'accord qui en
 découle ; BR-11 sur le modèle de BR-09 ; BR-CO-16 sur le modèle de BR-CO-15,
 avec une formulation par branche de l'assertion ; lot 3 : BR-45, BR-47, BR-48
 et BR-S-09 reprennent les phrases de l'avoir, BR-CO-14, BR-CO-17, BR-CO-18,
-BR-S-01, BR-S-02 et BR-S-08 ont une formulation par cas de l'assertion), puis
+BR-S-01, BR-S-02 et BR-S-08 ont une formulation par cas de l'assertion ; lot 4 :
+BR-21, BR-25 et BR-26 reprennent les phrases de l'avoir, BR-22 aussi avec
+« quantité facturée », BR-23, BR-CO-11 et BR-CO-12 ont une formulation par cas), puis
 confrontée au vrai pipeline et relue ligne à ligne ; elle n'est jamais
 régénérée pour faire passer un test.
 """
@@ -28,9 +30,11 @@ from pathlib import Path
 import pytest
 
 from models.credit_note import (
+    AllowanceCharge,
     CreditNoteTaxSubtotal,
     CreditNoteTaxTotal,
     MonetaryAmount,
+    Quantity,
     TaxCategory,
     TaxCategoryOccurrence,
     XmlLocation,
@@ -84,6 +88,40 @@ STANDARD_WITHOUT_BREAKDOWN = (
 NO_SELLER_IDENTIFIER = (
     "Des articles relèvent de la catégorie de TVA « taux normal » (code S), mais ni l'identifiant de TVA du vendeur, "
     "ni son identifiant fiscal, ni l'identifiant de TVA de son représentant fiscal n'est indiqué.")
+
+# Lot 4 — recommandations exactes, une par formulation.
+ADVICE_LINE_ID = "Attribuez un identifiant à cette ligne, puis relancez la validation."
+ADVICE_QUANTITY = "Indiquez la quantité facturée sur cette ligne, puis relancez la validation."
+ADVICE_UNIT = ("Indiquez le code de l'unité de mesure de la quantité facturée sur cette ligne, puis relancez la "
+               "validation.")
+ADVICE_QUANTITY_AND_UNIT = ("Indiquez la quantité facturée sur cette ligne, avec le code de son unité de mesure, puis "
+                            "relancez la validation.")
+ADVICE_ITEM_NAME = "Indiquez le nom de l'article de cette ligne, puis relancez la validation."
+ADVICE_PRICE = "Indiquez le prix net unitaire de l'article de cette ligne, puis relancez la validation."
+ADVICE_ALLOWANCES = ("Vérifiez le montant de chaque remise appliquée à l'ensemble de la facture et le total des remises, "
+                     "puis corrigez la donnée erronée. Relancez ensuite la validation.")
+ADVICE_ADD_ALLOWANCE = ("Ajoutez la remise appliquée à l'ensemble de la facture ou corrigez le total des remises, puis "
+                        "relancez la validation.")
+ADVICE_CHARGES = ("Vérifiez le montant de chaque charge appliquée à l'ensemble de la facture et le total des charges, "
+                  "puis corrigez la donnée erronée. Relancez ensuite la validation.")
+ADVICE_ADD_CHARGE = ("Ajoutez la charge appliquée à l'ensemble de la facture ou corrigez le total des charges, puis "
+                     "relancez la validation.")
+ADVICE_TOTALS = "Complétez les totaux de la facture, puis relancez la validation."
+# Lot 4 — désignation d'une ligne imbriquée et messages qui reviennent dans plusieurs fixtures.
+NESTED_N1 = "ligne de facture placée à l'intérieur d'un autre élément (identifiant « N1 »)"
+NESTED_WITHOUT_QUANTITY = "La quantité est absente de la " + NESTED_N1 + "."
+NESTED_WITHOUT_UNIT_NOR_QUANTITY = ("L'unité de mesure de la quantité n'est pas indiquée sur la " + NESTED_N1
+                                    + " : la quantité elle-même est absente.")
+NESTED_WITHOUT_PRICE = "Le prix net unitaire de l'article est absent de la " + NESTED_N1 + "."
+NO_DOCUMENT_ALLOWANCE = "n'est pas nul, alors qu'aucune remise n'est appliquée à l'ensemble de la facture."
+NO_DOCUMENT_CHARGE = "n'est pas nul, alors qu'aucune charge n'est appliquée à l'ensemble de la facture."
+ONE_ALLOWANCE = "ne correspond pas au montant de la remise appliquée à l'ensemble de la facture, soit"
+ONE_CHARGE = "ne correspond pas au montant de la charge appliquée à l'ensemble de la facture, soit"
+BR_CO_13_ALLOWANCE_NOT_DEDUCTED = (
+    "Le montant total hors TVA indiqué (200.00) ne correspond pas au montant calculé (190.00) à partir de la "
+    "somme des lignes (200.00), diminuée des remises (10.00) et augmentée des charges (aucune).")
+ADVICE_BR_CO_13 = ("Vérifiez la somme des lignes, le total des remises et le total des charges, puis corrigez le "
+                   "montant total hors TVA ou la donnée erronée. Relancez ensuite la validation.")
 
 # fixture, règle, message exact, recommandation exacte
 RULE_MESSAGES = [
@@ -359,6 +397,101 @@ RULE_MESSAGES = [
     ('inv_r16_lot3_erreurs_multiples.xml', 'BR-S-09',
      "Le montant de TVA de la ventilation n° 1 (50.00) ne correspond pas à sa base imposable (203.00) multipliée "
      "par son taux (20 %), soit 40.60.", ADVICE_RECOMPUTE),
+    # ---- Lot 4 : violations que les règles du lot 4 ajoutent à des fixtures des lots précédents (à la suite de
+    # celles déjà listées plus haut pour la même fixture, dans l'ordre d'exécution). Les deux fixtures à ligne
+    # imbriquée : cette ligne n'a ni quantité ni prix. Les trois fixtures du total hors TVA : un total de remises
+    # ou de charges y est déclaré sans aucune remise ni charge appliquée à l'ensemble de la facture.
+    ('inv_r16_brco10_ligne_imbriquee_comptee.xml', 'BR-22', NESTED_WITHOUT_QUANTITY, ADVICE_QUANTITY),
+    ('inv_r16_brco10_ligne_imbriquee_comptee.xml', 'BR-23', NESTED_WITHOUT_UNIT_NOR_QUANTITY, ADVICE_QUANTITY_AND_UNIT),
+    ('inv_r16_brco10_ligne_imbriquee_comptee.xml', 'BR-26', NESTED_WITHOUT_PRICE, ADVICE_PRICE),
+    ('inv_r16_brco10_ligne_imbriquee_non_comptee.xml', 'BR-22', NESTED_WITHOUT_QUANTITY, ADVICE_QUANTITY),
+    ('inv_r16_brco10_ligne_imbriquee_non_comptee.xml', 'BR-23', NESTED_WITHOUT_UNIT_NOR_QUANTITY,
+     ADVICE_QUANTITY_AND_UNIT),
+    ('inv_r16_brco10_ligne_imbriquee_non_comptee.xml', 'BR-26', NESTED_WITHOUT_PRICE, ADVICE_PRICE),
+    ('inv_r16_brco13_remise_non_deduite.xml', 'BR-CO-11',
+     "Le total des remises indiqué (10.00 EUR) " + NO_DOCUMENT_ALLOWANCE, ADVICE_ADD_ALLOWANCE),
+    ('inv_r16_brco13_arrondi_accepte.xml', 'BR-CO-12',
+     "Le total des charges indiqué (0.004 EUR) " + NO_DOCUMENT_CHARGE, ADVICE_ADD_CHARGE),
+    ('inv_r16_brco13_arrondi_refuse.xml', 'BR-CO-12',
+     "Le total des charges indiqué (0.005 EUR) " + NO_DOCUMENT_CHARGE, ADVICE_ADD_CHARGE),
+    # ---- Lot 4 : chaque fixture avec toutes ses violations, dans l'ordre d'exécution
+    ('inv_r16_br21_identifiant_ligne_vide.xml', 'BR-21',
+     "La ligne de facture n° 1 n'a pas d'identifiant.", ADVICE_LINE_ID),
+    ('inv_r16_br21_identifiant_ligne_espaces_xml.xml', 'BR-21',
+     "La ligne de facture n° 1 n'a pas d'identifiant.", ADVICE_LINE_ID),
+    ('inv_r16_br21_deuxieme_ligne_sans_identifiant.xml', 'BR-21',
+     "La ligne de facture n° 2 n'a pas d'identifiant.", ADVICE_LINE_ID),
+    ('inv_r16_br21_ligne_imbriquee_sans_identifiant.xml', 'BR-21',
+     "La ligne de facture placée à l'intérieur d'un autre élément n'a pas d'identifiant.", ADVICE_LINE_ID),
+    ('inv_r16_br22_quantite_absente.xml', 'BR-22',
+     "La quantité est absente de la ligne de facture n° 1.", ADVICE_QUANTITY),
+    ('inv_r16_br22_quantite_absente.xml', 'BR-23',
+     "L'unité de mesure de la quantité n'est pas indiquée sur la ligne de facture n° 1 : la quantité elle-même est "
+     "absente.", ADVICE_QUANTITY_AND_UNIT),
+    ('inv_r16_br22_deuxieme_ligne_sans_quantite.xml', 'BR-22',
+     "La quantité est absente de la ligne de facture n° 2.", ADVICE_QUANTITY),
+    ('inv_r16_br22_deuxieme_ligne_sans_quantite.xml', 'BR-23',
+     "L'unité de mesure de la quantité n'est pas indiquée sur la ligne de facture n° 2 : la quantité elle-même est "
+     "absente.", ADVICE_QUANTITY_AND_UNIT),
+    ('inv_r16_br23_unite_absente.xml', 'BR-23',
+     "L'unité de mesure de la quantité n'est pas indiquée sur la ligne de facture n° 1.", ADVICE_UNIT),
+    ('inv_r16_br23_ligne_imbriquee_sans_unite.xml', 'BR-23',
+     "L'unité de mesure de la quantité n'est pas indiquée sur la " + NESTED_N1 + ".", ADVICE_UNIT),
+    ('inv_r16_br25_nom_article_absent.xml', 'BR-25',
+     "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1.", ADVICE_ITEM_NAME),
+    ('inv_r16_br25_nom_article_vide.xml', 'BR-25',
+     "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1.", ADVICE_ITEM_NAME),
+    ('inv_r16_br25_premiere_ligne_sans_nom.xml', 'BR-25',
+     "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1.", ADVICE_ITEM_NAME),
+    ('inv_r16_br25_deux_lignes_imbriquees_une_sans_nom.xml', 'BR-25',
+     "Le nom de l'article n'est pas renseigné sur la 2e ligne de facture placée à l'intérieur d'un autre élément "
+     "(identifiant « N2 »).", ADVICE_ITEM_NAME),
+    ('inv_r16_br26_prix_absent.xml', 'BR-26',
+     "Le prix net unitaire de l'article est absent de la ligne de facture n° 1.", ADVICE_PRICE),
+    ('inv_r16_br26_ligne_imbriquee_sans_prix.xml', 'BR-26', NESTED_WITHOUT_PRICE, ADVICE_PRICE),
+    ('inv_r16_brco11_total_remises_incoherent.xml', 'BR-CO-11',
+     "Le total des remises indiqué (12.00 EUR) " + ONE_ALLOWANCE + " 10.00 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_brco11_arrondi_refuse.xml', 'BR-CO-11',
+     "Le total des remises indiqué (10.00 EUR) " + ONE_ALLOWANCE + " 10.01 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_brco11_total_absent_avec_remise.xml', 'BR-CO-11',
+     "Le total des remises ne peut pas être vérifié : il est absent, alors qu'une remise est appliquée à "
+     "l'ensemble de la facture.", ADVICE_TOTALS),
+    ('inv_r16_brco11_total_sans_remise_de_niveau_document.xml', 'BR-CO-11',
+     "Le total des remises indiqué (10.00 EUR) " + NO_DOCUMENT_ALLOWANCE, ADVICE_ADD_ALLOWANCE),
+    ('inv_r16_brco11_plusieurs_remises_somme_arrondie.xml', 'BR-CO-11',
+     "Le total des remises indiqué (10.00 EUR) ne correspond pas à la somme des montants des 2 remises appliquées "
+     "à l'ensemble de la facture, soit 10.01 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_brco11_indicateur_numerique_total_incoherent.xml', 'BR-CO-11',
+     "Le total des remises indiqué (12.00 EUR) " + ONE_ALLOWANCE + " 10.00 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_brco11_total_exact_remise_non_deduite.xml', 'BR-CO-13', BR_CO_13_ALLOWANCE_NOT_DEDUCTED, ADVICE_BR_CO_13),
+    ('inv_r16_brco12_total_charges_incoherent.xml', 'BR-CO-12',
+     "Le total des charges indiqué (17.00 EUR) " + ONE_CHARGE + " 15.00 EUR.", ADVICE_CHARGES),
+    ('inv_r16_brco12_arrondi_refuse.xml', 'BR-CO-12',
+     "Le total des charges indiqué (15.00 EUR) " + ONE_CHARGE + " 15.01 EUR.", ADVICE_CHARGES),
+    ('inv_r16_brco12_total_absent_avec_charge.xml', 'BR-CO-12',
+     "Le total des charges ne peut pas être vérifié : il est absent, alors qu'une charge est appliquée à "
+     "l'ensemble de la facture.", ADVICE_TOTALS),
+    ('inv_r16_brco12_indicateur_numerique_total_incoherent.xml', 'BR-CO-12',
+     "Le total des charges indiqué (17.00 EUR) " + ONE_CHARGE + " 15.00 EUR.", ADVICE_CHARGES),
+    ('inv_r16_brco11_brco12_totaux_inverses.xml', 'BR-CO-11',
+     "Le total des remises indiqué (15.00 EUR) " + ONE_ALLOWANCE + " 10.00 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_brco11_brco12_totaux_inverses.xml', 'BR-CO-12',
+     "Le total des charges indiqué (10.00 EUR) " + ONE_CHARGE + " 15.00 EUR.", ADVICE_CHARGES),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-21',
+     "La ligne de facture n° 1 n'a pas d'identifiant.", ADVICE_LINE_ID),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-22',
+     "La quantité est absente de la ligne de facture n° 1.", ADVICE_QUANTITY),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-23',
+     "L'unité de mesure de la quantité n'est pas indiquée sur la ligne de facture n° 1 : la quantité elle-même est "
+     "absente.", ADVICE_QUANTITY_AND_UNIT),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-25',
+     "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1.", ADVICE_ITEM_NAME),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-26',
+     "Le prix net unitaire de l'article est absent de la ligne de facture n° 1.", ADVICE_PRICE),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-CO-11',
+     "Le total des remises indiqué (12.00 EUR) " + ONE_ALLOWANCE + " 10.00 EUR.", ADVICE_ALLOWANCES),
+    ('inv_r16_lot4_erreurs_multiples.xml', 'BR-CO-12',
+     "Le total des charges indiqué (17.00 EUR) " + ONE_CHARGE + " 15.00 EUR.", ADVICE_CHARGES),
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -370,6 +503,11 @@ LOT2_COMMON_RULES = ("BR-12", "BR-13", "BR-14", "BR-CO-13", "BR-CO-15")
 # Règles du lot 3 communes à l'avoir et à la facture (les six autres ne sont livrées que pour la facture).
 LOT3_COMMON_RULES = ("BR-45", "BR-47", "BR-48", "BR-S-09")
 LOT3_RULES = ("BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09")
+LOT4_RULES = ("BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12")
+# Règles de ligne du lot 4 communes à l'avoir et à la facture (BR-23, BR-CO-11 et BR-CO-12 ne sont livrées que
+# pour la facture).
+# BR-24, interceptée par le contrôle de structure pour une facture, n'est pas livrée : elle reste propre à l'avoir.
+LOT4_COMMON_RULES = ("BR-21", "BR-22", "BR-25", "BR-26")
 # Fautes d'accord ou d'élision qu'une substitution mécanique du nom du document pourrait produire.
 _AGREEMENT_SLIPS = ("de le ", "de l'facture", "l'facture", "le facture", "du facture", "la avoir", "de la avoir",
                     "est établi,", "est établi.", "facture n'est pas renseignés")
@@ -403,12 +541,13 @@ def test_the_agreement_check_still_catches_a_masculine_agreement_with_the_invoic
 
 
 # ============================================================
-# Les 26 règles : message et recommandation exacts, par le vrai pipeline
+# Les 33 règles : message et recommandation exacts, par le vrai pipeline
 # ============================================================
 
 def test_the_table_covers_every_delivered_rule():
     assert {rule for _fixture, rule, _m, _r in RULE_MESSAGES} == set(DELIVERED_RULES)
-    assert len(DELIVERED_RULES) == 26 and DELIVERED_RULES[16:] == LOT3_RULES
+    assert len(DELIVERED_RULES) == 33 and DELIVERED_RULES[16:26] == LOT3_RULES and DELIVERED_RULES[26:] == LOT4_RULES
+    assert "BR-24" not in DELIVERED_RULES                        # interceptée par le contrôle de structure
 
 
 @pytest.mark.parametrize("fixture, rule_id, message, recommendation", RULE_MESSAGES,
@@ -429,8 +568,10 @@ def test_rule_message_and_recommendation_are_exact(tmp_path, fixture, rule_id, m
     # (« Recalculez », BR-S-09) à ceux des lots 1 et 2.
     assert recommendation.endswith((", puis relancez la validation.", " Relancez ensuite la validation.",
                                     " (code O) dispense de taux."))
+    # Lot 4 : « Attribuez », verbe de la recommandation de BR-21 reprise telle quelle du registre de l'avoir.
     assert recommendation.startswith(("Indiquez ", "Ajoutez ", "Renseignez ", "Vérifiez ", "Complétez ",
-                                      "Faites figurer ", "Recalculez "))
+                                      "Faites figurer ", "Recalculez ", "Attribuez "))
+    assert recommendation.startswith("Attribuez ") == (recommendation == ADVICE_LINE_ID)
     assert (recommendation.endswith(" dispense de taux.")) == (recommendation == ADVICE_RATE)
     assert recommendation.startswith("Recalculez ") == (recommendation == ADVICE_RECOMPUTE)
     assert message != recommendation
@@ -450,7 +591,7 @@ def test_recommendations_of_the_calculation_rules_never_state_the_value_to_enter
         if rule_id.startswith(("BR-CO-", "BR-S-")) or rule_id in LOT3_RULES:
             assert not any(character.isdigit() for character in recommendation), (rule_id, recommendation)
             checked.add(rule_id)
-    assert checked == {"BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"} | set(LOT3_RULES)
+    assert checked == {"BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"} | set(LOT3_RULES) | {"BR-CO-11", "BR-CO-12"}
 
 
 def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
@@ -464,7 +605,9 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
     # 12 du lot 1, 21 du lot 2, 34 du lot 3. Jusqu'au lot 2 : 31 (12 + 19) ; deux fixtures du lot 2 sans
     # violation jusque-là en reçoivent une d'une règle du lot 3 (ligne imbriquée comptée : BR-S-08 ;
     # total TTC arrondi accepté : BR-CO-14).
-    assert len(fixtures) == 67
+    # Lot 4 : 27 fixtures du lot, et une fixture du lot 2 sans violation jusque-là (total hors TVA arrondi
+    # accepté) qui en reçoit une de BR-CO-12 : 67 + 27 + 1.
+    assert len(fixtures) == 95
     for name in fixtures:
         entries = _business(_run(name, tmp_path / name).report)
         assert entries, name
@@ -475,7 +618,7 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
             assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=name)
             assert (entry["regle"], entry["message"], entry["recommandation"]) in table, name
             seen.add(entry["regle"])
-    assert seen == set(DELIVERED_RULES)                           # les 26 règles sont passées par le critère
+    assert seen == set(DELIVERED_RULES)                           # les 33 règles sont passées par le critère
 
 
 def test_common_rules_say_the_same_thing_as_for_the_credit_note_with_the_invoice_named():
@@ -1015,3 +1158,172 @@ def test_aife_messages_are_untouched(tmp_path):
     assert report["erreurs"][1]["message"] == (
         "Le type de facture '999' n'est pas dans la liste officielle autorisée par l'AIFE.")
     assert "portee_validation" not in report
+
+
+# ============================================================
+# Lot 4 — règles communes, erreurs multiples et formulations sans fixture dédiée
+# ============================================================
+
+LINE_PATH = "/ubl:Invoice/cac:InvoiceLine"
+NESTED_LINE_PATH = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+
+
+def test_lot_4_common_rules_say_the_same_thing_as_for_the_credit_note():
+    """BR-21, BR-22, BR-25 et BR-26 : la phrase de la facture est celle de l'avoir, où « ligne d'avoir » devient
+    « ligne de facture » ; seule la recommandation de BR-22 nomme la quantité facturée au lieu de la quantité
+    créditée. (BR-24 n'est pas livrée pour la facture : elle reste propre à l'avoir.)"""
+    credit_note = {rule: (message, recommendation)
+                   for _fixture, rule, message, recommendation in CREDIT_NOTE_RULE_MESSAGES if rule in LOT4_COMMON_RULES}
+    assert set(credit_note) == set(LOT4_COMMON_RULES) and "BR-24" not in CHECKS
+    invoice = {(rule, message, recommendation) for _fixture, rule, message, recommendation in RULE_MESSAGES}
+    for rule_id in ("BR-21", "BR-22", "BR-25", "BR-26"):
+        message, recommendation = credit_note[rule_id]
+        assert "ligne d'avoir n° 1" in message
+        if rule_id == "BR-22":
+            assert recommendation == "Indiquez la quantité créditée sur cette ligne, puis relancez la validation."
+            recommendation = recommendation.replace("créditée", "facturée")
+        assert (rule_id, message.replace("ligne d'avoir", "ligne de facture"), recommendation) in invoice, rule_id
+        # Une seule recommandation par règle commune, quelle que soit la ligne désignée.
+        assert {advice for rule, _message, advice in invoice if rule == rule_id} == {recommendation}
+
+
+def test_lot_4_multiple_violations_give_one_readable_message_each(tmp_path):
+    entries = _business(_run("inv_r16_lot4_erreurs_multiples.xml", tmp_path).report)
+    assert [(e["regle"], e["message"]) for e in entries] == [
+        ("BR-21", "La ligne de facture n° 1 n'a pas d'identifiant."),
+        ("BR-22", "La quantité est absente de la ligne de facture n° 1."),
+        ("BR-23", "L'unité de mesure de la quantité n'est pas indiquée sur la ligne de facture n° 1 : la quantité "
+                  "elle-même est absente."),
+        ("BR-25", "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1."),
+        ("BR-26", "Le prix net unitaire de l'article est absent de la ligne de facture n° 1."),
+        ("BR-CO-11", "Le total des remises indiqué (12.00 EUR) ne correspond pas au montant de la remise appliquée à "
+                     "l'ensemble de la facture, soit 10.00 EUR."),
+        ("BR-CO-12", "Le total des charges indiqué (17.00 EUR) ne correspond pas au montant de la charge appliquée à "
+                     "l'ensemble de la facture, soit 15.00 EUR."),
+    ]
+    assert len({e["message"] for e in entries}) == 7 and len({e["recommandation"] for e in entries}) == 7
+    for entry in entries:
+        assert_reads_like_plain_french_for_an_invoice(entry["message"], context=entry["regle"])
+        assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=entry["regle"])
+
+
+def _complete_line(line_id, nested=False, **overrides):
+    """Ligne de facture complète, de niveau document ou placée dans un autre élément ; `overrides` remplace un
+    champ (None = élément absent)."""
+    values = dict(
+        line_id=line_id, invoiced_quantity=Quantity(raw_text="2", value=Decimal("2"), unit_code="C62", source_line=91),
+        line_extension_amount=_amount("200.00"), item_name="Article exemple", price_amount=_amount("100.00"),
+        source_line=90,
+        location=XmlLocation(path=NESTED_LINE_PATH if nested else LINE_PATH, line=90, document_level=not nested))
+    values.update(overrides)
+    return UblInvoiceLine(**values)
+
+
+def _with_invoice_lines(lines, nested=()):
+    model = _reference()
+    model.lines, model.nested_lines = list(lines), list(nested)
+    return model
+
+
+def _all(errors):
+    for error in errors:
+        assert_reads_like_plain_french_for_an_invoice(error.message)
+        assert_reads_like_plain_french_for_an_invoice(error.recommendation)
+    return [error.message for error in errors]
+
+
+def test_invoice_lines_are_designated_without_ambiguity():
+    # Ligne de niveau document : sa position, suivie de son identifiant lorsqu'il est lisible et en diffère.
+    model = _with_invoice_lines([
+        _complete_line("1", item_name=None), _complete_line("A-17", item_name=None),
+        _complete_line(" 3 ", item_name=None), _complete_line("", item_name=None)])
+    assert _all(CHECKS["BR-25"](model)) == [
+        "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 1.",
+        "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 2 (identifiant « A-17 »).",
+        "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 3.",
+        "Le nom de l'article n'est pas renseigné sur la ligne de facture n° 4."]
+    # Ligne imbriquée seule : désignée par sa situation, avec son identifiant lorsqu'il est lisible — même s'il
+    # ressemble à une position (elle n'a pas de position parmi les lignes de la facture).
+    one = _with_invoice_lines([_complete_line("1")], [_complete_line("1", nested=True, invoiced_quantity=None)])
+    assert _all(CHECKS["BR-22"](one)) == [
+        "La quantité est absente de la ligne de facture placée à l'intérieur d'un autre élément (identifiant « 1 »)."]
+    unnamed = _with_invoice_lines([_complete_line("1")], [_complete_line(None, nested=True)])
+    assert _all(CHECKS["BR-21"](unnamed)) == [
+        "La ligne de facture placée à l'intérieur d'un autre élément n'a pas d'identifiant."]
+    # Plusieurs lignes imbriquées : chacune est précédée de son rang parmi elles.
+    several = _with_invoice_lines([_complete_line("1")], [
+        _complete_line("N1", nested=True, price_amount=None), _complete_line("", nested=True, price_amount=None),
+        _complete_line("N3", nested=True, price_amount=None)])
+    assert _all(CHECKS["BR-26"](several)) == [
+        "Le prix net unitaire de l'article est absent de la 1re ligne de facture placée à l'intérieur d'un autre "
+        "élément (identifiant « N1 »).",
+        "Le prix net unitaire de l'article est absent de la 2e ligne de facture placée à l'intérieur d'un autre élément.",
+        "Le prix net unitaire de l'article est absent de la 3e ligne de facture placée à l'intérieur d'un autre "
+        "élément (identifiant « N3 »)."]
+    # BR-23, ses deux formulations, sur une ligne imbriquée.
+    units = _with_invoice_lines([_complete_line("1")], [
+        _complete_line("N1", nested=True, invoiced_quantity=Quantity(raw_text="2", value=Decimal("2"), source_line=71)),
+        _complete_line("N2", nested=True, invoiced_quantity=None)])
+    first, second = CHECKS["BR-23"](units)
+    assert _all([first, second]) == [
+        "L'unité de mesure de la quantité n'est pas indiquée sur la 1re ligne de facture placée à l'intérieur d'un "
+        "autre élément (identifiant « N1 »).",
+        "L'unité de mesure de la quantité n'est pas indiquée sur la 2e ligne de facture placée à l'intérieur d'un "
+        "autre élément (identifiant « N2 ») : la quantité elle-même est absente."]
+    assert (first.recommendation, second.recommendation) == (ADVICE_UNIT, ADVICE_QUANTITY_AND_UNIT)
+    assert (first.line, second.line) == (71, 90)
+
+
+def _document_item(indicator, text, currency="EUR"):
+    """Remise (indicateur faux) ou charge (indicateur vrai) appliquée à l'ensemble de la facture."""
+    return AllowanceCharge(charge_indicator_raw=indicator, amount=_amount(text, currency=currency), source_line=60)
+
+
+def test_br_co_11_and_br_co_12_say_what_was_added_up_and_show_declared_amounts():
+    # Plusieurs charges : leur nombre est dit ; le total déclaré est cité tel quel, la somme au centime.
+    model = _reference()
+    model.monetary_total.charge_total_amount = _amount("20.5", currency="USD")
+    model.allowance_charges = [_document_item("true", "10", "USD"), _document_item("true", "5.004", "USD"),
+                               _document_item("1", "2.50", "USD")]
+    error = _only(CHECKS["BR-CO-12"](model))
+    assert error.message == (
+        "Le total des charges indiqué (20.5 USD) ne correspond pas à la somme des montants des 3 charges appliquées "
+        "à l'ensemble de la facture, soit 17.50 USD.")
+    assert (error.recommendation, error.received_value, error.expected_value) == (ADVICE_CHARGES, "20.5", "17.50")
+    # Devises déclarées différentes : chaque montant garde la sienne, la somme calculée n'en reçoit aucune.
+    mixed = _reference()
+    mixed.monetary_total.allowance_total_amount = _amount("12.00")
+    mixed.allowance_charges = [_document_item("false", "10.00", "USD")]
+    error = _only(CHECKS["BR-CO-11"](mixed))
+    assert error.message == (
+        "Le total des remises indiqué (12.00 EUR) ne correspond pas au montant de la remise appliquée à l'ensemble de "
+        "la facture, soit 10.00.")
+    assert error.recommendation == ADVICE_ALLOWANCES
+    # Total absent : le message dit combien de remises ou de charges attendent leur total.
+    allowances = _reference()
+    allowances.allowance_charges = [_document_item("false", "6.00"), _document_item("0", "4.00")]
+    error = _only(CHECKS["BR-CO-11"](allowances))
+    assert error.message == (
+        "Le total des remises ne peut pas être vérifié : il est absent, alors que 2 remises sont appliquées à "
+        "l'ensemble de la facture.")
+    assert (error.recommendation, error.expected_value) == (ADVICE_TOTALS, None)
+    charges = _reference()
+    charges.allowance_charges = [_document_item("true", "15.00"), _document_item("true", "1.00"),
+                                 _document_item("false", "9.00")]
+    charges.monetary_total.allowance_total_amount = _amount("9.00")
+    error = _only(CHECKS["BR-CO-12"](charges))
+    assert error.message == (
+        "Le total des charges ne peut pas être vérifié : il est absent, alors que 2 charges sont appliquées à "
+        "l'ensemble de la facture.")
+    assert CHECKS["BR-CO-11"](charges) == []
+    # Total déclaré sans élément : montant cité tel quel, signe compris ; la somme attendue est nulle.
+    negative = _reference()
+    negative.monetary_total.charge_total_amount = _amount("-0.01")
+    error = _only(CHECKS["BR-CO-12"](negative))
+    assert error.message == "Le total des charges indiqué (-0.01 EUR) " + NO_DOCUMENT_CHARGE
+    assert (error.recommendation, error.expected_value) == (ADVICE_ADD_CHARGE, "0.00")
+    without = _reference()
+    without.monetary_total.allowance_total_amount = _amount("5")
+    error = _only(CHECKS["BR-CO-11"](without))
+    assert error.message == "Le total des remises indiqué (5 EUR) " + NO_DOCUMENT_ALLOWANCE
+    assert (error.recommendation, error.expected_value) == (ADVICE_ADD_ALLOWANCE, "0.00")

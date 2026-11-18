@@ -604,7 +604,17 @@ EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()
 #     déclarent. Pour les règles à marge (BR-CO-17, BR-S-08), le message dit
 #     simplement que le montant ne correspond pas : la marge n'est pas un
 #     résultat attendu. BR-45, BR-47, BR-48 et BR-S-09 (lot 3) reprennent les
-#     templates de l'avoir.
+#     templates de l'avoir ;
+#   - lot 4 : BR-21, BR-25 et BR-26 reprennent les templates de l'avoir (aucun
+#     ne nomme le document ; la ligne est désignée par la règle). BR-24 n'est
+#     pas livrée pour la facture (interceptée par le XSD) : son template n'est
+#     pas repris.
+#     BR-22, variante « facture » : même phrase que pour l'avoir, la
+#     recommandation nommant la quantité facturée. BR-23, BR-CO-11 et BR-CO-12 :
+#     règles livrées pour la facture seulement, une formulation par cas de
+#     l'assertion (donnée absente, total sans remise ou charge, écart) ; une
+#     remise ou une charge « de niveau document » y est dite « appliquée à
+#     l'ensemble de la facture ».
 
 # Templates de l'avoir repris tels quels (liste fermée, complétée à chaque lot).
 _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
@@ -618,6 +628,8 @@ _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime",
     "en16931.BR-48.absent", "en16931.BR-48.regime",
     "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
+    # Lot 4 — lignes
+    "en16931.BR-21", "en16931.BR-25", "en16931.BR-26",
 )
 
 # (règle, variante ou None, message, recommandation)
@@ -725,6 +737,39 @@ _EN16931_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("BR-S-08", "operande",
      "La base imposable de la {ventilation} ne peut pas être vérifiée : elle est absente.",
      "Complétez cette ventilation de TVA, " + _RELANCER),
+    # ---- Lot 4 — lignes de facture
+    ("BR-22", "facture",
+     "La quantité est absente de la {ligne}.",
+     "Indiquez la quantité facturée sur cette ligne, " + _RELANCER),
+    ("BR-23", "absente",
+     "L'unité de mesure de la quantité n'est pas indiquée sur la {ligne}.",
+     "Indiquez le code de l'unité de mesure de la quantité facturée sur cette ligne, " + _RELANCER),
+    ("BR-23", "operande",
+     "L'unité de mesure de la quantité n'est pas indiquée sur la {ligne} : la quantité elle-même est absente.",
+     "Indiquez la quantité facturée sur cette ligne, avec le code de son unité de mesure, " + _RELANCER),
+    # ---- Lot 4 — totaux des remises et des charges appliquées à l'ensemble de la facture
+    ("BR-CO-11", "ecart",
+     "Le total des remises indiqué ({observed}) ne correspond pas {basis}, soit {expected}.",
+     "Vérifiez le montant de chaque remise appliquée à l'ensemble {de_document} et le total des remises, puis "
+     "corrigez la donnée erronée. Relancez ensuite la validation."),
+    ("BR-CO-11", "sans_remise",
+     "Le total des remises indiqué ({observed}) n'est pas nul, alors qu'aucune remise n'est appliquée à "
+     "l'ensemble {de_document}.",
+     "Ajoutez la remise appliquée à l'ensemble {de_document} ou corrigez le total des remises, " + _RELANCER),
+    ("BR-CO-11", "operande",
+     "Le total des remises ne peut pas être vérifié : il est absent, alors {presence}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
+    ("BR-CO-12", "ecart",
+     "Le total des charges indiqué ({observed}) ne correspond pas {basis}, soit {expected}.",
+     "Vérifiez le montant de chaque charge appliquée à l'ensemble {de_document} et le total des charges, puis "
+     "corrigez la donnée erronée. Relancez ensuite la validation."),
+    ("BR-CO-12", "sans_charge",
+     "Le total des charges indiqué ({observed}) n'est pas nul, alors qu'aucune charge n'est appliquée à "
+     "l'ensemble {de_document}.",
+     "Ajoutez la charge appliquée à l'ensemble {de_document} ou corrigez le total des charges, " + _RELANCER),
+    ("BR-CO-12", "operande",
+     "Le total des charges ne peut pas être vérifié : il est absent, alors {presence}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
 )
 
 EN16931_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

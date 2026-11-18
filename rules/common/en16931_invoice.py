@@ -18,6 +18,10 @@
 # Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-CO-10, BR-CO-13, BR-CO-15, BR-CO-16 (calculs).
 # Lot 3 : BR-45, BR-47, BR-48, BR-CO-18 (ventilations de TVA), BR-CO-14, BR-CO-17
 #         (calculs de TVA), BR-S-01, BR-S-02, BR-S-08, BR-S-09 (TVA au taux normal).
+# Lot 4 : BR-21, BR-22, BR-23, BR-25, BR-26 (lignes de facture), BR-CO-11, BR-CO-12
+#         (totaux des remises et des charges de niveau document). BR-24 (montant
+#         net de ligne) n'est pas livrée pour la facture : le schéma impose cet
+#         élément dans toute cac:InvoiceLine, la règle est interceptée par le XSD.
 #
 # Une règle livrée pour l'avoir n'entre dans cette composition que si elle
 # figure dans la liste fermée de la facture : aucune autre règle de l'avoir ne
@@ -78,6 +82,14 @@ IMPLEMENTATIONS = (
     ("EN16931-INV.BR-S-02", "BR-S-02", "COV-INV-17", common.check_br_s_02),
     ("EN16931-INV.BR-S-08", "BR-S-08", "COV-INV-17", common.check_br_s_08),
     ("EN16931-INV.BR-S-09", "BR-S-09", "COV-INV-14", common.check_cn_br_s_09),
+    # Lot 4
+    ("EN16931-INV.BR-21", "BR-21", "COV-INV-16", common.check_cn_br_21),
+    ("EN16931-INV.BR-22", "BR-22", "COV-INV-16", common.check_cn_br_22),
+    ("EN16931-INV.BR-23", "BR-23", "COV-INV-16", common.check_br_23),
+    ("EN16931-INV.BR-25", "BR-25", "COV-INV-16", common.check_cn_br_25),
+    ("EN16931-INV.BR-26", "BR-26", "COV-INV-16", common.check_cn_br_26),
+    ("EN16931-INV.BR-CO-11", "BR-CO-11", "COV-INV-09", common.check_br_co_11),
+    ("EN16931-INV.BR-CO-12", "BR-CO-12", "COV-INV-09", common.check_br_co_12),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
