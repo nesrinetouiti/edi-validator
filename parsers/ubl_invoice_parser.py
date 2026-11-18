@@ -154,7 +154,9 @@ def _category_occurrence(node, root) -> TaxCategoryOccurrence:
 
 def _allowance_charge_occurrence(node, root) -> UblAllowanceCharge:
     """Lit un cac:AllowanceCharge là où il se trouve (R16-a, lot 3) : indicateur,
-    montant, chaque cac:TaxCategory et emplacement réel."""
+    montant, chaque cac:TaxCategory et emplacement réel. R16-a, lot 5 : texte
+    brut de chaque cbc:AllowanceChargeReason et de cbc:AllowanceChargeReasonCode
+    ('' pour un élément présent et vide, qui existe)."""
     return UblAllowanceCharge(
         charge_indicator_raw=_text(node, "cbc:ChargeIndicator"),
         amount=_amount(node, "cbc:Amount"),
@@ -162,6 +164,8 @@ def _allowance_charge_occurrence(node, root) -> UblAllowanceCharge:
             _tax_category(category) for category in node.xpath("cac:TaxCategory", namespaces=NS)
         ],
         location=_location(node, root),
+        reasons=[reason.text or "" for reason in node.xpath("cbc:AllowanceChargeReason", namespaces=NS)],
+        reason_code=_raw_text(node, "cbc:AllowanceChargeReasonCode"),
     )
 
 
@@ -320,6 +324,9 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
 
     # --- R16-a, lot 3 : données lues par BR-S-01, BR-S-02 et BR-S-08 ---
     # Mêmes axes que les assertions (« // » : où que ce soit dans le document).
+    # R16-a, lot 5 : chaque remise ou charge porte aussi son motif et son code de
+    # motif (BR-33, BR-38), et son emplacement dit si elle est de niveau document
+    # (BR-32, BR-33, BR-37, BR-38).
     invoice.all_allowance_charges = [
         _allowance_charge_occurrence(node, root)
         for node in root.xpath(".//cac:AllowanceCharge", namespaces=NS)

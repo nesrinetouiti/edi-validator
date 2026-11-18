@@ -95,7 +95,11 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 # lot 4
                 "EN16931-INV.BR-21", "EN16931-INV.BR-22", "EN16931-INV.BR-23", "EN16931-INV.BR-25",
                 "EN16931-INV.BR-26", "EN16931-INV.BR-CO-11", "EN16931-INV.BR-CO-12",
+                # lot 5
+                "EN16931-INV.BR-32", "EN16931-INV.BR-33", "EN16931-INV.BR-37", "EN16931-INV.BR-38",
+                "EN16931-INV.BR-50",
             )
+            assert len(ruleset.implementation_ids) == 38
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.required_parser_ids == ("ubl_invoice_en16931",)
             assert ruleset.required_model_types == ("UblInvoice",)

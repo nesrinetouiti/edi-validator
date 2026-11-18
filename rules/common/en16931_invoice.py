@@ -22,6 +22,11 @@
 #         (totaux des remises et des charges de niveau document). BR-24 (montant
 #         net de ligne) n'est pas livrée pour la facture : le schéma impose cet
 #         élément dans toute cac:InvoiceLine, la règle est interceptée par le XSD.
+# Lot 5 : BR-32, BR-33 (remises de niveau document), BR-37, BR-38 (charges de
+#         niveau document), BR-50 (compte de paiement d'un virement). BR-31 et
+#         BR-36 (montant de la remise, de la charge) ne sont pas livrées : le
+#         schéma impose cet élément dans tout cac:AllowanceCharge, ces règles
+#         sont interceptées par le XSD.
 #
 # Une règle livrée pour l'avoir n'entre dans cette composition que si elle
 # figure dans la liste fermée de la facture : aucune autre règle de l'avoir ne
@@ -90,6 +95,12 @@ IMPLEMENTATIONS = (
     ("EN16931-INV.BR-26", "BR-26", "COV-INV-16", common.check_cn_br_26),
     ("EN16931-INV.BR-CO-11", "BR-CO-11", "COV-INV-09", common.check_br_co_11),
     ("EN16931-INV.BR-CO-12", "BR-CO-12", "COV-INV-09", common.check_br_co_12),
+    # Lot 5
+    ("EN16931-INV.BR-32", "BR-32", "COV-INV-18", common.check_br_32),
+    ("EN16931-INV.BR-33", "BR-33", "COV-INV-18", common.check_br_33),
+    ("EN16931-INV.BR-37", "BR-37", "COV-INV-19", common.check_br_37),
+    ("EN16931-INV.BR-38", "BR-38", "COV-INV-19", common.check_br_38),
+    ("EN16931-INV.BR-50", "BR-50", "COV-INV-20", common.check_cn_br_50),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)

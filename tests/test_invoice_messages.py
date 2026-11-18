@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""R16-a, lots 1 à 4 — qualité des messages et recommandations de la facture EN 16931.
+"""R16-a, lots 1 à 5 — qualité des messages et recommandations de la facture EN 16931.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
-rapport pour les 33 règles livrées pour la facture. Il applique le même critère
+rapport pour les 38 règles livrées pour la facture. Il applique le même critère
 anti-artefacts que pour l'avoir (tests/test_creditnote_messages.py) : français
 courant, phrase complète, aucun identifiant de règle ou de champ, aucun chemin
 XML, aucun marqueur de template dans le texte affiché. Les identifiants restent
@@ -15,7 +15,9 @@ avec une formulation par branche de l'assertion ; lot 3 : BR-45, BR-47, BR-48
 et BR-S-09 reprennent les phrases de l'avoir, BR-CO-14, BR-CO-17, BR-CO-18,
 BR-S-01, BR-S-02 et BR-S-08 ont une formulation par cas de l'assertion ; lot 4 :
 BR-21, BR-25 et BR-26 reprennent les phrases de l'avoir, BR-22 aussi avec
-« quantité facturée », BR-23, BR-CO-11 et BR-CO-12 ont une formulation par cas), puis
+« quantité facturée », BR-23, BR-CO-11 et BR-CO-12 ont une formulation par cas ; lot 5 :
+BR-50 reprend la phrase de l'avoir, BR-32 et BR-37 ont une formulation par cas, BR-33 et
+BR-38 une seule, la remise ou la charge étant désignée par son rang et son montant), puis
 confrontée au vrai pipeline et relue ligne à ligne ; elle n'est jamais
 régénérée pour faire passer un test.
 """
@@ -34,6 +36,7 @@ from models.credit_note import (
     CreditNoteTaxSubtotal,
     CreditNoteTaxTotal,
     MonetaryAmount,
+    PaymentMeans,
     Quantity,
     TaxCategory,
     TaxCategoryOccurrence,
@@ -122,6 +125,27 @@ BR_CO_13_ALLOWANCE_NOT_DEDUCTED = (
     "somme des lignes (200.00), diminuée des remises (10.00) et augmentée des charges (aucune).")
 ADVICE_BR_CO_13 = ("Vérifiez la somme des lignes, le total des remises et le total des charges, puis corrigez le "
                    "montant total hors TVA ou la donnée erronée. Relancez ensuite la validation.")
+
+# Lot 5 — recommandations exactes, une par formulation.
+ADVICE_ALLOWANCE_CATEGORY = "Indiquez le code de la catégorie de TVA de cette remise, puis relancez la validation."
+ADVICE_ALLOWANCE_SCHEME = ("Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette remise, puis relancez "
+                           "la validation.")
+ADVICE_ALLOWANCE_REASON = "Indiquez le motif de cette remise, ou le code de ce motif, puis relancez la validation."
+ADVICE_CHARGE_CATEGORY = "Indiquez le code de la catégorie de TVA de cette charge, puis relancez la validation."
+ADVICE_CHARGE_SCHEME = ("Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette charge, puis relancez "
+                        "la validation.")
+ADVICE_CHARGE_REASON = "Indiquez le motif de cette charge, ou le code de ce motif, puis relancez la validation."
+ADVICE_ACCOUNT = "Indiquez l'identifiant du compte à créditer (IBAN ou numéro de compte), puis relancez la validation."
+# Lot 5 — désignation d'une remise ou d'une charge de niveau document, et messages qui reviennent dans plusieurs
+# fixtures.
+ALLOWANCE_10 = "remise appliquée à l'ensemble de la facture (10.00 EUR)"
+CHARGE_15 = "charge appliquée à l'ensemble de la facture (15.00 EUR)"
+ALLOWANCE_WITHOUT_CATEGORY = "La catégorie de TVA n'est pas indiquée pour la " + ALLOWANCE_10 + "."
+ALLOWANCE_WITHOUT_REASON = "Le motif de la " + ALLOWANCE_10 + " n'est pas indiqué."
+CHARGE_WITHOUT_CATEGORY = "La catégorie de TVA n'est pas indiquée pour la " + CHARGE_15 + "."
+CHARGE_WITHOUT_REASON = "Le motif de la " + CHARGE_15 + " n'est pas indiqué."
+ACCOUNT_WITHOUT_IDENTIFIER = ("Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement "
+                              "(moyen de paiement n° 1).")
 
 # fixture, règle, message exact, recommandation exacte
 RULE_MESSAGES = [
@@ -492,6 +516,54 @@ RULE_MESSAGES = [
      "Le total des remises indiqué (12.00 EUR) " + ONE_ALLOWANCE + " 10.00 EUR.", ADVICE_ALLOWANCES),
     ('inv_r16_lot4_erreurs_multiples.xml', 'BR-CO-12',
      "Le total des charges indiqué (17.00 EUR) " + ONE_CHARGE + " 15.00 EUR.", ADVICE_CHARGES),
+    # ---- Lot 5
+    ('inv_r16_br32_categorie_tva_absente.xml', 'BR-32', ALLOWANCE_WITHOUT_CATEGORY, ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_br32_code_categorie_absent.xml', 'BR-32', ALLOWANCE_WITHOUT_CATEGORY, ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_br32_regime_non_tva.xml', 'BR-32',
+     "La catégorie de TVA de la remise appliquée à l'ensemble de la facture (10.00 EUR) n'est pas rattachée au "
+     "régime de la TVA.", ADVICE_ALLOWANCE_SCHEME),
+    ('inv_r16_br32_deux_categories_code_hors_regime_tva.xml', 'BR-32', ALLOWANCE_WITHOUT_CATEGORY,
+     ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_br32_indicateur_numerique.xml', 'BR-32', ALLOWANCE_WITHOUT_CATEGORY, ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_br32_deuxieme_remise_sans_categorie.xml', 'BR-32',
+     "La catégorie de TVA n'est pas indiquée pour la 2e remise appliquée à l'ensemble de la facture (4.00 EUR).",
+     ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_br33_motif_absent.xml', 'BR-33', ALLOWANCE_WITHOUT_REASON, ADVICE_ALLOWANCE_REASON),
+    ('inv_r16_br33_deuxieme_remise_sans_motif.xml', 'BR-33',
+     "Le motif de la 2e remise appliquée à l'ensemble de la facture (4.00 EUR) n'est pas indiqué.",
+     ADVICE_ALLOWANCE_REASON),
+    ('inv_r16_br33_indicateur_numerique.xml', 'BR-33', ALLOWANCE_WITHOUT_REASON, ADVICE_ALLOWANCE_REASON),
+    ('inv_r16_br37_categorie_tva_absente.xml', 'BR-37', CHARGE_WITHOUT_CATEGORY, ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_br37_code_categorie_absent.xml', 'BR-37', CHARGE_WITHOUT_CATEGORY, ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_br37_regime_non_tva.xml', 'BR-37',
+     "La catégorie de TVA de la charge appliquée à l'ensemble de la facture (15.00 EUR) n'est pas rattachée au "
+     "régime de la TVA.", ADVICE_CHARGE_SCHEME),
+    ('inv_r16_br37_indicateur_numerique.xml', 'BR-37', CHARGE_WITHOUT_CATEGORY, ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_br37_deuxieme_charge_sans_categorie.xml', 'BR-37',
+     "La catégorie de TVA n'est pas indiquée pour la 2e charge appliquée à l'ensemble de la facture (6.00 EUR).",
+     ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_br38_motif_absent.xml', 'BR-38', CHARGE_WITHOUT_REASON, ADVICE_CHARGE_REASON),
+    ('inv_r16_br38_deuxieme_charge_sans_motif.xml', 'BR-38',
+     "Le motif de la 2e charge appliquée à l'ensemble de la facture (6.00 EUR) n'est pas indiqué.",
+     ADVICE_CHARGE_REASON),
+    ('inv_r16_br38_indicateur_numerique.xml', 'BR-38', CHARGE_WITHOUT_REASON, ADVICE_CHARGE_REASON),
+    ('inv_r16_br33_br37_remise_sans_motif_charge_sans_categorie.xml', 'BR-33', ALLOWANCE_WITHOUT_REASON,
+     ADVICE_ALLOWANCE_REASON),
+    ('inv_r16_br33_br37_remise_sans_motif_charge_sans_categorie.xml', 'BR-37', CHARGE_WITHOUT_CATEGORY,
+     ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_br50_compte_sans_identifiant.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
+    ('inv_r16_br50_identifiant_vide.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
+    ('inv_r16_br50_identifiant_espaces_xml.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
+    ('inv_r16_br50_code_58_compte_sans_identifiant.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
+    ('inv_r16_br50_deuxieme_moyen_sans_identifiant.xml', 'BR-50',
+     "Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement (moyen de paiement n° 2).",
+     ADVICE_ACCOUNT),
+    ('inv_r16_br50_moyen_de_paiement_imbrique.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
+    ('inv_r16_lot5_erreurs_multiples.xml', 'BR-32', ALLOWANCE_WITHOUT_CATEGORY, ADVICE_ALLOWANCE_CATEGORY),
+    ('inv_r16_lot5_erreurs_multiples.xml', 'BR-33', ALLOWANCE_WITHOUT_REASON, ADVICE_ALLOWANCE_REASON),
+    ('inv_r16_lot5_erreurs_multiples.xml', 'BR-37', CHARGE_WITHOUT_CATEGORY, ADVICE_CHARGE_CATEGORY),
+    ('inv_r16_lot5_erreurs_multiples.xml', 'BR-38', CHARGE_WITHOUT_REASON, ADVICE_CHARGE_REASON),
+    ('inv_r16_lot5_erreurs_multiples.xml', 'BR-50', ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT),
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -508,6 +580,9 @@ LOT4_RULES = ("BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12
 # pour la facture).
 # BR-24, interceptée par le contrôle de structure pour une facture, n'est pas livrée : elle reste propre à l'avoir.
 LOT4_COMMON_RULES = ("BR-21", "BR-22", "BR-25", "BR-26")
+# Lot 5 : BR-50 est commune à l'avoir et à la facture ; BR-32, BR-33, BR-37 et BR-38 ne sont livrées que pour la
+# facture. BR-31 et BR-36, interceptées par le contrôle de structure, ne sont pas livrées.
+LOT5_RULES = ("BR-32", "BR-33", "BR-37", "BR-38", "BR-50")
 # Fautes d'accord ou d'élision qu'une substitution mécanique du nom du document pourrait produire.
 _AGREEMENT_SLIPS = ("de le ", "de l'facture", "l'facture", "le facture", "du facture", "la avoir", "de la avoir",
                     "est établi,", "est établi.", "facture n'est pas renseignés")
@@ -541,13 +616,16 @@ def test_the_agreement_check_still_catches_a_masculine_agreement_with_the_invoic
 
 
 # ============================================================
-# Les 33 règles : message et recommandation exacts, par le vrai pipeline
+# Les 38 règles : message et recommandation exacts, par le vrai pipeline
 # ============================================================
 
 def test_the_table_covers_every_delivered_rule():
     assert {rule for _fixture, rule, _m, _r in RULE_MESSAGES} == set(DELIVERED_RULES)
-    assert len(DELIVERED_RULES) == 33 and DELIVERED_RULES[16:26] == LOT3_RULES and DELIVERED_RULES[26:] == LOT4_RULES
+    # 38 règles depuis le lot 5 (33 jusqu'au lot 4) : les cinq règles du lot 5 suivent celles du lot 4.
+    assert len(DELIVERED_RULES) == 38 and DELIVERED_RULES[16:26] == LOT3_RULES and DELIVERED_RULES[26:33] == LOT4_RULES
+    assert DELIVERED_RULES[33:] == LOT5_RULES
     assert "BR-24" not in DELIVERED_RULES                        # interceptée par le contrôle de structure
+    assert "BR-31" not in DELIVERED_RULES and "BR-36" not in DELIVERED_RULES     # de même (lot 5)
 
 
 @pytest.mark.parametrize("fixture, rule_id, message, recommendation", RULE_MESSAGES,
@@ -607,7 +685,9 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
     # total TTC arrondi accepté : BR-CO-14).
     # Lot 4 : 27 fixtures du lot, et une fixture du lot 2 sans violation jusque-là (total hors TVA arrondi
     # accepté) qui en reçoit une de BR-CO-12 : 67 + 27 + 1.
-    assert len(fixtures) == 95
+    # Lot 5 : 25 fixtures du lot déclarent une violation ; aucune fixture des lots précédents n'en reçoit de
+    # nouvelle : 95 + 25.
+    assert len(fixtures) == 120
     for name in fixtures:
         entries = _business(_run(name, tmp_path / name).report)
         assert entries, name
@@ -618,7 +698,7 @@ def test_every_business_message_of_the_corpus_reads_like_plain_french(tmp_path):
             assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=name)
             assert (entry["regle"], entry["message"], entry["recommandation"]) in table, name
             seen.add(entry["regle"])
-    assert seen == set(DELIVERED_RULES)                           # les 33 règles sont passées par le critère
+    assert seen == set(DELIVERED_RULES)                           # les 38 règles sont passées par le critère
 
 
 def test_common_rules_say_the_same_thing_as_for_the_credit_note_with_the_invoice_named():
@@ -1327,3 +1407,141 @@ def test_br_co_11_and_br_co_12_say_what_was_added_up_and_show_declared_amounts()
     error = _only(CHECKS["BR-CO-11"](without))
     assert error.message == "Le total des remises indiqué (5 EUR) " + NO_DOCUMENT_ALLOWANCE
     assert (error.recommendation, error.expected_value) == (ADVICE_ADD_ALLOWANCE, "0.00")
+
+
+# ============================================================
+# Lot 5 — règle commune, erreurs multiples et formulations sans fixture dédiée
+# ============================================================
+
+def test_lot_5_common_rule_says_the_same_thing_as_for_the_credit_note():
+    """BR-50 : la phrase de la facture est celle de l'avoir, mot pour mot (elle ne nomme pas le document ; le
+    moyen de paiement est désigné par son rang)."""
+    credit_note = {(message, recommendation)
+                   for _fixture, rule, message, recommendation in CREDIT_NOTE_RULE_MESSAGES if rule == "BR-50"}
+    assert credit_note == {(ACCOUNT_WITHOUT_IDENTIFIER, ADVICE_ACCOUNT)}
+    invoice = {(message, recommendation) for _fixture, rule, message, recommendation in RULE_MESSAGES if rule == "BR-50"}
+    assert credit_note <= invoice
+    # Une seule recommandation, quel que soit le moyen de paiement désigné ; seul le rang change dans le message.
+    assert {advice for _message, advice in invoice} == {ADVICE_ACCOUNT}
+    assert {message for message, _advice in invoice} == {
+        ACCOUNT_WITHOUT_IDENTIFIER, ACCOUNT_WITHOUT_IDENTIFIER.replace("n° 1", "n° 2")}
+
+
+def test_lot_5_multiple_violations_give_one_readable_message_each(tmp_path):
+    entries = _business(_run("inv_r16_lot5_erreurs_multiples.xml", tmp_path).report)
+    assert [(e["regle"], e["message"]) for e in entries] == [
+        ("BR-32", "La catégorie de TVA n'est pas indiquée pour la remise appliquée à l'ensemble de la facture "
+                  "(10.00 EUR)."),
+        ("BR-33", "Le motif de la remise appliquée à l'ensemble de la facture (10.00 EUR) n'est pas indiqué."),
+        ("BR-37", "La catégorie de TVA n'est pas indiquée pour la charge appliquée à l'ensemble de la facture "
+                  "(15.00 EUR)."),
+        ("BR-38", "Le motif de la charge appliquée à l'ensemble de la facture (15.00 EUR) n'est pas indiqué."),
+        ("BR-50", "Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement (moyen de "
+                  "paiement n° 1)."),
+    ]
+    assert [e["recommandation"] for e in entries] == [
+        "Indiquez le code de la catégorie de TVA de cette remise, puis relancez la validation.",
+        "Indiquez le motif de cette remise, ou le code de ce motif, puis relancez la validation.",
+        "Indiquez le code de la catégorie de TVA de cette charge, puis relancez la validation.",
+        "Indiquez le motif de cette charge, ou le code de ce motif, puis relancez la validation.",
+        "Indiquez l'identifiant du compte à créditer (IBAN ou numéro de compte), puis relancez la validation."]
+    assert len({e["message"] for e in entries}) == 5 and len({e["recommandation"] for e in entries}) == 5
+    for entry in entries:
+        assert_reads_like_plain_french_for_an_invoice(entry["message"], context=entry["regle"])
+        assert_reads_like_plain_french_for_an_invoice(entry["recommandation"], context=entry["regle"])
+
+
+def _item(indicator, text, categories=(("S", "20", "VAT"),), reasons=("Motif exemple",), currency="EUR", position=None):
+    """Remise (indicateur faux) ou charge (indicateur vrai) appliquée à l'ensemble de la facture, telle que lue :
+    montant, catégories de TVA (code, taux, régime ; code None = élément absent) et motifs."""
+    return UblAllowanceCharge(
+        charge_indicator_raw=indicator, amount=None if text is None else _amount(text, currency=currency),
+        tax_categories=[TaxCategory(category_id=code, percent_raw=percent, percent=Decimal(percent), tax_scheme_id=scheme)
+                        for code, percent, scheme in categories],
+        location=XmlLocation(path="/ubl:Invoice/cac:AllowanceCharge" + (f"[{position}]" if position else ""), line=60,
+                             document_level=True),
+        reasons=list(reasons))
+
+
+def _with_items(*items):
+    model = _reference()
+    model.all_allowance_charges = list(items)
+    return model
+
+
+def test_document_level_allowances_and_charges_are_designated_without_ambiguity():
+    # Une seule remise : aucun rang ; son montant est cité tel que déclaré, avec la devise qu'il déclare.
+    single = _with_items(_item("false", "10", categories=(), currency="USD"))
+    assert _only(CHECKS["BR-32"](single)).message == (
+        "La catégorie de TVA n'est pas indiquée pour la remise appliquée à l'ensemble de la facture (10 USD).")
+    # Remises et charges mêlées : chacune est désignée par son rang parmi les éléments de sa sorte, dans l'ordre
+    # du document ; les indicateurs « 0 » et « 1 » désignent une remise et une charge ; le signe est conservé.
+    mixed = _with_items(
+        _item("false", "6.00", reasons=(), position=1), _item("true", "15.00", reasons=(), position=2),
+        _item("0", "4.00", reasons=(), position=3), _item("1", "1.50", reasons=(), position=4),
+        _item("false", "-2.00", reasons=(), position=5))
+    assert _all(CHECKS["BR-33"](mixed)) == [
+        "Le motif de la 1re remise appliquée à l'ensemble de la facture (6.00 EUR) n'est pas indiqué.",
+        "Le motif de la 2e remise appliquée à l'ensemble de la facture (4.00 EUR) n'est pas indiqué.",
+        "Le motif de la 3e remise appliquée à l'ensemble de la facture (-2.00 EUR) n'est pas indiqué."]
+    assert _all(CHECKS["BR-38"](mixed)) == [
+        "Le motif de la 1re charge appliquée à l'ensemble de la facture (15.00 EUR) n'est pas indiqué.",
+        "Le motif de la 2e charge appliquée à l'ensemble de la facture (1.50 EUR) n'est pas indiqué."]
+    # Deux remises de même montant : le rang les distingue ; la remise complète n'est pas signalée, mais elle compte
+    # dans le rang.
+    twins = _with_items(_item("false", "5.00", position=1), _item("false", "5.00", categories=(), position=2),
+                        _item("false", "5.00", categories=(), position=3))
+    assert _all(CHECKS["BR-32"](twins)) == [
+        "La catégorie de TVA n'est pas indiquée pour la 2e remise appliquée à l'ensemble de la facture (5.00 EUR).",
+        "La catégorie de TVA n'est pas indiquée pour la 3e remise appliquée à l'ensemble de la facture (5.00 EUR)."]
+    # Une remise et une charge : chacune est seule de sa sorte, aucune n'a de rang.
+    pair = _with_items(_item("false", "10.00", categories=(), position=1), _item("true", "15.00", categories=(), position=2))
+    assert _only(CHECKS["BR-32"](pair)).message == ALLOWANCE_WITHOUT_CATEGORY
+    assert _only(CHECKS["BR-37"](pair)).message == CHARGE_WITHOUT_CATEGORY
+    # Montant sans devise déclarée : cité seul ; montant absent (impossible après le contrôle de structure) : la
+    # désignation s'en passe, sans parenthèses vides.
+    bare = _with_items(_item("true", "15.00", reasons=(), currency=None))
+    assert _only(CHECKS["BR-38"](bare)).message == (
+        "Le motif de la charge appliquée à l'ensemble de la facture (15.00) n'est pas indiqué.")
+    without_amount = _with_items(_item("true", None, reasons=()))
+    assert _only(CHECKS["BR-38"](without_amount)).message == (
+        "Le motif de la charge appliquée à l'ensemble de la facture n'est pas indiqué.")
+
+
+def test_br_32_and_br_37_have_one_formulation_per_case():
+    cases = (
+        ("BR-32", "false", "remise", "10.00", ADVICE_ALLOWANCE_CATEGORY, ADVICE_ALLOWANCE_SCHEME),
+        ("BR-37", "true", "charge", "15.00", ADVICE_CHARGE_CATEGORY, ADVICE_CHARGE_SCHEME),
+    )
+    for rule_id, indicator, noun, amount, advice_category, advice_scheme in cases:
+        designation = f"{noun} appliquée à l'ensemble de la facture ({amount} EUR)"
+        # Catégorie de TVA non indiquée : aucune catégorie, ou catégorie rattachée au régime de la TVA sans code.
+        for categories in ((), ((None, "20", "VAT"),), ((None, "20", "VAT"), ("S", "20", "GST"))):
+            error = _only(CHECKS[rule_id](_with_items(_item(indicator, amount, categories=categories))))
+            assert error.message == f"La catégorie de TVA n'est pas indiquée pour la {designation}."
+            assert (error.recommendation, error.received_value) == (advice_category, None)
+        # Catégorie hors du régime de la TVA : le régime déclaré est publié à part, jamais dans la phrase.
+        error = _only(CHECKS[rule_id](_with_items(_item(indicator, amount, categories=(("S", "20", "GST"),)))))
+        assert error.message == f"La catégorie de TVA de la {designation} n'est pas rattachée au régime de la TVA."
+        assert (error.recommendation, error.received_value) == (advice_scheme, "GST")
+        assert "GST" not in error.message and "GST" not in error.recommendation
+    # BR-33 et BR-38 : une seule formulation, que le motif et son code soient absents l'un et l'autre.
+    error = _only(CHECKS["BR-33"](_with_items(_item("false", "10.00", reasons=()))))
+    assert (error.message, error.recommendation) == (ALLOWANCE_WITHOUT_REASON, ADVICE_ALLOWANCE_REASON)
+    error = _only(CHECKS["BR-38"](_with_items(_item("true", "15.00", reasons=()))))
+    assert (error.message, error.recommendation) == (CHARGE_WITHOUT_REASON, ADVICE_CHARGE_REASON)
+
+
+def test_br_50_designates_the_payment_means_by_its_rank_in_the_document():
+    def means(account_id, position):
+        return PaymentMeans(
+            code_raw="30", payee_account_present=True, payee_account_id=account_id, payee_account_line=73,
+            source_line=70, location=XmlLocation(path=f"/ubl:Invoice/cac:PaymentMeans[{position}]", line=70,
+                                                 document_level=True))
+
+    model = _reference()
+    model.payment_means = [means("FR76", 1), means(None, 2), means("  ", 3)]
+    assert _all(CHECKS["BR-50"](model)) == [
+        "Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement (moyen de paiement n° 2).",
+        "Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement (moyen de paiement n° 3)."]
+    assert {error.recommendation for error in CHECKS["BR-50"](model)} == {ADVICE_ACCOUNT}

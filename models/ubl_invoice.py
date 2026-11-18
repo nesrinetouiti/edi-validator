@@ -57,12 +57,21 @@ class UblAllowanceCharge:
     `charge_indicator_raw` : texte de cbc:ChargeIndicator, espaces XML de bord
     retirés (le schéma admet « true », « false », « 1 » et « 0 ») ; None s'il
     est absent ou vide. `tax_categories` : CHAQUE cac:TaxCategory de l'élément
-    (le schéma en autorise plusieurs), dans l'ordre du document."""
+    (le schéma en autorise plusieurs), dans l'ordre du document.
+
+    R16-a, lot 5 (BR-33, BR-38) — motif de la remise ou de la charge, tel que
+    déclaré, pour une assertion exists(...) : un élément vide existe.
+    `reasons` : texte brut de CHAQUE cbc:AllowanceChargeReason (le schéma en
+    autorise plusieurs), '' pour un élément présent et vide ; [] s'il n'y en a
+    aucun. `reason_code` : texte brut de cbc:AllowanceChargeReasonCode ; None
+    si l'élément est absent, '' s'il est présent et vide."""
 
     charge_indicator_raw: Optional[str] = None
     amount: Optional[MonetaryAmount] = None                     # cbc:Amount (BT-92 / BT-99 au niveau document)
     tax_categories: List[TaxCategory] = field(default_factory=list)
     location: Optional[XmlLocation] = None
+    reasons: List[str] = field(default_factory=list)            # BT-97 / BT-104 au niveau document
+    reason_code: Optional[str] = None                           # BT-98 / BT-105 au niveau document
 
 
 @dataclass

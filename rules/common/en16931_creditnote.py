@@ -50,7 +50,14 @@
 # par le XSD et n'est pas livrée pour la facture. BR-23 (unité de mesure de la
 # quantité), BR-CO-11 et BR-CO-12 (totaux des remises et des charges) sont
 # nouvelles et ne sont livrées que pour la facture (voir la section « R16-a,
-# lot 4 »). Les autres règles des lots 2 à 5 n'acceptent que l'avoir.
+# lot 4 »).
+#
+# R16-a, lot 5 — BR-50 (compte de paiement d'un virement) devient commune de la
+# même façon : son contexte vise tout cac:PaymentMeans du document, que les deux
+# modèles portent. BR-32, BR-33 (remises de niveau document), BR-37 et BR-38
+# (charges de niveau document) sont nouvelles et ne sont livrées que pour la
+# facture (voir la section « R16-a, lot 5 »). Les autres règles des lots 2 à 5
+# de l'avoir n'acceptent que l'avoir.
 #
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
@@ -1002,33 +1009,72 @@ def check_cn_br_53(model: object) -> List[RuleError]:
 # est lu, où qu'il soit. Les comparaisons de BR-50, UBL-SR-44 et UBL-SR-47
 # portent sur les valeurs telles que déclarées (égalité de chaînes, sans
 # normalisation), comme dans les assertions.
+#
+# R16-a, lot 5 : BR-50 devient commune à l'avoir et à la facture. Fichier
+# source EN16931-UBL-validation-preprocessed.sch, pattern UBL-model, règle de
+# contexte (ligne 189)
+#   cac:PaymentMeans[cbc:PaymentMeansCode='30' or cbc:PaymentMeansCode='58']/cac:PayeeFinancialAccount
+# assertion BR-50 (ligne 190) :
+#   normalize-space(cbc:ID) != ''
+# Trois distinctions, comme aux lots 3 et 4 :
+#   1. profondeur — le contexte est relatif : il vise le compte à créditer de
+#      TOUT cac:PaymentMeans du document, où qu'il soit (le schéma UBL 2.1 en
+#      admet aussi à l'intérieur d'un cac:AllowanceCharge). Les deux modèles
+#      portent `payment_means` : chaque cac:PaymentMeans du document, avec son
+#      emplacement réel ;
+#   2. ordre des règles du pattern — un nœud n'est traité que par la première
+#      règle dont le contexte lui correspond. Relevé : les règles qui précèdent
+#      la ligne 189 ont pour contexte cac:AdditionalDocumentReference (ligne
+#      24), cbc:EndpointID de l'acheteur (27), cac:PostalAddress de l'acheteur
+#      (30), cbc:PrimaryAccountNumberID d'un cac:CardAccount (33), cac:Address
+#      d'un lieu de livraison (36), les cac:AllowanceCharge enfants de la racine
+#      (39 et 48), cac:LegalMonetaryTotal (57), la racine (76), les lignes
+#      (138), les cac:AllowanceCharge d'une ligne (150 et 158), cac:InvoicePeriod
+#      (166 et 170), cac:AdditionalItemProperty (174), cbc:ItemClassificationCode
+#      (177), cbc:ID d'un cac:StandardItemIdentification (180), cbc:Note de
+#      niveau document (183) et cac:PayeeParty (186). Aucune ne capte un
+#      cac:PayeeFinancialAccount : chaque compte à créditer d'un virement est
+#      bien traité par la règle 189 ;
+#   3. existence et contenu — « cbc:PaymentMeansCode='30' » compare la valeur
+#      telle qu'écrite à une chaîne : « 30 » entouré d'espaces n'est pas « 30 »
+#      (aucune normalisation), le moyen de paiement n'est alors pas visé ;
+#      l'identifiant du compte est comparé par son contenu (normalize-space :
+#      absent, vide ou fait d'espaces XML, il viole la règle ; un espace
+#      insécable est une valeur).
+# Le schéma impose un cbc:PaymentMeansCode et un seul par cac:PaymentMeans, et
+# n'admet qu'un cac:PayeeFinancialAccount, dont le cbc:ID est facultatif : la
+# violation est atteignable après le XSD. Pour un avoir, rien ne change (même
+# lecture, même texte, mêmes emplacements) ; la facture reprend le gabarit de
+# l'avoir, qui ne nomme pas le document.
 
 _CREDIT_TRANSFER_CODES = ("30", "58")
 
 
-def _payment_means(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
+def _payment_means(document) -> List[Tuple[str, str, PaymentMeans]]:
     """(emplacement XML, désignation, moyen de paiement) pour chaque cac:PaymentMeans."""
-    means_list = _determined(credit_note.payment_means, "PAYMENT_MEANS_UNDETERMINED")
+    kind = _document_kind(document)
+    means_list = _determined(document.payment_means, "PAYMENT_MEANS_UNDETERMINED")
     entries = []
     for index, means in enumerate(means_list, 1):
         if means.location is not None:
             xpath = means.location.path
         else:
-            xpath = f"{_XPATH_ROOT}/cac:PaymentMeans[{index}]" if len(means_list) > 1 else f"{_XPATH_ROOT}/cac:PaymentMeans"
+            base = f"{kind.xpath_root}/cac:PaymentMeans"
+            xpath = f"{base}[{index}]" if len(means_list) > 1 else base
         entries.append((xpath, f"moyen de paiement n° {index}", means))
     return entries
 
 
-def _transfer_accounts(credit_note: CreditNote) -> List[Tuple[str, str, PaymentMeans]]:
+def _transfer_accounts(document) -> List[Tuple[str, str, PaymentMeans]]:
     """Contexte de BR-50 : cac:PaymentMeans[code '30' ou '58']/cac:PayeeFinancialAccount."""
     return [
-        entry for entry in _payment_means(credit_note)
+        entry for entry in _payment_means(document)
         if entry[2].code_raw in _CREDIT_TRANSFER_CODES and entry[2].payee_account_present
     ]
 
 
-def _scope_br_50(credit_note: CreditNote) -> Scope:
-    if not _transfer_accounts(credit_note):
+def _scope_br_50(document) -> Scope:
+    if not _transfer_accounts(document):
         return _NOT_APPLICABLE
     return _EVALUATED
 
@@ -1036,15 +1082,16 @@ def _scope_br_50(credit_note: CreditNote) -> Scope:
 def check_cn_br_50(model: object) -> List[RuleError]:
     """BR-50 — normalize-space(cbc:ID) != '' pour le compte de paiement (BT-84)
     d'un virement (code 30 ou 58). Sans cac:PayeeFinancialAccount, la règle
-    n'a pas de contexte (non applicable)."""
-    credit_note = _require_credit_note(model)
+    n'a pas de contexte (non applicable).
+    R16-a, lot 5 : règle commune à l'avoir et à la facture (assertion ligne 190)."""
+    kind = _document_kind(model)
     errors: List[RuleError] = []
-    for xpath, label, means in _transfer_accounts(credit_note):
+    for xpath, label, means in _transfer_accounts(model):
         if _blank(means.payee_account_id):
             errors.append(_violation(
                 "BR-50", bt="BT-84", field_name="Identifiant du compte de paiement",
                 xpath=xpath + "/cac:PayeeFinancialAccount/cbc:ID",
-                line=means.payee_account_line, values={"moyen": label},
+                line=means.payee_account_line, values={"moyen": label}, kind=kind,
             ))
     return errors
 
@@ -2349,6 +2396,231 @@ def check_br_co_12(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# R16-a, lot 5 — remises et charges de niveau document : BR-32, BR-33 (remises),
+# BR-37 et BR-38 (charges), livrées pour la facture seulement
+# ============================================================
+# Fichier source : EN16931-UBL-validation-preprocessed.sch, pattern UBL-model.
+# Règle de contexte des remises (ligne 39) :
+#   /ubl:Invoice/cac:AllowanceCharge[cbc:ChargeIndicator = false()]
+#   | /cn:CreditNote/cac:AllowanceCharge[cbc:ChargeIndicator = false()]
+#   BR-32 (ligne 41)  exists(cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/cbc:ID)
+#   BR-33 (ligne 42)  exists(cbc:AllowanceChargeReason) or exists(cbc:AllowanceChargeReasonCode)
+# Règle de contexte des charges (ligne 48) :
+#   /ubl:Invoice/cac:AllowanceCharge[cbc:ChargeIndicator = true()]
+#   | /cn:CreditNote/cac:AllowanceCharge[cbc:ChargeIndicator = true()]
+#   BR-37 (ligne 50)  exists(cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/cbc:ID)
+#   BR-38 (ligne 51)  exists(cbc:AllowanceChargeReason) or exists(cbc:AllowanceChargeReasonCode)
+# Même forme pour les remises et pour les charges : chaque remise (ou charge)
+# de niveau document porte le code de sa catégorie de TVA (BT-95, BT-102), et
+# son motif ou le code de ce motif (BT-97 ou BT-98, BT-104 ou BT-105).
+#   1. profondeur — les deux contextes sont absolus : seuls les
+#      cac:AllowanceCharge enfants directs de la racine sont visés. Une remise
+#      ou une charge portée par une ligne, par un prix ou par un autre élément
+#      ne l'est pas (celle d'une ligne relève des règles de contexte des lignes
+#      150 et 158, hors lot). Les règles lisent `all_allowance_charges` — chaque
+#      cac:AllowanceCharge du document, avec son emplacement réel, chacune de
+#      ses cac:TaxCategory et son motif tel que déclaré — et n'en retiennent
+#      que les éléments de niveau document ;
+#   2. ordre des règles du pattern — un nœud n'est traité que par la première
+#      règle dont le contexte lui correspond. Relevé : les règles qui précèdent
+#      la ligne 39 ont pour contexte cac:AdditionalDocumentReference (ligne 24),
+#      cbc:EndpointID de l'acheteur (27), cac:PostalAddress de l'acheteur (30),
+#      cbc:PrimaryAccountNumberID d'un cac:CardAccount (33) et cac:Address d'un
+#      lieu de livraison (36). Aucune ne capte un cac:AllowanceCharge : chaque
+#      remise de niveau document est bien traitée par la règle 39. Une charge
+#      n'est pas captée par la règle 39 (son indicateur n'est pas faux) : elle
+#      est bien traitée par la règle 48 ;
+#   3. existence et contenu — « cbc:ChargeIndicator = false() » compare la
+#      valeur du document à un booléen : elle est convertie en xs:boolean
+#      (« false » et « 0 » valent faux, « true » et « 1 » valent vrai), comme
+#      pour BR-S-08, BR-CO-11 et BR-CO-12. BR-32 et BR-37 testent l'existence
+#      du cbc:ID d'une catégorie rattachée au régime VAT : un cbc:ID présent
+#      mais vide existe ; une catégorie d'un autre régime ne compte pas, même
+#      avec un code ; le schéma admet plusieurs cac:TaxCategory, une seule
+#      catégorie de régime VAT portant un cbc:ID suffit. BR-33 et BR-38 testent
+#      l'existence du motif ou de son code : un élément présent, même vide,
+#      satisfait la règle.
+# Dans le même contexte, BR-31 et BR-36 (montant de la remise ou de la charge)
+# sont interceptées par le XSD, qui impose cbc:Amount dans tout
+# cac:AllowanceCharge ; elles ne sont pas livrées. Le schéma rend en revanche
+# facultatifs cac:TaxCategory, son cbc:ID, cbc:AllowanceChargeReason et
+# cbc:AllowanceChargeReasonCode : la violation des quatre règles du lot est
+# atteignable par un document conforme au schéma. Les autres assertions de ces
+# deux contextes (BR-CO-05, BR-CO-06, BR-CO-21, BR-CO-22, BR-DEC-…) sont hors
+# lot.
+# Indicateur qui n'est pas un booléen (impossible après le XSD) : la
+# comparaison des deux contextes ne peut pas être évaluée — les quatre règles
+# sont NON ÉVALUABLES, ni violation ni succès. Indicateur absent (impossible
+# après le XSD) : il n'est égal ni à vrai ni à faux, l'élément n'est ni une
+# remise ni une charge. Sans remise (ou sans charge) de niveau document, la
+# règle n'a pas de contexte : NON APPLICABLE.
+# Ces règles lisent des données que seul le modèle de la facture porte : elles
+# refusent tout autre modèle, avoir compris (comme BR-S-01, BR-S-02 et
+# BR-S-08). Aucune ne figure dans la composition de l'avoir, et leurs textes
+# n'existent que dans le registre de la facture.
+
+@dataclass(frozen=True)
+class _DocumentLevelItems:
+    """Ce qui distingue les remises (BR-32, BR-33) des charges (BR-37, BR-38)."""
+
+    charge: bool                      # valeur de cbc:ChargeIndicator des éléments visés
+    noun: str                         # « remise » / « charge » : désignation, nom de champ, valeur du gabarit
+    category_rule_id: str             # code de catégorie de TVA
+    category_bt: str
+    reason_rule_id: str               # motif ou code de motif
+    reason_bt: str
+
+
+_DOCUMENT_ALLOWANCES = _DocumentLevelItems(
+    charge=False, noun="remise", category_rule_id="BR-32", category_bt="BT-95",
+    reason_rule_id="BR-33", reason_bt="BT-97")
+_DOCUMENT_CHARGES = _DocumentLevelItems(
+    charge=True, noun="charge", category_rule_id="BR-37", category_bt="BT-102",
+    reason_rule_id="BR-38", reason_bt="BT-104")
+
+
+def _root_allowance_charges(invoice: UblInvoice) -> list:
+    """/ubl:Invoice/cac:AllowanceCharge : remises et charges enfants directs de
+    la racine, dans l'ordre du document."""
+    every = _determined(invoice.all_allowance_charges, "ALLOWANCE_CHARGES_UNDETERMINED")
+    return [item for item in every if _document_level(item.location)]
+
+
+def _document_level_items(invoice: UblInvoice, items: _DocumentLevelItems) -> List[Tuple[str, str, object]]:
+    """(emplacement XML réel, désignation, élément) pour chaque remise — ou
+    chaque charge — de niveau document.
+
+    Désignation : « remise appliquée à l'ensemble de la facture », précédée de
+    son rang parmi les remises de niveau document lorsqu'il y en a plusieurs
+    (« 2e remise appliquée… »), et suivie de son montant tel que déclaré, avec
+    sa devise (« (10.00 EUR) »). L'emplacement publié est le chemin réel de
+    l'élément (`location.path`, dont l'indice porte sur tous les
+    cac:AllowanceCharge de la racine, remises et charges confondues) ; sans
+    emplacement connu (modèle construit sans parser), il est reconstitué
+    d'après la position de l'élément."""
+    kind = _INVOICE_KIND
+    base = f"{kind.xpath_root}/cac:AllowanceCharge"
+    every = _root_allowance_charges(invoice)
+    selected = [(position, item) for position, item in enumerate(every, 1)
+                if _xs_boolean(item.charge_indicator_raw) is items.charge]
+    entries: List[Tuple[str, str, object]] = []
+    for rank, (position, item) in enumerate(selected, 1):
+        if item.location is not None:
+            xpath = item.location.path
+        else:
+            xpath = f"{base}[{position}]" if len(every) > 1 else base
+        label = f"{items.noun} appliquée à l'ensemble {kind.de_document}"
+        if len(selected) > 1:
+            label = f"{_ordinal(rank)} {label}"
+        if _shown(item.amount):
+            label += f" ({_shown_money(item.amount)})"
+        entries.append((xpath, label, item))
+    return entries
+
+
+def _scope_document_level_items(document, items: _DocumentLevelItems) -> Scope:
+    invoice = _require_invoice(document)
+    every = _root_allowance_charges(invoice)
+    # Indicateur présent mais qui n'est pas un booléen : la comparaison du contexte ne peut pas être évaluée.
+    if any(item.charge_indicator_raw is not None and _xs_boolean(item.charge_indicator_raw) is None
+           for item in every):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    if not any(_xs_boolean(item.charge_indicator_raw) is items.charge for item in every):
+        return _NOT_APPLICABLE
+    return _EVALUATED
+
+
+def _scope_document_allowances(document) -> Scope:
+    return _scope_document_level_items(document, _DOCUMENT_ALLOWANCES)
+
+
+def _scope_document_charges(document) -> Scope:
+    return _scope_document_level_items(document, _DOCUMENT_CHARGES)
+
+
+def _item_line(item) -> Optional[int]:
+    return item.location.line if item.location is not None else None
+
+
+def _check_item_vat_category(model: object, items: _DocumentLevelItems) -> List[RuleError]:
+    """exists(cac:TaxCategory[cac:TaxScheme/normalize-space(upper-case(cbc:ID))='VAT']/cbc:ID)
+    pour chaque remise — ou chaque charge — de niveau document."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    if _scope_document_level_items(invoice, items)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for xpath, label, item in _document_level_items(invoice, items):
+        categories = list(item.tax_categories)
+        vat = [category for category in categories if _is_vat_scheme(category.tax_scheme_id)]
+        if any(category.category_id is not None for category in vat):
+            continue                                  # un cbc:ID existe (même vide) dans une catégorie de régime VAT
+        if vat or not categories:
+            # Aucune catégorie, ou catégorie de régime VAT sans code.
+            variant, received = "absente", None
+        else:
+            # Des catégories, mais aucune n'est rattachée au régime VAT : leur code ne compte pas.
+            schemes = _distinct([category.tax_scheme_id for category in categories if category.tax_scheme_id])
+            variant, received = "regime", ", ".join(schemes) or None
+        errors.append(_violation(
+            items.category_rule_id, bt=items.category_bt,
+            field_name=f"Code de catégorie de TVA de la {items.noun} de niveau document",
+            xpath=xpath + "/cac:TaxCategory/cbc:ID", line=_item_line(item),
+            variant=variant, values={items.noun: label}, received=received, kind=kind,
+        ))
+    return errors
+
+
+def _check_item_reason(model: object, items: _DocumentLevelItems) -> List[RuleError]:
+    """exists(cbc:AllowanceChargeReason) or exists(cbc:AllowanceChargeReasonCode)
+    pour chaque remise — ou chaque charge — de niveau document."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    if _scope_document_level_items(invoice, items)[0] != SCOPE_EVALUATED:
+        return []
+    return [
+        _violation(
+            items.reason_rule_id, bt=items.reason_bt, field_name=f"Motif de la {items.noun} de niveau document",
+            xpath=xpath + "/cbc:AllowanceChargeReason", line=_item_line(item),
+            values={items.noun: label}, kind=kind,
+        )
+        for xpath, label, item in _document_level_items(invoice, items)
+        # Un élément présent, même vide, existe.
+        if not item.reasons and item.reason_code is None
+    ]
+
+
+def check_br_32(model: object) -> List[RuleError]:
+    """BR-32 — chaque remise de niveau document (BG-20) porte le code de sa
+    catégorie de TVA (BT-95), dans une catégorie rattachée au régime VAT
+    (assertion ligne 41 du fichier source). R16-a, lot 5 : livrée pour la
+    facture seulement."""
+    return _check_item_vat_category(model, _DOCUMENT_ALLOWANCES)
+
+
+def check_br_33(model: object) -> List[RuleError]:
+    """BR-33 — chaque remise de niveau document (BG-20) porte son motif (BT-97)
+    ou le code de ce motif (BT-98) (assertion ligne 42 du fichier source).
+    R16-a, lot 5 : livrée pour la facture seulement."""
+    return _check_item_reason(model, _DOCUMENT_ALLOWANCES)
+
+
+def check_br_37(model: object) -> List[RuleError]:
+    """BR-37 — chaque charge de niveau document (BG-21) porte le code de sa
+    catégorie de TVA (BT-102), dans une catégorie rattachée au régime VAT
+    (assertion ligne 50 du fichier source). R16-a, lot 5 : livrée pour la
+    facture seulement."""
+    return _check_item_vat_category(model, _DOCUMENT_CHARGES)
+
+
+def check_br_38(model: object) -> List[RuleError]:
+    """BR-38 — chaque charge de niveau document (BG-21) porte son motif (BT-104)
+    ou le code de ce motif (BT-105) (assertion ligne 51 du fichier source).
+    R16-a, lot 5 : livrée pour la facture seulement."""
+    return _check_item_reason(model, _DOCUMENT_CHARGES)
+
+
+# ============================================================
 # Composition — ordre d'exécution, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -2467,6 +2739,12 @@ SHARED_SCOPES: dict[str, Callable[[object], Scope]] = {
     "BR-26": _scope_lines,
     "BR-CO-11": _scope_br_co_11,
     "BR-CO-12": _scope_br_co_12,
+    # R16-a, lot 5
+    "BR-32": _scope_document_allowances,
+    "BR-33": _scope_document_allowances,
+    "BR-37": _scope_document_charges,
+    "BR-38": _scope_document_charges,
+    "BR-50": _scope_br_50,
 }
 
 

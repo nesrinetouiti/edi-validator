@@ -614,7 +614,15 @@ EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()
 #     règles livrées pour la facture seulement, une formulation par cas de
 #     l'assertion (donnée absente, total sans remise ou charge, écart) ; une
 #     remise ou une charge « de niveau document » y est dite « appliquée à
-#     l'ensemble de la facture ».
+#     l'ensemble de la facture » ;
+#   - lot 5 : BR-50 reprend le template de l'avoir (il ne nomme pas le
+#     document ; le moyen de paiement est désigné par la règle). BR-32 et BR-33
+#     (remises), BR-37 et BR-38 (charges) : règles livrées pour la facture
+#     seulement. La remise ou la charge est désignée par la règle (« remise
+#     appliquée à l'ensemble de la facture (10.00 EUR) », précédée de son rang
+#     lorsqu'il y en a plusieurs). BR-32 et BR-37 ont deux formulations :
+#     catégorie de TVA non indiquée, ou catégorie qui n'est pas rattachée au
+#     régime de la TVA.
 
 # Templates de l'avoir repris tels quels (liste fermée, complétée à chaque lot).
 _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
@@ -630,6 +638,8 @@ _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
     # Lot 4 — lignes
     "en16931.BR-21", "en16931.BR-25", "en16931.BR-26",
+    # Lot 5 — compte de paiement d'un virement
+    "en16931.BR-50",
 )
 
 # (règle, variante ou None, message, recommandation)
@@ -770,6 +780,25 @@ _EN16931_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("BR-CO-12", "operande",
      "Le total des charges ne peut pas être vérifié : il est absent, alors {presence}.",
      "Complétez les totaux {de_document}, " + _RELANCER),
+    # ---- Lot 5 — remises et charges appliquées à l'ensemble de la facture
+    ("BR-32", "absente",
+     "La catégorie de TVA n'est pas indiquée pour la {remise}.",
+     "Indiquez le code de la catégorie de TVA de cette remise, " + _RELANCER),
+    ("BR-32", "regime",
+     "La catégorie de TVA de la {remise} n'est pas rattachée au régime de la TVA.",
+     "Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette remise, " + _RELANCER),
+    ("BR-33", None,
+     "Le motif de la {remise} n'est pas indiqué.",
+     "Indiquez le motif de cette remise, ou le code de ce motif, " + _RELANCER),
+    ("BR-37", "absente",
+     "La catégorie de TVA n'est pas indiquée pour la {charge}.",
+     "Indiquez le code de la catégorie de TVA de cette charge, " + _RELANCER),
+    ("BR-37", "regime",
+     "La catégorie de TVA de la {charge} n'est pas rattachée au régime de la TVA.",
+     "Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette charge, " + _RELANCER),
+    ("BR-38", None,
+     "Le motif de la {charge} n'est pas indiqué.",
+     "Indiquez le motif de cette charge, ou le code de ce motif, " + _RELANCER),
 )
 
 EN16931_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

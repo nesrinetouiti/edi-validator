@@ -29,8 +29,8 @@ from pathlib import Path
 import pytest
 
 import pipeline.validator as validator
-from models.credit_note import CreditNote, CreditNoteLine
-from models.ubl_invoice import UblInvoice, UblInvoiceLine
+from models.credit_note import AllowanceCharge, CreditNote, CreditNoteLine
+from models.ubl_invoice import UblAllowanceCharge, UblInvoice, UblInvoiceLine
 from parsers.ubl_invoice_parser import InvoiceParsingError, parse_ubl_invoice
 from pipeline import parser_resolver
 from pipeline.parser_resolver import PARSER_BINDINGS, PROFILE_PARSER_IDS, resolve_parser
@@ -64,16 +64,20 @@ PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-# 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) + 33 (R16-a lot 4) fixtures de règles
-# inv_r16_* ; 65 jusqu'au lot 2, 114 jusqu'au lot 3.
-EXPECTED_FIXTURE_COUNT = 147
+# 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) + 33 (R16-a lot 4) + 38 (R16-a lot 5)
+# fixtures de règles inv_r16_* ; 65 jusqu'au lot 2, 114 jusqu'au lot 3, 147 jusqu'au lot 4.
+EXPECTED_FIXTURE_COUNT = 185
 RULESET = "EN16931_CORE_INVOICE"
-# Implémentations des lots 1 à 4 de la facture (R16-a), dans l'ordre d'exécution.
+# Implémentations des lots 1 à 5 de la facture (R16-a), dans l'ordre d'exécution.
 INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
     "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11",
     "BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16",
     "BR-45", "BR-47", "BR-48", "BR-CO-18", "BR-CO-14", "BR-CO-17", "BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09",
-    "BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12"))
+    "BR-21", "BR-22", "BR-23", "BR-25", "BR-26", "BR-CO-11", "BR-CO-12",
+    "BR-32", "BR-33", "BR-37", "BR-38", "BR-50"))
+# R16-a, lot 5 : règles sans contexte dans une facture qui ne porte ni remise ni charge de niveau document, ni
+# compte à créditer d'un virement (cas de la facture de référence) — appelées, jamais comptées comme évaluées.
+LOT5_RULES_WITHOUT_CONTEXT = ("BR-32", "BR-33", "BR-37", "BR-38", "BR-50")
 
 
 def _run(name, tmp_path, **kwargs):
@@ -226,7 +230,12 @@ def test_recognised_invoice_runs_its_rules_and_is_compliant_on_the_delivered_sco
     # Le résultat positif n'est jamais présenté comme une conformité intégrale.
     scope = report["portee_validation"]
     assert scope["couverture"] == "PARTIELLE" and scope["referentiel"] == "EN 16931"
-    assert scope["regles_evaluees"] == len(INVOICE_IMPLEMENTATION_IDS) and scope["violations"] == 0
+    # R16-a, lot 5 — attendu actualisé (jusqu'au lot 4 : les 33 règles appelées étaient toutes évaluées) : les cinq
+    # règles du lot 5 sont appelées, mais n'ont pas de contexte dans cette facture ; 33 règles restent évaluées.
+    assert len(INVOICE_IMPLEMENTATION_IDS) == 38 and scope["regles_appelees"] == 38
+    assert scope["regles_evaluees"] == 33 and scope["violations"] == 0
+    assert [(d["regle"], d["statut"]) for d in scope["detail_non_evaluees"]] == [
+        (rule_id, "NON_APPLICABLE") for rule_id in LOT5_RULES_WITHOUT_CONTEXT]
     assert scope["mention"].endswith("La conformité complète à EN 16931 n'a pas été établie.")
     # Un seul parser appelé : celui du profil. Seules les règles du lot de la
     # facture, une fois chacune : aucune règle AIFE, aucune règle de l'avoir.
@@ -551,6 +560,16 @@ def test_the_credit_note_model_has_no_nested_line_field():
     assert blank.tax_representative_tax_schemes is None and UblInvoiceLine().classified_tax_categories is None
     for name in ("all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes"):
         assert name not in credit_note_fields
+    # R16-a, lot 5 : aucun champ ajouté au modèle de la facture ni à sa ligne (ensembles ci-dessus inchangés) ;
+    # deux champs ajoutés à la remise ou charge lue où qu'elle soit (jusqu'au lot 4 : les quatre premiers). Sans
+    # parser : aucun motif, aucun code de motif.
+    assert [field.name for field in dataclasses.fields(UblAllowanceCharge)] == [
+        "charge_indicator_raw", "amount", "tax_categories", "location", "reasons", "reason_code"]
+    assert (UblAllowanceCharge().reasons, UblAllowanceCharge().reason_code) == ([], None)
+    # La remise ou charge du modèle de l'avoir (models/credit_note.py) ne change pas.
+    assert [field.name for field in dataclasses.fields(AllowanceCharge)] == [
+        "charge_indicator_raw", "is_charge", "amount", "base_amount", "percentage_raw", "percentage", "reason",
+        "reason_code", "category", "source_line"]
 
 
 # ------------------------------------------------------------
@@ -681,6 +700,69 @@ def test_data_added_for_lot_3_agree_with_what_the_parser_already_read():
         from_lines = sum(len(line.classified_tax_categories) for line in invoice.all_lines)
         assert from_lines <= len(invoice.classified_tax_category_codes), path.name
     assert parsed == EXPECTED_FIXTURE_COUNT - 1
+
+
+# ------------------------------------------------------------
+# Données lues pour le lot 5 (R16-a) : motif et code de motif de chaque remise ou charge du document
+# ------------------------------------------------------------
+
+def test_parser_reads_the_reason_and_the_reason_code_of_every_allowance_charge(tmp_path):
+    """Motif et code de motif tels que déclarés, où que soit la remise ou la charge : un élément présent et vide
+    existe ('' et non None), le texte n'est pas normalisé, chaque motif est conservé."""
+    def read(name):
+        return [(c.charge_indicator_raw, c.reasons, c.reason_code)
+                for c in parse_ubl_invoice(str(FIX / name)).all_allowance_charges]
+
+    assert read("inv_en16931_valide.xml") == []
+    assert read("inv_en16931_multi_taux_remises_devises.xml") == [
+        ("false", ["Remise commerciale"], None), ("true", ["Frais de port"], None)]
+    assert read("inv_r16_br33_motif_absent.xml") == [("false", [], None)]
+    assert read("inv_r16_br33_code_motif_seul_accepte.xml") == [("false", [], "95")]
+    assert read("inv_r16_br33_motif_vide_accepte.xml") == [("false", [""], None)]
+    assert read("inv_r16_br38_code_motif_vide_accepte.xml") == [("true", [], "")]
+    assert read("inv_r16_br33_deuxieme_remise_sans_motif.xml") == [
+        ("false", ["Remise commerciale"], None), ("false", [], None)]
+    assert read("inv_r16_br32_br33_remise_de_ligne_non_visee.xml") == [("false", [], None)]   # remise portée par la ligne
+    # Document conforme au schéma : code de motif et deux motifs (le schéma en autorise plusieurs), dont un vide.
+    text = (FIX / "inv_r16_br33_motif_absent.xml").read_text(encoding="utf-8")
+    indicator = "    <cbc:ChargeIndicator>false</cbc:ChargeIndicator>\n"
+    assert text.count(indicator) == 1
+    text = text.replace(indicator, indicator
+                        + "    <cbc:AllowanceChargeReasonCode> 95 </cbc:AllowanceChargeReasonCode>\n"
+                        + "    <cbc:AllowanceChargeReason> Remise  commerciale </cbc:AllowanceChargeReason>\n"
+                        + "    <cbc:AllowanceChargeReason></cbc:AllowanceChargeReason>\n")
+    path = tmp_path / "remise_a_plusieurs_motifs.xml"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    invoice = parse_ubl_invoice(str(path))
+    (item,) = invoice.all_allowance_charges
+    assert (item.reasons, item.reason_code) == ([" Remise  commerciale ", ""], " 95 ")
+    assert item.location.path == "/ubl:Invoice/cac:AllowanceCharge" and item.location.document_level
+    # Lecture existante de la vue de niveau document, inchangée : premier motif et code, espaces de bord retirés.
+    (existing,) = invoice.allowance_charges
+    assert (existing.reason, existing.reason_code) == ("Remise  commerciale", "95")
+    result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
+    assert result.report["xsd_status"] == "PASSED" and result.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+
+
+def test_data_added_for_lot_5_agree_with_what_the_parser_already_read():
+    """Toutes les fixtures lisibles : le motif et le code de motif ajoutés au lot 5 décrivent les mêmes éléments
+    que la lecture existante des remises et charges de niveau document, qui ne change pas."""
+    parsed = compared = 0
+    for path in sorted(FIX.glob("inv_*.xml")):
+        if path.name == "inv_xml_malforme.xml":
+            continue
+        invoice = parse_ubl_invoice(str(path))
+        parsed += 1
+        document_level = [c for c in invoice.all_allowance_charges if c.location.document_level]
+        assert len(document_level) == len(invoice.allowance_charges), path.name
+        for item, existing in zip(document_level, invoice.allowance_charges):
+            compared += 1
+            first_reason = item.reasons[0].strip(" \t\r\n") if item.reasons else ""
+            assert (first_reason or None) == existing.reason, path.name
+            assert ((item.reason_code or "").strip(" \t\r\n") or None) == existing.reason_code, path.name
+    # 27 remises et charges de niveau document dans les fixtures des lots 1 à 4, 32 dans celles du lot 5.
+    assert parsed == EXPECTED_FIXTURE_COUNT - 1 and compared == 59
 
 
 # ============================================================

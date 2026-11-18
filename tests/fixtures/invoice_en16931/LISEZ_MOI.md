@@ -21,6 +21,7 @@ déclaration de version et de structure, avec les éléments propres à la factu
 | Règles métier, lot 2 (R16-a) | `inv_r16_br12_*.xml` à `inv_r16_br14_*.xml`, `inv_r16_brco10_*.xml`, `inv_r16_brco13_*.xml`, `inv_r16_brco15_*.xml`, `inv_r16_brco16_*.xml`, `inv_r16_lot2_*.xml` | voir ci-dessous |
 | Règles métier, lot 3 (R16-a) | `inv_r16_br45_*.xml` à `inv_r16_br48_*.xml`, `inv_r16_brco14_*.xml`, `inv_r16_brco17_*.xml`, `inv_r16_brco18_*.xml`, `inv_r16_brs*.xml`, `inv_r16_lot3_*.xml` | voir ci-dessous |
 | Règles métier, lot 4 (R16-a) | `inv_r16_br21_*.xml` à `inv_r16_br26_*.xml`, `inv_r16_brco11_*.xml`, `inv_r16_brco12_*.xml`, `inv_r16_lot4_*.xml` | voir ci-dessous |
+| Règles métier, lot 5 (R16-a) | `inv_r16_br32_*.xml`, `inv_r16_br33_*.xml`, `inv_r16_br37_*.xml`, `inv_r16_br38_*.xml`, `inv_r16_br50_*.xml`, `inv_r16_lot5_*.xml` | voir ci-dessous |
 
 ## Règles métier — lot 1 (R16-a)
 
@@ -259,6 +260,85 @@ l'indicateur n'est pas un booléen sont rejetés par le contrôle de structure.
 Cinq fichiers du lot 2 changent d'attendu avec ce lot (voir leur tableau) : les deux fichiers à ligne
 imbriquée, dont la ligne imbriquée n'a ni quantité ni prix, et les trois fichiers qui déclarent un total
 de remises ou de charges sans aucune remise ni charge de niveau document.
+
+## Règles métier — lot 5 (R16-a)
+
+Règles du lot : BR-32 et BR-33 (remises de niveau document), BR-37 et BR-38 (charges de niveau document),
+BR-50 (compte à créditer d'un virement). Les 38 fichiers sont dérivés de `inv_en16931_valide.xml` (une ligne
+de 200.00 de catégorie S au taux 20 ; ni remise, ni charge, ni moyen de paiement). Chaque fichier modifie ce
+qu'il faut pour isoler son cas ; lorsqu'une remise ou une charge est ajoutée, ses totaux, la ventilation de TVA
+et les totaux du document sont ajustés pour que les règles des lots 1 à 4 restent satisfaites. Tous restent
+conformes au schéma UBL 2.1 Invoice. Dans un même fichier, une règle n'est violée qu'une fois.
+
+Ce que les règles lisent, et où :
+
+- BR-32, BR-33, BR-37 et BR-38 ne contrôlent que les remises et charges **de niveau document** (enfants
+  directs de la racine) : une remise ou une charge portée par une ligne n'est pas concernée. L'indicateur d'une
+  remise vaut « false » ou « 0 », celui d'une charge « true » ou « 1 ».
+- BR-32 et BR-37 vérifient qu'un code de catégorie de TVA **existe** dans une catégorie rattachée au régime
+  « VAT » : un code présent mais vide les satisfait ; un code porté par une catégorie d'un autre régime ne
+  compte pas ; lorsqu'une remise porte plusieurs catégories, une seule catégorie de régime « VAT » portant un
+  code suffit.
+- BR-33 et BR-38 vérifient que le motif ou le code de motif **existe** : l'un des deux suffit, même vide.
+- BR-50 contrôle le compte à créditer de **chaque** moyen de paiement du document dont le code est « 30 » ou
+  « 58 », y compris un moyen de paiement placé à l'intérieur d'une remise. Le code est comparé tel qu'écrit
+  (« 30 » entouré d'espaces n'est pas visé) ; l'identifiant du compte est comparé par son **contenu** : vide ou
+  fait d'espaces, il viole la règle ; un espace insécable est une valeur. Sans compte à créditer, la règle n'a
+  rien à contrôler.
+- Une remise ou une charge n'entre dans la base imposable de la ventilation de catégorie S (BR-S-08) que si
+  l'une de ses catégories porte le code S et le taux de la ventilation, quel que soit son régime : les totaux
+  des fichiers en tiennent compte (base de 200.00 lorsque la remise n'a pas de catégorie de code S, de 190.00
+  sinon).
+
+| Fichier | Ce qui est modifié | Règles en violation attendues |
+|---|---|---|
+| `inv_r16_br32_categorie_tva_absente.xml` | remise de 10.00 avec motif, sans catégorie de TVA | BR-32 |
+| `inv_r16_br32_code_categorie_absent.xml` | remise de 10.00 dont la catégorie de TVA n'a pas de code | BR-32 |
+| `inv_r16_br32_code_categorie_vide_accepte.xml` | remise de 10.00 dont le code de catégorie est présent mais vide | aucune violation (l'élément existe) |
+| `inv_r16_br32_regime_non_tva.xml` | remise de 10.00 dont l'unique catégorie (code S) relève du régime GST | BR-32 (catégorie hors du régime de la TVA) |
+| `inv_r16_br32_deux_categories_dont_une_tva.xml` | remise de 10.00 portant deux catégories de code S, de régimes GST et VAT | aucune violation (une catégorie de régime VAT avec un code suffit) |
+| `inv_r16_br32_deux_categories_code_hors_regime_tva.xml` | remise de 10.00 portant une catégorie de régime VAT sans code et une catégorie de code S de régime GST | BR-32 (le seul code présent est hors du régime de la TVA) |
+| `inv_r16_br32_indicateur_numerique.xml` | remise de 10.00 d'indicateur « 0 », sans catégorie de TVA | BR-32 (l'élément est une remise) |
+| `inv_r16_br32_deuxieme_remise_sans_categorie.xml` | remises de 6.00 (complète) et 4.00 (sans catégorie de TVA) | BR-32, pour la seconde remise seulement |
+| `inv_r16_br32_br33_remise_de_ligne_non_visee.xml` | remise de 10.00 portée par la ligne, sans motif ni catégorie de TVA | aucune violation (BR-32 et BR-33 ne visent que le niveau document) |
+| `inv_r16_br33_motif_absent.xml` | remise de 10.00 sans motif ni code de motif | BR-33 |
+| `inv_r16_br33_code_motif_seul_accepte.xml` | remise de 10.00 avec un code de motif, sans motif en clair | aucune violation (le code de motif suffit) |
+| `inv_r16_br33_motif_vide_accepte.xml` | remise de 10.00 dont le motif est présent mais vide | aucune violation (l'élément existe) |
+| `inv_r16_br33_deuxieme_remise_sans_motif.xml` | remises de 6.00 (avec motif) et 4.00 (sans motif ni code) | BR-33, pour la seconde remise seulement |
+| `inv_r16_br33_indicateur_numerique.xml` | remise de 10.00 d'indicateur « 0 », sans motif ni code de motif | BR-33 (l'élément est une remise) |
+| `inv_r16_br37_categorie_tva_absente.xml` | charge de 15.00 avec motif, sans catégorie de TVA | BR-37 |
+| `inv_r16_br37_code_categorie_absent.xml` | charge de 15.00 dont la catégorie de TVA n'a pas de code | BR-37 |
+| `inv_r16_br37_code_categorie_vide_accepte.xml` | charge de 15.00 dont le code de catégorie est présent mais vide | aucune violation (l'élément existe) |
+| `inv_r16_br37_regime_non_tva.xml` | charge de 15.00 dont l'unique catégorie (code S) relève du régime GST | BR-37 (catégorie hors du régime de la TVA) |
+| `inv_r16_br37_indicateur_numerique.xml` | charge de 15.00 d'indicateur « 1 », sans catégorie de TVA | BR-37 (l'élément est une charge) |
+| `inv_r16_br37_deuxieme_charge_sans_categorie.xml` | charges de 9.00 (complète) et 6.00 (sans catégorie de TVA) | BR-37, pour la seconde charge seulement |
+| `inv_r16_br37_br38_charge_de_ligne_non_visee.xml` | charge de 10.00 portée par la ligne, sans motif ni catégorie de TVA | aucune violation (BR-37 et BR-38 ne visent que le niveau document) |
+| `inv_r16_br38_motif_absent.xml` | charge de 15.00 sans motif ni code de motif | BR-38 |
+| `inv_r16_br38_code_motif_vide_accepte.xml` | charge de 15.00 dont le code de motif est présent mais vide, sans motif en clair | aucune violation (l'élément existe) |
+| `inv_r16_br38_deuxieme_charge_sans_motif.xml` | charges de 9.00 (avec motif) et 6.00 (sans motif ni code) | BR-38, pour la seconde charge seulement |
+| `inv_r16_br38_indicateur_numerique.xml` | charge de 15.00 d'indicateur « 1 », sans motif ni code de motif | BR-38 (l'élément est une charge) |
+| `inv_r16_br33_br37_remise_sans_motif_charge_sans_categorie.xml` | remise de 10.00 sans motif, charge de 15.00 sans catégorie de TVA | BR-33 (remise), BR-37 (charge) |
+| `inv_r16_br50_compte_avec_identifiant.xml` | virement (code 30) dont le compte à créditer porte un identifiant | aucune violation |
+| `inv_r16_br50_compte_sans_identifiant.xml` | virement (code 30) dont le compte à créditer n'a pas d'identifiant | BR-50 |
+| `inv_r16_br50_identifiant_vide.xml` | identifiant du compte présent mais vide | BR-50 |
+| `inv_r16_br50_identifiant_espaces_xml.xml` | identifiant du compte fait d'espaces | BR-50 |
+| `inv_r16_br50_identifiant_espace_insecable_accepte.xml` | identifiant du compte fait d'un espace insécable | aucune violation (c'est une valeur) |
+| `inv_r16_br50_code_58_compte_sans_identifiant.xml` | virement SEPA (code 58) dont le compte n'a pas d'identifiant | BR-50 |
+| `inv_r16_br50_code_hors_virement_non_vise.xml` | prélèvement (code 49) dont le compte n'a pas d'identifiant | aucune violation (seuls les codes 30 et 58 sont visés) |
+| `inv_r16_br50_code_avec_espaces_non_vise.xml` | code « 30 » écrit entouré d'espaces, compte sans identifiant | aucune violation (le code est comparé tel qu'écrit) |
+| `inv_r16_br50_virement_sans_compte.xml` | virement (code 30) sans compte à créditer | aucune violation (BR-50 non applicable) |
+| `inv_r16_br50_deuxieme_moyen_sans_identifiant.xml` | deux virements, le compte du second sans identifiant | BR-50, pour le second moyen de paiement seulement |
+| `inv_r16_br50_moyen_de_paiement_imbrique.xml` | remise complète contenant un virement dont le compte n'a pas d'identifiant | BR-50, pour le moyen de paiement placé dans la remise |
+| `inv_r16_lot5_erreurs_multiples.xml` | virement dont le compte n'a pas d'identifiant ; remise de 10.00 et charge de 15.00 sans motif ni catégorie de TVA | BR-32, BR-33, BR-37, BR-38, BR-50 |
+
+BR-31 et BR-36 (montant d'une remise, d'une charge de niveau document) ne sont pas livrées pour la facture : le
+schéma impose le montant de toute remise ou charge ; un élément qui en est privé est rejeté par le contrôle de
+structure avant toute règle. De même, un moyen de paiement sans code est rejeté par le contrôle de structure.
+
+Aucun fichier des lots précédents ne change de résultat avec ce lot : leurs remises et charges de niveau
+document portent toutes un motif et une catégorie de TVA de régime « VAT », et aucun ne porte de moyen de
+paiement. Seul change le décompte publié dans `portee_validation` (38 règles appelées ; les règles du lot sans
+objet dans un document y sont signalées « non applicables »).
 
 À savoir : les factures AIFE du projet (`data/`) portent le même identifiant de profil
 (`urn:cen.eu:en16931:2017`). Le service historique AIFE BASE continue de les valider selon AIFE ; la
