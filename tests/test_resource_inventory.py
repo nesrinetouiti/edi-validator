@@ -32,8 +32,17 @@ def test_load_resource_inventory_from_default_csv():
         # R15 : schéma principal OASIS UBL 2.1 Invoice du profil EN16931 Invoice
         # (activé ; même fermeture d'imports, aucune ligne d'import ajoutée).
         "EN16931_UBL_INVOICE_SCHEMA",
+        # R15-b — attendu actualisé (avant : ligne absente) : ligne propre au
+        # profil PEPPOL_BIS_UBL_INVOICE, pointant sur le même fichier que la
+        # facture EN 16931 (aucun schéma ajouté ni modifié).
+        "PEPPOL_BIS_INVOICE_SCHEMA",
     } | oasis_imports
     assert len(oasis_imports) == 13
+    peppol_main = inventory.resources["PEPPOL_BIS_INVOICE_SCHEMA"]
+    assert peppol_main.enabled is True and peppol_main.logical_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
+    assert peppol_main.relative_path == inventory.resources["EN16931_UBL_INVOICE_SCHEMA"].relative_path
+    assert peppol_main.sha256 == inventory.resources["EN16931_UBL_INVOICE_SCHEMA"].sha256
+    assert peppol_main.validate(PROJECT_ROOT).is_file()
     assert inventory.resources["AIFE_BASE_INVOICE_SCHEMA"].enabled is True
     assert inventory.resources["AIFE_BASE_CREDITNOTE_SCHEMA"].enabled is False
     main = inventory.resources["EN16931_UBL_CREDITNOTE_SCHEMA"]

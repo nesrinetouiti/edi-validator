@@ -673,29 +673,57 @@ def test_aife_19_once(monkeypatch, tmp_path):
 
 
 def test_peppol_no_aife(monkeypatch, tmp_path):
-    """Détection R5 réelle (aucun monkeypatch de détection) : les documents
-    Peppol réels restent unknown en mode prudent et ne reçoivent ni XSD, ni
-    parser, ni règle AIFE."""
+    """Détection R5 réelle (aucun monkeypatch de détection) : aucun document
+    Peppol réel ne reçoit le XSD AIFE, le parser AIFE ni une règle AIFE.
+
+    R15-b — attendus actualisés pour la capacité livrée. Avant : les trois
+    documents restaient non reconnus (aucun XSD, aucun parser). Depuis
+    l'activation technique de PEPPOL_BIS_UBL_INVOICE : les deux exemples
+    officiels Peppol BIS 3.0 sont reconnus par leurs marqueurs, contrôlés avec
+    le schéma OASIS UBL 2.1 Invoice et lus par le parser des factures EN 16931,
+    puis arrêtés au plafond PARSED (aucune règle) ; l'exemple « aunz »
+    (#conformant#, autre spécification) reste non reconnu, sans aucun contrôle.
+    La garde d'origine est conservée pour les trois : rien d'AIFE."""
     spies = _Spies(monkeypatch)
+    recognised = {PEPPOL_FILES[1].name, PEPPOL_FILES[2].name}
     for path in PEPPOL_FILES:
         result = validate_document(str(path), output_dir=str(tmp_path))
         trace, report = result.trace, result.report
         assert trace.detection.syntax is SyntaxType.UBL
         assert trace.detection.document_type is DocumentType.INVOICE
-        assert trace.detection.resolved_profile_id is None
         assert trace.detection.syntax_version is SyntaxVersion.UNKNOWN
-        assert trace.profile is None and trace.profile_source == validator.PROFILE_SOURCE_NONE
-        assert trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
         assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
-        assert trace.validation_level is ValidationLevel.DETECTION_ONLY
-        assert trace.xsd_status is XsdStatus.NOT_RUN and trace.xsd_used is None
         assert trace.ruleset_used == ()
-        assert report["code_statut"] == 251 and report["profil"] == "INCONNU"
-        assert report["xsd_used"] is None and report["sources_validation"] == {}
-        assert [e["code"] for e in report["erreurs"]] == [trace.detection.reason.value]
-        assert report["format_detecte"] == "UBL 2.1"
-    assert spies.count("validate_xsd") == 0 and spies.count("parse_ubl") == 0
-    assert spies.count("resolve_parser") == 0 and spies.count("resolve_rulesets") == 0
+        assert report["code_statut"] == 251 and report["format_detecte"] == "UBL 2.1"
+        assert "F1BASE" not in json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
+        if path.name in recognised:
+            assert trace.detection.resolved_profile_id == "PEPPOL_BIS_UBL_INVOICE"
+            assert trace.profile.profile_id == "PEPPOL_BIS_UBL_INVOICE"
+            assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
+            assert trace.processing_status is ProcessingStatus.COMPLETED
+            assert trace.validation_level is ValidationLevel.PARSED
+            assert trace.xsd_status is XsdStatus.PASSED and trace.xsd_used == "UBL-Invoice-2.1.xsd"
+            assert trace.parser_used == "ubl_invoice_en16931" and trace.model_type == "UblInvoice"
+            assert trace.ruleset_resolution is None and trace.rule_result is None
+            assert report["profil"] == "PEPPOL_BIS_UBL_INVOICE" and report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+            assert report["sources_validation"] == {"xsd": "UBL-Invoice-2.1.xsd"}
+            assert [e["code"] for e in report["erreurs"]] == ["MAX_VALIDATION_LEVEL_REACHED"]
+        else:
+            assert trace.detection.resolved_profile_id is None
+            assert trace.profile is None and trace.profile_source == validator.PROFILE_SOURCE_NONE
+            assert trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
+            assert trace.validation_level is ValidationLevel.DETECTION_ONLY
+            assert trace.xsd_status is XsdStatus.NOT_RUN and trace.xsd_used is None
+            assert report["profil"] == "INCONNU"
+            assert report["xsd_used"] is None and report["sources_validation"] == {}
+            assert [e["code"] for e in report["erreurs"]] == [trace.detection.reason.value]
+    # Schéma exécuté pour les deux documents reconnus seulement : jamais le XSD AIFE.
+    assert spies.count("validate_xsd") == len(recognised) == 2
+    assert all(Path(kwargs["xsd_path"]).name == "UBL-Invoice-2.1.xsd" for kwargs in spies.xsd_kwargs)
+    assert all(Path(kwargs["xsd_path"]) != XSD_EXPECTED for kwargs in spies.xsd_kwargs)
+    # Parser AIFE jamais appelé ; aucune résolution de rulesets, aucun dispatch, aucune règle.
+    assert spies.count("parse_ubl") == 0
+    assert spies.count("resolve_parser") == len(recognised) and spies.count("resolve_rulesets") == 0
     assert spies.count("dispatch_rules") == 0
     assert all(n == 0 for n in spies.rule_counts().values())
     assert spies.count("resolve_schema") == len(PEPPOL_FILES)

@@ -191,7 +191,12 @@ def test_parser_ids_unique_and_bound():
     assert len(set(PARSER_BINDINGS)) == len(PARSER_BINDINGS) == 4
     assert len(set(ids)) == 3
     assert set(PARSER_BINDINGS) - set(ids) == {PARSER_ID_UBL_INVOICE_EN16931}
-    assert dict(PROFILE_PARSER_IDS) == {"EN16931_CORE_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931}
+    # R15-b — attendu actualisé (avant : la seule entrée EN16931_CORE_UBL_INVOICE) : la facture Peppol BIS
+    # est lue par le même parser que la facture EN 16931 ; aucun nouvel identifiant de parser.
+    assert dict(PROFILE_PARSER_IDS) == {
+        "EN16931_CORE_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931,
+        "PEPPOL_BIS_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931,
+    }
     assert PARSER_ID_UBL_INVOICE_EN16931 == "ubl_invoice_en16931"
     # Identifiants alignés sur les required_parser_ids déclarés par le registre R4.
     declared = {pid for ruleset in list_rulesets() for pid in ruleset.required_parser_ids}

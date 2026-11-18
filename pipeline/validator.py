@@ -391,7 +391,10 @@ def _creditnote_wording(text: Optional[str]) -> Optional[str]:
 # nomment le schéma et le profil AIFE : pour ces profils, ils sont reformulés
 # par cette table fermée (aucune information ajoutée ni retirée). Le service
 # historique AIFE BASE n'est jamais concerné.
-OASIS_INVOICE_SCHEMA_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_INVOICE"})
+# R15-b : la facture Peppol BIS est validée contre le même schéma OASIS.
+OASIS_INVOICE_SCHEMA_PROFILE_IDS: frozenset[str] = frozenset(
+    {"EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
+)
 _OASIS_INVOICE_WORDING: tuple[tuple[str, str], ...] = (
     ("selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "selon le schéma UBL 2.1 Invoice (OASIS)"),
     ("F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "UBL-Invoice-2.1.xsd (OASIS UBL 2.1)"),
@@ -489,7 +492,24 @@ def _ubl_version_refusal_message(profile_id: str, outcome: UblVersionPolicyOutco
 # déclare la norme de base, pas un autre profil métier. Liste fermée : tout
 # autre profil positivement reconnu reste un conflit que le service historique
 # ne surmonte jamais (contrat R9 inchangé).
-LEGACY_SERVICE_NEUTRAL_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_INVOICE"})
+#
+# R15-b — PEPPOL_BIS_UBL_INVOICE : MESURE CONSERVATOIRE du 18/11/2026.
+#   Motif : deux contrats se rencontrent. R9 (R9_SAFE_MULTIPROFILE_ORCHESTRATION
+#   §3) : un autre profil positivement reconnu est un refus contrôlé du service
+#   historique. L'oracle V3 immuable (tests/fixtures/report_v3_baseline.json,
+#   catégorie LEGACY_SERVICE_ON_PEPPOL_INPUT, « expected values are never
+#   regenerated ») fige au contraire le rapport de ce service pour deux
+#   factures Peppol réelles. L'oracle ne peut pas être modifié.
+#   Portée : le seul service historique (validate_invoice) ; ses sorties restent
+#   celles de la V3. La détection automatique (validate_document sans cible)
+#   n'est pas modifiée : elle reconnaît le profil Peppol.
+#   Décision attendue : elle appartient à la responsable (refus R9 du service
+#   historique pour une facture Peppol reconnue, ou maintien des sorties V3).
+#   D'ici là, ce profil figure dans la liste ; il n'est pas « neutre » au sens
+#   du marqueur EN 16931 ci-dessus.
+LEGACY_SERVICE_NEUTRAL_PROFILE_IDS: frozenset[str] = frozenset(
+    {"EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
+)
 
 
 def _detection_profiles(
@@ -507,10 +527,12 @@ def _detection_profiles(
     complète les attribuerait à ce profil et le service historique les
     refuserait (« autre profil reconnu »). Pour ce service seulement, les
     profils de LEGACY_SERVICE_NEUTRAL_PROFILE_IDS ne sont donc pas soumis à la
-    détection : sa trace et ses rapports restent ceux d'avant R15. Un autre
-    profil positivement reconnu (Peppol, etc.) reste détecté et refusé. Aucune
-    DetectionResult secondaire n'est construite ; la détection automatique
-    (sans cible) n'est pas modifiée.
+    détection : sa trace et ses rapports restent ceux d'avant R15. Depuis
+    R15-b, la liste contient aussi PEPPOL_BIS_UBL_INVOICE, à titre conservatoire
+    (oracle V3 immuable ; décision de la responsable attendue — voir le
+    commentaire de la liste). Tout autre profil positivement reconnu reste
+    détecté et refusé. Aucune DetectionResult secondaire n'est construite ; la
+    détection automatique (sans cible) n'est pas modifiée.
     """
     profiles = None if registry is None else list(registry.values())
     if service_context is None or service_context.profile_id != LEGACY_AIFE_BASE_INVOICE_SERVICE.profile_id:

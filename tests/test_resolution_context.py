@@ -21,6 +21,7 @@ from profiles.models import (
     DetectionResult,
     DocumentType,
     ProfileDefinition,
+    ProfileStatus,
     SyntaxType,
     SyntaxVersion,
 )
@@ -153,9 +154,21 @@ def test_real_r5_detection_is_compatible_with_aife_target_without_being_modified
 
 
 def test_target_never_activates_planned_or_alters_registry():
-    planned = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    # R15-b — profil actualisé : ce test utilisait PEPPOL_BIS_UBL_INVOICE comme
+    # profil PLANNED sans marqueur ; il est désormais activé avec des marqueurs
+    # requis. Le même contrôle est conservé, à l'identique, sur un profil de
+    # facture qui reste PLANNED sans marqueur (AIFE_FULL_UBL_INVOICE).
+    planned = get_profile("AIFE_FULL_UBL_INVOICE")
     assert isinstance(planned, ProfileDefinition)
+    assert planned.profile_status is ProfileStatus.PLANNED and planned.required_marker_ids == ()
     # Le helper ne juge que la compatibilité structurelle : l'éligibilité
     # (PLANNED/UNSUPPORTED, ressources) reste aux resolvers.
     assert is_target_compatible(_detection(), planned) is True
-    assert get_profile("PEPPOL_BIS_UBL_INVOICE") == planned
+    assert get_profile("AIFE_FULL_UBL_INVOICE") == planned
+    # PEPPOL_BIS_UBL_INVOICE (avant : True, profil PLANNED sans marqueur) : une
+    # cible à marqueurs requis ne complète jamais un profil que la détection n'a
+    # pas reconnu ; le registre n'est pas altéré.
+    peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    assert peppol.required_marker_ids and is_target_compatible(_detection(), peppol) is False
+    assert is_target_compatible(_detection(resolved_profile_id="PEPPOL_BIS_UBL_INVOICE", reason=None), peppol) is True
+    assert get_profile("PEPPOL_BIS_UBL_INVOICE") == peppol

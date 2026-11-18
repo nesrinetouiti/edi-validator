@@ -1112,7 +1112,9 @@ def test_automatic_detection_only_resolves_activated_profiles():
                  if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
     # R15 : la facture EN 16931 est activée (parsing seulement) ; aucun avoir ne
     # lui est attribué par la détection automatique (boucle ci-dessous inchangée).
-    assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID, "EN16931_CORE_UBL_INVOICE"}
+    # R15-b : la facture Peppol BIS est activée à son tour (parsing seulement) ;
+    # même constat pour les avoirs (boucle inchangée).
+    assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID, "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
     for path in sorted(FIX.glob("cn_*.xml")):
         if path.name == "cn_xml_malforme.xml":
             continue

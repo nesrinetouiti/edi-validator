@@ -288,7 +288,9 @@ def test_fourteen_profiles_matrix():
         "AIFE_FULL_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         "EN16931_CORE_UBL_INVOICE": ResolutionReason.OK,                     # R15 : PARTIALLY_SUPPORTED, XSD OASIS activé
         "EN16931_CORE_UBL_CREDITNOTE": ResolutionReason.OK,                  # R13 : PARTIALLY_SUPPORTED, XSD OASIS activé
-        "PEPPOL_BIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
+        # R15-b — attendu actualisé (avant : UNSUPPORTED_PROFILE, profil PLANNED) : PARTIALLY_SUPPORTED, même
+        # XSD OASIS que la facture EN 16931, par sa propre ligne d'inventaire.
+        "PEPPOL_BIS_UBL_INVOICE": ResolutionReason.OK,
         "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
@@ -301,6 +303,7 @@ def test_fourteen_profiles_matrix():
         "AIFE_BASE_UBL_INVOICE": "schemas/F1BASE_UBL-invoice-2.1.xsd",
         "EN16931_CORE_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
         "EN16931_CORE_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
+        "PEPPOL_BIS_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
     }
     assert set(expected) == set(registry) and len(registry) == 14
     for profile_id, reason in expected.items():
@@ -314,8 +317,8 @@ def test_fourteen_profiles_matrix():
         else:
             assert result.xsd_path is None, profile_id
     # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice) ; après R13 :
-    # deux ; R15 : trois (EN16931 Invoice).
-    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 3
+    # deux ; R15 : trois (EN16931 Invoice) ; R15-b : quatre (Peppol BIS Invoice).
+    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 4
 
 
 def test_real_r5_detection_composition_selects_no_business_schema():
@@ -607,9 +610,17 @@ def test_target_refusals_on_known_conflicts_and_eligibility():
                                    registry, inventory, resolution_context=AIFE_TARGET),
                     ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
     # PLANNED / UNSUPPORTED restent refusés ; ressource désactivée idem.
+    # R15-b — profil actualisé : ce refus « PLANNED » portait sur PEPPOL_BIS_UBL_INVOICE ; il est conservé à
+    # l'identique sur un profil de facture qui reste PLANNED (AIFE_FULL_UBL_INVOICE).
+    assert registry["AIFE_FULL_UBL_INVOICE"].profile_status is ProfileStatus.PLANNED
+    _assert_refused(resolve_schema(_real_detection(), registry, inventory,
+                                   resolution_context=ValidationTargetContext("AIFE_FULL_UBL_INVOICE")),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_FULL_INVOICE_SCHEMA")
+    # Peppol BIS Invoice (avant : UNSUPPORTED_PROFILE, PLANNED) : profil activé à marqueurs requis ; une cible
+    # que la détection n'a pas reconnue n'est jamais complétée (UNKNOWN_PROFILE), aucun schéma sélectionné.
     _assert_refused(resolve_schema(_real_detection(), registry, inventory,
                                    resolution_context=ValidationTargetContext("PEPPOL_BIS_UBL_INVOICE")),
-                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="PEPPOL_BIS_INVOICE_SCHEMA")
+                    ResolutionReason.UNKNOWN_PROFILE, schema_ref="PEPPOL_BIS_INVOICE_SCHEMA")
     unsupported = _profile(profile_status=ProfileStatus.UNSUPPORTED, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
     _assert_refused(resolve_schema(_real_detection(), {"SYNTH_PROFILE": unsupported}, inventory,
                                    resolution_context=ValidationTargetContext("SYNTH_PROFILE")),

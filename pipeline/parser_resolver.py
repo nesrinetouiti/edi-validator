@@ -67,8 +67,11 @@ PARSER_BINDINGS: dict[str, Callable[[str], object] | None] = {
 # EN 16931 est lue par `ubl_invoice_en16931`. Table fermée : un profil absent
 # de cette table garde le parser de son tuple ; le tuple doit d'abord être
 # couvert (aucun parser n'est créé pour un tuple inconnu).
+# R15-b : la facture Peppol BIS est lue par le même parser et le même modèle
+# (UblInvoice) que la facture EN 16931 ; jamais par le parser AIFE.
 PROFILE_PARSER_IDS: Mapping[str, str] = {
     "EN16931_CORE_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931,
+    "PEPPOL_BIS_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931,
 }
 
 

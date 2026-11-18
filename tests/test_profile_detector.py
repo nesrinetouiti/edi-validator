@@ -593,22 +593,43 @@ def test_false_positives_aife_peppol_oasis_never_resolve(tmp_path):
     forbidden_ids = {profile.profile_id for profile in list_profiles()} | set(UNKNOWN_OUTCOME_CODES)
     # R15 : seule la facture qui porte la valeur exacte du noyau EN 16931 est
     # reconnue, par le marqueur déclaré de ce profil et par lui seul (avant R15 :
-    # None). La valeur Peppol préfixée, les valeurs AIFE non qualifiées, le
-    # document sans marqueur et l'avoir restent non reconnus.
+    # None). Les valeurs AIFE non qualifiées, le document sans marqueur et
+    # l'avoir restent non reconnus.
+    # R15-b — attendus actualisés pour la capacité livrée (PEPPOL_BIS_UBL_INVOICE
+    # reconnu par ses deux marqueurs officiels) :
+    #   - `peppol_like.xml` (CustomizationID et ProfileID Peppol) : avant, non
+    #     reconnu (UNKNOWN_PROFILE, aucun marqueur) ; désormais reconnu, par les
+    #     marqueurs déclarés de ce profil et par eux seuls ;
+    #   - `peppol_profileid_only.xml` (identifiant de processus Peppol sans
+    #     CustomizationID) : avant, UNKNOWN_PROFILE sans marqueur ; désormais
+    #     toujours non reconnu, mais la preuve partielle est tracée
+    #     (PROFILE_MARKERS_INSUFFICIENT, un marqueur ProfileID) : l'identifiant
+    #     de spécification étant absent, le marqueur interdit (complément de
+    #     R004) ne s'applique pas ;
+    #   - `peppol_cn.xml` : inchangé (le profil Peppol de l'avoir reste PLANNED).
     recognized = {
-        "en16931_like.xml": ("EN16931_CORE_UBL_INVOICE", "MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT"),
+        "en16931_like.xml": ("EN16931_CORE_UBL_INVOICE", ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)),
+        "peppol_like.xml": ("PEPPOL_BIS_UBL_INVOICE", ("MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_R004",
+                                                       "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_01")),
+    }
+    partial = {
+        "peppol_profileid_only.xml": ("MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_REGULATED",),
     }
     for name, content in documents.items():
         result = detect_document(_write(tmp_path, name, content))
         if name in recognized:
-            profile_id, marker_id = recognized[name]
+            profile_id, marker_ids = recognized[name]
             assert result.resolved_profile_id == profile_id
             assert result.resolved_profile_id not in forbidden_ids - {profile_id}
-            assert result.matched_markers == (marker_id,)
+            assert result.matched_markers == marker_ids
             assert result.reason is None
             continue
         assert result.resolved_profile_id is None
         assert result.resolved_profile_id not in forbidden_ids
+        if name in partial:
+            assert result.matched_markers == partial[name]
+            assert result.reason is DetectionReason.PROFILE_MARKERS_INSUFFICIENT
+            continue
         assert result.matched_markers == ()
         assert result.reason is DetectionReason.UNKNOWN_PROFILE
 
@@ -619,13 +640,40 @@ def test_real_registry_profiles_have_no_markers_and_never_resolve(tmp_path):
     # R13 (INC-7) puis R15 : seuls les deux profils EN 16931 UBL déclarent un
     # marqueur (un CustomizationID exact, requis ; avant R15 : l'avoir seul). Les
     # 12 autres profils restent sans marqueur.
+    # R15-b — attendu actualisé (avant : les deux profils EN 16931 seuls, 12
+    # profils sans marqueur) : PEPPOL_BIS_UBL_INVOICE déclare ses deux conditions
+    # officielles (expression composite : CustomizationID requis ET l'un des
+    # quatre ProfileID) ; les 11 autres profils restent sans marqueur.
     with_markers = [p.profile_id for p in profiles if p.detection_markers or p.required_marker_ids]
-    assert with_markers == ["EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE"]
+    assert with_markers == ["EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_INVOICE"]
     expected_marker_ids = {
         "EN16931_CORE_UBL_INVOICE": ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",),
         "EN16931_CORE_UBL_CREDITNOTE": ("MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT",),
     }
+    peppol_profile_markers = (
+        "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_01", "MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_REGULATED",
+        "MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_NON_REGULATED",
+        "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_WITH_RESPONSE")
     for profile in profiles:
+        if profile.profile_id == "PEPPOL_BIS_UBL_INVOICE":
+            assert profile.marker_combination_policy is MarkerCombinationPolicy.COMPOSITE
+            assert profile.required_marker_ids == ("MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_R004",)
+            assert [m.marker_id for m in profile.detection_markers] == [
+                "MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_R004", *peppol_profile_markers]
+            assert [m.marker_type for m in profile.detection_markers] == (
+                [MarkerType.CUSTOMIZATION_ID] + [MarkerType.PROFILE_ID] * 4)
+            assert all(m.match_mode is MarkerMatchMode.REGEX for m in profile.detection_markers)
+            expression = profile.composite_marker_expression
+            assert expression.all_of == profile.required_marker_ids and expression.any_of == peppol_profile_markers
+            assert expression.none_of == () and expression.source_version == "3.0.21"
+            # Marqueur interdit : complément exact de R004 (identifiant de spécification
+            # présent et non conforme : document positivement exclu du profil).
+            assert profile.forbidden_marker_ids == ("MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_NOT_R004",)
+            assert [m.marker_id for m in profile.forbidden_markers] == list(profile.forbidden_marker_ids)
+            assert profile.forbidden_markers[0].marker_type is MarkerType.CUSTOMIZATION_ID
+            assert profile.forbidden_markers[0].match_mode is MarkerMatchMode.REGEX
+            assert profile.optional_marker_ids == ()
+            continue
         if profile.profile_id in expected_marker_ids:
             assert profile.required_marker_ids == expected_marker_ids[profile.profile_id]
             assert [m.marker_id for m in profile.detection_markers] == list(profile.required_marker_ids)

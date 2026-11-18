@@ -102,11 +102,14 @@ def is_target_compatible(detection: DetectionResult, target: ProfileDefinition) 
 # HD-P02-04). Les autres profils UBL ne sont pas concernés.
 # R15 : la facture EN 16931 suit la même politique que l'avoir (même contrat de
 # marqueur exact, même énoncé harmonisé de la déclaration de version).
+# R15-b : la facture Peppol BIS suit la même politique testée que la facture
+# EN 16931 (contexte interne après reconnaissance par ses marqueurs, même
+# traitement de la déclaration de version).
 INTERNAL_TARGET_CONTEXT_PROFILE_IDS: frozenset[str] = frozenset(
-    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE"}
+    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
 )
 UBL_VERSION_POLICY_PROFILE_IDS: frozenset[str] = frozenset(
-    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE"}
+    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
 )
 
 # Libellés de trace (provenance INC-5 / E1). Ce ne sont pas des valeurs

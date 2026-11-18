@@ -869,8 +869,12 @@ def test_profile_ceiling_is_semantic_rules_and_never_supported():
     assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert profile.declared_rulesets == (RULESET,)
     assert [p.profile_id for p in list_profiles() if p.profile_status is ProfileStatus.SUPPORTED] == []
-    for other in ("AIFE_FULL_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"):
-        assert get_profile(other).profile_status is ProfileStatus.PLANNED
+    assert get_profile("AIFE_FULL_UBL_INVOICE").profile_status is ProfileStatus.PLANNED
+    # R15-b — attendu actualisé (avant : PEPPOL_BIS_UBL_INVOICE était PLANNED) : support technique livré
+    # jusqu'au parsing ; aucune règle, jamais SUPPORTED.
+    peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    assert peppol.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert peppol.max_validation_level is ValidationLevel.PARSED
 
 
 def test_document_kind_descriptor():

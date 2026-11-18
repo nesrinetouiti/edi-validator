@@ -60,6 +60,9 @@ DOC_UBL_CREDITNOTE = FIXTURES / "creditnote_ubl_sans_profil.xml"
 DOC_CII = FIXTURES / "valid_cii.xml"
 DOC_UNKNOWN = FIXTURES / "unknown_format.xml"
 PEPPOL = PROJECT_ROOT / "data" / "real_cases" / "peppol"
+# R15-b : factures « Peppol » qui restent non reconnues (voir OUTCOME_ROWS).
+DOC_PEPPOL_AUNZ = PROJECT_ROOT / "data" / "a10_tests" / "external" / "peppol_ubl_example_01.xml"
+DOC_PEPPOL_SANS_PROCESSUS = FIXTURES / "invoice_en16931" / "inv_marqueur_peppol.xml"
 
 
 @dataclass(frozen=True)
@@ -142,7 +145,14 @@ PROFILE_ROWS = {
         DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
-    "PEPPOL_BIS_UBL_INVOICE": _ubl_invoice_planned(),
+    # R15-b — attendu actualisé (avant : _ubl_invoice_planned(), profil PLANNED sans ressource) : support
+    # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma OASIS Invoice inventorié et activé). Sous
+    # cible explicite et document qui ne déclare pas le profil : même contrat que les profils EN 16931 — la
+    # cible ne force jamais le profil (refus R6 UNKNOWN_PROFILE, refus R8, aucune étape aval).
+    "PEPPOL_BIS_UBL_INVOICE": ProfileRow(
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
+        ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),
     "OASIS_UBL_INVOICE": ProfileRow(
         DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
@@ -170,9 +180,15 @@ OUTCOME_ROWS = [
     ("UNKNOWN_UBL_PROFILE", DOC_UBL_INVOICE_SANS_PROFIL, SyntaxType.UBL, DocumentType.INVOICE, "DETECTION_ONLY",
      "UBL 2.1"),
     ("UNKNOWN_UBL_PROFILE", DOC_UBL_CREDITNOTE, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
-    ("UNKNOWN_UBL_PROFILE", PEPPOL / "valid" / "base-example.xml", SyntaxType.UBL, DocumentType.INVOICE,
+    # R15-b — documents actualisés. Avant : les exemples officiels Peppol BIS 3.0 `valid/base-example.xml` et
+    # `edge/base-negative-inv-correction.xml` servaient de « facture UBL au profil non reconnu ». Ils sont
+    # désormais reconnus par leurs marqueurs (parcours prouvé dans tests/test_ubl_invoice_peppol.py) ; les deux
+    # lignes gardent leur rôle avec deux factures qui restent non reconnues : l'exemple Peppol « aunz »
+    # (#conformant#, autre spécification) et une facture portant l'identifiant de spécification Peppol sans
+    # identifiant de processus (identification incomplète).
+    ("UNKNOWN_UBL_PROFILE", DOC_PEPPOL_AUNZ, SyntaxType.UBL, DocumentType.INVOICE,
      "DETECTION_ONLY", "UBL 2.1"),
-    ("UNKNOWN_UBL_PROFILE", PEPPOL / "edge" / "base-negative-inv-correction.xml", SyntaxType.UBL,
+    ("UNKNOWN_UBL_PROFILE", DOC_PEPPOL_SANS_PROCESSUS, SyntaxType.UBL,
      DocumentType.INVOICE, "DETECTION_ONLY", "UBL 2.1"),
     ("UNKNOWN_UBL_PROFILE", PEPPOL / "unsupported" / "base-creditnote-correction.xml", SyntaxType.UBL,
      DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
@@ -213,7 +229,8 @@ def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
     statuses = [row.status for row in PROFILE_ROWS.values()]
     # R15 : trois profils activés (AIFE BASE Invoice, EN16931 CreditNote, EN16931 Invoice) ;
     # après R13 : 2 et 12 ; avant R13 : 1 et 13.
-    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 3 and statuses.count(ProfileStatus.PLANNED) == 11
+    # R15-b : quatre profils activés (+ Peppol BIS Invoice) et dix PLANNED ; après R15-a : 3 et 11.
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 4 and statuses.count(ProfileStatus.PLANNED) == 10
     assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
     assert len({r.ruleset_id for r in list_rulesets()}) == 14
 

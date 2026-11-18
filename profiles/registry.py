@@ -230,6 +230,18 @@ def load_resource_inventory(csv_path: Path | None = None) -> ResourceInventory:
 # ensembles de marqueurs vides. Voir le rapport correctif n°2 pour le détail.
 # Toute autre valeur de marqueur reste non déclarée faute de qualification
 # suffisante. La résolution/détection runtime reste hors R4 (R5).
+#
+# Note du 18/11/2026 (R15-b) — le paragraphe ci-dessus reste l'historique du
+# correctif R4 n°2. La décision BT-24 de la responsable retient, pour
+# `PEPPOL_BIS_UBL_INVOICE`, la règle officielle elle-même (« PREFIX + format ») :
+# R004 pour `cbc:CustomizationID` ET l'un des quatre identifiants de processus de
+# la variable officielle `$profile` (R001/R007) pour `cbc:ProfileID`. L'expression
+# déclarée plus bas (bloc « R15-b ») n'est ni une simplification ni une regex
+# inventée : c'est la traduction exacte des deux assertions officielles sur la
+# valeur brute lue par le détecteur, démontrée en commentaire et prouvée par
+# test (tests/test_ubl_invoice_peppol.py, comparaison systématique avec
+# l'assertion officielle appliquée mot pour mot). `PEPPOL_BIS_UBL_CREDITNOTE`
+# n'est pas concerné : il reste PLANNED, sans marqueur.
 
 _NO_MARKERS: dict = {
     "marker_combination_policy": MarkerCombinationPolicy.ALL_REQUIRED,
@@ -270,6 +282,8 @@ PEPPOL_PROFILEID_SOURCE_REF = (
 # urn:peppol:france:billing:regulated
 # urn:peppol:france:billing:non-regulated
 # urn:peppol:bis:billing_with_response
+# (Historique R4. Depuis R15-b, ces quatre valeurs sont déclarées pour
+# PEPPOL_BIS_UBL_INVOICE, avec la condition R004 : voir le bloc « R15-b ».)
 
 # R13 (HD-P02-08, INC-7) — EN16931 Core UBL CreditNote. XSD : fermeture OASIS
 # UBL 2.1 CreditNote (14 fichiers) copiée sous schemas/oasis_ubl_2_1/, octets
@@ -321,6 +335,118 @@ _EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
     match_mode=MarkerMatchMode.EXACT,
     source_id="CEN_TC434_EN16931_VALIDATION_UBL",
     source_version="1.3.16",
+)
+
+# R15-b (18/11/2026) — Peppol BIS Billing 3.0.21, facture UBL 2.1.
+# Source : PEPPOL-EN16931-UBL.sch, release 3.0.21 (SHA-256 62e5b67892f12755352d
+# 78b06f63229a02cc2eccc748677c56efbc8dbcb336e3), lue, jamais exécutée ni copiée.
+# XSD : le même schéma OASIS UBL 2.1 Invoice que la facture EN 16931 (même
+# fichier, même empreinte ; ligne d'inventaire propre au profil).
+#
+# Reconnaissance (décision BT-24 : « PREFIX + format »), sur les enfants directs
+# de la racine Invoice — les deux conditions officielles sont exigées :
+#
+#   R004 (ligne 269 du .sch), cbc:CustomizationID :
+#     starts-with(normalize-space(cbc:CustomizationID/text()), P)
+#     and not(contains(normalize-space(cbc:CustomizationID/text()), '::'))
+#   avec P = 'urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0'
+#
+#   R001/R007 (variable $profile, ligne 18 du .sch), cbc:ProfileID :
+#     normalize-space(/*/cbc:ProfileID) est l'un des quatre identifiants de
+#     processus ci-dessous.
+#
+# Traduction sur la valeur brute lue par le détecteur (aucune normalisation en
+# amont ; MarkerMatchMode.REGEX est évalué par `fullmatch`) :
+#   - normalize-space ne retire et ne réduit que les quatre espaces XML (espace,
+#     tabulation, retour chariot, saut de ligne) ; P n'en contient aucun. Donc
+#     « la valeur normalisée commence par P » équivaut à « la valeur privée de
+#     ses espaces XML de tête commence par P » : `[ \t\r\n]*` puis P échappé ;
+#   - normalize-space ne sépare ni ne rapproche deux caractères qui ne sont pas
+#     des espaces XML : « la valeur normalisée contient '::' » équivaut à « la
+#     valeur brute contient '::' ». Ni les espaces de tête ni P ne contiennent
+#     '::', et P se termine par « 0 » : il suffit que la suite n'en contienne
+#     pas, `(?:(?!::)[\s\S])*` ([\s\S] : tout caractère, saut de ligne compris) ;
+#   - P et les quatre identifiants de processus ne contiennent aucun espace XML :
+#     « normalize-space(valeur) = identifiant » équivaut à « la valeur, privée de
+#     ses espaces XML de bord, est l'identifiant ».
+# Un suffixe après P (extension « #conformant#… ») est donc admis, comme par
+# R004 ; la valeur observée est conservée telle quelle par la détection. Un
+# espace insécable n'est pas un espace XML : il n'est jamais retiré.
+PEPPOL_BIS_INVOICE_XSD_SOURCE_REF = (
+    "OASIS_UBL_2.1_os-UBL-2.1/xsd/maindoc/UBL-Invoice-2.1.xsd"
+    "_sha256_match_official_package"
+)
+PEPPOL_BIS_INVOICE_MARKERS_SOURCE_REF = (
+    "PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL.sch"
+    "_sha256_62e5b67892f12755352d78b06f63229a02cc2eccc748677c56efbc8dbcb336e3"
+    "_R004_CustomizationID_starts-with_and_no_double_colon"
+    "_AND_R001_R007_profile_variable_ProfileID"
+)
+PEPPOL_BIS_SOURCE_ID = "OPENPEPPOL_BIS_BILLING_PEPPOL-EN16931-UBL.sch"
+PEPPOL_BIS_SOURCE_VERSION = "3.0.21"
+PEPPOL_BIS_CUSTOMIZATION_PREFIX = (
+    "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
+)
+# Valeurs de la variable officielle $profile, dans l'ordre du .sch.
+PEPPOL_BIS_PROCESS_IDS: tuple[str, ...] = (
+    "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0",
+    "urn:peppol:france:billing:regulated",
+    "urn:peppol:france:billing:non-regulated",
+    "urn:peppol:bis:billing_with_response",
+)
+_XML_SPACES = r"[ \t\r\n]*"
+PEPPOL_BIS_CUSTOMIZATION_REGEX = (
+    _XML_SPACES + re.escape(PEPPOL_BIS_CUSTOMIZATION_PREFIX) + r"(?:(?!::)[\s\S])*"
+)
+# Marqueur interdit : complément exact de l'expression R004 ci-dessus — toute
+# valeur PRÉSENTE de cbc:CustomizationID qui ne correspond pas entièrement à
+# l'expression R004 (`(?!(?:R004)\Z)` : aucune correspondance de R004 jusqu'à
+# la fin de la valeur ; `[\s\S]*` : la valeur entière). R004 est une assertion
+# fatale : un document dont l'identifiant de spécification est présent et ne la
+# satisfait pas n'est positivement pas une facture Peppol BIS. Il est exclu du
+# profil et aucune preuve partielle n'est conservée, même si son cbc:ProfileID
+# est un identifiant de processus Peppol (contrat de détection, vecteurs V03,
+# V04, V05, V15 : UNKNOWN_PROFILE). Rien n'est inventé : c'est la négation de
+# la même assertion officielle. Un cbc:CustomizationID absent n'est pas une
+# valeur : le marqueur interdit ne s'applique pas (preuve partielle possible) ;
+# un cbc:CustomizationID en double n'est pas évaluable (preuve insuffisante).
+PEPPOL_BIS_CUSTOMIZATION_NOT_R004_REGEX = (
+    r"(?!(?:" + PEPPOL_BIS_CUSTOMIZATION_REGEX + r")\Z)[\s\S]*"
+)
+PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER_ID = "MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_R004"
+PEPPOL_BIS_INVOICE_NOT_R004_MARKER_ID = "MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_NOT_R004"
+PEPPOL_BIS_INVOICE_PROFILE_MARKER_IDS: tuple[str, ...] = (
+    "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_01",
+    "MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_REGULATED",
+    "MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_NON_REGULATED",
+    "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_WITH_RESPONSE",
+)
+_PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
+    marker_id=PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value=PEPPOL_BIS_CUSTOMIZATION_REGEX,
+    match_mode=MarkerMatchMode.REGEX,
+    source_id=PEPPOL_BIS_SOURCE_ID,
+    source_version=PEPPOL_BIS_SOURCE_VERSION,
+)
+_PEPPOL_BIS_INVOICE_NOT_R004_MARKER = ProfileMarkerDefinition(
+    marker_id=PEPPOL_BIS_INVOICE_NOT_R004_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value=PEPPOL_BIS_CUSTOMIZATION_NOT_R004_REGEX,
+    match_mode=MarkerMatchMode.REGEX,
+    source_id=PEPPOL_BIS_SOURCE_ID,
+    source_version=PEPPOL_BIS_SOURCE_VERSION,
+)
+_PEPPOL_BIS_INVOICE_PROFILE_MARKERS: tuple[ProfileMarkerDefinition, ...] = tuple(
+    ProfileMarkerDefinition(
+        marker_id=marker_id,
+        marker_type=MarkerType.PROFILE_ID,
+        value=_XML_SPACES + re.escape(process_id) + _XML_SPACES,
+        match_mode=MarkerMatchMode.REGEX,
+        source_id=PEPPOL_BIS_SOURCE_ID,
+        source_version=PEPPOL_BIS_SOURCE_VERSION,
+    )
+    for marker_id, process_id in zip(PEPPOL_BIS_INVOICE_PROFILE_MARKER_IDS, PEPPOL_BIS_PROCESS_IDS)
 )
 
 
@@ -436,9 +562,35 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         document_type=DocumentType.INVOICE,
         schema_ref="PEPPOL_BIS_INVOICE_SCHEMA",
         declared_rulesets=("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"),
-        profile_status=ProfileStatus.PLANNED,
-        max_validation_level=ValidationLevel.FULL_PIPELINE,
-        normative_source_refs=(PEPPOL_PROFILEID_SOURCE_REF,),
+        # R15-b : support technique livré jusqu'au parsing (reconnaissance par
+        # les deux marqueurs officiels, schéma OASIS UBL 2.1 Invoice, lecture du
+        # document). Aucune règle métier n'est exécutée à cette étape, y compris
+        # celles de EN16931_CORE_INVOICE : plafond PARSED, conformité non
+        # évaluée. Support partiel : jamais SUPPORTED.
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.PARSED,
+        marker_combination_policy=MarkerCombinationPolicy.COMPOSITE,
+        # Le marqueur CustomizationID est aussi déclaré « requis » : une cible
+        # explicite ne complète jamais un profil que la détection n'a pas reconnu.
+        required_marker_ids=(PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER_ID,),
+        detection_markers=(
+            _PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER,
+        ) + _PEPPOL_BIS_INVOICE_PROFILE_MARKERS,
+        # R004 fatale : un identifiant de spécification présent qui ne la
+        # satisfait pas exclut positivement le document de ce profil.
+        forbidden_marker_ids=(PEPPOL_BIS_INVOICE_NOT_R004_MARKER_ID,),
+        forbidden_markers=(_PEPPOL_BIS_INVOICE_NOT_R004_MARKER,),
+        composite_marker_expression=CompositeMarkerExpression(
+            all_of=(PEPPOL_BIS_INVOICE_CUSTOMIZATION_MARKER_ID,),
+            any_of=PEPPOL_BIS_INVOICE_PROFILE_MARKER_IDS,
+            source_ref=PEPPOL_BIS_INVOICE_MARKERS_SOURCE_REF,
+            source_version=PEPPOL_BIS_SOURCE_VERSION,
+        ),
+        normative_source_refs=(
+            PEPPOL_PROFILEID_SOURCE_REF,
+            PEPPOL_BIS_INVOICE_XSD_SOURCE_REF,
+            PEPPOL_BIS_INVOICE_MARKERS_SOURCE_REF,
+        ),
     ),
     _profile(
         profile_id="PEPPOL_BIS_UBL_CREDITNOTE",

@@ -149,9 +149,14 @@ def test_oasis_invoice_schema_is_inventoried_hashed_and_distinct_from_the_aife_s
 def test_the_other_planned_profiles_are_not_activated():
     activated = {p.profile_id for p in list_profiles()
                  if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
-    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID}
+    # R15-b — attendu actualisé (avant : trois profils activés, PEPPOL_BIS_UBL_INVOICE PLANNED) : la facture
+    # Peppol BIS est activée à son tour (support technique, plafond PARSED) ; les autres restent PLANNED.
+    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"}
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
-    assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PLANNED
+    assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert get_profile("PEPPOL_BIS_UBL_INVOICE").max_validation_level is ValidationLevel.PARSED
+    for planned in ("PEPPOL_BIS_UBL_CREDITNOTE", "AIFE_FULL_UBL_INVOICE", "OASIS_UBL_INVOICE", "UBL_GENERIC_INVOICE"):
+        assert get_profile(planned).profile_status is ProfileStatus.PLANNED, planned
 
 
 # ============================================================
@@ -168,7 +173,10 @@ def test_the_other_planned_profiles_are_not_activated():
     ("inv_marqueur_espaces.xml", None, DetectionReason.UNKNOWN_PROFILE),          # aucune normalisation
     ("inv_marqueur_casse_differente.xml", None, DetectionReason.UNKNOWN_PROFILE),  # sensible à la casse
     ("inv_marqueur_non_enfant_direct.xml", None, DetectionReason.UNKNOWN_PROFILE),
-    ("inv_marqueur_peppol.xml", None, DetectionReason.UNKNOWN_PROFILE),           # valeur préfixée : autre profil
+    # Valeur préfixée Peppol, sans identifiant de processus : jamais la facture EN 16931 (marqueur exact).
+    # R15-b — attendu actualisé (avant : UNKNOWN_PROFILE) : le marqueur Peppol est désormais déclaré ; il est
+    # reconnu seul, sans cbc:ProfileID : preuve partielle, profil non sélectionné.
+    ("inv_marqueur_peppol.xml", None, DetectionReason.PROFILE_MARKERS_INSUFFICIENT),
     ("inv_marqueur_duplique.xml", None, DetectionReason.PROFILE_MARKERS_INSUFFICIENT),
 ])
 def test_detection_by_exact_marker(name, expected_profile, expected_reason):
@@ -896,12 +904,15 @@ def test_data_added_for_lot_5_agree_with_what_the_parser_already_read():
 
 def test_profile_parser_selection_is_a_closed_table():
     tuple_args = dict(syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1, document_type=DocumentType.INVOICE)
-    assert PROFILE_PARSER_IDS == {PROFILE_ID: "ubl_invoice_en16931"}
+    # R15-b — attendu actualisé (avant : la seule entrée du profil EN 16931, et PEPPOL_BIS_UBL_INVOICE lu par
+    # le parser historique du tuple) : la facture Peppol BIS est lue par le même parser que la facture EN 16931.
+    assert PROFILE_PARSER_IDS == {PROFILE_ID: "ubl_invoice_en16931", "PEPPOL_BIS_UBL_INVOICE": "ubl_invoice_en16931"}
     assert PARSER_BINDINGS["ubl_invoice_en16931"] is parse_ubl_invoice
     # Sans profil, ou pour tout autre profil : parser historique du tuple.
     assert resolve_parser(**tuple_args).parser_id == "ubl_invoice"
-    for other in ("AIFE_BASE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "AIFE_FULL_UBL_INVOICE", "INCONNU"):
+    for other in ("AIFE_BASE_UBL_INVOICE", "AIFE_FULL_UBL_INVOICE", "INCONNU"):
         assert resolve_parser(**tuple_args, profile_id=other).parser_id == "ubl_invoice", other
+    assert resolve_parser(**tuple_args, profile_id="PEPPOL_BIS_UBL_INVOICE").parser_id == "ubl_invoice_en16931"
     selected = resolve_parser(**tuple_args, profile_id=PROFILE_ID)
     assert selected.parser_id == "ubl_invoice_en16931" and selected.supported and selected.reason is ResolutionReason.OK
     # Le profil ne crée pas de parser pour un tuple non couvert.
@@ -949,12 +960,17 @@ def test_same_invoice_two_entry_points_two_separate_results(monkeypatch, tmp_pat
 
 
 def test_only_the_core_en16931_profile_is_neutral_for_the_legacy_service():
-    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({PROFILE_ID})
+    """R15-b — attendu actualisé (avant : la liste ne contenait que le profil du noyau EN 16931). Le profil
+    EN 16931 reste le seul « neutre » au sens du marqueur porté par les factures AIFE ; PEPPOL_BIS_UBL_INVOICE
+    y est ajouté à titre conservatoire (oracle V3 immuable, décision de la responsable attendue). La liste
+    reste fermée : voir tests/test_ubl_invoice_peppol.py."""
+    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"})
     assert validator._detection_profiles(None, None) is None
     assert validator._detection_profiles(ValidationTargetContext(profile_id=PROFILE_ID), None) is None
     assert validator._detection_profiles(ValidationTargetContext(profile_id=CN_PROFILE_ID), None) is None
     kept = validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None)
-    assert [p.profile_id for p in kept] == [p.profile_id for p in list_profiles() if p.profile_id != PROFILE_ID]
+    assert [p.profile_id for p in kept] == [
+        p.profile_id for p in list_profiles() if p.profile_id not in (PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE")]
     assert CN_PROFILE_ID in {p.profile_id for p in kept}                       # un avoir reste reconnu
 
 

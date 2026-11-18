@@ -843,10 +843,20 @@ def test_target_context_never_activates_planned_profile_while_auto_is_unchanged(
                   ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
     _assert_empty(_resolve_with_target(unsupported, real, target=target, registry=registry, code_lists=("CL_A",)),
                   ResolutionReason.UNSUPPORTED_PROFILE, ("SYNTH_RULESET",))
-    # Registry réel : Peppol (PLANNED) sous cible explicite → UNSUPPORTED_PROFILE, jamais le bundle BASE.
+    # Registry réel : profil PLANNED sous cible explicite → UNSUPPORTED_PROFILE, jamais le bundle BASE.
+    # R15-b — profil actualisé : ce contrôle portait sur PEPPOL_BIS_UBL_INVOICE, alors PLANNED ; il est
+    # conservé à l'identique sur un profil de facture qui reste PLANNED (AIFE_FULL_UBL_INVOICE).
+    planned_real = get_profile("AIFE_FULL_UBL_INVOICE")
+    assert planned_real.profile_status is ProfileStatus.PLANNED
+    real_planned = _resolve_with_target(planned_real, real, target=ValidationTargetContext(planned_real.profile_id))
+    _assert_empty(real_planned, ResolutionReason.UNSUPPORTED_PROFILE, planned_real.declared_rulesets)
+    assert BASELINE not in real_planned.declared_rulesets
+    # Peppol BIS Invoice (avant : PLANNED → UNSUPPORTED_PROFILE) : profil activé à marqueurs requis ; une
+    # cible que la détection n'a pas confirmée n'exécute rien (RULESET_INCOMPATIBLE), jamais le bundle BASE.
     peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    assert peppol.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     real_peppol = _resolve_with_target(peppol, real, target=ValidationTargetContext(peppol.profile_id))
-    _assert_empty(real_peppol, ResolutionReason.UNSUPPORTED_PROFILE, peppol.declared_rulesets)
+    _assert_empty(real_peppol, ResolutionReason.RULESET_INCOMPATIBLE, peppol.declared_rulesets)
     assert BASELINE not in real_peppol.declared_rulesets
 
 

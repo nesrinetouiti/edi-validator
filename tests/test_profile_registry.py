@@ -174,8 +174,14 @@ def test_planned_peppol_profiles_keep_profileid_knowledge_but_no_sufficient_comb
     """Correctif R4 n°2 §4 : ProfileID seul (R001/R007) n'est pas une combinaison
     suffisante (CustomizationID/R004 manquant) ; les marqueurs restent vides et
     le profil demeure PLANNED. La connaissance partielle reste documentée via
-    normative_source_refs, sans être présentée comme une détection qualifiée."""
-    for profile_id in ("PEPPOL_BIS_UBL_INVOICE", "PEPPOL_BIS_UBL_CREDITNOTE"):
+    normative_source_refs, sans être présentée comme une détection qualifiée.
+
+    R15-b — attendu actualisé pour PEPPOL_BIS_UBL_INVOICE seulement (avant : même
+    état PLANNED sans marqueur que l'avoir). Décision BT-24 : la combinaison
+    suffisante officielle est déclarée — CustomizationID (R004) ET ProfileID
+    (R001/R007). L'invariant d'origine reste vrai et vérifié : ProfileID seul
+    n'est jamais une combinaison suffisante. L'avoir Peppol est inchangé."""
+    for profile_id in ("PEPPOL_BIS_UBL_CREDITNOTE",):
         profile = get_profile(profile_id)
         assert profile.profile_status is ProfileStatus.PLANNED
         assert profile.normative_source_refs  # connaissance partielle conservée
@@ -186,6 +192,25 @@ def test_planned_peppol_profiles_keep_profileid_knowledge_but_no_sufficient_comb
         assert profile.forbidden_marker_ids == ()
         assert profile.composite_marker_expression is None
         assert profile.marker_combination_policy is MarkerCombinationPolicy.ALL_REQUIRED
+    invoice = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    assert invoice.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert invoice.max_validation_level is ValidationLevel.PARSED
+    assert registry.PEPPOL_PROFILEID_SOURCE_REF in invoice.normative_source_refs   # connaissance historique conservée
+    assert len(invoice.normative_source_refs) == 3
+    assert invoice.marker_combination_policy is MarkerCombinationPolicy.COMPOSITE
+    expression = invoice.composite_marker_expression
+    by_id = {marker.marker_id: marker for marker in invoice.detection_markers}
+    # ProfileID seul ne suffit pas : le marqueur CustomizationID est exigé (all_of et « requis »).
+    assert invoice.required_marker_ids == expression.all_of == ("MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_R004",)
+    assert by_id[expression.all_of[0]].marker_type is MarkerType.CUSTOMIZATION_ID
+    assert len(expression.any_of) == 4 and expression.none_of == ()
+    assert all(by_id[marker_id].marker_type is MarkerType.PROFILE_ID for marker_id in expression.any_of)
+    assert set(by_id) == set(expression.all_of) | set(expression.any_of)
+    # Un seul marqueur interdit : le complément exact de R004, sur le même élément.
+    assert invoice.forbidden_marker_ids == ("MK_PEPPOL_BIS_UBL_INV_CUSTOMIZATIONID_NOT_R004",)
+    (forbidden,) = invoice.forbidden_markers
+    assert forbidden.marker_id == invoice.forbidden_marker_ids[0]
+    assert forbidden.marker_type is MarkerType.CUSTOMIZATION_ID and invoice.optional_marker_ids == ()
 
 
 def test_no_profile_is_supported_without_active_schema_and_applicable_rulesets():
@@ -817,10 +842,19 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     # (plafond PARSED, avant R15 : PLANNED, plafond SEMANTIC_RULES) ; 11 PLANNED
     # (après R13 : 12) ; jamais SUPPORTED. R16-a lot 1 : son plafond passe de
     # PARSED à SEMANTIC_RULES (premier lot de règles) ; jamais SUPPORTED.
+    # R15-b — attendu actualisé (avant : trois profils activés, 11 PLANNED) :
+    # PEPPOL_BIS_UBL_INVOICE est livré techniquement jusqu'au parsing (plafond
+    # PARSED, avant : PLANNED, plafond FULL_PIPELINE) ; 10 PLANNED ; jamais SUPPORTED.
     assert partially_supported == [
         "AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE",
+        "PEPPOL_BIS_UBL_INVOICE",
     ]
-    assert len(planned) == 11
+    assert len(planned) == 10
+    peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
+    assert peppol.max_validation_level is ValidationLevel.PARSED
+    assert peppol.schema_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
+    assert peppol.declared_rulesets == ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
+    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED
     invoice = get_profile("EN16931_CORE_UBL_INVOICE")
     assert invoice.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert invoice.required_marker_ids == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)

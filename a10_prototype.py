@@ -12,7 +12,8 @@ import streamlit as st
 from pathlib import Path
 from pipeline.validator import validate_document, validate_invoice
 from profiles.detector import detect_document
-from profiles.models import DocumentType
+from profiles.models import DocumentType, ProfileStatus
+from profiles.registry import get_profile
 
 # ------------------------------------------------------------------ #
 #  Session state
@@ -1304,11 +1305,41 @@ def render_error_card(err: dict, index: int, total: int, credit_note: bool = Fal
 # option explicite de l'écran, décochée par défaut : sans elle, le parcours
 # historique AIFE est suivi à l'identique. L'option ne choisit aucun profil :
 # c'est le moteur qui l'identifie à partir du document.
+# Facture d'un profil que la détection départage (Peppol BIS) : son identification
+# n'est portée par aucune facture AIFE du projet. Une facture reste sur le
+# service AIFE sauf si la détection reconnaît, sans ambiguïté, un profil activé
+# autre qu'AIFE : elle est alors confiée d'office au moteur multiprofil, sans
+# case à cocher, et présentée comme une facture en détection automatique.
 
 def is_ubl_credit_note(path: str) -> bool:
     """True si la détection du moteur reconnaît un avoir UBL (racine CreditNote)."""
     try:
         return detect_document(Path(path)).document_type is DocumentType.CREDIT_NOTE
+    except Exception:
+        return False
+
+
+# Liste fermée des profils de facture dont l'identification est aussi portée par
+# les factures AIFE du projet : pour eux, rien ne change (parcours historique
+# par défaut, option explicite de l'écran).
+PROFILES_SHARING_THE_AIFE_MARKER = frozenset({"EN16931_CORE_UBL_INVOICE"})
+ACTIVATED_PROFILE_STATUSES = (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)
+
+
+def is_invoice_of_another_recognised_profile(path: str) -> bool:
+    """True si la détection du moteur (lecture seule) reconnaît sans ambiguïté,
+    pour une facture, un profil activé dont l'identification n'est pas portée
+    par les factures AIFE. Dans tous les autres cas — profil non reconnu,
+    identification incomplète ou ambiguë, document illisible, incident — la
+    réponse est False : la facture reste sur le service historique AIFE."""
+    try:
+        detection = detect_document(Path(path))
+        profile_id = detection.resolved_profile_id
+        if detection.document_type is not DocumentType.INVOICE or profile_id is None:
+            return False
+        if profile_id in PROFILES_SHARING_THE_AIFE_MARKER:
+            return False
+        return get_profile(profile_id).profile_status in ACTIVATED_PROFILE_STATUSES
     except Exception:
         return False
 
@@ -1381,6 +1412,7 @@ def result_labels(rapport: dict, credit_note: bool = False, auto_invoice: bool =
 CREDIT_NOTE_PROFILE_LABELS = {
     "EN16931_CORE_UBL_CREDITNOTE": "Avoir EN 16931",
     "EN16931_CORE_UBL_INVOICE": "Facture EN 16931",
+    "PEPPOL_BIS_UBL_INVOICE": "Facture Peppol BIS",
 }
 AUTO_DETECTION_LABEL = "Identifier automatiquement le profil de la facture"
 AUTO_DETECTION_HELP = (
@@ -1620,7 +1652,11 @@ if uploaded_file is not None:
         os.makedirs(output_dir, exist_ok=True)
         st.session_state.avoir = is_ubl_credit_note(tmp_path)
         # Un avoir reste présenté comme un avoir, que l'option soit cochée ou non.
-        st.session_state.detection_auto = bool(detection_auto) and not st.session_state.avoir
+        # Une facture d'un profil reconnu autre qu'AIFE (Peppol BIS) est confiée
+        # d'office au moteur multiprofil, option cochée ou non.
+        st.session_state.detection_auto = (
+            bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)
+        ) and not st.session_state.avoir
         runner = None
         if st.session_state.detection_auto:
             def runner(path, folder):

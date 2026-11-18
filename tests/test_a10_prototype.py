@@ -943,3 +943,213 @@ def test_a10_prototype_automatic_detection_option_is_placed_before_the_buttons()
     source = _PROTOTYPE.read_text(encoding="utf-8")
     option, launch = source.index("detection_auto = st.checkbox("), source.index('st.button("Lancer la validation"')
     assert source.index("with col_name:") < option < source.index("with col_btn:") < launch
+
+
+# ============================================================
+# R15-b — facture Peppol BIS : confiée d'office au moteur multiprofil
+# ============================================================
+# Une facture reste sur le service AIFE sauf si la détection reconnaît, sans
+# ambiguïté, un profil activé autre qu'AIFE. L'identification Peppol n'est
+# portée par aucune facture AIFE du projet : la facture Peppol reconnue est
+# confiée au moteur multiprofil sans case à cocher, et présentée comme une
+# facture en détection automatique. Pour la facture EN 16931 (identification
+# partagée avec les factures AIFE), rien ne change.
+
+_PEP = _ROOT / "tests" / "fixtures" / "invoice_peppol"
+_PEP_VALID = _PEP / "pep_valide_processus_01.xml"
+_PEP_PROFILE = "PEPPOL_BIS_UBL_INVOICE"
+_PEP_REAL = _ROOT / "data" / "real_cases" / "peppol"
+_OTHER_PROFILE_NAMES = ("PROFILES_SHARING_THE_AIFE_MARKER", "ACTIVATED_PROFILE_STATUSES",
+                        "is_invoice_of_another_recognised_profile")
+
+
+def _other_profile_routing(**overrides):
+    """Fonction de routage d'office du prototype et ses deux constantes,
+    extraites telles quelles, liées aux mêmes objets du moteur que le prototype."""
+    from profiles.models import ProfileStatus
+    from profiles.registry import get_profile
+
+    tree = ast.parse(_PROTOTYPE.read_text(encoding="utf-8"))
+    nodes = [n for n in tree.body
+             if (isinstance(n, ast.FunctionDef) and n.name in _OTHER_PROFILE_NAMES)
+             or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in _OTHER_PROFILE_NAMES)]
+    assert len(nodes) == 3
+    namespace = {"Path": Path, "DocumentType": DocumentType, "ProfileStatus": ProfileStatus,
+                 "detect_document": detect_document, "get_profile": get_profile}
+    namespace.update(overrides)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(_PROTOTYPE), "exec"), namespace)
+    return namespace
+
+
+def test_a10_prototype_recognises_a_peppol_invoice_and_leaves_every_other_document_on_its_route():
+    namespace = _other_profile_routing()
+    routed = namespace["is_invoice_of_another_recognised_profile"]
+    # Liste fermée des profils dont l'identification est aussi portée par les factures AIFE.
+    assert namespace["PROFILES_SHARING_THE_AIFE_MARKER"] == frozenset({_INV_PROFILE})
+    # Facture Peppol reconnue : les quatre processus, un suffixe admis, les exemples officiels.
+    for name in ("pep_valide_processus_01.xml", "pep_valide_processus_02_reponse.xml",
+                 "pep_valide_processus_france_regulated.xml", "pep_valide_processus_france_non_regulated.xml",
+                 "pep_marqueur_suffixe_extension.xml", "pep_marqueur_espaces_xml.xml", "pep_version_ubl_2_2.xml",
+                 "pep_structure_une_erreur.xml"):
+        assert routed(str(_PEP / name)) is True, name
+    real = sorted((_PEP_REAL / "valid").glob("*.xml")) + sorted((_PEP_REAL / "edge").glob("*.xml"))
+    assert len(real) == 8 and all(routed(str(path)) is True for path in real)
+    # Factures AIFE du projet et facture EN 16931 (identification partagée) : parcours historique.
+    for folder in ("valid", "invalid", "external"):
+        for name in sorted(os.listdir(_ROOT / "data" / "a10_tests" / folder)):
+            assert routed(str(_ROOT / "data" / "a10_tests" / folder / name)) is False, name
+    assert routed(str(_INV_VALID)) is False and routed(str(_ROOT / "data" / "valid" / "ubl_valide_complet.xml")) is False
+    assert detect_document(_INV_VALID).resolved_profile_id == _INV_PROFILE
+    # Identification Peppol incomplète ou refusée : profil non reconnu, la facture reste sur le service AIFE.
+    for name in ("pep_processus_absent.xml", "pep_processus_inconnu.xml", "pep_processus_duplique.xml",
+                 "pep_marqueur_double_deux_points.xml", "pep_marqueur_conformant.xml",
+                 "pep_marqueur_customization_duplique.xml", "pep_marqueur_en16931_strict_processus_peppol.xml"):
+        assert routed(str(_PEP / name)) is False, name
+    assert routed(str(_INV / "inv_marqueur_absent.xml")) is False
+    # Un avoir n'est jamais une facture, même avec les marqueurs Peppol.
+    assert routed(str(_CN / "cn_en16931_valide.xml")) is False and routed(str(_CN / "cn_marqueur_peppol.xml")) is False
+    assert routed(str(_PEP_REAL / "unsupported" / "base-creditnote-correction.xml")) is False
+    # Document illisible, vide ou absent : la détection échoue, le parcours historique n'est pas modifié.
+    assert routed(str(_PEP / "pep_xml_illisible.xml")) is False
+    assert routed(str(_ROOT / "data" / "invalid" / "ubl_invalid_00_empty.xml")) is False
+    assert routed(str(_ROOT / "fichier_inexistant.xml")) is False
+
+
+def test_a10_prototype_in_doubt_an_invoice_stays_on_the_aife_service():
+    from profiles.models import ProfileStatus
+
+    def failing(*_args, **_kwargs):
+        raise RuntimeError("incident de détection")
+
+    class _Planned:
+        profile_status = ProfileStatus.PLANNED
+
+    path = str(_PEP_VALID)
+    assert _other_profile_routing()["is_invoice_of_another_recognised_profile"](path) is True
+    # Incident de la détection ou du registre : False, jamais d'exception.
+    for override in ({"detect_document": failing}, {"get_profile": failing}):
+        assert _other_profile_routing(**override)["is_invoice_of_another_recognised_profile"](path) is False
+    # Profil reconnu mais non activé : la facture reste sur le service AIFE.
+    planned = _other_profile_routing(get_profile=lambda profile_id: _Planned())
+    assert planned["is_invoice_of_another_recognised_profile"](path) is False
+    assert planned["ACTIVATED_PROFILE_STATUSES"] == (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)
+
+
+def test_a10_prototype_route_of_a_peppol_invoice_is_the_engine_never_the_aife_service(monkeypatch):
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    # Le script décide du parcours avec cette seule expression : l'option OU la reconnaissance d'un autre profil.
+    assert source.count("bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)") == 1
+    assert source.count("is_invoice_of_another_recognised_profile(") == 2      # définition et appel unique
+    assert source.count("validate_invoice(") == 1 and source.count("validate_document(") == 1
+    run = _prototype_functions()["run_validation"]
+    routed = _other_profile_routing()["is_invoice_of_another_recognised_profile"]
+    legacy_calls = []
+    real_document = _validator.validate_document
+
+    def spy(*args, **kwargs):
+        legacy_calls.append(kwargs.get("service_context"))
+        return real_document(*args, **kwargs)
+
+    monkeypatch.setattr(_validator, "validate_document", spy)
+    counts = {key: 0 for key in _dispatcher.IMPLEMENTATION_BINDINGS}
+    bindings = {}
+    for key, function in _dispatcher.IMPLEMENTATION_BINDINGS.items():
+        def make(fn, k):
+            def rule_spy(model):
+                counts[k] += 1
+                return fn(model)
+            return rule_spy
+        bindings[key] = make(function, key)
+    monkeypatch.setattr(_dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+
+    def route(path, option=False):
+        """Ce que fait le script : option de l'écran OU profil reconnu autre qu'AIFE."""
+        return run(str(path), tempfile.mkdtemp(), auto_detection=bool(option) or routed(str(path)))
+
+    # Facture Peppol, option décochée : rapport du moteur multiprofil, jamais le service historique.
+    for path in (_PEP_VALID, _PEP_REAL / "valid" / "base-example.xml"):
+        report = route(path)
+        assert _neutral(report) == _neutral(validate_document(str(path), output_dir=tempfile.mkdtemp()).report)
+        assert report["profile_id"] == _PEP_PROFILE and report["profil"] == _PEP_PROFILE
+        assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["validation_level"] == "PARSED"
+        assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+        written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+        assert written["erreurs"] == report["erreurs"]
+        assert _neutral(route(path, option=True)) == _neutral(report)          # option cochée : même parcours
+    assert legacy_calls == [] and not any(counts.values())                    # ni service AIFE, ni aucune règle
+    # Facture AIFE et facture EN 16931, option décochée : service historique, à l'identique.
+    for path in (_INVOICE_VALID, _INVOICE_MULTI, _INV_VALID):
+        assert _neutral(route(path)) == _neutral(validate_invoice(str(path), output_dir=tempfile.mkdtemp())), path.name
+    assert legacy_calls and all(context is _validator.LEGACY_AIFE_BASE_INVOICE_SERVICE for context in legacy_calls)
+    assert {k for k, n in counts.items() if n} and not any(k.startswith("EN16931-") for k, n in counts.items() if n)
+
+
+def test_a10_prototype_rendering_of_a_peppol_invoice_names_peppol_and_never_en16931():
+    report = validate_document(str(_PEP_VALID), output_dir=tempfile.mkdtemp()).report
+    assert report["profil"] == _PEP_PROFILE and report["code_statut"] == 251
+    page = _visible(_render(report, auto_invoice=True))
+    # Bandeau : contrôle non conclu (aucune règle exécutée à cette étape), jamais « acceptée » ni « rejetée ».
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "Contrôle non conclu — la conformité de la facture n'a pas été évaluée" in page
+    assert "1 message(s) — contrôle non conclu" in page and "✕\u00a0Non évalué" in page
+    assert "Facture non conforme" not in page and "Facture acceptée" not in page and "AUCUNE ANOMALIE" not in page
+    # Vignettes : libellés d'une facture, profil nommé « Facture Peppol BIS », identifiant consultable.
+    assert '<div class="kpi-label">Facture ID</div>' in page and '<div class="kpi-label">Nb messages</div>' in page
+    line = "Profil appliqué : Facture Peppol BIS — identifiant technique : PEPPOL_BIS_UBL_INVOICE"
+    assert f'<div class="kpi-val" title="{line}">Facture Peppol BIS</div>' in page and f">{line}</div>" in page
+    assert ">FA-2026-0042</div>" in page and ">UBL 2.1</div>" in page
+    # Parcours : aucune règle annoncée.
+    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    assert "Portée du contrôle" not in page and "selon les contrôles AIFE v3.1 appliqués." not in page
+    # Rien ne nomme une autre norme à la place du profil : ni « Facture EN 16931 », ni avoir. Les deux seules
+    # mentions de la norme sont celles, statiques, de l'en-tête et du pied de page.
+    assert "Facture EN 16931" not in page and "Avoir" not in page and "l'avoir" not in page
+    assert _re.findall(r"EN ?16931[^<\n]*", page) == ["EN16931 (CEN, 2017)", "EN16931 (CEN, 2017)"]
+    assert f'<div class="desc-block">{_html.escape(report["erreurs"][0]["message"], quote=False)}</div>' in page
+    body = _re.sub(r"<[^>]*>", "", page.split('<div class="app-header">')[1])
+    for artefact in ("Traceback", "None"):
+        assert artefact not in body, artefact
+    # Le libellé du profil vient de la table de présentation du prototype.
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    assert '"PEPPOL_BIS_UBL_INVOICE": "Facture Peppol BIS",' in source
+
+
+@pytest.mark.parametrize("name, banner, center, profile", [
+    ("pep_structure_une_erreur.xml", "REJETÉE", "Facture non conforme — corrections requises", "Facture Peppol BIS"),
+    ("pep_version_ubl_2_0.xml", "NON ÉVALUÉ", "Contrôle non conclu — la conformité de la facture n'a pas été évaluée",
+     "Facture Peppol BIS"),
+    ("pep_version_ubl_2_2.xml", "NON ÉVALUÉ", "Contrôle non conclu — la conformité de la facture n'a pas été évaluée",
+     "Non pris en charge"),
+    ("pep_marqueur_suffixe_extension.xml", "NON ÉVALUÉ",
+     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture Peppol BIS"),
+])
+def test_a10_prototype_peppol_screens_for_structure_version_and_extension(name, banner, center, profile):
+    report = validate_document(str(_PEP / name), output_dir=tempfile.mkdtemp()).report
+    page = _visible(_render(report, auto_invoice=True))
+    assert f'<div class="status-value">{banner}</div>' in page and center in page
+    assert f">{profile}</div>" in page and ">INCONNU</div>" not in page and ">UNSUPPORTED</div>" not in page
+    assert "Facture Peppol BIS" in page and "Facture EN 16931" not in page and "Avoir" not in page
+    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    for entry in report["erreurs"]:
+        assert "AIFE" not in entry["message"]
+    if banner == "REJETÉE":
+        # Carte de structure : le message du moteur est affiché phrase par phrase.
+        assert "Structure du document</div>" in page and '<div class="kpi-label">Nb erreurs</div>' in page
+        assert "Une balise obligatoire est absente ou mal positionnée." in page
+        assert "Balise attendue : cbc:PayableAmount." in page and "AIFE BASE" not in page
+    else:
+        assert '<div class="kpi-label">Nb messages</div>' in page and "✕\u00a0Non évalué" in page
+        (entry,) = report["erreurs"]
+        assert f'<div class="desc-block">{_html.escape(entry["message"], quote=False)}</div>' in page
+
+
+def test_a10_prototype_option_label_help_and_single_checkbox_are_unchanged_by_the_peppol_route():
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute) and n.func.attr in ("checkbox", "toggle", "selectbox", "radio")]
+    assert [call.func.attr for call in calls] == ["checkbox"]                  # aucune nouvelle commande à l'écran
+    # Présentation d'un rapport AIFE : identique, que l'état « détection automatique » soit absent ou faux.
+    report = validate_invoice(str(_INVOICE_VALID), output_dir=tempfile.mkdtemp())
+    assert _render(report) == _render(report, auto_invoice=False)
+    assert "Facture Peppol BIS" not in _render(report) and "Peppol" not in _visible(_render(report))
