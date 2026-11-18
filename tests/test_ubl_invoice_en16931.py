@@ -154,7 +154,8 @@ def test_the_other_planned_profiles_are_not_activated():
     assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"}
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert get_profile("PEPPOL_BIS_UBL_INVOICE").max_validation_level is ValidationLevel.PARSED
+    # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : sa composition de règles s'exécute.
+    assert get_profile("PEPPOL_BIS_UBL_INVOICE").max_validation_level is ValidationLevel.SEMANTIC_RULES
     for planned in ("PEPPOL_BIS_UBL_CREDITNOTE", "AIFE_FULL_UBL_INVOICE", "OASIS_UBL_INVOICE", "UBL_GENERIC_INVOICE"):
         assert get_profile(planned).profile_status is ProfileStatus.PLANNED, planned
 
@@ -676,9 +677,13 @@ def test_the_credit_note_model_has_no_nested_line_field():
     assert "location" not in {field.name for field in dataclasses.fields(CreditNoteLine)}
     invoice_fields = {field.name for field in dataclasses.fields(UblInvoice)}
     # R16-a, lot 3 : trois champs ajoutés au modèle de la facture (jusqu'au lot 2 : les cinq premiers).
+    # R16-b, lot 1 — attendu actualisé (avant : les huit premiers) : cinq champs ajoutés pour les règles
+    # Peppol (éléments de document, parties, devise de comptabilisation, montants), sans modifier les autres.
     assert invoice_fields - credit_note_fields == {
         "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines",
-        "all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes"}
+        "all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes",
+        "document_contexts", "supplier_parties", "customer_parties", "tax_currency_code_occurrences",
+        "amount_occurrences"}
     # R16-a, lot 3 : un champ ajouté à la ligne de facture (jusqu'au lot 2 : les deux premiers).
     assert {field.name for field in dataclasses.fields(UblInvoiceLine)} - {
         field.name for field in dataclasses.fields(CreditNoteLine)} == {

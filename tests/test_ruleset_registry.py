@@ -105,9 +105,38 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             assert ruleset.required_model_types == ("UblInvoice",)
             assert ruleset.code_list_refs == ()
             assert ruleset.normative_source_refs == ("SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",)
+            # R16-b : le ruleset sert aussi la facture Peppol (composition du profil) ; liste inchangée.
+            assert ruleset.compatible_profile_ids == (
+                "AIFE_BASE_UBL_INVOICE", "AIFE_FULL_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE")
+            continue
+        if ruleset.ruleset_id == "PEPPOL_BIS_INVOICE":
+            # R16-b lot 1 — attendu actualisé (avant : désactivé, vide, parser « ubl_invoice », modèle
+            # « Invoice ») : ruleset des règles Peppol de la facture activé avec les huit implémentations du
+            # lot, pour la facture lue par le parser des profils EN 16931 (modèle UblInvoice). R007 et R004
+            # sont en tête (dix implémentations).
+            assert ruleset.enabled is True and ruleset.kind == "SPECIFIC" and ruleset.order == 20
+            assert ruleset.implementation_ids == (
+                "PEPPOL-INV.PEPPOL-EN16931-R007", "PEPPOL-INV.PEPPOL-EN16931-R004",
+                "PEPPOL-INV.PEPPOL-EN16931-R003", "PEPPOL-INV.PEPPOL-EN16931-R010", "PEPPOL-INV.PEPPOL-EN16931-R020",
+                "PEPPOL-INV.PEPPOL-EN16931-R051", "PEPPOL-INV.PEPPOL-EN16931-R053", "PEPPOL-INV.PEPPOL-EN16931-R054",
+                "PEPPOL-INV.PEPPOL-EN16931-R055", "PEPPOL-INV.PEPPOL-EN16931-R005",
+            )
+            assert len(ruleset.implementation_ids) == 10
+            assert ruleset.syntaxes == (models.SyntaxType.UBL,)
+            assert ruleset.document_types == (models.DocumentType.INVOICE,)
+            assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_INVOICE",)
+            assert ruleset.required_parser_ids == ("ubl_invoice_en16931",)
+            assert ruleset.required_model_types == ("UblInvoice",)
+            assert ruleset.code_list_refs == ()
+            assert ruleset.normative_source_refs == ("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",)
             continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()
+    # Quatre rulesets activés, dix désactivés et vides ; aucun identifiant d'implémentation partagé.
+    enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
+    assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_INVOICE"]
+    all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 10
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

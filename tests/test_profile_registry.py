@@ -194,7 +194,8 @@ def test_planned_peppol_profiles_keep_profileid_knowledge_but_no_sufficient_comb
         assert profile.marker_combination_policy is MarkerCombinationPolicy.ALL_REQUIRED
     invoice = get_profile("PEPPOL_BIS_UBL_INVOICE")
     assert invoice.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert invoice.max_validation_level is ValidationLevel.PARSED
+    # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : la composition déclarée s'exécute.
+    assert invoice.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert registry.PEPPOL_PROFILEID_SOURCE_REF in invoice.normative_source_refs   # connaissance historique conservée
     assert len(invoice.normative_source_refs) == 3
     assert invoice.marker_combination_policy is MarkerCombinationPolicy.COMPOSITE
@@ -851,7 +852,9 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     ]
     assert len(planned) == 10
     peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
-    assert peppol.max_validation_level is ValidationLevel.PARSED
+    # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES (les règles de
+    # EN16931_CORE_INVOICE puis un premier lot de règles Peppol) ; statut inchangé, jamais SUPPORTED.
+    assert peppol.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert peppol.schema_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
     assert peppol.declared_rulesets == ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
     assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED

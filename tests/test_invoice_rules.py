@@ -860,7 +860,10 @@ def test_ruleset_definition_is_partial_invoice_only_and_sourced():
     assert len(get_ruleset(BASELINE).implementation_ids) == 19
     assert get_ruleset(BASELINE).required_model_types == ("Invoice",)
     assert get_ruleset(CN_RULESET).implementation_ids == cn_rules.IMPLEMENTATION_IDS
-    assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == sorted([BASELINE, CN_RULESET, RULESET])
+    # R16-b — attendu actualisé (avant : sorted([BASELINE, CN_RULESET, RULESET])) : le ruleset des règles
+    # Peppol de la facture (PEPPOL_BIS_INVOICE) est activé à son tour ; aucun autre.
+    assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == sorted(
+        [BASELINE, CN_RULESET, RULESET, "PEPPOL_BIS_INVOICE"])
 
 
 def test_profile_ceiling_is_semantic_rules_and_never_supported():
@@ -874,7 +877,8 @@ def test_profile_ceiling_is_semantic_rules_and_never_supported():
     # jusqu'au parsing ; aucune règle, jamais SUPPORTED.
     peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
     assert peppol.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert peppol.max_validation_level is ValidationLevel.PARSED
+    # R16-b — attendu actualisé (avant : plafond ValidationLevel.PARSED) : la composition du profil s'exécute.
+    assert peppol.max_validation_level is ValidationLevel.SEMANTIC_RULES
 
 
 def test_document_kind_descriptor():
@@ -4362,7 +4366,11 @@ def test_aife_19_rules_are_untouched(tmp_path):
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == get_ruleset(BASELINE).implementation_ids
     for implementation_id in get_ruleset(BASELINE).implementation_ids:
         assert IMPLEMENTATION_BINDINGS[implementation_id].__module__ == business_rules.__name__
-    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS
+    # R16-b — attendu actualisé (avant : … == cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS) : les
+    # liaisons des règles Peppol de la facture suivent, et elles seules.
+    from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as peppol_implementation_ids
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == (
+        cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS + peppol_implementation_ids)
 
 
 def test_composition_module_holds_no_rule_and_reads_only_the_model():

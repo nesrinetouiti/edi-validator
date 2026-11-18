@@ -29,9 +29,20 @@ from models.credit_note import (
     TaxCategoryOccurrence,
     XmlLocation,
 )
-from models.ubl_invoice import UblAllowanceCharge, UblInvoice, UblInvoiceLine, UblPartyTaxScheme
+from models.ubl_invoice import (
+    UblAllowanceCharge,
+    UblAmountOccurrence,
+    UblDocumentContext,
+    UblInvoice,
+    UblInvoiceLine,
+    UblPartyOccurrence,
+    UblPartyTaxScheme,
+    UblTaxCurrencyCodeOccurrence,
+    UblTaxTotalOccurrence,
+)
 from parsers.ubl_creditnote_parser import (
     NS,
+    NS_CREDITNOTE,
     _allowance_charge,
     _amount,
     _first,
@@ -206,6 +217,107 @@ def _invoice_line(node, root) -> UblInvoiceLine:
 
 
 # ============================================================
+# R16-b, lot 1 — données lues par les règles Peppol (ajout)
+# ============================================================
+# Lecture seulement, là où l'assertion officielle vise l'élément : aucune de
+# ces fonctions ne modifie ce que le parser lisait déjà. Les valeurs sont celles
+# du modèle de données XPath : la valeur textuelle d'un élément réunit tous ses
+# nœuds texte (un commentaire placé dans l'élément n'en fait pas partie), et
+# « text() » désigne ses nœuds texte enfants, un par un.
+
+_CREDITNOTE_ELEMENT = "{%s}CreditNote" % NS_CREDITNOTE
+_DOCUMENT_ELEMENTS = (_INVOICE_ROOT, _CREDITNOTE_ELEMENT)
+_TAX_TOTAL_TAG = "{%s}TaxTotal" % NS["cac"]
+_TAX_SUBTOTAL_TAG = "{%s}TaxSubtotal" % NS["cac"]
+# Noms d'éléments du contexte de l'assertion PEPPOL-EN16931-R051 (les deux
+# formes de cbc:TaxAmount qu'il distingue sont départagées par leur parent).
+_AMOUNT_ELEMENT_NAMES = (
+    "Amount", "BaseAmount", "PriceAmount", "TaxAmount", "TaxableAmount", "LineExtensionAmount",
+    "TaxExclusiveAmount", "TaxInclusiveAmount", "AllowanceTotalAmount", "ChargeTotalAmount",
+    "PrepaidAmount", "PayableRoundingAmount", "PayableAmount",
+)
+_AMOUNT_TAGS = tuple("{%s}%s" % (NS["cbc"], name) for name in _AMOUNT_ELEMENT_NAMES)
+_OCCURRENCE_PREFIXES = dict(_PREFIXES)
+_OCCURRENCE_PREFIXES[NS_CREDITNOTE] = "cn"
+
+
+def _occurrence_name(node) -> str:
+    name = etree.QName(node)
+    prefix = _OCCURRENCE_PREFIXES.get(name.namespace)
+    return f"{prefix}:{name.localname}" if prefix else name.localname
+
+
+def _string_value(node) -> str:
+    """Valeur textuelle de l'élément (XPath string()), telle quelle."""
+    return str(node.xpath("string()"))
+
+
+def _text_nodes(nodes) -> list:
+    """Nœuds texte enfants des éléments reçus, dans l'ordre du document."""
+    return [str(text) for node in nodes for text in node.xpath("text()")]
+
+
+def _amount_occurrence(node, root) -> UblAmountOccurrence:
+    parent = node.getparent()
+    in_tax_total = parent is not None and parent.tag == _TAX_TOTAL_TAG
+    return UblAmountOccurrence(
+        element=_occurrence_name(node),
+        parent=_occurrence_name(parent) if parent is not None else None,
+        parent_has_tax_subtotal=(parent.find(_TAX_SUBTOTAL_TAG) is not None) if in_tax_total else None,
+        raw_text=_string_value(node),
+        currency_id=node.get("currencyID"),
+        location=_location(node, root),
+    )
+
+
+def _document_context(node, root) -> UblDocumentContext:
+    """Lit un élément de document (la racine, ou un Invoice / CreditNote placé
+    plus bas) : ses enfants directs visés par les assertions Peppol."""
+    def values(xpath):
+        return [_string_value(child) for child in node.xpath(xpath, namespaces=NS)]
+
+    return UblDocumentContext(
+        is_root=node is root,
+        profile_ids=values("cbc:ProfileID"),
+        customization_id_text_nodes=[
+            _text_nodes([child]) for child in node.xpath("cbc:CustomizationID", namespaces=NS)
+        ],
+        buyer_references=values("cbc:BuyerReference"),
+        order_reference_ids=values("cac:OrderReference/cbc:ID"),
+        document_currency_codes=values("cbc:DocumentCurrencyCode"),
+        tax_currency_codes=values("cbc:TaxCurrencyCode"),
+        tax_totals=[
+            UblTaxTotalOccurrence(
+                has_subtotals=total.find(_TAX_SUBTOTAL_TAG) is not None,
+                tax_amounts=[
+                    _amount_occurrence(amount, root) for amount in total.xpath("cbc:TaxAmount", namespaces=NS)
+                ],
+                location=_location(total, root),
+            )
+            for total in node.xpath("cac:TaxTotal", namespaces=NS)
+        ],
+        location=_location(node, root),
+    )
+
+
+def _party_occurrence(node, root) -> UblPartyOccurrence:
+    return UblPartyOccurrence(
+        endpoint_ids=[_string_value(endpoint) for endpoint in node.xpath("cbc:EndpointID", namespaces=NS)],
+        location=_location(node, root),
+    )
+
+
+def _tax_currency_code_occurrence(node, root) -> UblTaxCurrencyCodeOccurrence:
+    siblings = node.xpath("../cbc:DocumentCurrencyCode", namespaces=NS)
+    return UblTaxCurrencyCodeOccurrence(
+        text_nodes=_text_nodes([node]),
+        sibling_document_currency_text_nodes=_text_nodes(siblings),
+        sibling_document_currency_count=len(siblings),
+        location=_location(node, root),
+    )
+
+
+# ============================================================
 # Point d'entrée
 # ============================================================
 
@@ -338,5 +450,27 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
     invoice.tax_representative_tax_schemes = [
         _party_tax_scheme(node, root)
         for node in root.xpath(".//cac:TaxRepresentativeParty/cac:PartyTaxScheme", namespaces=NS)
+    ]
+
+    # --- R16-b, lot 1 : données lues par les règles Peppol (ajout) ---
+    # Mêmes contextes que les assertions : chaque élément visé, où qu'il soit
+    # dans le document (les contextes Peppol sont des chemins relatifs).
+    invoice.document_contexts = [
+        _document_context(node, root) for node in root.iter(*_DOCUMENT_ELEMENTS)
+    ]
+    invoice.supplier_parties = [
+        _party_occurrence(node, root)
+        for node in root.xpath(".//cac:AccountingSupplierParty/cac:Party", namespaces=NS)
+    ]
+    invoice.customer_parties = [
+        _party_occurrence(node, root)
+        for node in root.xpath(".//cac:AccountingCustomerParty/cac:Party", namespaces=NS)
+    ]
+    invoice.tax_currency_code_occurrences = [
+        _tax_currency_code_occurrence(node, root)
+        for node in root.xpath(".//cbc:TaxCurrencyCode", namespaces=NS)
+    ]
+    invoice.amount_occurrences = [
+        _amount_occurrence(node, root) for node in root.iter(*_AMOUNT_TAGS)
     ]
     return invoice

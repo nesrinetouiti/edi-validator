@@ -75,6 +75,98 @@ class UblAllowanceCharge:
 
 
 @dataclass
+class UblAmountOccurrence:
+    """Un montant du document, là où il se trouve (R16-b, lot 1 — règles Peppol
+    PEPPOL-EN16931-R051 et R055).
+
+    `element` : nom de l'élément (« cbc:PayableAmount ») ; `parent` : nom de
+    l'élément qui le contient (« cac:LegalMonetaryTotal »).
+    `parent_has_tax_subtotal` : pour un montant dont le parent est un
+    cac:TaxTotal, True si ce total porte au moins une cac:TaxSubtotal, False
+    sinon ; None pour tout autre parent. `raw_text` : valeur textuelle de
+    l'élément, telle quelle. `currency_id` : attribut currencyID tel quel ;
+    None si l'attribut est absent."""
+
+    element: str
+    parent: Optional[str] = None
+    parent_has_tax_subtotal: Optional[bool] = None
+    raw_text: str = ""
+    currency_id: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblTaxTotalOccurrence:
+    """Un cac:TaxTotal enfant direct d'un élément de document (R16-b, lot 1 —
+    PEPPOL-EN16931-R053, R054, R055). `has_subtotals` : le total porte au moins
+    une cac:TaxSubtotal. `tax_amounts` : CHAQUE cbc:TaxAmount enfant direct du
+    total (le schéma en impose exactement un)."""
+
+    has_subtotals: bool = False
+    tax_amounts: List[UblAmountOccurrence] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblDocumentContext:
+    """Un élément de document — Invoice ou CreditNote des espaces de noms UBL —
+    présent dans le fichier (R16-b, lot 1) : la racine, et tout élément de ce
+    nom placé plus bas (le schéma n'en admet qu'à l'intérieur d'une extension).
+    C'est le contexte des assertions Peppol « ubl-creditnote:CreditNote |
+    ubl-invoice:Invoice », qui lisent ses enfants directs.
+
+    Chaque liste porte la valeur textuelle de CHAQUE occurrence de l'élément,
+    telle quelle ('' pour un élément présent et vide) ; [] si l'élément est
+    absent.
+
+    `profile_ids` (PEPPOL-EN16931-R007) : valeur textuelle entière de chaque
+    cbc:ProfileID enfant direct (tous ses nœuds texte réunis ; un commentaire
+    placé dans l'élément n'en fait pas partie).
+    `customization_id_text_nodes` (PEPPOL-EN16931-R004) : pour chaque
+    cbc:CustomizationID enfant direct, la liste de ses nœuds texte, un par un
+    (un commentaire placé dans l'élément en sépare deux ; [] pour un élément
+    vide)."""
+
+    is_root: bool = False
+    profile_ids: List[str] = field(default_factory=list)                # cbc:ProfileID
+    customization_id_text_nodes: List[List[str]] = field(default_factory=list)   # cbc:CustomizationID/text()
+    buyer_references: List[str] = field(default_factory=list)          # cbc:BuyerReference
+    order_reference_ids: List[str] = field(default_factory=list)       # cac:OrderReference/cbc:ID
+    document_currency_codes: List[str] = field(default_factory=list)   # cbc:DocumentCurrencyCode
+    tax_currency_codes: List[str] = field(default_factory=list)        # cbc:TaxCurrencyCode
+    tax_totals: List[UblTaxTotalOccurrence] = field(default_factory=list)   # cac:TaxTotal
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblPartyOccurrence:
+    """Un cac:Party placé dans un cac:AccountingSupplierParty ou un
+    cac:AccountingCustomerParty, où qu'il soit dans le document (R16-b, lot 1 —
+    PEPPOL-EN16931-R010, R020). `endpoint_ids` : valeur textuelle de CHAQUE
+    cbc:EndpointID enfant direct ('' pour un élément présent et vide) ; [] si
+    l'élément est absent."""
+
+    endpoint_ids: List[str] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblTaxCurrencyCodeOccurrence:
+    """Un cbc:TaxCurrencyCode, où qu'il soit dans le document (R16-b, lot 1 —
+    PEPPOL-EN16931-R005). `text_nodes` : ses nœuds texte enfants, dans l'ordre
+    (un commentaire placé dans l'élément en sépare deux ; [] pour un élément
+    vide). `sibling_document_currency_text_nodes` : les nœuds texte de CHAQUE
+    cbc:DocumentCurrencyCode porté par le même élément parent ([] s'il n'y en a
+    aucun ou s'il est vide). `sibling_document_currency_count` : nombre de ces
+    éléments cbc:DocumentCurrencyCode (None = non déterminé)."""
+
+    text_nodes: List[str] = field(default_factory=list)
+    sibling_document_currency_text_nodes: List[str] = field(default_factory=list)
+    sibling_document_currency_count: Optional[int] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class UblInvoiceLine:
     """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
 
@@ -181,6 +273,25 @@ class UblInvoice:
     all_allowance_charges: Optional[List[UblAllowanceCharge]] = None
     seller_tax_schemes: Optional[List[UblPartyTaxScheme]] = None
     tax_representative_tax_schemes: Optional[List[UblPartyTaxScheme]] = None
+
+    # --- R16-b, lot 1 — données lues par les règles Peppol (ruleset
+    # PEPPOL_BIS_INVOICE), où qu'elles soient dans le document. Ajout : aucune
+    # donnée existante n'est modifiée ni relue autrement. None = non déterminé
+    # (modèle non rempli par le parser), [] = aucune occurrence.
+    #   document_contexts : chaque élément Invoice ou CreditNote du fichier, la
+    #     racine en premier (R007, R004, R003, R053, R054, R055) ;
+    #   supplier_parties / customer_parties : chaque
+    #     cac:AccountingSupplierParty/cac:Party et
+    #     cac:AccountingCustomerParty/cac:Party (R020, R010) ;
+    #   tax_currency_code_occurrences : chaque cbc:TaxCurrencyCode (R005) ;
+    #   amount_occurrences : chaque élément de montant visé par le contexte de
+    #     R051 (quatorze noms), plus tout cbc:TaxAmount, dans l'ordre du
+    #     document.
+    document_contexts: Optional[List[UblDocumentContext]] = None
+    supplier_parties: Optional[List[UblPartyOccurrence]] = None
+    customer_parties: Optional[List[UblPartyOccurrence]] = None
+    tax_currency_code_occurrences: Optional[List[UblTaxCurrencyCodeOccurrence]] = None
+    amount_occurrences: Optional[List[UblAmountOccurrence]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

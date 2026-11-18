@@ -229,8 +229,10 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
     # avec des capacités idéales ? Seul le bundle baseline (enabled + 19 impl).
     # R14 lot 1 : EN16931_CORE_CREDITNOTE est le second ruleset exécutable.
     # R16-a lot 1 : EN16931_CORE_INVOICE est le troisième.
+    # R16-b lot 1 — attendu actualisé (avant : trois rulesets exécutables) :
+    # PEPPOL_BIS_INVOICE est le quatrième ; les dix autres restent non implémentés.
     expected_executable = {
-        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE")
+        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
         for ruleset_id in registry
     }
     for ruleset_id, definition in registry.items():
@@ -249,7 +251,7 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
         if not expected_executable[ruleset_id]:
             assert not definition.enabled or not definition.implementation_ids
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert sum(expected_executable.values()) == 3
+    assert sum(expected_executable.values()) == 4
 
 
 def test_real_fourteen_profiles_with_real_registry():
@@ -296,7 +298,16 @@ def test_real_fourteen_profiles_with_real_registry():
             # le profil et le modèle de la facture EN 16931, le résolveur le
             # retient pour les profils qui le déclarent ; jamais le bundle AIFE.
             en16931 = _resolve(profile, parser=parser, model_type="UblInvoice", code_lists=ALL_CODE_LISTS)
-            assert en16931.executable_rulesets == ("EN16931_CORE_INVOICE",)
+            # R16-b lot 1 — attendu actualisé pour PEPPOL_BIS_UBL_INVOICE seulement (avant :
+            # ("EN16931_CORE_INVOICE",) pour tout profil) : son second ruleset déclaré est activé, la
+            # composition est retenue dans l'ordre déclaré. Aucun autre profil ne le reçoit.
+            if profile.profile_id == "PEPPOL_BIS_UBL_INVOICE":
+                assert profile.declared_rulesets == ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
+                assert en16931.executable_rulesets == ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
+                # Avec le modèle du service historique, aucun des deux n'est exécutable.
+                assert "PEPPOL_BIS_INVOICE" not in result.executable_rulesets
+            else:
+                assert en16931.executable_rulesets == ("EN16931_CORE_INVOICE",)
             assert BASELINE not in en16931.executable_rulesets
             # Le parser historique des factures ne donne jamais accès à ce ruleset.
             legacy_parser = _resolve(profile, parser=_parser("ubl_invoice"), model_type="UblInvoice",

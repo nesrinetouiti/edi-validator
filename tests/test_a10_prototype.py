@@ -1067,45 +1067,75 @@ def test_a10_prototype_route_of_a_peppol_invoice_is_the_engine_never_the_aife_se
         return run(str(path), tempfile.mkdtemp(), auto_detection=bool(option) or routed(str(path)))
 
     # Facture Peppol, option décochée : rapport du moteur multiprofil, jamais le service historique.
+    # R16-b lot 1 — attendus actualisés (avant : niveau PARSED, NOT_EVALUATED, ruleset_used vide, aucune
+    # règle appelée) : le moteur exécute la composition du profil — les règles de la facture EN 16931 puis
+    # les règles Peppol ; toujours aucune règle AIFE, jamais le service historique.
     for path in (_PEP_VALID, _PEP_REAL / "valid" / "base-example.xml"):
         report = route(path)
         assert _neutral(report) == _neutral(validate_document(str(path), output_dir=tempfile.mkdtemp()).report)
         assert report["profile_id"] == _PEP_PROFILE and report["profil"] == _PEP_PROFILE
-        assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["validation_level"] == "PARSED"
-        assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+        assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["validation_level"] == "SEMANTIC_RULES"
+        assert report["compliance_status"] == "COMPLIANT"
+        assert report["ruleset_used"] == ["EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]
         written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
-        assert written["erreurs"] == report["erreurs"]
+        assert written["erreurs"] == report["erreurs"] == []
         assert _neutral(route(path, option=True)) == _neutral(report)          # option cochée : même parcours
-    assert legacy_calls == [] and not any(counts.values())                    # ni service AIFE, ni aucune règle
-    # Facture AIFE et facture EN 16931, option décochée : service historique, à l'identique.
+    called = {k for k, n in counts.items() if n}
+    assert legacy_calls == []                                                 # jamais le service AIFE
+    assert called and all(k.startswith(("EN16931-INV.", "PEPPOL-INV.")) for k in called)   # aucune règle AIFE, aucune règle d'avoir
+    assert len(called) == 38 + 10
+    # Facture AIFE et facture EN 16931, option décochée : service historique, à l'identique (aucune règle
+    # EN 16931 ni Peppol n'est appelée pendant cette seconde partie).
+    before = dict(counts)
     for path in (_INVOICE_VALID, _INVOICE_MULTI, _INV_VALID):
         assert _neutral(route(path)) == _neutral(validate_invoice(str(path), output_dir=tempfile.mkdtemp())), path.name
     assert legacy_calls and all(context is _validator.LEGACY_AIFE_BASE_INVOICE_SERVICE for context in legacy_calls)
-    assert {k for k, n in counts.items() if n} and not any(k.startswith("EN16931-") for k, n in counts.items() if n)
+    since = {k for k, n in counts.items() if n != before[k]}
+    assert since and not any(k.startswith(("EN16931-", "PEPPOL-")) for k in since)
 
 
 def test_a10_prototype_rendering_of_a_peppol_invoice_names_peppol_and_never_en16931():
+    """R16-b lot 1 — attendus actualisés. Avant (aucune règle exécutée) : bandeau
+    « NON ÉVALUÉ », « Contrôle non conclu… », « 1 message(s) — contrôle non
+    conclu », vignette « Nb messages », étape « Règles métier (non exécutées) »,
+    pas de bloc de portée, une carte de plafond. Désormais les règles
+    s'exécutent : bandeau « AUCUNE ANOMALIE » (contrôle partiel), étape et
+    portée nommant « Peppol BIS Billing 3.0 », aucune carte. Le profil reste
+    nommé « Facture Peppol BIS » ; rien ne nomme EN 16931 à sa place. Le
+    prototype lui-même n'est pas modifié : il affiche ce que le rapport publie."""
     report = validate_document(str(_PEP_VALID), output_dir=tempfile.mkdtemp()).report
-    assert report["profil"] == _PEP_PROFILE and report["code_statut"] == 251
+    assert report["profil"] == _PEP_PROFILE and report["code_statut"] == 250 and report["erreurs"] == []
     page = _visible(_render(report, auto_invoice=True))
-    # Bandeau : contrôle non conclu (aucune règle exécutée à cette étape), jamais « acceptée » ni « rejetée ».
-    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
-    assert "Contrôle non conclu — la conformité de la facture n'a pas été évaluée" in page
-    assert "1 message(s) — contrôle non conclu" in page and "✕\u00a0Non évalué" in page
-    assert "Facture non conforme" not in page and "Facture acceptée" not in page and "AUCUNE ANOMALIE" not in page
+    scope = report["portee_validation"]
+    # Bandeau : aucune anomalie dans le périmètre contrôlé — contrôle partiel, jamais « acceptée ».
+    assert '<div class="status-value">AUCUNE ANOMALIE</div>' in page
+    assert "✓\xa0Aucune anomalie — contrôle partiel" in page
+    assert ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+            "la conformité complète à Peppol BIS Billing 3.0 n'est pas établie") in page
+    assert "0 erreur détectée" in page and "contrôle non conclu" not in page and "NON ÉVALUÉ" not in page
+    assert "Facture non conforme" not in page and "Facture acceptée" not in page
+    assert '<div class="status-value">ACCEPTÉE</div>' not in page and "✓\xa0Conforme" not in page
     # Vignettes : libellés d'une facture, profil nommé « Facture Peppol BIS », identifiant consultable.
-    assert '<div class="kpi-label">Facture ID</div>' in page and '<div class="kpi-label">Nb messages</div>' in page
+    assert '<div class="kpi-label">Facture ID</div>' in page and '<div class="kpi-label">Nb erreurs</div>' in page
     line = "Profil appliqué : Facture Peppol BIS — identifiant technique : PEPPOL_BIS_UBL_INVOICE"
     assert f'<div class="kpi-val" title="{line}">Facture Peppol BIS</div>' in page and f">{line}</div>" in page
     assert ">FA-2026-0042</div>" in page and ">UBL 2.1</div>" in page
-    # Parcours : aucune règle annoncée.
-    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
-    assert "Portée du contrôle" not in page and "selon les contrôles AIFE v3.1 appliqués." not in page
-    # Rien ne nomme une autre norme à la place du profil : ni « Facture EN 16931 », ni avoir. Les deux seules
-    # mentions de la norme sont celles, statiques, de l'en-tête et du pied de page.
+    # Parcours et portée : les règles annoncées sont celles du rapport, sous le nom du référentiel Peppol.
+    assert page.count("Règles métier Peppol BIS Billing 3.0 (48) &nbsp;&rarr;&nbsp;") == 1
+    assert "Règles métier (non exécutées)" not in page and "Règles métier (19)" not in page
+    assert "Règles métier EN 16931" not in page and "selon les contrôles AIFE v3.1 appliqués." not in page
+    assert "Portée du contrôle — couverture partielle" in page and _html.escape(scope["mention"]) in page
+    assert scope["mention"].endswith("La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
+    assert "Règles appelées : <b>48</b>" in page and "évaluées : <b>42</b>" in page
+    assert "en violation : <b>0</b>" in page
+    # Rien ne nomme une autre norme à la place du profil : ni « Facture EN 16931 », ni « conformité à
+    # EN 16931 », ni avoir. Hors l'en-tête et le pied de page (mentions statiques), la seule occurrence est
+    # l'identifiant officiel d'une règle Peppol non évaluée, dans la liste de la portée.
     assert "Facture EN 16931" not in page and "Avoir" not in page and "l'avoir" not in page
-    assert _re.findall(r"EN ?16931[^<\n]*", page) == ["EN16931 (CEN, 2017)", "EN16931 (CEN, 2017)"]
-    assert f'<div class="desc-block">{_html.escape(report["erreurs"][0]["message"], quote=False)}</div>' in page
+    assert "EN 16931" not in page
+    assert _re.findall(r"EN ?16931[^<\n]*", page) == ["EN16931 (CEN, 2017)", "EN16931-R005", "EN16931 (CEN, 2017)"]
+    assert "<li><b>PEPPOL-EN16931-R005</b> : l&#x27;élément concerné par la règle est absent du document</li>" in page
+    assert '<div class="desc-block">' not in page                             # aucune carte de message
     body = _re.sub(r"<[^>]*>", "", page.split('<div class="app-header">')[1])
     for artefact in ("Traceback", "None"):
         assert artefact not in body, artefact
@@ -1114,14 +1144,20 @@ def test_a10_prototype_rendering_of_a_peppol_invoice_names_peppol_and_never_en16
     assert '"PEPPOL_BIS_UBL_INVOICE": "Facture Peppol BIS",' in source
 
 
+# R16-b lot 1 — attendus actualisés pour deux lignes. « 2.0 » — avant : profil « Facture Peppol BIS » (arrêt au
+# plafond PARSED) ; désormais : « Non pris en charge », comme pour la facture EN 16931 déclarée en version 2.0
+# (les règles du profil sont refusées par la version déclarée). Suffixe d'extension — avant : « NON ÉVALUÉ »,
+# « Contrôle non conclu… » ; désormais les règles s'exécutent : « AUCUNE ANOMALIE » (contrôle partiel), et la
+# portée dit que les règles de l'extension ne sont pas contrôlées. Les deux autres lignes sont inchangées.
 @pytest.mark.parametrize("name, banner, center, profile", [
     ("pep_structure_une_erreur.xml", "REJETÉE", "Facture non conforme — corrections requises", "Facture Peppol BIS"),
     ("pep_version_ubl_2_0.xml", "NON ÉVALUÉ", "Contrôle non conclu — la conformité de la facture n'a pas été évaluée",
-     "Facture Peppol BIS"),
+     "Non pris en charge"),
     ("pep_version_ubl_2_2.xml", "NON ÉVALUÉ", "Contrôle non conclu — la conformité de la facture n'a pas été évaluée",
      "Non pris en charge"),
-    ("pep_marqueur_suffixe_extension.xml", "NON ÉVALUÉ",
-     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture Peppol BIS"),
+    ("pep_marqueur_suffixe_extension.xml", "AUCUNE ANOMALIE",
+     "Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : la conformité complète à Peppol BIS "
+     "Billing 3.0 n'est pas établie", "Facture Peppol BIS"),
 ])
 def test_a10_prototype_peppol_screens_for_structure_version_and_extension(name, banner, center, profile):
     report = validate_document(str(_PEP / name), output_dir=tempfile.mkdtemp()).report
@@ -1129,16 +1165,28 @@ def test_a10_prototype_peppol_screens_for_structure_version_and_extension(name, 
     assert f'<div class="status-value">{banner}</div>' in page and center in page
     assert f">{profile}</div>" in page and ">INCONNU</div>" not in page and ">UNSUPPORTED</div>" not in page
     assert "Facture Peppol BIS" in page and "Facture EN 16931" not in page and "Avoir" not in page
-    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    assert "Règles métier (19)" not in page and "Règles métier EN 16931" not in page
     for entry in report["erreurs"]:
         assert "AIFE" not in entry["message"]
+    if banner == "AUCUNE ANOMALIE":
+        # Règles exécutées ; l'extension déclarée est signalée dans la portée, telle que le rapport la publie.
+        assert page.count("Règles métier Peppol BIS Billing 3.0 (48) &nbsp;&rarr;&nbsp;") == 1
+        assert "Règles métier (non exécutées)" not in page and report["erreurs"] == []
+        mention = report["portee_validation"]["mention"]
+        assert mention.endswith("Le document déclare une extension de la spécification Peppol "
+                                "(« #conformant#urn:exemple:extension:1.0 ») : ses règles ne sont pas contrôlées.")
+        assert "Portée du contrôle — couverture partielle" in page and _html.escape(mention) in page
+        assert '<div class="kpi-label">Nb erreurs</div>' in page
+        assert "✓\xa0Aucune anomalie — contrôle partiel" in page
+        return
+    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1
     if banner == "REJETÉE":
         # Carte de structure : le message du moteur est affiché phrase par phrase.
         assert "Structure du document</div>" in page and '<div class="kpi-label">Nb erreurs</div>' in page
         assert "Une balise obligatoire est absente ou mal positionnée." in page
         assert "Balise attendue : cbc:PayableAmount." in page and "AIFE BASE" not in page
     else:
-        assert '<div class="kpi-label">Nb messages</div>' in page and "✕\u00a0Non évalué" in page
+        assert '<div class="kpi-label">Nb messages</div>' in page and "✕\xa0Non évalué" in page
         (entry,) = report["erreurs"]
         assert f'<div class="desc-block">{_html.escape(entry["message"], quote=False)}</div>' in page
 
@@ -1153,3 +1201,58 @@ def test_a10_prototype_option_label_help_and_single_checkbox_are_unchanged_by_th
     report = validate_invoice(str(_INVOICE_VALID), output_dir=tempfile.mkdtemp())
     assert _render(report) == _render(report, auto_invoice=False)
     assert "Facture Peppol BIS" not in _render(report) and "Peppol" not in _visible(_render(report))
+
+
+# ============================================================
+# R16-b, lot 1 — facture Peppol BIS : cartes des règles et portée
+# ============================================================
+# Le prototype n'est pas modifié : il affiche ce que le rapport publie (nom du
+# champ en titre de carte, message, recommandation, référentiel de la portée).
+
+def _peppol_rows_with_violations():
+    from tests.test_peppol_invoice_rules import FIXTURE_VIOLATIONS
+    return sorted(name for name, rules in FIXTURE_VIOLATIONS.items() if rules)
+
+
+def test_a10_prototype_peppol_violation_fixture_list_covers_the_delivered_rules():
+    from tests.test_peppol_invoice_rules import FIXTURE_VIOLATIONS, LOT_RULE_IDS
+    rows = _peppol_rows_with_violations()
+    assert len(rows) == 25 and len(LOT_RULE_IDS) == 10
+    # PEPPOL-EN16931-R004 n'émet jamais de violation : elle n'a pas de carte (elle figure dans la portée).
+    assert {rule for name in rows for rule in FIXTURE_VIOLATIONS[name] if rule.startswith("PEPPOL-")} == (
+        set(LOT_RULE_IDS) - {"PEPPOL-EN16931-R004"})
+
+
+@pytest.mark.parametrize("name", _peppol_rows_with_violations())
+def test_a10_prototype_peppol_violation_cards_are_readable_for_every_delivered_rule(name):
+    report = validate_document(str(_PEP / name), output_dir=tempfile.mkdtemp()).report
+    assert report["nb_erreurs"] >= 1 and report["profil"] == _PEP_PROFILE
+    page = _visible(_render(report, auto_invoice=True))
+    assert "Facture non conforme — corrections requises" in page and '<div class="status-value">REJETÉE</div>' in page
+    assert "Avoir" not in page and "/cn:CreditNote" not in page and "Règle métier non respectée" not in page
+    assert "Facture EN 16931" not in page and "Règles métier EN 16931" not in page
+    titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
+    assert len(titles) == report["nb_erreurs"]
+    for entry, title in zip(report["erreurs"], titles):
+        assert entry["niveau"] == "REGLE METIER"
+        assert title == entry["nom_champ"] and title[0].isupper(), (name, title)
+        assert _IDENTIFIER_IN_TITLE.search(title) is None and "PEPPOL" not in title, (name, title)
+        assert f"<b>Référence technique :</b> REJ_SEMAN — {entry['regle']}</span>" in page
+        assert f'<div class="desc-block">{_html.escape(entry["message"], quote=False)}</div>' in page
+        assert f'<div class="action-block">{_html.escape(entry["recommandation"], quote=False)}</div>' in page
+    assert "<b>Emplacement XML :</b> /ubl:Invoice" in page
+    scope = report["portee_validation"]
+    assert page.count("Règles métier Peppol BIS Billing 3.0 (48) &nbsp;&rarr;&nbsp;") == 1
+    assert "Portée du contrôle — couverture partielle" in page and _html.escape(scope["mention"]) in page
+    assert "au regard de Peppol BIS Billing 3.0" in scope["mention"]
+    assert f'en violation : <b>{scope["regles_en_violation"]}</b>' in page
+
+
+def test_a10_prototype_peppol_scope_lists_a_rule_that_could_not_be_evaluated():
+    report = validate_document(str(_PEP / "pep_r16_r005_commentaire_dans_code.xml"), output_dir=tempfile.mkdtemp()).report
+    assert report["code_statut"] == 250 and report["erreurs"] == []
+    page = _visible(_render(report, auto_invoice=True))
+    assert '<div class="status-value">AUCUNE ANOMALIE</div>' in page
+    assert ("<li><b>PEPPOL-EN16931-R005</b> : le texte de la donnée est coupé en plusieurs morceaux par un "
+            "commentaire placé à l&#x27;intérieur : la règle officielle ne peut pas être évaluée</li>") in page
+    assert "évaluées : <b>42</b>" in page and "non évaluées : <b>6</b>" in page

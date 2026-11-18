@@ -83,15 +83,23 @@ from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as CREDITNOTE_RUL
 # leur compteur attendu ici est toujours 0 (liste fermée et ordre épinglés dans
 # tests/test_invoice_rules.py).
 from rules.common.en16931_invoice import IMPLEMENTATION_IDS as EN16931_INVOICE_RULE_IDS  # noqa: E402
+# R16-b : implémentations des règles Peppol de la facture liées au dispatcher.
+# Elles ne sont jamais appelées par le service historique AIFE BASE, pour un
+# avoir ni pour une facture EN 16931 : leur compteur attendu ici est toujours 0
+# (liste fermée et ordre épinglés dans tests/test_peppol_invoice_rules.py).
+from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as PEPPOL_INVOICE_RULE_IDS  # noqa: E402
 
 
 def expected_rule_counts(baseline_calls):
     """Compteurs attendus des espions de règles pour un parcours Invoice du
     service historique : les 19 règles historiques `baseline_calls` fois,
-    aucune règle CreditNote, aucune règle de la facture EN 16931."""
+    aucune règle CreditNote, aucune règle de la facture EN 16931, aucune règle
+    Peppol (R16-b — attendu actualisé : avant, la table s'arrêtait aux règles de
+    la facture EN 16931)."""
     counts = {rid: baseline_calls for rid in BASELINE_RULE_IDS}
     counts.update({rid: 0 for rid in CREDITNOTE_RULE_IDS})
     counts.update({rid: 0 for rid in EN16931_INVOICE_RULE_IDS})
+    counts.update({rid: 0 for rid in PEPPOL_INVOICE_RULE_IDS})
     return counts
 BASELINE_RULE_IDS = (
     "BR-1", "BR-2", "BR-3", "BR-5", "BR-S-9",
@@ -306,13 +314,22 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # R16-a : viennent ensuite, et seulement elles, les liaisons de la facture
     # EN 16931 (mêmes fonctions du module commun, identifiants propres).
     assert tuple(IMPLEMENTATION_BINDINGS)[19:19 + len(CREDITNOTE_RULE_IDS)] == CREDITNOTE_RULE_IDS
-    assert tuple(IMPLEMENTATION_BINDINGS)[19 + len(CREDITNOTE_RULE_IDS):] == EN16931_INVOICE_RULE_IDS
+    # R16-b — attendu actualisé (avant : les liaisons de la facture EN 16931 étaient les dernières) :
+    # viennent enfin, et seulement elles, les dix liaisons des règles Peppol de la facture, définies dans
+    # leur propre module.
+    invoice_start = 19 + len(CREDITNOTE_RULE_IDS)
+    peppol_start = invoice_start + len(EN16931_INVOICE_RULE_IDS)
+    assert tuple(IMPLEMENTATION_BINDINGS)[invoice_start:peppol_start] == EN16931_INVOICE_RULE_IDS
+    assert tuple(IMPLEMENTATION_BINDINGS)[peppol_start:] == PEPPOL_INVOICE_RULE_IDS
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 10 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 10
     for rule_id in BASELINE_RULE_IDS:
         function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__
         assert getattr(business_rules, function.__name__) is function
     for rule_id in CREDITNOTE_RULE_IDS + EN16931_INVOICE_RULE_IDS:
         assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_creditnote'
+    for rule_id in PEPPOL_INVOICE_RULE_IDS:
+        assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.profiles.peppol_bis_invoice'
     with pytest.raises(TypeError):
         IMPLEMENTATION_BINDINGS["BR-1"] = lambda m: []  # type: ignore[index]
 
@@ -433,8 +450,11 @@ def test_dispatcher_module_has_no_io_network_or_dynamic_code():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
     # R14 : un seul import ajouté, le module de règles CreditNote (rules.common).
+    # R16-b — attendu actualisé (avant : sans « rules.profiles ») : un seul import ajouté, le paquet des
+    # règles propres à un profil (règles Peppol de la facture).
     assert imported == {"__future__", "dataclasses", "types", "typing", "profiles.models",
-                        "rules", "rules.business_rules", "rules.common", "rules.ruleset_registry"}
+                        "rules", "rules.business_rules", "rules.common", "rules.profiles",
+                        "rules.ruleset_registry"}
     called = {node.func.id for node in ast.walk(tree)
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     assert not (called & {"open", "eval", "exec", "__import__", "compile"})
@@ -683,32 +703,46 @@ def test_peppol_no_aife(monkeypatch, tmp_path):
     le schéma OASIS UBL 2.1 Invoice et lus par le parser des factures EN 16931,
     puis arrêtés au plafond PARSED (aucune règle) ; l'exemple « aunz »
     (#conformant#, autre spécification) reste non reconnu, sans aucun contrôle.
-    La garde d'origine est conservée pour les trois : rien d'AIFE."""
+    La garde d'origine est conservée pour les trois : rien d'AIFE.
+
+    R16-b lot 1 — attendus actualisés pour les deux exemples reconnus. Avant :
+    arrêt au plafond PARSED, conformité NOT_EVALUATED, code 251, aucune
+    résolution de rulesets ni dispatch, carte MAX_VALIDATION_LEVEL_REACHED.
+    Désormais la composition déclarée s'exécute (EN16931_CORE_INVOICE puis
+    PEPPOL_BIS_INVOICE) : niveau SEMANTIC_RULES, aucune violation, code 250.
+    L'exemple « aunz » ne change pas ; la garde d'origine non plus : aucune
+    règle AIFE, aucune règle de l'avoir."""
     spies = _Spies(monkeypatch)
     recognised = {PEPPOL_FILES[1].name, PEPPOL_FILES[2].name}
+    composition = ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
     for path in PEPPOL_FILES:
         result = validate_document(str(path), output_dir=str(tmp_path))
         trace, report = result.trace, result.report
         assert trace.detection.syntax is SyntaxType.UBL
         assert trace.detection.document_type is DocumentType.INVOICE
         assert trace.detection.syntax_version is SyntaxVersion.UNKNOWN
-        assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
-        assert trace.ruleset_used == ()
-        assert report["code_statut"] == 251 and report["format_detecte"] == "UBL 2.1"
+        assert report["format_detecte"] == "UBL 2.1"
         assert "F1BASE" not in json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
         if path.name in recognised:
             assert trace.detection.resolved_profile_id == "PEPPOL_BIS_UBL_INVOICE"
             assert trace.profile.profile_id == "PEPPOL_BIS_UBL_INVOICE"
             assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
             assert trace.processing_status is ProcessingStatus.COMPLETED
-            assert trace.validation_level is ValidationLevel.PARSED
+            assert trace.validation_level is ValidationLevel.SEMANTIC_RULES
+            assert trace.compliance_status is ComplianceStatus.COMPLIANT and report["code_statut"] == 250
             assert trace.xsd_status is XsdStatus.PASSED and trace.xsd_used == "UBL-Invoice-2.1.xsd"
             assert trace.parser_used == "ubl_invoice_en16931" and trace.model_type == "UblInvoice"
-            assert trace.ruleset_resolution is None and trace.rule_result is None
+            assert trace.ruleset_resolution.executable_rulesets == composition
+            assert trace.rule_result.executed_rulesets == composition == trace.ruleset_used
+            assert trace.rule_result.errors == ()
             assert report["profil"] == "PEPPOL_BIS_UBL_INVOICE" and report["xsd_used"] == "UBL-Invoice-2.1.xsd"
-            assert report["sources_validation"] == {"xsd": "UBL-Invoice-2.1.xsd"}
-            assert [e["code"] for e in report["erreurs"]] == ["MAX_VALIDATION_LEVEL_REACHED"]
+            assert report["sources_validation"] == {
+                "xsd": "UBL-Invoice-2.1.xsd",
+                "regles_metier": "Rulesets exécutés : EN16931_CORE_INVOICE, PEPPOL_BIS_INVOICE"}
+            assert report["erreurs"] == []
         else:
+            assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
+            assert trace.ruleset_used == () and report["code_statut"] == 251
             assert trace.detection.resolved_profile_id is None
             assert trace.profile is None and trace.profile_source == validator.PROFILE_SOURCE_NONE
             assert trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
@@ -721,11 +755,17 @@ def test_peppol_no_aife(monkeypatch, tmp_path):
     assert spies.count("validate_xsd") == len(recognised) == 2
     assert all(Path(kwargs["xsd_path"]).name == "UBL-Invoice-2.1.xsd" for kwargs in spies.xsd_kwargs)
     assert all(Path(kwargs["xsd_path"]) != XSD_EXPECTED for kwargs in spies.xsd_kwargs)
-    # Parser AIFE jamais appelé ; aucune résolution de rulesets, aucun dispatch, aucune règle.
+    # Parser AIFE jamais appelé. R16-b : une résolution de rulesets et un dispatch par document reconnu ;
+    # chaque règle de la facture EN 16931 et chaque règle Peppol une fois par document reconnu ; aucune
+    # règle AIFE, aucune règle de l'avoir (avant : aucune résolution, aucun dispatch, aucune règle).
     assert spies.count("parse_ubl") == 0
-    assert spies.count("resolve_parser") == len(recognised) and spies.count("resolve_rulesets") == 0
-    assert spies.count("dispatch_rules") == 0
-    assert all(n == 0 for n in spies.rule_counts().values())
+    assert spies.count("resolve_parser") == len(recognised) == spies.count("resolve_rulesets")
+    assert spies.count("dispatch_rules") == len(recognised)
+    counts = spies.rule_counts()
+    assert all(counts[rid] == 0 for rid in BASELINE_RULE_IDS + CREDITNOTE_RULE_IDS)
+    assert all(counts[rid] == len(recognised) for rid in EN16931_INVOICE_RULE_IDS + PEPPOL_INVOICE_RULE_IDS)
+    assert set(counts) == set(BASELINE_RULE_IDS + CREDITNOTE_RULE_IDS + EN16931_INVOICE_RULE_IDS
+                              + PEPPOL_INVOICE_RULE_IDS)
     assert spies.count("resolve_schema") == len(PEPPOL_FILES)
 
 

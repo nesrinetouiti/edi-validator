@@ -61,6 +61,21 @@ _EN16931_CORE_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-INV.BR-32", "EN16931-INV.BR-33", "EN16931-INV.BR-37", "EN16931-INV.BR-38", "EN16931-INV.BR-50",
 )
 
+# R16-b, lot 1 — implémentations du ruleset PEPPOL_BIS_INVOICE (facture UBL
+# Peppol BIS Billing 3.0), dans l'ordre d'exécution (fonctions :
+# rules/profiles/peppol_bis_invoice.py ; liaison fermée : rules/dispatcher.py).
+# Identifiants distincts de tous les autres. La règle PEPPOL-EN16931-R001 n'y
+# figure pas : son défaut est arrêté en amont, par la reconnaissance du profil
+# (un document reconnu a toujours un cbc:ProfileID). R007 et R004 sont livrées,
+# en tête : un document reconnu peut encore violer la première ou rendre la
+# seconde non évaluable (identifiant coupé par un commentaire).
+_PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
+    "PEPPOL-INV.PEPPOL-EN16931-R007", "PEPPOL-INV.PEPPOL-EN16931-R004",
+    "PEPPOL-INV.PEPPOL-EN16931-R003", "PEPPOL-INV.PEPPOL-EN16931-R010", "PEPPOL-INV.PEPPOL-EN16931-R020",
+    "PEPPOL-INV.PEPPOL-EN16931-R051", "PEPPOL-INV.PEPPOL-EN16931-R053", "PEPPOL-INV.PEPPOL-EN16931-R054",
+    "PEPPOL-INV.PEPPOL-EN16931-R055", "PEPPOL-INV.PEPPOL-EN16931-R005",
+)
+
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
 _RULESETS: tuple[RulesetDefinition, ...] = (
     RulesetDefinition(
@@ -234,13 +249,19 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         syntaxes=(SyntaxType.UBL,),
         document_types=(DocumentType.INVOICE,),
         compatible_profile_ids=("PEPPOL_BIS_UBL_INVOICE",),
-        required_parser_ids=("ubl_invoice",),
-        required_model_types=("Invoice",),
-        implementation_ids=(),
+        # R16-b, lot 1 : exécutable pour la facture lue par le parser des
+        # profils EN 16931 (modèle UblInvoice), après EN16931_CORE_INVOICE dans
+        # la composition du profil ; jamais pour le modèle du service historique
+        # AIFE. Composition partielle et déclarée comme telle (lot livré
+        # ci-dessus) : ce n'est pas une couverture exhaustive de Peppol BIS
+        # Billing 3.0.
+        required_parser_ids=("ubl_invoice_en16931",),
+        required_model_types=("UblInvoice",),
+        implementation_ids=_PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=(),
+        normative_source_refs=("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",),
         order=20,
-        enabled=False,
+        enabled=True,
     ),
     RulesetDefinition(
         ruleset_id="PEPPOL_BIS_CREDITNOTE",

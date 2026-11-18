@@ -61,6 +61,10 @@ __all__ = [
     "EN16931_INVOICE_TEMPLATES",
     "build_en16931_invoice_registry",
     "EN16931_INVOICE_REGISTRY",
+    "peppol_template_id",
+    "PEPPOL_INVOICE_TEMPLATES",
+    "build_peppol_invoice_registry",
+    "PEPPOL_INVOICE_REGISTRY",
 ]
 
 
@@ -826,3 +830,147 @@ def build_en16931_invoice_registry() -> TemplateRegistry:
 
 
 EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()
+
+
+# ============================================================
+# Templates Peppol BIS Billing 3.0 — facture UBL, R16-b (ajout ; registres existants inchangés)
+# ============================================================
+# Registre des règles Peppol livrées pour la facture (ruleset
+# PEPPOL_BIS_INVOICE), distinct des registres EN 16931 : ni le registre pilote,
+# ni celui de l'avoir, ni celui de la facture EN 16931 ne changent. Mêmes
+# principes de rédaction : le message dit ce qui ne va pas, la recommandation
+# dit quoi corriger, sans identifiant de règle ni chemin XML ; les valeurs
+# citées sont celles du document.
+#
+# Un template par formulation : « peppol.<règle officielle> » ou
+# « peppol.<règle officielle>.<variante> ». `sujet` désigne le document en tête
+# de phrase (« La facture »), `document` et `de_document` dans la phrase
+# (« la facture », « de la facture »).
+#
+# Lot 1 :
+#   - PEPPOL-EN16931-R007 : identifiant de processus dont la valeur entière
+#     n'est pas un identifiant approuvé ; la valeur lue est citée, et la
+#     recommandation cite l'identifiant du processus de facturation courant,
+#     fourni par la règle depuis le registre des profils (jamais écrit ici).
+#     PEPPOL-EN16931-R004 n'a pas de gabarit : elle n'émet jamais de violation
+#     (elle peut seulement être non évaluable) ;
+#   - PEPPOL-EN16931-R003 : référence de l'acheteur ou du bon de commande ;
+#   - PEPPOL-EN16931-R010, R020 : adresse électronique de l'acheteur, du vendeur ;
+#   - PEPPOL-EN16931-R051 : devise de chaque montant. Trois formulations : devise
+#     différente (ou non indiquée sur le montant), devise de la facture non
+#     indiquée, codes identiques aux espaces près (la comparaison officielle
+#     porte sur le texte exact) ;
+#   - PEPPOL-EN16931-R053 : un seul total de TVA détaillé par ventilations
+#     (aucun, ou plusieurs) ;
+#   - PEPPOL-EN16931-R054 : total de TVA sans ventilation, attendu si et
+#     seulement si une devise de comptabilisation est indiquée (absent,
+#     plusieurs, présent sans devise de comptabilisation) ;
+#   - PEPPOL-EN16931-R055 : même signe pour les deux montants totaux de TVA
+#     (signes opposés, ou montant introuvable dans l'une des deux devises) ;
+#   - PEPPOL-EN16931-R005 : devise de comptabilisation différente de la devise
+#     de la facture (identiques, ou toutes deux sans valeur).
+
+# (règle, variante ou None, message, recommandation)
+_PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
+    ("PEPPOL-EN16931-R007", None,
+     "L'identifiant du processus de facturation{observed} n'est pas l'un des identifiants de processus admis par "
+     "Peppol.",
+     "Indiquez l'identifiant de processus convenu avec l'acheteur, sans autre texte dans ce champ (pour la "
+     "facturation Peppol courante : « {standard} »), " + _RELANCER),
+    ("PEPPOL-EN16931-R003", None,
+     "{sujet} n'indique ni la référence de l'acheteur ni la référence du bon de commande.",
+     "Indiquez la référence communiquée par l'acheteur ou, à défaut, la référence de son bon de commande, "
+     + _RELANCER),
+    ("PEPPOL-EN16931-R010", None,
+     "L'adresse électronique de l'acheteur n'est pas indiquée.",
+     "Indiquez l'adresse électronique de l'acheteur, c'est-à-dire l'identifiant sous lequel il reçoit ses "
+     "factures électroniques, " + _RELANCER),
+    ("PEPPOL-EN16931-R020", None,
+     "L'adresse électronique du vendeur n'est pas indiquée.",
+     "Indiquez l'adresse électronique du vendeur, c'est-à-dire l'identifiant sous lequel il échange ses "
+     "documents électroniques, " + _RELANCER),
+    ("PEPPOL-EN16931-R051", None,
+     "{montant} ({observed}) {constat}, alors que la devise {de_document} est {expected}.",
+     "Exprimez ce montant dans la devise {de_document}, ou corrigez le code de cette devise s'il est erroné, "
+     + _RELANCER),
+    ("PEPPOL-EN16931-R051", "devise_absente",
+     "{montant} ({observed}) {constat}, mais la devise {de_document} n'est pas indiquée : les deux devises ne "
+     "peuvent pas être comparées.",
+     "Indiquez le code de la devise dans laquelle {document} est établie, " + _RELANCER),
+    ("PEPPOL-EN16931-R051", "ecriture",
+     "{montant} ({observed}) {constat}, mais ce code de devise et celui {de_document} ne sont pas "
+     "écrits exactement de la même façon : l'un des deux comporte des espaces ou des retours à la ligne.",
+     "Écrivez les codes de devise sans espace ni retour à la ligne, " + _RELANCER),
+    ("PEPPOL-EN16931-R053", "aucun",
+     "{sujet} ne contient aucun total de TVA détaillé par ventilations, alors qu'il en faut exactement un.",
+     "Ajoutez le total de TVA {de_document} avec ses ventilations (base imposable, montant de TVA, catégorie "
+     "et taux), " + _RELANCER),
+    ("PEPPOL-EN16931-R053", "plusieurs",
+     "{sujet} contient {count} totaux de TVA détaillés par ventilations, alors qu'il n'en faut qu'un seul.",
+     "Regroupez toutes les ventilations de TVA dans un seul total de TVA, " + _RELANCER),
+    ("PEPPOL-EN16931-R054", "absent",
+     "Une devise de comptabilisation de la TVA est indiquée{currency}, mais le total de TVA exprimé dans cette "
+     "devise, qui se présente sans ventilation, est absent {de_document}.",
+     "Ajoutez un total de TVA sans ventilation, exprimé dans la devise de comptabilisation, ou retirez cette "
+     "devise si la TVA n'est pas comptabilisée dans une autre devise, " + _RELANCER),
+    ("PEPPOL-EN16931-R054", "plusieurs",
+     "Une devise de comptabilisation de la TVA est indiquée{currency}, mais {document} contient {count} totaux "
+     "de TVA sans ventilation, alors qu'il n'en faut qu'un seul.",
+     "Conservez un seul total de TVA sans ventilation, celui qui est exprimé dans la devise de "
+     "comptabilisation, " + _RELANCER),
+    ("PEPPOL-EN16931-R054", "sans_devise",
+     "{sujet} contient {totaux} sans ventilation, alors qu'aucune devise de comptabilisation de la TVA n'est "
+     "indiquée.",
+     "Si la TVA est comptabilisée dans une autre devise, indiquez cette devise ; sinon, retirez tout total de "
+     "TVA sans ventilation ou complétez-le avec ses ventilations. Relancez ensuite la validation."),
+    ("PEPPOL-EN16931-R055", "signe",
+     "Le montant total de TVA ({document_amount}) et le montant total de TVA dans la devise de comptabilisation "
+     "({tax_amount}) sont de signes opposés.",
+     "Vérifiez le signe de ces deux montants, puis corrigez celui qui est erroné. Relancez ensuite la "
+     "validation."),
+    ("PEPPOL-EN16931-R055", "operande",
+     "Le signe du montant total de TVA dans la devise de comptabilisation ne peut pas être vérifié : {missing}.",
+     "Vérifiez la devise indiquée pour chaque total de TVA, ainsi que la devise {de_document} et la devise de "
+     "comptabilisation, puis corrigez la donnée erronée. Relancez ensuite la validation."),
+    ("PEPPOL-EN16931-R005", None,
+     "La devise de comptabilisation de la TVA ({currency}) est identique à la devise {de_document}.",
+     "Indiquez une devise de comptabilisation différente de la devise {de_document} ou, si la TVA est "
+     "comptabilisée dans cette même devise, retirez la devise de comptabilisation, " + _RELANCER),
+    ("PEPPOL-EN16931-R005", "vide",
+     "La devise de comptabilisation de la TVA est déclarée sans valeur, et la devise {de_document} n'est pas "
+     "renseignée non plus : elles ne sont pas différentes l'une de l'autre.",
+     "Renseignez le code de la devise {de_document}, puis indiquez une devise de comptabilisation différente "
+     "ou retirez-la si la TVA est comptabilisée dans la devise {de_document}. Relancez ensuite la validation."),
+)
+
+
+def peppol_template_id(rule_id: str, variant: str | None = None) -> str:
+    """Identifiant de template d'une règle Peppol : « peppol.PEPPOL-EN16931-R003 »
+    ou, lorsqu'une règle a plusieurs formulations,
+    « peppol.PEPPOL-EN16931-R053.aucun »."""
+    return "peppol." + rule_id + ("." + variant if variant else "")
+
+
+PEPPOL_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    MessageTemplate(
+        template_id=peppol_template_id(rule_id, variant),
+        message_type="BUSINESS",
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
+    )
+    for rule_id, variant, message, recommendation in _PEPPOL_INVOICE_TEXTS
+)
+
+
+def build_peppol_invoice_registry() -> TemplateRegistry:
+    """Registre des templates Peppol livrés pour la facture (sans I/O, sans réseau)."""
+    registry = TemplateRegistry()
+    for template in PEPPOL_INVOICE_TEMPLATES:
+        registry.register(template)
+    return registry
+
+
+PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()

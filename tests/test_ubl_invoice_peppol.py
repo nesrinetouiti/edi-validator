@@ -7,15 +7,26 @@ cbc:ProfileID parmi les quatre identifiants de processus de la variable
 officielle $profile), schéma OASIS UBL 2.1 Invoice, lecture du document (même
 parser et même modèle que la facture EN 16931), plafond PARSED.
 
-Aucune règle métier n'est exécutée à cette étape — ni règle Peppol, ni règle du
+À R15-b, aucune règle métier n'était exécutée — ni règle Peppol, ni règle du
 noyau EN 16931, ni règle AIFE, ni règle de l'avoir : conformité NOT_EVALUATED,
 ruleset_used vide. Le service historique AIFE BASE garde ses sorties de la V3
 (mesure conservatoire : voir pipeline/validator.py).
 
+R16-b, lot 1 — attendus actualisés : le plafond du profil passe de PARSED à
+SEMANTIC_RULES. Un document reconnu, de structure correcte et de version
+acceptée, reçoit désormais sa composition déclarée (les 38 règles de
+EN16931_CORE_INVOICE puis les règles de PEPPOL_BIS_INVOICE) ; les tests qui
+photographiaient l'arrêt au niveau PARSED disent chacun ce qu'ils affirmaient
+avant. Tout le reste est inchangé : reconnaissance par les marqueurs, schéma,
+parser, version, cible explicite, service historique, et aucune règle AIFE ni
+d'avoir. Les règles elles-mêmes sont testées dans
+tests/test_peppol_invoice_rules.py et tests/test_peppol_invoice_messages.py.
+
 Fixtures : tests/fixtures/invoice_peppol/ (synthétiques, données fictives),
 dérivées des fixtures de la facture EN 16931 ; catalogue
-CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv. Échantillons réels : exemples officiels
-suivis sous data/real_cases/peppol/ (octets protégés, lus seulement).
+CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv. Les fixtures pep_r16_*.xml (règles,
+R16-b) sont dérivées de la facture de référence. Échantillons réels : exemples
+officiels suivis sous data/real_cases/peppol/ (octets protégés, lus seulement).
 
 Aucun contrôle ne dépend des fins de ligne du checkout.
 """
@@ -74,7 +85,11 @@ EN_PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 AIFE_PROFILE_ID = "AIFE_BASE_UBL_INVOICE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-EXPECTED_FIXTURE_COUNT = 28
+EXPECTED_FIXTURE_COUNT = 28                 # fixtures de R15-b (support technique)
+EXPECTED_R16_FIXTURE_COUNT = 34             # fixtures de R16-b, lot 1 (règles) : pep_r16_*.xml
+EN_RULESET = "EN16931_CORE_INVOICE"
+PEPPOL_RULESET = "PEPPOL_BIS_INVOICE"
+COMPOSITION = (EN_RULESET, PEPPOL_RULESET)
 
 # Valeurs officielles, écrites à la main (PEPPOL-EN16931-UBL.sch, release 3.0.21 :
 # assertion R004, ligne 269 ; variable $profile, ligne 18).
@@ -94,9 +109,13 @@ MK_FN = "MK_PEPPOL_BIS_UBL_INV_PROFILEID_FRANCE_NON_REGULATED"
 MK_02 = "MK_PEPPOL_BIS_UBL_INV_PROFILEID_BILLING_WITH_RESPONSE"
 MK_EN = "MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT"
 
-CEILING_MESSAGE = (
-    "Validation XSD et lecture du document réussies. Le profil 'PEPPOL_BIS_UBL_INVOICE' est déclaré au niveau "
-    "maximal PARSED : aucune règle métier n'a été évaluée (conformité non évaluée).")
+# R16-b — le message du plafond PARSED (« Validation XSD et lecture du document réussies. Le profil
+# 'PEPPOL_BIS_UBL_INVOICE' est déclaré au niveau maximal PARSED… ») n'est plus publié pour ce profil : les
+# règles s'exécutent. Une version UBL 2.0 déclarée reçoit le message de refus des règles, celui de la facture
+# EN 16931 (texte écrit à la main).
+VERSION_2_0_MESSAGE = (
+    "La structure du document est correcte, mais ses règles métier n'ont pas été contrôlées : le document indique "
+    "la version UBL 2.0, alors que ces contrôles portent sur la version 2.1. Sa conformité n'a donc pas été évaluée.")
 
 
 def _run(name, tmp_path, **kwargs):
@@ -148,6 +167,18 @@ class _Spies:
     def rules_called(self):
         return {key for key, count in self.rules.items() if count}
 
+    def composition_ran_once(self):
+        """R16-b : exactement les 38 règles de la facture EN 16931 et les 10
+        règles Peppol, chacune une fois ; aucune règle AIFE, aucune règle de
+        l'avoir."""
+        expected = {key for key in self.rules if key.startswith(("EN16931-INV.", "PEPPOL-INV."))}
+        return (len(expected) == 38 + 10 and self.rules_called() == expected
+                and all(self.rules[key] == 1 for key in expected))
+
+    def only_invoice_composition_rules(self):
+        """Aucune règle AIFE (19 identifiants historiques), aucune règle de l'avoir."""
+        return all(key.startswith(("EN16931-INV.", "PEPPOL-INV.")) for key in self.rules_called())
+
     def nothing_was_executed(self):
         return (self.xsd_paths == [] and sum(self.parsers.values()) == 0 and self.rules_called() == set()
                 and self.steps == {"resolve_rulesets": 0, "dispatch_rules": 0})
@@ -161,7 +192,8 @@ def test_profile_is_declared_as_delivered_technical_support_only():
     validate_registry()
     profile = get_profile(PROFILE_ID)
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED          # jamais SUPPORTED
-    assert profile.max_validation_level is ValidationLevel.PARSED               # aucune règle à cette étape
+    # R16-b lot 1 — attendu actualisé (avant : plafond PARSED, aucune règle) : la composition s'exécute.
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert profile.syntax is SyntaxType.UBL and profile.syntax_version is SyntaxVersion.UBL_2_1
     assert profile.document_type is DocumentType.INVOICE and profile.container_format is ContainerFormat.XML
     assert profile.schema_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
@@ -554,7 +586,14 @@ NOT_SELECTED = sorted(name for name, expected in DETECTION.items() if expected a
 
 
 def test_detection_table_covers_every_fixture():
-    assert sorted(DETECTION) == sorted(p.name for p in FIX.glob("pep_*.xml"))
+    # R16-b — attendu actualisé (avant : la table couvrait tous les fichiers pep_*.xml) : elle couvre les 28
+    # fixtures de R15-b ; les 34 fixtures de règles pep_r16_*.xml, toutes reconnues, ont leur propre table
+    # (tests/test_peppol_invoice_rules.py).
+    every = sorted(p.name for p in FIX.glob("pep_*.xml"))
+    r16 = [name for name in every if name.startswith("pep_r16_")]
+    assert sorted(DETECTION) == [name for name in every if name not in r16]
+    assert len(r16) == EXPECTED_R16_FIXTURE_COUNT and len(every) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT
+    assert all(detect_document(FIX / name).resolved_profile_id == PROFILE_ID for name in r16)
     assert len(DETECTION) == EXPECTED_FIXTURE_COUNT and len(RECOGNISED) == 14 and len(NOT_SELECTED) == 12
     # Non sélectionnés : 5 exclus par R004 (UNKNOWN_PROFILE), 7 identifications incomplètes ou contradictoires.
     assert sum(1 for name in NOT_SELECTED if DETECTION[name][1] is UNKNOWN) == 5
@@ -641,6 +680,13 @@ def test_real_sample_list_is_the_tracked_one():
 
 @pytest.mark.parametrize("name", REAL_INVOICES)
 def test_real_peppol_invoice_is_recognised_read_and_stopped_at_parsed(monkeypatch, tmp_path, name):
+    """R16-b lot 1 — attendus actualisés (le nom du test est conservé, comme
+    ceux des autres tests adaptés de ce fichier ; il ne s'arrête plus au niveau
+    PARSED). Avant : arrêt au niveau PARSED, NOT_EVALUATED, ruleset_used vide, carte
+    MAX_VALIDATION_LEVEL_REACHED, aucune résolution de rulesets ni dispatch.
+    Désormais chaque exemple officiel reçoit les 38 règles EN 16931 puis les 10
+    règles Peppol, sans aucune violation. Reconnaissance, schéma et parser sont
+    inchangés."""
     detection = detect_document(REAL / name)
     assert detection.resolved_profile_id == PROFILE_ID and detection.matched_markers == (MK_C, MK_01)
     assert detection.customization_id == P and detection.profile_id_value == P01
@@ -648,14 +694,15 @@ def test_real_peppol_invoice_is_recognised_read_and_stopped_at_parsed(monkeypatc
     result = validate_document(str(REAL / name), output_dir=str(tmp_path))
     trace, report = result.trace, result.report
     assert trace.selected_profile_id == PROFILE_ID and trace.parser_used == "ubl_invoice_en16931"
-    assert trace.model_type == "UblInvoice" and trace.ruleset_used == ()
+    assert trace.model_type == "UblInvoice" and trace.ruleset_used == COMPOSITION
     assert report["profil"] == PROFILE_ID and report["document_type"] == "Invoice"
     assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["xsd_status"] == "PASSED"
-    assert report["validation_level"] == "PARSED" and report["processing_status"] == "COMPLETED"
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"] and report["facture_id"] not in (None, "", "INCONNU")
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["processing_status"] == "COMPLETED"
+    assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == list(COMPOSITION)
+    assert _codes(report) == [] and report["code_statut"] == 250
+    assert report["facture_id"] not in (None, "", "INCONNU")
     assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 0, "ubl_invoice_en16931": 1}
-    assert spies.rules_called() == set() and spies.steps == {"resolve_rulesets": 0, "dispatch_rules": 0}
+    assert spies.composition_ran_once() and spies.steps == {"resolve_rulesets": 1, "dispatch_rules": 1}
 
 
 def test_real_peppol_credit_note_stays_unrecognised(monkeypatch, tmp_path):
@@ -698,11 +745,20 @@ def test_other_peppol_specification_stays_unrecognised(monkeypatch, tmp_path):
 # ============================================================
 
 def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeypatch, tmp_path):
+    """R16-b lot 1 — attendus actualisés (nom conservé). Avant : arrêt après la
+    lecture (étapes jusqu'à « parse »), stop_reason MAX_VALIDATION_LEVEL_REACHED,
+    aucune résolution de rulesets ni dispatch, aucune règle, niveau PARSED,
+    NOT_EVALUATED, REJETEE/251, pas de bloc de portée, une carte de plafond.
+    Désormais : les deux rulesets déclarés s'exécutent (38 + 10 règles, chacune
+    une fois), niveau SEMANTIC_RULES, aucune violation, ACCEPTEE/250, bloc de
+    portée partielle. Inchangé : profil, schéma et son empreinte, parser et
+    modèle, aucune attribution AIFE."""
     spies = _Spies(monkeypatch)
     result = _run("pep_valide_processus_01.xml", tmp_path)
     trace, report = result.trace, result.report
     assert trace.executed_steps == ["check_file", "detect_document", "load_resource_inventory", "resolve_schema",
-                                    "validate_xsd", "resolve_parser", "parse", "generate_report"]
+                                    "validate_xsd", "resolve_parser", "parse", "resolve_rulesets", "dispatch_rules",
+                                    "generate_report"]
     assert trace.profile.profile_id == PROFILE_ID and trace.selected_profile_id == PROFILE_ID
     assert trace.detected_profile_id == PROFILE_ID and trace.requested_target is None
     assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
@@ -711,12 +767,17 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     assert trace.schema_resolution.schema_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
     assert trace.schema_resolution.xsd_path == XSD_PATH and trace.schema_resolution.reason is ResolutionReason.OK
     assert trace.parser_used == "ubl_invoice_en16931" and trace.model_type == "UblInvoice"
-    # Aucune règle : ni résolution de rulesets, ni dispatch — y compris pour EN16931_CORE_INVOICE.
-    assert trace.ruleset_resolution is None and trace.rule_result is None and trace.rule_scope is None
-    assert trace.ruleset_used == () and trace.stop_reason == "MAX_VALIDATION_LEVEL_REACHED"
-    assert spies.steps == {"resolve_rulesets": 0, "dispatch_rules": 0}
-    assert spies.rules_called() == set() and all(count == 0 for count in spies.rules.values())
-    assert len(spies.rules) >= 19 + 30 + 38                                    # règles AIFE, avoir et facture EN 16931
+    # La composition déclarée, dans son ordre : une résolution de rulesets, un dispatch.
+    assert trace.ruleset_resolution.declared_rulesets == COMPOSITION
+    assert trace.ruleset_resolution.executable_rulesets == COMPOSITION
+    assert trace.rule_result.executed_rulesets == COMPOSITION and trace.rule_result.errors == ()
+    assert trace.rule_scope is not None and len(trace.rule_scope.called) == 38 + 10
+    assert trace.ruleset_used == COMPOSITION and trace.stop_reason is None
+    assert spies.steps == {"resolve_rulesets": 1, "dispatch_rules": 1}
+    assert spies.composition_ran_once()
+    assert len(spies.rules) == 19 + 30 + 38 + 10                               # règles AIFE, avoir, facture EN 16931, Peppol
+    assert all(count == 0 for key, count in spies.rules.items()
+               if not key.startswith(("EN16931-INV.", "PEPPOL-INV.")))        # aucune règle AIFE, aucune règle d'avoir
     # Un seul parser appelé, celui de la facture EN 16931 ; le parser AIFE jamais.
     assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 0, "ubl_invoice_en16931": 1}
     # Schéma réellement exécuté : le fichier OASIS inventorié, vérifié par son empreinte.
@@ -725,35 +786,59 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     assert hashlib.sha256(Path(executed).read_bytes()).hexdigest() == XSD_SHA256
     # Rapport en mémoire : niveau réellement atteint, rien de plus.
     assert report["profil"] == PROFILE_ID and report["profile_id"] == PROFILE_ID
-    assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["max_validation_level"] == "PARSED"
+    assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["max_validation_level"] == "SEMANTIC_RULES"
     assert report["document_type"] == "Invoice" and report["facture_id"] == "FA-2026-0042"
     assert report["format_detecte"] == "UBL 2.1" and report["syntax_version"] == "UBL_2_1"
     assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["xsd_status"] == "PASSED"
-    assert report["validation_level"] == "PARSED" and report["processing_status"] == "COMPLETED"
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert report["sources_validation"] == {"xsd": "UBL-Invoice-2.1.xsd"}
-    assert (report["statut"], report["code_statut"]) == ("REJETEE", 251)       # une lecture réussie n'est pas une conformité
-    assert "portee_validation" not in report
-    (entry,) = report["erreurs"]
-    assert entry["code"] == "MAX_VALIDATION_LEVEL_REACHED" and entry["niveau"] != "REGLE METIER"
-    assert entry["message"] == CEILING_MESSAGE
-    # JSON écrit : identique au rapport en mémoire ; aucune attribution AIFE, aucune règle nommée.
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["processing_status"] == "COMPLETED"
+    assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == list(COMPOSITION)
+    assert report["sources_validation"] == {
+        "xsd": "UBL-Invoice-2.1.xsd", "regles_metier": "Rulesets exécutés : EN16931_CORE_INVOICE, PEPPOL_BIS_INVOICE"}
+    assert (report["statut"], report["code_statut"]) == ("ACCEPTEE", 250)
+    # Le résultat positif ne vaut pas conformité complète : le bloc de portée le dit.
+    scope = report["portee_validation"]
+    assert (scope["couverture"], scope["referentiel"]) == ("PARTIELLE", "Peppol BIS Billing 3.0")
+    assert (scope["regles_appelees"], scope["violations"]) == (48, 0)
+    assert scope["mention"].endswith("La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
+    # La carte du plafond n'existe plus : aucune erreur, aucun message de plafond.
+    assert report["erreurs"] == [] and report["nb_erreurs"] == 0
+    # JSON écrit : identique au rapport en mémoire ; aucune attribution AIFE ; les deux rulesets exécutés
+    # sont nommés (avant : aucun).
     written = _written(report)
     assert written == {k: v for k, v in report.items() if k != "_filepath"}
     text = json.dumps(written, ensure_ascii=False)
-    assert "AIFE" not in text and "F1BASE" not in text
-    assert "EN16931_CORE_INVOICE" not in text and "PEPPOL_BIS_INVOICE" not in text
+    assert "AIFE" not in text and "F1BASE" not in text and "MAX_VALIDATION_LEVEL_REACHED" not in text
+    assert "EN16931_CORE_INVOICE" in text and "PEPPOL_BIS_INVOICE" in text
 
 
 @pytest.mark.parametrize("name", RECOGNISED)
 def test_no_rule_of_any_ruleset_runs_for_a_recognised_peppol_invoice(monkeypatch, tmp_path, name):
+    """R16-b lot 1 — attendus actualisés (nom conservé). Avant : aucune règle
+    d'aucun ruleset pour les 14 fixtures reconnues. Désormais : les huit
+    fixtures de structure correcte et de version acceptée reçoivent exactement
+    la composition déclarée (38 + 10 règles, chacune une fois, aucune violation) ;
+    les six autres (structure refusée, version refusée ou 2.0) ne reçoivent
+    toujours aucune règle. Dans tous les cas : aucune règle AIFE, aucune règle
+    d'avoir, jamais le parser AIFE."""
+    checked = {"pep_valide_processus_01.xml", "pep_valide_processus_02_reponse.xml",
+               "pep_valide_processus_france_regulated.xml", "pep_valide_processus_france_non_regulated.xml",
+               "pep_donnees_multi_taux_remise_charge.xml", "pep_marqueur_suffixe_extension.xml",
+               "pep_marqueur_espaces_xml.xml", "pep_version_ubl_2_1.xml"}
+    assert checked <= set(RECOGNISED) and len(RECOGNISED) - len(checked) == 6
     spies = _Spies(monkeypatch)
     report = _run(name, tmp_path).report
-    assert report["profile_id"] == PROFILE_ID and report["ruleset_used"] == []
-    assert report["compliance_status"] in ("NOT_EVALUATED", "NON_COMPLIANT")   # NON_COMPLIANT : structure seulement
-    assert (report["compliance_status"] == "NON_COMPLIANT") is (report["xsd_status"] == "FAILED")
-    assert spies.rules_called() == set() and spies.steps == {"resolve_rulesets": 0, "dispatch_rules": 0}
+    assert report["profile_id"] == PROFILE_ID
+    assert spies.only_invoice_composition_rules()
     assert spies.parsers["ubl_invoice"] == 0 and spies.parsers["ubl_creditnote"] == 0
+    if name in checked:
+        assert report["ruleset_used"] == list(COMPOSITION) and report["compliance_status"] == "COMPLIANT"
+        assert report["erreurs"] == [] and report["xsd_status"] == "PASSED"
+        assert spies.composition_ran_once() and spies.steps == {"resolve_rulesets": 1, "dispatch_rules": 1}
+    else:
+        assert report["ruleset_used"] == []
+        assert report["compliance_status"] in ("NOT_EVALUATED", "NON_COMPLIANT")   # NON_COMPLIANT : structure seulement
+        assert (report["compliance_status"] == "NON_COMPLIANT") is (report["xsd_status"] == "FAILED")
+        assert spies.rules_called() == set() and spies.steps == {"resolve_rulesets": 0, "dispatch_rules": 0}
 
 
 def test_document_is_read_with_the_en16931_invoice_parser_and_model():
@@ -783,11 +868,16 @@ def test_document_is_read_with_the_en16931_invoice_parser_and_model():
 # Déclaration de version (même politique que la facture EN 16931)
 # ============================================================
 
+# R16-b lot 1 — attendus actualisés pour les trois premières lignes (avant, toutes trois : COMPLETED, PARSED,
+# PASSED, carte MAX_VALIDATION_LEVEL_REACHED, aucune règle). Désormais : déclaration absente ou « 2.1 » — les
+# règles s'exécutent (aucun code) ; « 2.0 » — structure contrôlée, document lu, règles refusées par la version
+# déclarée (RULESET_INCOMPATIBLE), comme pour la facture EN 16931. Les trois refus avant tout contrôle sont
+# inchangés.
 @pytest.mark.parametrize("name, processing, level, xsd_status, code", [
-    ("pep_valide_processus_01.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),    # absente
-    ("pep_version_ubl_2_1.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),        # « 2.1 »
-    # « 2.0 » : structure contrôlée avec le schéma 2.1, document lu ; arrêt au plafond du profil.
-    ("pep_version_ubl_2_0.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),
+    ("pep_valide_processus_01.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),                       # absente
+    ("pep_version_ubl_2_1.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),                           # « 2.1 »
+    # « 2.0 » : structure contrôlée avec le schéma 2.1, document lu ; les règles ne s'exécutent pas.
+    ("pep_version_ubl_2_0.xml", "UNSUPPORTED_PROFILE", "PARSED", "PASSED", "RULESET_INCOMPATIBLE"),
     ("pep_version_ubl_2_2.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "UNSUPPORTED_PROFILE"),
     ("pep_version_ubl_vide.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
     ("pep_version_ubl_contradictoire.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN",
@@ -799,9 +889,15 @@ def test_declared_version_policy(monkeypatch, tmp_path, name, processing, level,
     report = result.report
     assert result.trace.detected_profile_id == PROFILE_ID and result.trace.ubl_version_policy is not None
     assert report["processing_status"] == processing and report["validation_level"] == level
-    assert report["xsd_status"] == xsd_status and _codes(report) == [code]
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert spies.rules_called() == set()
+    assert report["xsd_status"] == xsd_status and _codes(report) == ([] if code is None else [code])
+    if code is None:
+        # Version acceptée : la composition déclarée s'exécute, sans violation.
+        assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == list(COMPOSITION)
+        assert spies.composition_ran_once()
+        assert result.trace.ubl_version_policy.ruleset_execution_allowed is True
+    else:
+        assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+        assert spies.rules_called() == set()
     if xsd_status == "NOT_RUN":
         # Refus avant tout contrôle : ni schéma, ni lecture ; ce n'est pas une erreur de structure.
         assert report["xsd_used"] is None and spies.nothing_was_executed()
@@ -812,13 +908,22 @@ def test_declared_version_policy(monkeypatch, tmp_path, name, processing, level,
 
 
 def test_declared_version_2_0_is_reported_without_claiming_a_structure_error(tmp_path):
+    """R16-b lot 1 — attendu actualisé. Avant : message du plafond PARSED suivi
+    de « Le document déclare la version UBL 2.0 (cbc:UBLVersionID) : sa
+    structure a été contrôlée avec le schéma UBL 2.1, mais les règles métier de
+    ce profil ne sont pas exécutées pour un document déclaré en version 2.0. »
+    Désormais : le message de refus des règles pour une version 2.0 déclarée,
+    le même que pour la facture EN 16931. Toujours sans erreur de structure."""
     result = _run("pep_version_ubl_2_0.xml", tmp_path)
     (entry,) = result.report["erreurs"]
     assert result.trace.ubl_version_policy.classification == "DECLARED_2_0"
     assert entry["niveau"] != "REGLE METIER" and result.report["xsd_status"] == "PASSED"
-    assert entry["message"] == CEILING_MESSAGE + (
-        " Le document déclare la version UBL 2.0 (cbc:UBLVersionID) : sa structure a été contrôlée avec le schéma "
-        "UBL 2.1, mais les règles métier de ce profil ne sont pas exécutées pour un document déclaré en version 2.0.")
+    assert entry["code"] == "RULESET_INCOMPATIBLE" and entry["message"] == VERSION_2_0_MESSAGE
+    assert result.trace.parser_used == "ubl_invoice_en16931" and result.trace.rule_result is None
+    en = validate_document(str(EN_FIX / "inv_en16931_ubl_2_0.xml"), output_dir=str(tmp_path / "en")).report
+    assert [(e["code"], e["message"]) for e in en["erreurs"]] == [("RULESET_INCOMPATIBLE", VERSION_2_0_MESSAGE)]
+    assert (en["processing_status"], en["validation_level"]) == (
+        result.report["processing_status"], result.report["validation_level"])
 
 
 def test_version_policy_is_the_one_of_the_en16931_invoice(tmp_path):
@@ -893,10 +998,13 @@ def test_explicit_peppol_target_is_confirmed_when_the_document_is_recognised(mon
     assert confirmed.trace.target_provenance == validator.TARGET_PROVENANCE_EXPLICIT_CONFIRMED
     assert confirmed.trace.requested_target == PROFILE_ID and confirmed.trace.selected_profile_id == PROFILE_ID
     assert confirmed.trace.internal_target_context is None
-    assert confirmed.report["validation_level"] == "PARSED" and confirmed.report["ruleset_used"] == []
+    # R16-b lot 1 — attendu actualisé (avant : niveau PARSED, ruleset_used vide, carte
+    # MAX_VALIDATION_LEVEL_REACHED, aucune règle) : la cible confirmée reçoit la composition déclarée.
+    assert confirmed.report["validation_level"] == "SEMANTIC_RULES"
+    assert confirmed.report["ruleset_used"] == list(COMPOSITION)
     assert confirmed.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
-    assert _codes(confirmed.report) == ["MAX_VALIDATION_LEVEL_REACHED"]
-    assert spies.parsers["ubl_invoice_en16931"] == 1 and spies.rules_called() == set()
+    assert _codes(confirmed.report) == [] and confirmed.report["compliance_status"] == "COMPLIANT"
+    assert spies.parsers["ubl_invoice_en16931"] == 1 and spies.composition_ran_once()
 
 
 @pytest.mark.parametrize("path, r6_reason, detected", [
@@ -1044,13 +1152,21 @@ def test_peppol_never_routes_to_aife(monkeypatch, tmp_path):
             assert result.trace.profile.profile_id == PROFILE_ID, path.name
             assert result.trace.profile_source != validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
             assert result.trace.parser_used in (None, "ubl_invoice_en16931"), path.name
-            assert result.trace.ruleset_used == () and result.report["profil"] in (PROFILE_ID, "UNSUPPORTED")
+            # R16-b lot 1 — attendu actualisé (avant : ruleset_used toujours vide) : aucune règle, ou la
+            # composition déclarée du profil ; jamais le bundle AIFE.
+            assert result.trace.ruleset_used in ((), COMPOSITION), path.name
+            assert result.report["profil"] in (PROFILE_ID, "UNSUPPORTED")
             text = json.dumps({k: v for k, v in result.report.items() if k != "_filepath"}, ensure_ascii=False)
             assert "AIFE" not in text and "F1BASE" not in text, path.name
     for name in NOT_SELECTED:                                                  # aucun repli
         result = _run(name, tmp_path / name)
         assert result.trace.profile is None and result.report["xsd_used"] is None, name
-    assert spies.parsers["ubl_invoice"] == 0 and spies.rules_called() == set()
+    # R16-b lot 1 — attendu actualisé (avant : aucune règle appelée) : seules des règles de la composition
+    # du profil ont été appelées ; aucune des 19 règles AIFE, aucune règle d'avoir.
+    assert spies.parsers["ubl_invoice"] == 0 and spies.only_invoice_composition_rules()
+    assert spies.rules_called() == {key for key in spies.rules if key.startswith(("EN16931-INV.", "PEPPOL-INV."))}
+    assert all(spies.rules[key] == 0 for key in dispatcher.IMPLEMENTATION_BINDINGS
+               if not key.startswith(("EN16931-INV.", "PEPPOL-INV.")))
     assert spies.xsd_paths and {Path(p).name for p in spies.xsd_paths} == {"UBL-Invoice-2.1.xsd"}
     # Tables fermées : le profil n'a ni le parser AIFE, ni le bundle AIFE.
     assert PROFILE_PARSER_IDS[PROFILE_ID] == "ubl_invoice_en16931"
@@ -1141,14 +1257,25 @@ def test_catalogue_has_the_columns_of_the_en16931_invoice_catalogue():
         assert csv.DictReader(stream).fieldnames == CATALOGUE_COLUMNS
     rows = _catalogue()
     assert sorted(row["fixture"] for row in rows) == sorted(p.name for p in FIX.glob("pep_*.xml"))
-    assert len(rows) == EXPECTED_FIXTURE_COUNT == len({row["fixture"] for row in rows})
+    # R16-b lot 1 — attendu actualisé (avant : 28 lignes, toutes dérivées des fixtures de la facture EN 16931
+    # et sans règle violée) : 34 lignes s'ajoutent pour les fixtures de règles pep_r16_*.xml, dérivées de la
+    # facture Peppol de référence ; leur colonne « regles_violees » est contrôlée dans
+    # tests/test_peppol_invoice_rules.py. Les 28 lignes de R15-b gardent leurs exigences.
+    assert len(rows) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT == len({row["fixture"] for row in rows})
     assert sorted(p.name for p in FIX.iterdir()) == sorted(
         [row["fixture"] for row in rows] + ["CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv", "LISEZ_MOI.md"])
+    r15b = [row for row in rows if not row["fixture"].startswith("pep_r16_")]
+    assert len(r15b) == EXPECTED_FIXTURE_COUNT and [row["fixture"] for row in rows[:EXPECTED_FIXTURE_COUNT]] == [
+        row["fixture"] for row in r15b]                                     # les lignes de R15-b restent en tête
     for row in rows:
         assert re.fullmatch(r"pep_[a-z0-9]+_[a-z0-9_]+\.xml", row["fixture"]), row["fixture"]
         assert row["profil_vise"] == PROFILE_ID and row["format_version"] == "UBL 2.1 Invoice"
+        assert row["erreurs_introduites"] and row["categorie"]
+    for row in r15b:
         assert row["origine"].startswith("synthetique, derivee de tests/fixtures/invoice_en16931/")
-        assert row["erreurs_introduites"] and row["categorie"] and row["regles_violees"] == ""
+        assert row["regles_violees"] == ""
+    for row in rows[EXPECTED_FIXTURE_COUNT:]:
+        assert row["origine"] == "synthetique, derivee de tests/fixtures/invoice_peppol/pep_valide_processus_01.xml"
 
 
 @pytest.mark.parametrize("name", sorted(DETECTION))
@@ -1186,8 +1313,12 @@ def test_fixture_catalogue_matches_the_observed_outcomes(tmp_path):
             detection = detect_document(path)
             assert (detection.resolved_profile_id or "aucune") == expected["detection"], row["fixture"]
             assert (detection.reason.value if detection.reason else "aucune") == expected["raison"], row["fixture"]
-            # Le catalogue et la table de détection du test disent la même chose.
-            assert DETECTION[row["fixture"]][0] == detection.resolved_profile_id
+            # Le catalogue et la table de détection du test disent la même chose (fixtures de R15-b ; les
+            # fixtures de règles de R16-b sont toutes reconnues).
+            if row["fixture"].startswith("pep_r16_"):
+                assert detection.resolved_profile_id == PROFILE_ID
+            else:
+                assert DETECTION[row["fixture"]][0] == detection.resolved_profile_id
         report = _run(row["fixture"], tmp_path).report
         assert report["processing_status"] == expected["traitement"], row["fixture"]
         assert report["validation_level"] == expected["niveau"], row["fixture"]
@@ -1196,4 +1327,8 @@ def test_fixture_catalogue_matches_the_observed_outcomes(tmp_path):
         assert ("+".join(_codes(report)) or "aucun") == expected["codes"], row["fixture"]
         assert ("+".join(report["ruleset_used"]) or "aucune") == expected["regles"], row["fixture"]
         if expected["detection"] == PROFILE_ID:
-            assert report["ruleset_used"] == [], row["fixture"]                 # jamais de règle pour ce profil
+            # R16-b lot 1 — attendu actualisé (avant : jamais de règle pour ce profil) : aucune règle, ou
+            # la composition déclarée du profil, selon ce que le catalogue annonce.
+            assert expected["regles"] in ("aucune", "EN16931_CORE_INVOICE+PEPPOL_BIS_INVOICE"), row["fixture"]
+            assert report["ruleset_used"] in ([], list(COMPOSITION)), row["fixture"]
+            assert (expected["regles"] == "aucune") is (expected["niveau"] != "SEMANTIC_RULES"), row["fixture"]

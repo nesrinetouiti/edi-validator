@@ -567,8 +567,12 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         # document). Aucune règle métier n'est exécutée à cette étape, y compris
         # celles de EN16931_CORE_INVOICE : plafond PARSED, conformité non
         # évaluée. Support partiel : jamais SUPPORTED.
+        # R16-b, lot 1 : la composition déclarée s'exécute — les règles de
+        # EN16931_CORE_INVOICE, puis un premier lot de règles de
+        # PEPPOL_BIS_INVOICE ; plafond SEMANTIC_RULES. Support partiel : la
+        # conformité publiée ne porte que sur les règles réellement exécutées.
         profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
-        max_validation_level=ValidationLevel.PARSED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
         marker_combination_policy=MarkerCombinationPolicy.COMPOSITE,
         # Le marqueur CustomizationID est aussi déclaré « requis » : une cible
         # explicite ne complète jamais un profil que la détection n'a pas reconnu.

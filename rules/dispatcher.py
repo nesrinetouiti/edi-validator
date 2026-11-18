@@ -40,6 +40,7 @@ from rules.business_rules import (
     check_g1_12, check_g1_15, check_g1_16, check_g6_25,
 )
 from rules.common import en16931_creditnote, en16931_invoice
+from rules.profiles import peppol_bis_invoice
 from rules.ruleset_registry import list_rulesets
 
 
@@ -149,6 +150,17 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         implementation_id: implementation
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_invoice.IMPLEMENTATIONS
+    },
+    # R16-b, lot 1 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
+    # Identifiants propres aux règles Peppol de la facture. Pour une facture
+    # Peppol, les 38 implémentations de EN16931_CORE_INVOICE ci-dessus
+    # s'exécutent d'abord, une seule fois (mêmes fonctions, mêmes
+    # identifiants) ; celles-ci s'y ajoutent. Le ruleset exige le modèle
+    # UblInvoice et n'est compatible qu'avec le profil PEPPOL_BIS_UBL_INVOICE.
+    **{
+        implementation_id: implementation
+        for implementation_id, _rule_id, _coverage_id, implementation
+        in peppol_bis_invoice.IMPLEMENTATIONS
     },
 })
 
@@ -373,14 +385,16 @@ class RuleScopeSummary:
 
 # Compositions dont les implémentations déclarent un statut de portée (liste
 # fermée). Chacune expose RULE_ID_BY_IMPLEMENTATION et evaluation_scope ; les
-# statuts sont ceux du module commun.
-_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice)
+# statuts sont ceux du module commun. R16-b : les règles Peppol de la facture
+# s'ajoutent à celles de la facture EN 16931 (identifiants d'implémentation et
+# identifiants officiels tous distincts).
+_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice, peppol_bis_invoice)
 
 
 def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeSummary | None:
     """Résume la portée des implémentations exécutées qui déclarent un statut
     de portée (compositions de _SCOPED_COMPOSITIONS : avoir et facture
-    EN 16931). Retourne None si aucune implémentation exécutée n'en déclare
+    EN 16931, règles Peppol de la facture). Retourne None si aucune implémentation exécutée n'en déclare
     (bundle historique AIFE : aucun résumé, rapport inchangé). Ne réexécute
     aucune règle : seuls les prédicats de portée, déjà utilisés par les règles
     elles-mêmes, sont consultés."""

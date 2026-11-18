@@ -149,8 +149,10 @@ PROFILE_ROWS = {
     # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma OASIS Invoice inventorié et activé). Sous
     # cible explicite et document qui ne déclare pas le profil : même contrat que les profils EN 16931 — la
     # cible ne force jamais le profil (refus R6 UNKNOWN_PROFILE, refus R8, aucune étape aval).
+    # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES ; le reste de la
+    # ligne est inchangé.
     "PEPPOL_BIS_UBL_INVOICE": ProfileRow(
-        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),

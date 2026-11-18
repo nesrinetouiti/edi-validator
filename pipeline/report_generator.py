@@ -995,7 +995,41 @@ PARTIAL_SCOPE_KEY = "portee_validation"
 PARTIAL_SCOPE_PROFILES = {
     "EN16931_CORE_UBL_CREDITNOTE": "EN 16931",
     "EN16931_CORE_UBL_INVOICE": "EN 16931",       # R16-a
+    "PEPPOL_BIS_UBL_INVOICE": "Peppol BIS Billing 3.0",   # R16-b
 }
+
+# R16-b — extension déclarée d'une spécification (décision BT-24 de la
+# responsable). L'identifiant de spécification d'une facture Peppol peut porter
+# un suffixe après le préfixe officiel : le document est reconnu, mais les
+# règles propres à cette extension ne sont pas contrôlées. La mention de portée
+# le dit, et le bloc de portée porte une clé dédiée, présente seulement dans ce
+# cas (aucune autre clé, aucun autre rapport n'est modifié).
+# Table fermée : profil -> préfixe officiel de l'identifiant de spécification
+# (même valeur que le marqueur du registre des profils, assertion
+# PEPPOL-EN16931-R004 ; un test en contrôle l'égalité). Le suffixe est tiré de
+# la valeur réellement observée par la détection (cbc:CustomizationID, espaces
+# XML normalisés comme dans l'assertion), jamais d'une valeur reconstruite.
+SCOPE_EXTENSION_KEY = "extension_non_evaluee"
+SPECIFICATION_PREFIXES = {
+    "PEPPOL_BIS_UBL_INVOICE": "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0",
+}
+_XML_WHITESPACE_RUN = re.compile("[ \t\r\n]+")
+
+
+def _declared_extension(context: "_ExecutionContext") -> Optional[dict]:
+    """Extension déclarée par le document pour un profil de
+    SPECIFICATION_PREFIXES : identifiant de spécification tel qu'observé et
+    suffixe qui suit le préfixe officiel ; None s'il n'y en a pas."""
+    profile = context.profile
+    prefix = SPECIFICATION_PREFIXES.get(profile.profile_id) if profile is not None else None
+    observed = getattr(context.detection, "customization_id", None)
+    if prefix is None or not isinstance(observed, str):
+        return None
+    normalized = _XML_WHITESPACE_RUN.sub(" ", observed).strip(" ")
+    if not normalized.startswith(prefix) or normalized == prefix:
+        return None
+    return {"identifiant_declare": observed, "suffixe": normalized[len(prefix):]}
+
 
 _SCOPE_MOTIF_LABELS = {
     "CONTEXTE_ABSENT": "l'élément concerné par la règle est absent du document",
@@ -1012,6 +1046,11 @@ _SCOPE_MOTIF_LABELS = {
     ),
     "PRECONDITION_ABSENTE": (
         "une donnée nécessaire au contrôle est absente ou illisible dans le document"
+    ),
+    # R16-b — règles Peppol de la facture (rules/profiles/peppol_bis_invoice.py).
+    "TEXTE_FRAGMENTE": (
+        "le texte de la donnée est coupé en plusieurs morceaux par un commentaire placé à "
+        "l'intérieur : la règle officielle ne peut pas être évaluée"
     ),
 }
 
@@ -1057,7 +1096,13 @@ def _partial_scope_notice(context: "_ExecutionContext", execution_trace: Any) ->
             f"({evaluated} règle(s) évaluée(s)). La conformité complète à {referential} "
             "n'a pas été établie."
         )
-    return {
+    extension = _declared_extension(context)
+    if extension is not None:
+        mention += (
+            f" Le document déclare une extension de la spécification Peppol (« {extension['suffixe']} ») : "
+            "ses règles ne sont pas contrôlées."
+        )
+    notice = {
         "couverture": "PARTIELLE",
         "referentiel": referential,
         "mention": mention,
@@ -1074,6 +1119,9 @@ def _partial_scope_notice(context: "_ExecutionContext", execution_trace: Any) ->
             for rule_id, motif in entries
         ],
     }
+    if extension is not None:
+        notice[SCOPE_EXTENSION_KEY] = extension
+    return notice
 
 
 # Nom du fichier de rapport. L'identifiant vient du document : il n'est jamais
