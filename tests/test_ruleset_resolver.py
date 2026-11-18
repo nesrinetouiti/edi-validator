@@ -700,11 +700,22 @@ def test_registry_absent_key_and_none_value_are_distinct():
 # backward-compatible : sans contexte, tout ce qui précède est inchangé.
 # ============================================================
 
-from profiles.detector import detect_document  # noqa: E402
+import pipeline.validator as validator  # noqa: E402
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE  # noqa: E402
+from profiles.detector import detect_document, inspect_document, resolve_profile  # noqa: E402
 from profiles.resolution_context import ValidationTargetContext  # noqa: E402
 
 AIFE_TARGET = ValidationTargetContext(profile_id="AIFE_BASE_UBL_INVOICE")
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+def _legacy_service_detection(path):
+    """Détection telle que le service historique AIFE BASE la demande (R15) : le
+    document n'est pas soumis à la reconnaissance du profil du noyau EN 16931."""
+    return resolve_profile(
+        inspect_document(path),
+        profiles=validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None),
+    )
 
 
 def _resolve_with_target(profile, detection, *, target=AIFE_TARGET, parser=None, registry=None,
@@ -722,7 +733,15 @@ def test_target_context_resolves_baseline_from_real_detection_without_fabricatio
     """Détection R5 réelle (profil None, version UNKNOWN) + cible AIFE explicite +
     parser UBL Invoice réellement supporté + modèle/code lists : le bundle
     baseline déclaré est résolu sans construire de DetectionResult."""
-    detection = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    # R15 : ce document porte le marqueur exact du profil EN 16931. La détection
+    # complète l'attribue à ce profil, que la cible AIFE n'écrase jamais ; la
+    # détection réelle demandée par le service historique AIFE BASE (profil None,
+    # version UNKNOWN) reste celle d'avant R15.
+    full = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    assert full.resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    _assert_empty(_resolve_with_target(get_profile("AIFE_BASE_UBL_INVOICE"), full),
+                  ResolutionReason.RULESET_INCOMPATIBLE, (BASELINE,))
+    detection = _legacy_service_detection(FIXTURES_DIR / "valid_ubl.xml")
     assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
     snapshot = DetectionResult(**{f: getattr(detection, f) for f in detection.__dataclass_fields__})
     result = _resolve_with_target(get_profile("AIFE_BASE_UBL_INVOICE"), detection)
@@ -832,12 +851,12 @@ def test_g04_explicit_target_with_required_markers_never_completes_unresolved_pr
     root = Path(__file__).resolve().parent.parent
     registry = {r.ruleset_id: r for r in list_rulesets()}
 
-    def resolve(document, profile_id, model_type):
+    def resolve(document, profile_id, model_type, detect=detect_document):
         profile = get_profile(profile_id)
         parser = resolve_parser(syntax=profile.syntax, syntax_version=profile.syntax_version,
                                 document_type=profile.document_type)
         return resolve_rulesets(
-            profile=profile, detection=detect_document(document), parser_resolution=parser,
+            profile=profile, detection=detect(document), parser_resolution=parser,
             ruleset_registry=registry, model_type=model_type,
             available_code_lists=available_code_list_ids(),
             resolution_context=ValidationTargetContext(profile_id=profile_id))
@@ -846,5 +865,18 @@ def test_g04_explicit_target_with_required_markers_never_completes_unresolved_pr
                            "EN16931_CORE_UBL_CREDITNOTE", "CreditNote")
     assert unrecognised.supported is False and unrecognised.executable_rulesets == ()
     assert unrecognised.reason is ResolutionReason.RULESET_INCOMPATIBLE
-    legacy = resolve(root / "data" / "valid" / "ubl_valide_complet.xml", "AIFE_BASE_UBL_INVOICE", "Invoice")
+    # R15 : la facture AIFE porte le marqueur du profil EN 16931. La complétion
+    # historique porte sur la détection que le service historique demande (profil
+    # non résolu) ; sous la détection complète, le profil EN 16931 reconnu n'est
+    # jamais écrasé par la cible AIFE.
+    aife_invoice = root / "data" / "valid" / "ubl_valide_complet.xml"
+    assert detect_document(aife_invoice).resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    assert _legacy_service_detection(aife_invoice).resolved_profile_id is None
+    legacy = resolve(aife_invoice, "AIFE_BASE_UBL_INVOICE", "Invoice", detect=_legacy_service_detection)
     assert legacy.supported is True and legacy.reason is ResolutionReason.OK
+    overridden = resolve(aife_invoice, "AIFE_BASE_UBL_INVOICE", "Invoice")
+    assert overridden.supported is False and overridden.executable_rulesets == ()
+    assert overridden.reason is ResolutionReason.RULESET_INCOMPATIBLE
+    # Facture sans identification de profil, détection complète : complétion historique.
+    plain = resolve(root / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml", "AIFE_BASE_UBL_INVOICE", "Invoice")
+    assert plain.supported is True and plain.reason is ResolutionReason.OK

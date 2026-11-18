@@ -386,7 +386,31 @@ def _creditnote_wording(text: Optional[str]) -> Optional[str]:
     return text
 
 
-def _validate_selected_xsd(accepted: str, xsd_file: Path, document_type: DocumentType) -> XsdValidationResult:
+# R15 : profils de facture validés contre le schéma OASIS UBL 2.1 Invoice (et
+# non contre le schéma AIFE F1 BASE). Les libellés du validateur XSD historique
+# nomment le schéma et le profil AIFE : pour ces profils, ils sont reformulés
+# par cette table fermée (aucune information ajoutée ni retirée). Le service
+# historique AIFE BASE n'est jamais concerné.
+OASIS_INVOICE_SCHEMA_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_INVOICE"})
+_OASIS_INVOICE_WORDING: tuple[tuple[str, str], ...] = (
+    ("selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "selon le schéma UBL 2.1 Invoice (OASIS)"),
+    ("F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "UBL-Invoice-2.1.xsd (OASIS UBL 2.1)"),
+    ("du profil AIFE BASE", "du schéma UBL 2.1 Invoice"),
+    ("le profil AIFE BASE", "le schéma UBL 2.1 Invoice"),
+)
+
+
+def _oasis_invoice_wording(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return text
+    for source, replacement in _OASIS_INVOICE_WORDING:
+        text = text.replace(source, replacement)
+    return text
+
+
+def _validate_selected_xsd(
+    accepted: str, xsd_file: Path, document_type: DocumentType, profile_id: Optional[str] = None,
+) -> XsdValidationResult:
     """Exécute le XSD sélectionné par R6.
 
     Factures : validate_xsd() historique, inchangé. Avoirs (R13) :
@@ -399,7 +423,14 @@ def _validate_selected_xsd(accepted: str, xsd_file: Path, document_type: Documen
     n'est jamais présentée comme une non-conformité du document.
     """
     if document_type is not DocumentType.CREDIT_NOTE:
-        return validate_xsd(accepted, xsd_path=str(xsd_file))
+        result = validate_xsd(accepted, xsd_path=str(xsd_file))
+        if profile_id in OASIS_INVOICE_SCHEMA_PROFILE_IDS:
+            # R15 : même validateur, libellés du schéma réellement exécuté.
+            for error in result.errors:
+                error.message = _oasis_invoice_wording(error.message)
+                error.recommendation = _oasis_invoice_wording(error.recommendation)
+                error.zone_metier = _oasis_invoice_wording(error.zone_metier)
+        return result
     result = XsdValidationResult()
     result.document_type = "CreditNote"
     result.xsd_used = xsd_file.name
@@ -452,6 +483,46 @@ def _ubl_version_refusal_message(profile_id: str, outcome: UblVersionPolicyOutco
 # Moteur unique
 # ============================================================
 
+# R15 : profils dont la reconnaissance par marqueurs ne contredit pas le service
+# historique AIFE BASE. Le marqueur du noyau EN 16931 (cbc:CustomizationID
+# « urn:cen.eu:en16931:2017 ») est porté par les factures AIFE elles-mêmes : il
+# déclare la norme de base, pas un autre profil métier. Liste fermée : tout
+# autre profil positivement reconnu reste un conflit que le service historique
+# ne surmonte jamais (contrat R9 inchangé).
+LEGACY_SERVICE_NEUTRAL_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_INVOICE"})
+
+
+def _detection_profiles(
+    service_context: ValidationTargetContext | None,
+    registry: Mapping[str, ProfileDefinition] | None,
+):
+    """Profils soumis à la détection (argument `profiles` de resolve_profile).
+
+    Sans cible, ou pour toute cible autre que le service historique AIFE BASE :
+    tous les profils, comme avant (None = registre réel).
+
+    Service historique AIFE BASE — R15 : ce service valide toute facture UBL
+    selon AIFE BASE. Les factures AIFE portent le marqueur du noyau EN 16931 ;
+    depuis l'activation du profil EN16931_CORE_UBL_INVOICE, la détection
+    complète les attribuerait à ce profil et le service historique les
+    refuserait (« autre profil reconnu »). Pour ce service seulement, les
+    profils de LEGACY_SERVICE_NEUTRAL_PROFILE_IDS ne sont donc pas soumis à la
+    détection : sa trace et ses rapports restent ceux d'avant R15. Un autre
+    profil positivement reconnu (Peppol, etc.) reste détecté et refusé. Aucune
+    DetectionResult secondaire n'est construite ; la détection automatique
+    (sans cible) n'est pas modifiée.
+    """
+    profiles = None if registry is None else list(registry.values())
+    if service_context is None or service_context.profile_id != LEGACY_AIFE_BASE_INVOICE_SERVICE.profile_id:
+        return profiles
+    candidates = list(list_profiles()) if profiles is None else profiles
+    kept = [
+        p for p in candidates
+        if not (isinstance(p, ProfileDefinition) and p.profile_id in LEGACY_SERVICE_NEUTRAL_PROFILE_IDS)
+    ]
+    return profiles if len(kept) == len(candidates) else kept
+
+
 def validate_document(
     filepath: str,
     *,
@@ -499,7 +570,7 @@ def validate_document(
         observation = inspect_document(Path(accepted))
         detection = resolve_profile(
             observation,
-            profiles=None if registry is None else registry.values(),
+            profiles=_detection_profiles(service_context, registry),
             inventory=inventory, project_root=project_root,
         )
         if not is_pdf:
@@ -783,7 +854,7 @@ def validate_document(
     trace.step(STEP_XSD)
     xsd_file = root / schema_resolution.xsd_path
     try:
-        xsd_result = _validate_selected_xsd(accepted, xsd_file, profile.document_type)
+        xsd_result = _validate_selected_xsd(accepted, xsd_file, profile.document_type, profile.profile_id)
     except Exception as exc:
         err = _technical_failure(trace, STEP_XSD, exc)
         return _finish(
@@ -850,6 +921,7 @@ def validate_document(
             syntax=profile.syntax,
             syntax_version=schema_resolution.syntax_version,
             document_type=profile.document_type,
+            profile_id=profile.profile_id,
         )
     except Exception as exc:
         err = _technical_failure(trace, STEP_PARSER_RESOLUTION, exc)

@@ -33,7 +33,7 @@ from pipeline.validator import (
     validate_document,
     validate_invoice,
 )
-from profiles.detector import detect_document
+from profiles.detector import detect_document, inspect_document, resolve_profile
 from profiles.resolution_context import ValidationTargetContext
 from profiles.models import (
     ComplianceStatus,
@@ -448,6 +448,19 @@ FIXTURE_CREDITNOTE = PROJECT_ROOT / "tests" / "fixtures" / "creditnote_ubl.xml"
 # désormais reconnu ; les routes « profil inconnu » utilisent un avoir qui ne
 # déclare aucun profil.
 FIXTURE_CREDITNOTE_UNKNOWN = PROJECT_ROOT / "tests" / "fixtures" / "creditnote_ubl_sans_profil.xml"
+# R15 : la facture AIFE du projet (DATA_VALID) porte le marqueur exact du profil
+# EN16931_CORE_UBL_INVOICE. Les tests dont l'objet est « facture UBL dont le profil
+# n'est pas reconnu » utilisent la même facture sans identification de profil.
+FIXTURE_INVOICE_UNKNOWN = PROJECT_ROOT / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml"
+
+
+def _legacy_service_detection(path):
+    """Détection telle que le service historique AIFE BASE la demande (R15) : le
+    document n'est pas soumis à la reconnaissance du profil du noyau EN 16931."""
+    return resolve_profile(
+        inspect_document(path),
+        profiles=validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None),
+    )
 FIXTURE_CII = PROJECT_ROOT / "tests" / "fixtures" / "valid_cii.xml"
 FIXTURE_UNKNOWN = PROJECT_ROOT / "tests" / "fixtures" / "unknown_format.xml"
 PEPPOL_FILES = (
@@ -679,7 +692,7 @@ def test_peppol_no_aife(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("path, syntax, document_type, expected_format", [
-    (DATA_VALID, SyntaxType.UBL, DocumentType.INVOICE, "UBL 2.1"),
+    (FIXTURE_INVOICE_UNKNOWN, SyntaxType.UBL, DocumentType.INVOICE, "UBL 2.1"),
     (FIXTURE_CREDITNOTE_UNKNOWN, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "UBL 2.1"),
     (FIXTURE_CII, SyntaxType.CII, DocumentType.INVOICE, "CII D22B"),
     (FIXTURE_UNKNOWN, SyntaxType.UNKNOWN, DocumentType.UNKNOWN, "UNKNOWN"),
@@ -704,13 +717,20 @@ def test_unknown_routes_receive_no_xsd_parser_or_rules(monkeypatch, tmp_path, pa
 
 
 def test_real_detection_is_unknown_and_never_altered_by_the_legacy_service(tmp_path):
-    real = detect_document(DATA_VALID)
+    # R15 : la détection complète attribue la facture AIFE au profil du noyau
+    # EN 16931 (elle en porte le marqueur) ; le service historique ne la soumet
+    # pas à cette reconnaissance : sa détection reste celle d'avant R15.
+    assert detect_document(DATA_VALID).resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    real = _legacy_service_detection(DATA_VALID)
     assert real.resolved_profile_id is None
     assert real.syntax_version is SyntaxVersion.UNKNOWN
     assert real.reason is DetectionReason.UNKNOWN_PROFILE
     assert real.matched_markers == ()
-    prudent = validate_document(str(DATA_VALID), output_dir=str(tmp_path))
-    assert prudent.trace.detection == real and prudent.trace.resolution_input == real
+    # Mode prudent sur une facture sans identification de profil : inchangé.
+    unknown = detect_document(FIXTURE_INVOICE_UNKNOWN)
+    assert unknown.resolved_profile_id is None and unknown.reason is DetectionReason.UNKNOWN_PROFILE
+    prudent = validate_document(str(FIXTURE_INVOICE_UNKNOWN), output_dir=str(tmp_path))
+    assert prudent.trace.detection == unknown and prudent.trace.resolution_input == unknown
     assert prudent.report["code_statut"] == 251
     legacy = validate_document(str(DATA_VALID), output_dir=str(tmp_path),
                                service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
@@ -736,7 +756,10 @@ def test_ruleset_used_contains_only_executed_rulesets(monkeypatch, tmp_path):
                             service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
     assert xsd.trace.ruleset_used == () and xsd.trace.ruleset_resolution is None
     # Unknown : rien de résolu, rien d'exécuté.
-    unknown = validate_document(str(DATA_VALID), output_dir=str(tmp_path))
+    # R15 : facture sans identification de profil (la facture AIFE est désormais
+    # reconnue par le profil du noyau EN 16931 en détection automatique).
+    unknown = validate_document(str(FIXTURE_INVOICE_UNKNOWN), output_dir=str(tmp_path))
+    assert unknown.trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
     assert unknown.trace.ruleset_used == () and unknown.trace.ruleset_resolution is None
     # Résolu (executable non vide) mais échec technique avant achèvement : non exécuté.
     spies = _Spies(monkeypatch, rule_overrides={"G6.25": lambda model: (_ for _ in ()).throw(RuntimeError("panne"))})
@@ -1144,7 +1167,7 @@ class _ResolverArgs:
 
 def test_legacy_service_passes_real_detection_and_explicit_target_to_resolvers(monkeypatch, tmp_path):
     args = _ResolverArgs(monkeypatch)
-    real = detect_document(DATA_VALID)
+    real = _legacy_service_detection(DATA_VALID)
     result = validate_document(str(DATA_VALID), output_dir=str(tmp_path),
                                service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
     assert result.report["code_statut"] == 250
@@ -1154,10 +1177,15 @@ def test_legacy_service_passes_real_detection_and_explicit_target_to_resolvers(m
     (schema_args, schema_kwargs), = args.calls["resolve_schema"]
     assert schema_args[0] is detection
     assert schema_kwargs["resolution_context"] is LEGACY_AIFE_BASE_INVOICE_SERVICE
-    # R7 : capacités du schéma/cible résolu (version du registry), signature R7 inchangée.
+    # R7 : capacités du schéma/cible résolu (version du registry). R15 : le profil
+    # sélectionné par R6 est transmis en plus (profile_id) ; le service historique
+    # garde le parser de son tuple (ubl_invoice).
     (_, parser_kwargs), = args.calls["resolve_parser"]
     assert parser_kwargs == {"syntax": SyntaxType.UBL, "syntax_version": SyntaxVersion.UBL_2_1,
-                             "document_type": DocumentType.INVOICE}
+                             "document_type": DocumentType.INVOICE,
+                             "profile_id": "AIFE_BASE_UBL_INVOICE"}
+    assert result.trace.parser_resolution.parser_id == "ubl_invoice"
+    assert result.trace.parser_used == "ubl_invoice"
     assert result.trace.schema_resolution.syntax_version is SyntaxVersion.UBL_2_1
     # R8 : DetectionResult réelle (identité) + cible séparée.
     (_, ruleset_kwargs), = args.calls["resolve_rulesets"]
@@ -1172,7 +1200,7 @@ def test_legacy_service_passes_real_detection_and_explicit_target_to_resolvers(m
 
 def test_prudent_mode_passes_no_target_and_stays_unknown(monkeypatch, tmp_path):
     args = _ResolverArgs(monkeypatch)
-    result = validate_document(str(DATA_VALID), output_dir=str(tmp_path))
+    result = validate_document(str(FIXTURE_INVOICE_UNKNOWN), output_dir=str(tmp_path))
     (schema_args, schema_kwargs), = args.calls["resolve_schema"]
     assert schema_args[0] is result.trace.detection
     assert schema_kwargs["resolution_context"] is None

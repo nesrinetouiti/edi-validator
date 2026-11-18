@@ -70,6 +70,11 @@ DATA_VALID = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
 DATA_TVA = PROJECT_ROOT / "data" / "invalid" / "erreur_metier_tva.xml"
 DATA_XSD = PROJECT_ROOT / "data" / "invalid" / "erreur_xsd.xml"
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
+# R15 : la facture AIFE du projet (DATA_VALID) porte le marqueur exact du profil
+# EN16931_CORE_UBL_INVOICE et est désormais reconnue en détection automatique.
+# Les tests dont l'objet est « facture UBL dont le profil n'est pas reconnu »
+# utilisent la même facture sans identification de profil.
+INVOICE_UNKNOWN = FIXTURES / "invoice_ubl_sans_profil.xml"
 LEGACY_XSD = "F1BASE_UBL-invoice-2.1.xsd"
 LEGACY_KEYS = [
     "facture_id", "date_validation", "document_type", "format_detecte", "xsd_used", "profil",
@@ -210,7 +215,8 @@ def test_production_key_constant_matches_literal_oracle():
 
 def test_unknown_not_evaluated(tmp_path):
     expectations = {
-        DATA_VALID: ("XML", "UBL", "DETECTION_ONLY"),
+        # R15 : facture sans profil déclaré (la facture AIFE est désormais reconnue).
+        INVOICE_UNKNOWN: ("XML", "UBL", "DETECTION_ONLY"),
         # R13 : avoir sans profil déclaré (creditnote_ubl.xml est désormais reconnu).
         FIXTURES / "creditnote_ubl_sans_profil.xml": ("XML", "UBL", "DETECTION_ONLY"),
         FIXTURES / "valid_cii.xml": ("XML", "CII", "DETECTION_ONLY"),
@@ -238,7 +244,10 @@ def test_ruleset_used_executed_only(monkeypatch, tmp_path):
     assert _assert_contract(rejected)["ruleset_used"] == [BASELINE]
     xsd_failed = validate_invoice(str(DATA_XSD), output_dir=str(tmp_path))
     assert _assert_contract(xsd_failed)["ruleset_used"] == []
-    unknown = validate_document(str(DATA_VALID), output_dir=str(tmp_path))
+    # R15 : facture sans identification de profil (la facture AIFE est désormais
+    # reconnue par le profil du noyau EN 16931 en détection automatique).
+    unknown = validate_document(str(INVOICE_UNKNOWN), output_dir=str(tmp_path))
+    assert unknown.report["processing_status"] == "UNKNOWN_PROFILE"
     assert _assert_contract(unknown.report)["ruleset_used"] == []
     # Résolu mais jamais achevé (panne d'une règle) : jamais annoncé.
     _Spies(monkeypatch, rule_overrides={"G6.25": _raise(RuntimeError("panne"))})
@@ -251,7 +260,8 @@ def test_ruleset_used_executed_only(monkeypatch, tmp_path):
 
 
 def test_xsd_used_null_when_not_run(monkeypatch, tmp_path):
-    for path in (DATA_VALID, FIXTURES / "unknown_format.xml", FIXTURES / "empty.xml"):
+    # R15 : facture sans profil déclaré (aucun schéma sélectionné, XSD jamais lancé).
+    for path in (INVOICE_UNKNOWN, FIXTURES / "unknown_format.xml", FIXTURES / "empty.xml"):
         report = _assert_contract(validate_document(str(path), output_dir=str(tmp_path)).report)
         assert report["xsd_used"] is None and report["xsd_status"] == "NOT_RUN"
         assert report["sources_validation"] == {}
@@ -565,7 +575,8 @@ def test_context_is_really_wired_from_the_orchestrator(monkeypatch, tmp_path):
 
 def test_syntax_version_branches(monkeypatch, tmp_path):
     # 1. Détection seule (UNKNOWN observé, aucune résolution acceptée) → UNKNOWN.
-    unknown = validate_document(str(DATA_VALID), output_dir=str(tmp_path))
+    # R15 : facture sans profil déclaré (la facture AIFE est désormais reconnue).
+    unknown = validate_document(str(INVOICE_UNKNOWN), output_dir=str(tmp_path))
     assert unknown.trace.profile is None
     assert _assert_contract(unknown.report)["syntax_version"] == "UNKNOWN"
     # 2. Entrée rejetée (aucune détection) → null.
@@ -600,7 +611,9 @@ def test_syntax_version_branches(monkeypatch, tmp_path):
 def test_no_compliance_without_rules_even_without_errors(tmp_path):
     """Une absence d'erreur ne suffit jamais à déclarer COMPLIANT : sans ruleset
     exécuté, la conformité reste NOT_EVALUATED (et le rapport reste 251)."""
-    for path in (DATA_VALID, FIXTURES / "valid_cii.xml"):
+    # R15 : facture sans profil déclaré (la facture AIFE est désormais reconnue et
+    # soumise au schéma du profil EN 16931 : ce n'est plus un document « sans erreur »).
+    for path in (INVOICE_UNKNOWN, FIXTURES / "valid_cii.xml"):
         public = _assert_contract(validate_document(str(path), output_dir=str(tmp_path)).report)
         assert public["compliance_status"] == "NOT_EVALUATED" and public["ruleset_used"] == []
         assert public["code_statut"] == 251
@@ -1031,7 +1044,8 @@ def real_traces(monkeypatch, tmp_path):
 
     return {
         "empty": _capture(monkeypatch, FIXTURES / "empty.xml", output_dir=base("empty")),
-        "unknown": _capture(monkeypatch, DATA_VALID, output_dir=base("unknown")),
+        # R15 : trace « profil inconnu » réelle prise sur une facture sans profil déclaré.
+        "unknown": _capture(monkeypatch, INVOICE_UNKNOWN, output_dir=base("unknown")),
         "accepted": _capture(monkeypatch, DATA_VALID, output_dir=base("accepted"),
                              service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE),
         "xsd_failed": _capture(monkeypatch, DATA_XSD, output_dir=base("xsd_failed"),

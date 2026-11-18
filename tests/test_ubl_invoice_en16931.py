@@ -1,0 +1,437 @@
+# -*- coding: utf-8 -*-
+"""R15 — support technique du profil EN16931_CORE_UBL_INVOICE.
+
+Détection par marqueur exact, politique de déclaration de version, schéma
+OASIS UBL 2.1 Invoice, lecture du document (modèle UblInvoice), niveau PARSED :
+aucune règle métier n'est exécutée à cette étape, la conformité n'est jamais
+évaluée. Le service historique AIFE BASE reste inchangé : la même facture
+donne, selon le point d'entrée, le résultat AIFE historique ou le résultat du
+profil EN 16931, sans exécution croisée.
+
+Fixtures : tests/fixtures/invoice_en16931/ (synthétiques, données fictives),
+transposées des fixtures techniques de l'avoir ; catalogue
+CATALOGUE_FIXTURES_INVOICE_EN16931.csv.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+import pipeline.validator as validator
+from parsers.ubl_invoice_parser import InvoiceParsingError, parse_ubl_invoice
+from pipeline import parser_resolver
+from pipeline.parser_resolver import PARSER_BINDINGS, PROFILE_PARSER_IDS, resolve_parser
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document, validate_invoice
+from profiles.detector import detect_document
+from profiles.models import (
+    DetectionReason,
+    DocumentType,
+    MarkerMatchMode,
+    MarkerType,
+    ProfileStatus,
+    ResolutionReason,
+    SyntaxType,
+    SyntaxVersion,
+    ValidationLevel,
+)
+from profiles.registry import get_profile, list_profiles, load_resource_inventory
+from profiles.resolution_context import (
+    INTERNAL_TARGET_CONTEXT_PROFILE_IDS,
+    UBL_VERSION_POLICY_PROFILE_IDS,
+    ValidationTargetContext,
+)
+from rules import dispatcher
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FIX = PROJECT_ROOT / "tests" / "fixtures" / "invoice_en16931"
+CN_FIX = PROJECT_ROOT / "tests" / "fixtures" / "creditnote"
+AIFE_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+INVOICE_WITHOUT_PROFILE = PROJECT_ROOT / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml"
+PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
+CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
+XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
+XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
+EXPECTED_FIXTURE_COUNT = 22
+
+
+def _run(name, tmp_path, **kwargs):
+    return validate_document(str(FIX / name), output_dir=str(tmp_path), **kwargs)
+
+
+def _codes(report):
+    return [e["code"] for e in report["erreurs"]]
+
+
+class _Spies:
+    """Compte les appels des parsers et des implémentations de règles."""
+
+    def __init__(self, monkeypatch):
+        self.parsers = {key: 0 for key in PARSER_BINDINGS}
+        self.rules = {key: 0 for key in dispatcher.IMPLEMENTATION_BINDINGS}
+        bindings = dict(PARSER_BINDINGS)
+        for key, function in PARSER_BINDINGS.items():
+            if function is not None:
+                bindings[key] = self._count(self.parsers, key, function)
+        monkeypatch.setattr(validator, "PARSER_BINDINGS", bindings)
+        rules = {key: self._count(self.rules, key, function)
+                 for key, function in dispatcher.IMPLEMENTATION_BINDINGS.items()}
+        monkeypatch.setattr(dispatcher, "IMPLEMENTATION_BINDINGS", rules)
+
+    @staticmethod
+    def _count(counter, key, function):
+        def spy(*args, **kwargs):
+            counter[key] += 1
+            return function(*args, **kwargs)
+        return spy
+
+    def rules_called(self):
+        return {key for key, count in self.rules.items() if count}
+
+
+# ============================================================
+# Registre, marqueur, ressource
+# ============================================================
+
+def test_profile_is_declared_as_delivered_technical_support_only():
+    profile = get_profile(PROFILE_ID)
+    assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED          # jamais SUPPORTED
+    assert profile.max_validation_level is ValidationLevel.PARSED               # aucune règle à cette étape
+    assert profile.syntax is SyntaxType.UBL and profile.syntax_version is SyntaxVersion.UBL_2_1
+    assert profile.document_type is DocumentType.INVOICE
+    assert profile.schema_ref == "EN16931_UBL_INVOICE_SCHEMA"
+    assert profile.declared_rulesets == ("EN16931_CORE_INVOICE",)
+    (marker,) = profile.detection_markers
+    assert profile.required_marker_ids == (marker.marker_id,) == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)
+    assert marker.marker_type is MarkerType.CUSTOMIZATION_ID and marker.match_mode is MarkerMatchMode.EXACT
+    assert marker.value == "urn:cen.eu:en16931:2017" and marker.source_version == "1.3.16"
+    assert len(profile.normative_source_refs) == 2
+    assert PROFILE_ID in INTERNAL_TARGET_CONTEXT_PROFILE_IDS and PROFILE_ID in UBL_VERSION_POLICY_PROFILE_IDS
+
+
+def test_oasis_invoice_schema_is_inventoried_hashed_and_distinct_from_the_aife_schema():
+    inventory = load_resource_inventory()
+    descriptor = inventory.resources["EN16931_UBL_INVOICE_SCHEMA"]
+    assert descriptor.enabled and descriptor.relative_path == XSD_PATH and descriptor.sha256 == XSD_SHA256
+    assert hashlib.sha256((PROJECT_ROOT / XSD_PATH).read_bytes()).hexdigest() == XSD_SHA256
+    descriptor.validate(PROJECT_ROOT)
+    aife = inventory.resources["AIFE_BASE_INVOICE_SCHEMA"]
+    assert aife.relative_path == "schemas/F1BASE_UBL-invoice-2.1.xsd" and aife.sha256 != XSD_SHA256
+
+
+def test_the_other_planned_profiles_are_not_activated():
+    activated = {p.profile_id for p in list_profiles()
+                 if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
+    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID}
+    assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
+    assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PLANNED
+
+
+# ============================================================
+# Détection : marqueur exact, enfant direct, sans normalisation
+# ============================================================
+
+@pytest.mark.parametrize("name, expected_profile, expected_reason", [
+    ("inv_en16931_valide.xml", PROFILE_ID, None),
+    ("inv_en16931_valide_ubl_2_1.xml", PROFILE_ID, None),
+    ("inv_en16931_multi_taux_remises_devises.xml", PROFILE_ID, None),
+    ("inv_en16931_ubl_2_2.xml", PROFILE_ID, None),                      # version : politique distincte de la détection
+    ("inv_marqueur_absent.xml", None, DetectionReason.UNKNOWN_PROFILE),
+    ("inv_marqueur_vide.xml", None, DetectionReason.UNKNOWN_PROFILE),
+    ("inv_marqueur_espaces.xml", None, DetectionReason.UNKNOWN_PROFILE),          # aucune normalisation
+    ("inv_marqueur_casse_differente.xml", None, DetectionReason.UNKNOWN_PROFILE),  # sensible à la casse
+    ("inv_marqueur_non_enfant_direct.xml", None, DetectionReason.UNKNOWN_PROFILE),
+    ("inv_marqueur_peppol.xml", None, DetectionReason.UNKNOWN_PROFILE),           # valeur préfixée : autre profil
+    ("inv_marqueur_duplique.xml", None, DetectionReason.PROFILE_MARKERS_INSUFFICIENT),
+])
+def test_detection_by_exact_marker(name, expected_profile, expected_reason):
+    detection = detect_document(FIX / name)
+    assert detection.syntax is SyntaxType.UBL and detection.document_type is DocumentType.INVOICE
+    assert detection.resolved_profile_id == expected_profile
+    assert detection.reason is expected_reason
+    assert detection.syntax_version is SyntaxVersion.UNKNOWN            # jamais déduite du document
+
+
+def test_the_root_discriminates_invoice_and_credit_note_with_the_same_marker():
+    assert detect_document(FIX / "inv_en16931_valide.xml").resolved_profile_id == PROFILE_ID
+    assert detect_document(CN_FIX / "cn_en16931_valide.xml").resolved_profile_id == CN_PROFILE_ID
+
+
+def test_profile_identifier_element_is_not_a_discriminator(tmp_path):
+    text = (FIX / "inv_en16931_valide.xml").read_text(encoding="utf-8")
+    marker = "<cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>"
+    assert text.count(marker) == 1
+    for value in ("Invoicing on purchase order", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0", "P1"):
+        path = tmp_path / "facture.xml"
+        path.write_text(text.replace(marker, f"{marker}\n  <cbc:ProfileID>{value}</cbc:ProfileID>"), encoding="utf-8")
+        assert detect_document(path).resolved_profile_id == PROFILE_ID, value
+
+
+def test_file_name_and_folder_prove_nothing(tmp_path):
+    source = (FIX / "inv_marqueur_absent.xml").read_bytes()
+    for name in ("EN16931_CORE_UBL_INVOICE.xml", "en16931/facture_valide.xml"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source)
+        assert detect_document(path).resolved_profile_id is None
+
+
+# ============================================================
+# Parcours nominal : structure contrôlée, document lu, conformité non évaluée
+# ============================================================
+
+def test_recognised_invoice_reaches_parsed_and_is_never_declared_compliant(monkeypatch, tmp_path):
+    spies = _Spies(monkeypatch)
+    result = _run("inv_en16931_valide.xml", tmp_path)
+    trace, report = result.trace, result.report
+    assert trace.profile.profile_id == PROFILE_ID and trace.selected_profile_id == PROFILE_ID
+    assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
+    assert trace.internal_target_context == validator.INTERNAL_CONTEXT_LABEL
+    assert trace.parser_used == "ubl_invoice_en16931" and trace.model_type == "UblInvoice"
+    assert trace.ruleset_used == () and trace.ruleset_resolution is None      # aucune résolution de règles
+    # Rapport : niveau réellement atteint, rien de plus.
+    assert report["profil"] == PROFILE_ID and report["profile_id"] == PROFILE_ID
+    assert report["document_type"] == "Invoice" and report["facture_id"] == "FA-2026-0042"
+    assert report["xsd_used"] == "UBL-Invoice-2.1.xsd" and report["xsd_status"] == "PASSED"
+    assert report["validation_level"] == "PARSED" and report["processing_status"] == "COMPLETED"
+    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+    assert (report["statut"], report["code_statut"]) == ("REJETEE", 251)       # non évalué ≠ accepté
+    assert _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
+    assert "aucune règle métier n'a été évaluée" in report["erreurs"][0]["message"]
+    assert "portee_validation" not in report
+    # Un seul parser appelé : celui du profil. Aucune règle, d'aucun profil.
+    assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 0, "ubl_invoice_en16931": 1}
+    assert spies.rules_called() == set()
+    written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+    assert written == {k: v for k, v in report.items() if k != "_filepath"}
+    text = json.dumps(written, ensure_ascii=False)
+    assert "AIFE" not in text and "F1BASE" not in text
+
+
+def test_explicit_target_is_confirmed_by_the_marker_and_never_forces_the_profile(tmp_path):
+    confirmed = _run("inv_en16931_valide.xml", tmp_path, service_context=ValidationTargetContext(profile_id=PROFILE_ID))
+    assert confirmed.trace.profile_source == validator.PROFILE_SOURCE_EXPLICIT_TARGET
+    assert confirmed.trace.target_provenance == validator.TARGET_PROVENANCE_EXPLICIT_CONFIRMED
+    assert confirmed.report["validation_level"] == "PARSED" and confirmed.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    # Document qui n'indique pas le profil : la cible ne le force jamais.
+    refused = validate_document(str(INVOICE_WITHOUT_PROFILE), output_dir=str(tmp_path),
+                                service_context=ValidationTargetContext(profile_id=PROFILE_ID))
+    assert refused.trace.schema_resolution.reason is ResolutionReason.UNKNOWN_PROFILE
+    assert refused.report["xsd_status"] == "NOT_RUN" and refused.report["compliance_status"] == "NOT_EVALUATED"
+    assert _codes(refused.report) == ["UNKNOWN_PROFILE"]
+    # Avoir portant le même marqueur : type de document différent.
+    credit_note = validate_document(str(CN_FIX / "cn_en16931_valide.xml"), output_dir=str(tmp_path),
+                                    service_context=ValidationTargetContext(profile_id=PROFILE_ID))
+    assert credit_note.report["xsd_status"] == "NOT_RUN" and credit_note.report["ruleset_used"] == []
+    assert credit_note.report["compliance_status"] == "NOT_EVALUATED"
+
+
+# ============================================================
+# Déclaration de version (même politique que l'avoir)
+# ============================================================
+
+@pytest.mark.parametrize("name, processing, level, xsd_status, code", [
+    ("inv_en16931_valide.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),            # absente
+    ("inv_en16931_valide_ubl_2_1.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),    # « 2.1 »
+    ("inv_en16931_ubl_2_0.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),           # « 2.0 »
+    ("inv_en16931_ubl_2_2.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "UNSUPPORTED_PROFILE"),
+    ("inv_en16931_ubl_vide.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_espaces_2_1.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_espaces_2_0.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_non_numerique.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_malformee_2_1_0.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_multiple_identique.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN",
+     "SYNTAX_VERSION_UNKNOWN"),
+    ("inv_en16931_ubl_multiple_contradictoire.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN",
+     "SYNTAX_VERSION_UNKNOWN"),
+])
+def test_declared_version_policy(monkeypatch, tmp_path, name, processing, level, xsd_status, code):
+    spies = _Spies(monkeypatch)
+    report = _run(name, tmp_path).report
+    assert report["processing_status"] == processing and report["validation_level"] == level
+    assert report["xsd_status"] == xsd_status and _codes(report) == [code]
+    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+    assert spies.rules_called() == set()
+    if xsd_status == "NOT_RUN":
+        # Refus avant tout contrôle : ni schéma, ni lecture ; ce n'est pas une erreur de structure.
+        assert report["xsd_used"] is None and sum(spies.parsers.values()) == 0
+        assert "IRR_SYNTAX" not in _codes(report)
+
+
+def test_declared_version_2_0_is_reported_without_claiming_a_structure_error(tmp_path):
+    report = _run("inv_en16931_ubl_2_0.xml", tmp_path).report
+    (entry,) = report["erreurs"]
+    assert "version UBL 2.0" in entry["message"] and report["xsd_status"] == "PASSED"
+
+
+# ============================================================
+# Structure : arrêt immédiat, libellés du schéma réellement exécuté
+# ============================================================
+
+@pytest.mark.parametrize("name", ["inv_en16931_erreur_xsd_balise_manquante.xml", "inv_en16931_erreurs_xsd_multiples.xml"])
+def test_structure_error_stops_the_pipeline_before_the_parser(monkeypatch, tmp_path, name):
+    spies = _Spies(monkeypatch)
+    report = _run(name, tmp_path).report
+    assert report["xsd_status"] == "FAILED" and report["validation_level"] == "XSD_ONLY"
+    assert report["compliance_status"] == "NON_COMPLIANT" and report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert set(_codes(report)) == {"IRR_SYNTAX"} and report["ruleset_used"] == []
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    for entry in report["erreurs"]:
+        # Le schéma exécuté est le schéma OASIS : aucun libellé du profil AIFE.
+        for text in (entry["message"], entry.get("recommandation") or ""):
+            assert "AIFE" not in text and "F1BASE" not in text, text
+
+
+def test_unreadable_xml_is_rejected_at_input(tmp_path):
+    report = _run("inv_xml_malforme.xml", tmp_path).report
+    assert report["processing_status"] == "INPUT_REJECTED" and _codes(report) == ["IRR_XML_MALFORMED"]
+    assert report["xsd_status"] == "NOT_RUN" and report["compliance_status"] == "NOT_EVALUATED"
+
+
+# ============================================================
+# Lecture du document (modèle UblInvoice)
+# ============================================================
+
+def test_parser_reads_the_invoice_as_declared():
+    invoice = parse_ubl_invoice(str(FIX / "inv_en16931_valide.xml"))
+    assert type(invoice).__name__ == "UblInvoice" and invoice.document_type == "Invoice"
+    assert invoice.invoice_id == invoice.document_id == "FA-2026-0042"
+    assert invoice.issue_date == "2026-03-15" and invoice.due_date == "2026-04-14"
+    assert invoice.invoice_type_code == "380" and invoice.document_currency_code == "EUR"
+    assert invoice.customization_id == "urn:cen.eu:en16931:2017" and invoice.tax_currency_code is None
+    assert invoice.seller.registration_name == "Fournisseur Exemple SAS" and invoice.seller.country_code == "FR"
+    assert invoice.buyer.registration_name == "Client Exemple SARL" and invoice.buyer.postal_address_present is True
+    (tax_total,) = invoice.tax_totals
+    assert tax_total.tax_amount.raw_text == "40.00" and tax_total.tax_amount.currency_id == "EUR"
+    assert tax_total.location.document_level and tax_total.location.path == "/ubl:Invoice/cac:TaxTotal"
+    (subtotal,) = tax_total.subtotals
+    assert subtotal.category.category_id == "S" and subtotal.category.percent == Decimal("20")
+    total = invoice.monetary_total
+    assert (total.line_extension_amount.value, total.tax_inclusive_amount.value, total.payable_amount.value) == (
+        Decimal("200.00"), Decimal("240.00"), Decimal("240.00"))
+    (line,) = invoice.lines
+    assert line.line_id == "1" and line.item_name == "Article exemple 1"
+    assert line.invoiced_quantity.value == Decimal("2") and line.invoiced_quantity.unit_code == "C62"
+    assert line.price_amount.value == Decimal("100.00") and line.tax_category.category_id == "S"
+    (classified,) = invoice.classified_tax_category_codes
+    assert classified.location.credit_note_line == 1                           # position de la ligne de facture
+    assert classified.location.path == "/ubl:Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory"
+    assert invoice.billing_references == [] and invoice.payment_means == [] and invoice.all_periods == []
+
+
+def test_parser_keeps_every_repeated_occurrence():
+    invoice = parse_ubl_invoice(str(FIX / "inv_en16931_multi_taux_remises_devises.xml"))
+    assert len(invoice.lines) == 3 and len(invoice.allowance_charges) == 2
+    assert len(invoice.tax_totals) == 2 and invoice.all_tax_totals == invoice.tax_totals
+    assert invoice.tax_currency_code is not None
+    assert {t.tax_amount.currency_id for t in invoice.tax_totals} == {invoice.document_currency_code,
+                                                                       invoice.tax_currency_code}
+    (period,) = invoice.all_periods
+    assert period is invoice.period and period.location.document_level
+    assert sum(len(t.subtotals) for t in invoice.tax_totals) >= 2
+    assert len(invoice.classified_tax_category_codes) == 3
+    assert [c.location.credit_note_line for c in invoice.classified_tax_category_codes] == [1, 2, 3]
+
+
+def test_parser_never_accepts_a_credit_note():
+    with pytest.raises(InvoiceParsingError):
+        parse_ubl_invoice(str(CN_FIX / "cn_en16931_valide.xml"))
+
+
+# ============================================================
+# Choix du parser : propre au profil, sans effet sur les autres
+# ============================================================
+
+def test_profile_parser_selection_is_a_closed_table():
+    tuple_args = dict(syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1, document_type=DocumentType.INVOICE)
+    assert PROFILE_PARSER_IDS == {PROFILE_ID: "ubl_invoice_en16931"}
+    assert PARSER_BINDINGS["ubl_invoice_en16931"] is parse_ubl_invoice
+    # Sans profil, ou pour tout autre profil : parser historique du tuple.
+    assert resolve_parser(**tuple_args).parser_id == "ubl_invoice"
+    for other in ("AIFE_BASE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "AIFE_FULL_UBL_INVOICE", "INCONNU"):
+        assert resolve_parser(**tuple_args, profile_id=other).parser_id == "ubl_invoice", other
+    selected = resolve_parser(**tuple_args, profile_id=PROFILE_ID)
+    assert selected.parser_id == "ubl_invoice_en16931" and selected.supported and selected.reason is ResolutionReason.OK
+    # Le profil ne crée pas de parser pour un tuple non couvert.
+    credit_note = resolve_parser(syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1,
+                                 document_type=DocumentType.CREDIT_NOTE, profile_id=PROFILE_ID)
+    assert credit_note.parser_id == "ubl_creditnote"
+    unknown_version = resolve_parser(syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UNKNOWN,
+                                     document_type=DocumentType.INVOICE, profile_id=PROFILE_ID)
+    assert unknown_version.parser_id is None and unknown_version.reason is ResolutionReason.SYNTAX_VERSION_UNKNOWN
+    with pytest.raises(ValueError):
+        resolve_parser(**tuple_args, profile_id=123)
+    assert parser_resolver.PARSER_COMPATIBILITY[(SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.INVOICE)] == (
+        "ubl_invoice")
+
+
+# ============================================================
+# Service historique AIFE BASE : inchangé, aucune exécution croisée
+# ============================================================
+
+def test_same_invoice_two_entry_points_two_separate_results(monkeypatch, tmp_path):
+    """La facture AIFE du projet porte le marqueur du noyau EN 16931."""
+    assert detect_document(AIFE_INVOICE).resolved_profile_id == PROFILE_ID
+    spies = _Spies(monkeypatch)
+    legacy = validate_document(str(AIFE_INVOICE), output_dir=str(tmp_path / "aife"),
+                               service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
+    assert legacy.report["code_statut"] == 250 and legacy.report["profil"] == "BASE"
+    assert legacy.report["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
+    assert legacy.trace.detection.resolved_profile_id is None                 # trace historique conservée
+    assert legacy.trace.parser_used == "ubl_invoice" and legacy.trace.model_type == "Invoice"
+    assert legacy.trace.ruleset_used == ("AIFE_BASE_INVOICE_V3_19",)
+    assert spies.parsers["ubl_invoice"] == 1 and spies.parsers["ubl_invoice_en16931"] == 0
+    assert len(spies.rules_called()) == 19 and not any(k.startswith("EN16931") for k in spies.rules_called())
+    assert validate_invoice(str(AIFE_INVOICE), output_dir=str(tmp_path / "facade"))["code_statut"] == 250
+
+    # Détection automatique : profil du noyau EN 16931, schéma OASIS. Cette facture
+    # AIFE F1 BASE n'a ni ligne ni montant à payer : sa structure n'est pas celle
+    # d'une facture UBL complète, le contrôle s'arrête au schéma. Aucune règle AIFE.
+    spies = _Spies(monkeypatch)
+    detected = validate_document(str(AIFE_INVOICE), output_dir=str(tmp_path / "en16931"))
+    assert detected.report["profil"] == PROFILE_ID and detected.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert detected.report["xsd_status"] == "FAILED" and detected.report["validation_level"] == "XSD_ONLY"
+    assert set(_codes(detected.report)) == {"IRR_SYNTAX"} and detected.report["ruleset_used"] == []
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert not any("AIFE" in e["message"] or "F1BASE" in e["message"] for e in detected.report["erreurs"])
+
+
+def test_only_the_core_en16931_profile_is_neutral_for_the_legacy_service():
+    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({PROFILE_ID})
+    assert validator._detection_profiles(None, None) is None
+    assert validator._detection_profiles(ValidationTargetContext(profile_id=PROFILE_ID), None) is None
+    assert validator._detection_profiles(ValidationTargetContext(profile_id=CN_PROFILE_ID), None) is None
+    kept = validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None)
+    assert [p.profile_id for p in kept] == [p.profile_id for p in list_profiles() if p.profile_id != PROFILE_ID]
+    assert CN_PROFILE_ID in {p.profile_id for p in kept}                       # un avoir reste reconnu
+
+
+# ============================================================
+# Catalogue des fixtures
+# ============================================================
+
+def test_fixture_catalogue_matches_the_files_and_the_observed_outcomes(tmp_path):
+    with (FIX / "CATALOGUE_FIXTURES_INVOICE_EN16931.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert {row["fixture"] for row in rows} == {path.name for path in FIX.glob("inv_*.xml")}
+    assert len(rows) == EXPECTED_FIXTURE_COUNT
+    for row in rows:
+        assert row["profil_vise"] == PROFILE_ID and row["resultat_attendu"] and row["erreurs_introduites"]
+        report = _run(row["fixture"], tmp_path).report
+        expected = row["resultat_attendu"]
+        if "XSD PASSED" in expected:
+            assert report["xsd_status"] == "PASSED" and report["validation_level"] == "PARSED", row["fixture"]
+            assert report["compliance_status"] == "NOT_EVALUATED", row["fixture"]
+        elif "XSD FAILED" in expected:
+            assert report["xsd_status"] == "FAILED" and report["compliance_status"] == "NON_COMPLIANT", row["fixture"]
+        elif "AVANT le XSD" in expected:
+            assert report["processing_status"] == "UNSUPPORTED_PROFILE" and report["xsd_status"] == "NOT_RUN", row["fixture"]
+        elif "profil non reconnu" in expected:
+            assert report["processing_status"] == "UNKNOWN_PROFILE", row["fixture"]
+        else:
+            assert report["processing_status"] == "INPUT_REJECTED", row["fixture"]
+        assert report["ruleset_used"] == [], row["fixture"]

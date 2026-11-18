@@ -259,11 +259,27 @@ def _assert_unknown_ubl(result, document_type):
 # ============================================================
 
 def test_detect_ubl_invoice():
+    # R15 : le marqueur exact du profil EN16931 Invoice est déclaré au registre.
+    # La fixture qui porte ce marqueur est positivement reconnue (avant R15 :
+    # resolved_profile_id None, UNKNOWN_PROFILE). La version observée reste
+    # UNKNOWN : aucune version n'est déduite du profil. cbc:ProfileID n'est pas
+    # discriminant.
     result = detect_document(FIXTURES_DIR / "valid_ubl.xml")
-    _assert_unknown_ubl(result, DocumentType.INVOICE)
+    assert result.container_format is ContainerFormat.XML
+    assert result.syntax is SyntaxType.UBL
+    assert result.syntax_version is SyntaxVersion.UNKNOWN
+    assert result.document_type is DocumentType.INVOICE
+    assert result.resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    assert result.matched_markers == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)
+    assert result.reason is None
     # Les valeurs XML brutes vont dans les deux champs dédiés R3, jamais dans matched_markers.
     assert result.customization_id == "urn:cen.eu:en16931:2017"
     assert result.profile_id_value == "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
+    # Une facture sans identification de profil reste inconnue (attente antérieure
+    # conservée sur un document qui ne déclare aucun profil).
+    unknown = detect_document(FIXTURES_DIR / "invoice_ubl_sans_profil.xml")
+    _assert_unknown_ubl(unknown, DocumentType.INVOICE)
+    assert unknown.customization_id is None and unknown.profile_id_value is None
 
 
 def test_detect_ubl_creditnote():
@@ -347,7 +363,18 @@ def test_sample_name_ignored(tmp_path):
     )
     results = [detect_document(path) for path in paths]
     assert all(result == results[0] for result in results)
-    assert results[0].resolved_profile_id is None
+    # R15 : ce contenu porte le marqueur exact du profil EN16931 Invoice ; il est
+    # reconnu par ce marqueur, à l'identique sous les quatre noms (avant R15 :
+    # None). Aucun nom de fichier ou de dossier n'oriente la décision.
+    assert results[0].resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    assert results[0].matched_markers == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)
+    # Le même jeu de noms sans marqueur : aucun profil, quel que soit le nom.
+    plain = ubl_invoice()
+    unmarked = [detect_document(_write(tmp_path / "sans_marqueur", str(path.relative_to(tmp_path)), plain))
+                for path in paths]
+    assert all(result == unmarked[0] for result in unmarked)
+    assert unmarked[0].resolved_profile_id is None
+    assert unmarked[0].reason is DetectionReason.UNKNOWN_PROFILE
     # Idem pour un profil synthétique : le nom n'apporte aucune preuve supplémentaire.
     synthetic = [_resolve(inspect_document(path), (_profile(),), tmp_path) for path in paths]
     assert all(result == synthetic[0] for result in synthetic)
@@ -564,8 +591,22 @@ def test_false_positives_aife_peppol_oasis_never_resolve(tmp_path):
         "peppol_cn.xml": ubl_creditnote(profile_id="urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
     }
     forbidden_ids = {profile.profile_id for profile in list_profiles()} | set(UNKNOWN_OUTCOME_CODES)
+    # R15 : seule la facture qui porte la valeur exacte du noyau EN 16931 est
+    # reconnue, par le marqueur déclaré de ce profil et par lui seul (avant R15 :
+    # None). La valeur Peppol préfixée, les valeurs AIFE non qualifiées, le
+    # document sans marqueur et l'avoir restent non reconnus.
+    recognized = {
+        "en16931_like.xml": ("EN16931_CORE_UBL_INVOICE", "MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT"),
+    }
     for name, content in documents.items():
         result = detect_document(_write(tmp_path, name, content))
+        if name in recognized:
+            profile_id, marker_id = recognized[name]
+            assert result.resolved_profile_id == profile_id
+            assert result.resolved_profile_id not in forbidden_ids - {profile_id}
+            assert result.matched_markers == (marker_id,)
+            assert result.reason is None
+            continue
         assert result.resolved_profile_id is None
         assert result.resolved_profile_id not in forbidden_ids
         assert result.matched_markers == ()
@@ -575,13 +616,18 @@ def test_false_positives_aife_peppol_oasis_never_resolve(tmp_path):
 def test_real_registry_profiles_have_no_markers_and_never_resolve(tmp_path):
     profiles = list_profiles()
     assert len(profiles) == 14
-    # R13 (INC-7) : seul EN16931_CORE_UBL_CREDITNOTE déclare un marqueur (un
-    # CustomizationID exact, requis). Les 13 autres profils restent sans marqueur.
+    # R13 (INC-7) puis R15 : seuls les deux profils EN 16931 UBL déclarent un
+    # marqueur (un CustomizationID exact, requis ; avant R15 : l'avoir seul). Les
+    # 12 autres profils restent sans marqueur.
     with_markers = [p.profile_id for p in profiles if p.detection_markers or p.required_marker_ids]
-    assert with_markers == ["EN16931_CORE_UBL_CREDITNOTE"]
+    assert with_markers == ["EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE"]
+    expected_marker_ids = {
+        "EN16931_CORE_UBL_INVOICE": ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",),
+        "EN16931_CORE_UBL_CREDITNOTE": ("MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT",),
+    }
     for profile in profiles:
-        if profile.profile_id == "EN16931_CORE_UBL_CREDITNOTE":
-            assert profile.required_marker_ids == ("MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT",)
+        if profile.profile_id in expected_marker_ids:
+            assert profile.required_marker_ids == expected_marker_ids[profile.profile_id]
             assert [m.marker_id for m in profile.detection_markers] == list(profile.required_marker_ids)
             marker = profile.detection_markers[0]
             assert marker.marker_type is MarkerType.CUSTOMIZATION_ID

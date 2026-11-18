@@ -24,7 +24,7 @@ from pipeline import validator
 from pipeline.parser_resolver import PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_UBL_INVOICE
 from pipeline.schema_resolver import resolve_schema
 from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document, validate_invoice
-from profiles.detector import detect_document, inspect_document
+from profiles.detector import detect_document, inspect_document, resolve_profile
 from profiles.models import (
     ComplianceStatus,
     DetectionReason,
@@ -73,6 +73,14 @@ XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd"
 XSD_SHA256 = "a54651b1225052f811bf2ba01346f13f2454e7cc3e0be290c91dd680dc7b7b1a"
 MARKER_ID = "MK_EN16931_UBL_CN_CUSTOMIZATIONID_EXACT"
 DATA_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+# R15 : la facture AIFE (DATA_INVOICE) porte le marqueur exact du profil
+# EN16931_CORE_UBL_INVOICE et est désormais reconnue en détection automatique.
+# Les tests dont l'objet est « facture dont le profil n'est pas reconnu »
+# utilisent la même facture sans identification de profil.
+INVOICE_PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
+INVOICE_XSD_NAME = "UBL-Invoice-2.1.xsd"
+INVOICE_XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
+INVOICE_SANS_PROFIL = PROJECT_ROOT / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml"
 TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
 BASELINE_RULESET = "AIFE_BASE_INVOICE_V3_19"
 # 22 fixtures R13 + fixtures R14 (cn_r14_*.xml, cn_frontiere_*.xml).
@@ -110,6 +118,15 @@ def _codes(report):
     return [error["code"] for error in report["erreurs"]]
 
 
+def _legacy_service_detection(path):
+    """Détection telle que le service historique AIFE BASE la demande (R15) : le
+    document n'est pas soumis à la reconnaissance du profil du noyau EN 16931."""
+    return resolve_profile(
+        inspect_document(path),
+        profiles=validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None),
+    )
+
+
 def _registry_with_parsed_ceiling():
     """Registre réel où seul le plafond du profil CreditNote est ramené à
     PARSED (état livré par R13). Depuis R14 lot 1 le plafond réel est
@@ -134,7 +151,11 @@ def test_c1_oasis_closure_is_inventoried_hashed_and_isolated_from_aife_schemas()
     assert compute_sha256(PROJECT_ROOT / XSD_PATH) == XSD_SHA256
     closure = {d.relative_path for d in inventory.resources.values() if d.relative_path.startswith("schemas/oasis_ubl_2_1/")}
     on_disk = {p.relative_to(PROJECT_ROOT).as_posix() for p in (PROJECT_ROOT / "schemas" / "oasis_ubl_2_1").rglob("*.xsd")}
-    assert closure == on_disk and len(closure) == 14
+    # R15 : le schéma principal OASIS UBL 2.1 Invoice rejoint le même dossier
+    # (15 fichiers, avant R15 : 14) ; les 13 imports communs sont inchangés.
+    assert closure == on_disk and len(closure) == 15
+    assert {p for p in closure if "/maindoc/" in p} == {XSD_PATH, INVOICE_XSD_PATH}
+    assert len({p for p in closure if "/common/" in p}) == 13
     for descriptor in inventory.resources.values():
         assert descriptor.validate(PROJECT_ROOT).is_file()
     # Les XSD AIFE restent à leur place et sous leurs empreintes inventoriées ;
@@ -559,9 +580,26 @@ def test_invoice_carrying_the_same_marker_is_never_claimed_by_the_creditnote_pro
     invoice = PROJECT_ROOT / "tests" / "fixtures" / "valid_ubl.xml"
     assert detect_document(invoice).customization_id == "urn:cen.eu:en16931:2017"
     result = validate_document(str(invoice), output_dir=str(tmp_path))
-    assert result.trace.detection.resolved_profile_id is None
-    assert result.trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
-    assert spies.count("xsd") == 0 and spies.count("creditnote_parser") == 0
+    # R15 : la facture qui porte cette valeur est reconnue par le profil EN16931
+    # Invoice (avant R15 : aucun profil, UNKNOWN_PROFILE, aucun XSD), jamais par
+    # le profil CreditNote : seul le schéma Invoice est exécuté, le schéma et le
+    # parser CreditNote ne le sont pas.
+    trace, report = result.trace, result.report
+    assert trace.detection.resolved_profile_id == INVOICE_PROFILE_ID
+    assert trace.detection.resolved_profile_id != PROFILE_ID
+    assert trace.detection.matched_markers == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)
+    assert trace.selected_profile_id == INVOICE_PROFILE_ID and report["profile_id"] == INVOICE_PROFILE_ID
+    assert trace.schema_resolution.schema_ref == "EN16931_UBL_INVOICE_SCHEMA"
+    assert trace.schema_resolution.xsd_path == INVOICE_XSD_PATH
+    assert spies.count("xsd") == 1 and report["xsd_used"] == INVOICE_XSD_NAME
+    assert report["xsd_used"] != XSD_NAME and spies.count("creditnote_parser") == 0
+    assert report["ruleset_used"] == [] and spies.count("dispatch_rules") == 0
+    # Une facture sans identification de profil reste inconnue (attente antérieure
+    # conservée sur un document qui ne déclare aucun profil).
+    unknown = validate_document(str(INVOICE_SANS_PROFIL), output_dir=str(tmp_path / "sans_profil"))
+    assert unknown.trace.detection.resolved_profile_id is None
+    assert unknown.trace.processing_status is ProcessingStatus.UNKNOWN_PROFILE
+    assert spies.count("xsd") == 1 and spies.count("creditnote_parser") == 0
 
 
 # ============================================================
@@ -604,7 +642,9 @@ def test_explicit_target_never_forces_an_unrecognised_document(monkeypatch, tmp_
 
 def test_explicit_target_on_an_invoice_is_refused_by_document_type(monkeypatch, tmp_path):
     spies = Spies(monkeypatch)
-    result = validate_document(str(DATA_INVOICE), output_dir=str(tmp_path), service_context=TARGET)
+    # R15 : facture sans profil déclaré (la facture AIFE est désormais reconnue
+    # comme EN16931 Invoice : cas traité plus bas).
+    result = validate_document(str(INVOICE_SANS_PROFIL), output_dir=str(tmp_path), service_context=TARGET)
     trace = result.trace
     # Refus typé par R6 ; les gates du service historique ne s'appliquent pas à cette cible.
     assert validator.STEP_LEGACY_DOCUMENT_TYPE_GATE not in trace.executed_steps
@@ -612,6 +652,19 @@ def test_explicit_target_on_an_invoice_is_refused_by_document_type(monkeypatch, 
     assert spies.count("xsd") == 0 and spies.count("legacy_xsd") == 0 and spies.count("invoice_parser") == 0
     assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
     assert _codes(result.report) == ["DOCUMENT_TYPE_UNSUPPORTED"]
+    # R15 : la facture AIFE est reconnue comme EN16931 Invoice ; sous la cible
+    # CreditNote, R6 refuse d'abord parce qu'un autre profil est positivement
+    # reconnu (jamais écrasé par la cible). Toujours aucun XSD ni parser.
+    recognised = validate_document(str(DATA_INVOICE), output_dir=str(tmp_path / "reconnue"), service_context=TARGET)
+    trace = recognised.trace
+    assert trace.detected_profile_id == INVOICE_PROFILE_ID and trace.requested_target == PROFILE_ID
+    assert validator.STEP_LEGACY_DOCUMENT_TYPE_GATE not in trace.executed_steps
+    assert trace.schema_resolution.reason is ResolutionReason.UNSUPPORTED_PROFILE
+    assert trace.selected_profile_id is None and trace.internal_target_context is None
+    assert spies.count("xsd") == 0 and spies.count("legacy_xsd") == 0 and spies.count("invoice_parser") == 0
+    assert spies.count("creditnote_parser") == 0
+    assert trace.processing_status is ProcessingStatus.UNSUPPORTED_PROFILE
+    assert recognised.report["xsd_used"] is None
 
 
 def test_recognised_creditnote_under_another_creditnote_target_is_refused(monkeypatch, tmp_path):
@@ -641,10 +694,21 @@ def test_inc1_target_with_required_markers_never_completes_an_unresolved_profile
     assert is_target_compatible(unrecognised, profile) is False
     assert is_target_compatible(recognised, profile) is True
     # NR-01 : un profil sans marqueur requis (AIFE BASE) garde la complétion historique.
+    # R15 : la facture AIFE porte le marqueur du profil EN 16931 ; la détection
+    # complète l'attribue à ce profil (incompatible avec la cible AIFE, comme tout
+    # autre profil résolu). La complétion historique porte sur la détection que
+    # le service historique demande (profil non résolu).
     aife = get_profile("AIFE_BASE_UBL_INVOICE")
-    invoice_detection = detect_document(DATA_INVOICE)
+    full_detection = detect_document(DATA_INVOICE)
+    assert full_detection.resolved_profile_id == INVOICE_PROFILE_ID
+    assert is_target_compatible(full_detection, aife) is False
+    invoice_detection = _legacy_service_detection(DATA_INVOICE)
     assert aife.required_marker_ids == () and invoice_detection.resolved_profile_id is None
     assert is_target_compatible(invoice_detection, aife) is True
+    # Facture sans identification de profil, détection complète : même complétion.
+    plain_detection = detect_document(INVOICE_SANS_PROFIL)
+    assert plain_detection.resolved_profile_id is None
+    assert is_target_compatible(plain_detection, aife) is True
 
 
 def test_g04_ruleset_resolver_profile_coherence_under_explicit_target():
@@ -666,9 +730,16 @@ def test_g04_ruleset_resolver_profile_coherence_under_explicit_target():
     # R14 lot 1 : profil reconnu → ruleset exécutable (R13 : RULESET_NOT_IMPLEMENTED).
     assert recognised.reason is ResolutionReason.OK
     assert recognised.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
-    # Profil sans marqueur requis : comportement antérieur inchangé.
-    aife = resolve(detect_document(DATA_INVOICE), get_profile("AIFE_BASE_UBL_INVOICE"), "Invoice")
+    # Profil sans marqueur requis : comportement antérieur inchangé. R15 : sur la
+    # détection que le service historique demande pour sa facture (profil non
+    # résolu) ; sous la détection complète, le profil EN 16931 reconnu n'est
+    # jamais écrasé par la cible AIFE.
+    aife = resolve(_legacy_service_detection(DATA_INVOICE), get_profile("AIFE_BASE_UBL_INVOICE"), "Invoice")
     assert aife.reason is ResolutionReason.OK and aife.executable_rulesets == (BASELINE_RULESET,)
+    overridden = resolve(detect_document(DATA_INVOICE), get_profile("AIFE_BASE_UBL_INVOICE"), "Invoice")
+    assert overridden.reason is ResolutionReason.RULESET_INCOMPATIBLE and overridden.executable_rulesets == ()
+    plain = resolve(detect_document(INVOICE_SANS_PROFIL), get_profile("AIFE_BASE_UBL_INVOICE"), "Invoice")
+    assert plain.reason is ResolutionReason.OK and plain.executable_rulesets == (BASELINE_RULESET,)
 
 
 # ============================================================

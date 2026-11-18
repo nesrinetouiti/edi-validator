@@ -26,7 +26,7 @@ import pipeline.validator as validator
 from pipeline.parser_resolver import PARSER_BINDINGS, resolve_parser
 from pipeline.schema_resolver import resolve_schema
 from pipeline.validator import validate_document
-from profiles.detector import detect_document
+from profiles.detector import detect_document, inspect_document, resolve_profile
 from profiles.models import (
     ComplianceStatus,
     ContainerFormat,
@@ -49,6 +49,11 @@ from tests.test_multiprofile_pipeline import BASELINE, BASELINE_RULE_IDS, _Spies
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
 DOC_UBL_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+# R15 : la facture AIFE du projet porte le marqueur exact du profil EN 16931
+# (cbc:CustomizationID « urn:cen.eu:en16931:2017 »). Les lignes dont l'objet est
+# « facture UBL dont le profil n'est pas reconnu » utilisent la même facture sans
+# identification de profil (pendant de creditnote_ubl_sans_profil.xml).
+DOC_UBL_INVOICE_SANS_PROFIL = PROJECT_ROOT / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml"
 # R13 : la matrice utilise un avoir qui ne déclare aucun profil (creditnote_ubl.xml
 # porte le marqueur exact EN16931 CreditNote et est désormais reconnu par R5).
 DOC_UBL_CREDITNOTE = FIXTURES / "creditnote_ubl_sans_profil.xml"
@@ -98,7 +103,7 @@ class ProfileRow:
 
 
 def _ubl_invoice_planned():
-    return ProfileRow(DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
+    return ProfileRow(DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
                       "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
                       ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL)
 
@@ -115,6 +120,8 @@ def _ubl_creditnote_planned(ceiling=ValidationLevel.FULL_PIPELINE, resource="abs
 # OASIS activée) ; R14 lot 1 — plafond SEMANTIC_RULES (premier lot de règles). Sous cible explicite et document qui ne
 # déclare pas le profil : la cible ne force jamais le profil (INC-1) — refus R6
 # UNKNOWN_PROFILE, refus R8 RULESET_INCOMPATIBLE, aucune étape aval.
+# R15 — même contrat pour EN16931 Invoice (PARTIALLY_SUPPORTED, plafond PARSED,
+# ressource OASIS Invoice activée).
 EN16931_CN_TARGET_NOT_CONFIRMED = Expected(
     "UNSUPPORTED_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
     "UNKNOWN_PROFILE", "UNSUPPORTED", ["UNKNOWN_PROFILE"])
@@ -128,9 +135,9 @@ PROFILE_ROWS = {
     "AIFE_FULL_UBL_INVOICE": _ubl_invoice_planned(),
     "AIFE_FULL_UBL_CREDITNOTE": _ubl_creditnote_planned(),
     "EN16931_CORE_UBL_INVOICE": ProfileRow(
-        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.SEMANTIC_RULES, "absent",
-        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
-        ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
+        ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "EN16931_CORE_UBL_CREDITNOTE": ProfileRow(
         DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
@@ -138,7 +145,7 @@ PROFILE_ROWS = {
     "PEPPOL_BIS_UBL_INVOICE": _ubl_invoice_planned(),
     "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),
     "OASIS_UBL_INVOICE": ProfileRow(
-        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
     "OASIS_UBL_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.XSD_ONLY),
@@ -151,7 +158,7 @@ PROFILE_ROWS = {
         None, ResolutionReason.SYNTAX_VERSION_UNKNOWN, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, CII_LEGACY_GATE),
     "UBL_GENERIC_INVOICE": ProfileRow(
-        DOC_UBL_INVOICE, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
+        DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
     "UBL_GENERIC_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.XSD_ONLY),
@@ -160,7 +167,8 @@ PROFILE_ROWS = {
 # Outcomes techniques (mode prudent, détection R5 réelle) : outcome, document,
 # syntaxe, type, niveau atteint, libellé legacy de format.
 OUTCOME_ROWS = [
-    ("UNKNOWN_UBL_PROFILE", DOC_UBL_INVOICE, SyntaxType.UBL, DocumentType.INVOICE, "DETECTION_ONLY", "UBL 2.1"),
+    ("UNKNOWN_UBL_PROFILE", DOC_UBL_INVOICE_SANS_PROFIL, SyntaxType.UBL, DocumentType.INVOICE, "DETECTION_ONLY",
+     "UBL 2.1"),
     ("UNKNOWN_UBL_PROFILE", DOC_UBL_CREDITNOTE, SyntaxType.UBL, DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
     ("UNKNOWN_UBL_PROFILE", PEPPOL / "valid" / "base-example.xml", SyntaxType.UBL, DocumentType.INVOICE,
      "DETECTION_ONLY", "UBL 2.1"),
@@ -203,8 +211,9 @@ def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
         with pytest.raises(KeyError):
             get_profile(outcome)
     statuses = [row.status for row in PROFILE_ROWS.values()]
-    # R13 : deux profils activés (AIFE BASE Invoice, EN16931 CreditNote) ; avant R13 : 1 et 13.
-    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 2 and statuses.count(ProfileStatus.PLANNED) == 12
+    # R15 : trois profils activés (AIFE BASE Invoice, EN16931 CreditNote, EN16931 Invoice) ;
+    # après R13 : 2 et 12 ; avant R13 : 1 et 13.
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 3 and statuses.count(ProfileStatus.PLANNED) == 11
     assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
     assert len({r.ruleset_id for r in list_rulesets()}) == 14
 
@@ -219,9 +228,10 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
     profile = get_profile(profile_id)
     assert profile.profile_status is row.status and profile.max_validation_level is row.ceiling
     assert profile.schema_ref and profile.container_format is not ContainerFormat.UNKNOWN
-    # Inventaire réel : seule la ressource AIFE BASE Invoice est activée ; le
-    # XSD CreditNote AIFE est déclaré mais inactif ; les autres schémas ne sont
-    # pas déclarés (présence disque ≠ activation ; aucune ressource inventée).
+    # Inventaire réel : sont activées la ressource AIFE BASE Invoice et, depuis
+    # R13 et R15, les schémas OASIS des deux profils EN 16931 ; le XSD CreditNote
+    # AIFE est déclaré mais inactif ; les autres schémas ne sont pas déclarés
+    # (présence disque ≠ activation ; aucune ressource inventée).
     inventory = load_resource_inventory()
     descriptor = inventory.resources.get(profile.schema_ref)
     observed_resource = ("absent" if descriptor is None
@@ -235,12 +245,23 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
     assert parser.supported is (row.parser_reason is ResolutionReason.OK)
     if parser.supported:
         assert callable(PARSER_BINDINGS.get(parser.parser_id))
-    # Détection R5 réelle du document de même syntaxe/type : aucun profil
-    # résolu, version UNKNOWN ; la cible explicite n'y change rien.
-    detection = detect_document(row.document)
+    # Détection R5 réelle du document de même syntaxe/type, telle que
+    # l'orchestrateur la demande pour cette cible : aucun profil résolu, version
+    # UNKNOWN ; la cible explicite n'y change rien. R15 : pour toute cible sauf le
+    # service historique AIFE BASE, c'est la détection complète (égale à
+    # detect_document) ; le service historique ne soumet pas le document à la
+    # reconnaissance des autres profils de facture (sa facture porte le marqueur
+    # EN 16931 et serait sinon attribuée à ce profil).
+    context = ValidationTargetContext(profile_id=profile_id)
+    detection_profiles = validator._detection_profiles(context, None)
+    detection = resolve_profile(inspect_document(row.document), profiles=detection_profiles)
+    if profile_id == "AIFE_BASE_UBL_INVOICE":
+        assert detection_profiles is not None
+        assert detect_document(row.document).resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    else:
+        assert detection_profiles is None and detection == detect_document(row.document)
     assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
     assert detection.syntax is profile.syntax and detection.document_type is profile.document_type
-    context = ValidationTargetContext(profile_id=profile_id)
     registry = {p.profile_id: p for p in list_profiles()}
     schema = resolve_schema(detection, registry, inventory, resolution_context=context)
     assert schema.reason is row.r6_reason and schema.supported is (row.r6_reason is ResolutionReason.OK), profile_id

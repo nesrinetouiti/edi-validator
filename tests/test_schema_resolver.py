@@ -286,7 +286,7 @@ def test_fourteen_profiles_matrix():
         "AIFE_BASE_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,   # PLANNED, XSD inactif
         "AIFE_FULL_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,      # PLANNED
         "AIFE_FULL_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
-        "EN16931_CORE_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
+        "EN16931_CORE_UBL_INVOICE": ResolutionReason.OK,                     # R15 : PARTIALLY_SUPPORTED, XSD OASIS activé
         "EN16931_CORE_UBL_CREDITNOTE": ResolutionReason.OK,                  # R13 : PARTIALLY_SUPPORTED, XSD OASIS activé
         "PEPPOL_BIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
@@ -299,6 +299,7 @@ def test_fourteen_profiles_matrix():
     }
     selected_paths = {
         "AIFE_BASE_UBL_INVOICE": "schemas/F1BASE_UBL-invoice-2.1.xsd",
+        "EN16931_CORE_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
         "EN16931_CORE_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
     }
     assert set(expected) == set(registry) and len(registry) == 14
@@ -312,18 +313,32 @@ def test_fourteen_profiles_matrix():
             assert result.xsd_path == selected_paths[profile_id]
         else:
             assert result.xsd_path is None, profile_id
-    # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice).
-    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 2
+    # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice) ; après R13 :
+    # deux ; R15 : trois (EN16931 Invoice).
+    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 3
 
 
 def test_real_r5_detection_composition_selects_no_business_schema():
     registry, inventory = _registry(), load_resource_inventory()
-    for name in ("valid_ubl.xml", "creditnote_ubl_sans_profil.xml", "valid_cii.xml", "unknown_format.xml"):
+    # R15 : facture sans profil déclaré (valid_ubl.xml porte le marqueur exact
+    # EN16931 Invoice et est désormais reconnue : voir plus bas).
+    for name in ("invoice_ubl_sans_profil.xml", "creditnote_ubl_sans_profil.xml", "valid_cii.xml",
+                 "unknown_format.xml"):
         detection = detect_document(FIXTURES_DIR / name)
         assert detection.resolved_profile_id is None
         result = resolve_schema(detection, registry, inventory)
         _assert_refused(result, ResolutionReason.UNKNOWN_PROFILE)
         assert result.syntax_version is SyntaxVersion.UNKNOWN
+    # R15 : la fixture portant le marqueur exact EN16931 Invoice est reconnue
+    # (avant R15 : non reconnue). Sans contexte de cible, la version observée
+    # UNKNOWN n'est jamais convertie : aucun schéma sélectionné.
+    recognized_invoice = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    assert recognized_invoice.resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    assert recognized_invoice.syntax_version is SyntaxVersion.UNKNOWN
+    invoice_without_context = resolve_schema(recognized_invoice, registry, inventory)
+    assert invoice_without_context.supported is False and invoice_without_context.xsd_path is None
+    assert invoice_without_context.reason is ResolutionReason.SYNTAX_VERSION_UNKNOWN
+    assert invoice_without_context.syntax_version is SyntaxVersion.UNKNOWN
     # R13 : la fixture portant le marqueur exact EN16931 CreditNote est reconnue
     # (avant R13 : non reconnue). Sans contexte de cible, la version observée
     # UNKNOWN n'est toujours jamais convertie : aucun schéma sélectionné.
@@ -509,6 +524,9 @@ def test_invalid_inputs_raise_instead_of_guessing():
 
 import inspect  # noqa: E402
 
+import pipeline.validator as validator  # noqa: E402
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE  # noqa: E402
+from profiles.detector import inspect_document, resolve_profile  # noqa: E402
 from profiles.resolution_context import ValidationTargetContext  # noqa: E402
 
 AIFE_TARGET = ValidationTargetContext(profile_id="AIFE_BASE_UBL_INVOICE")
@@ -533,7 +551,18 @@ def test_signature_extension_is_keyword_only_and_optional():
 
 def test_target_selects_aife_schema_from_real_detection_without_modifying_it():
     registry, inventory = _registry(), load_resource_inventory()
-    detection = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    # R15 : ce document porte le marqueur exact du profil EN 16931. La détection
+    # complète l'attribue à ce profil, que la cible AIFE n'écrase jamais ; la
+    # détection réelle demandée par le service historique AIFE BASE (profil None,
+    # version UNKNOWN) reste celle d'avant R15.
+    full = detect_document(FIXTURES_DIR / "valid_ubl.xml")
+    assert full.resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    _assert_refused(resolve_schema(full, registry, inventory, resolution_context=AIFE_TARGET),
+                    ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
+    detection = resolve_profile(
+        inspect_document(FIXTURES_DIR / "valid_ubl.xml"),
+        profiles=validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None),
+    )
     assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
     snapshot = _detection(**{f: getattr(detection, f) for f in detection.__dataclass_fields__})
     result = resolve_schema(detection, registry, inventory, resolution_context=AIFE_TARGET)

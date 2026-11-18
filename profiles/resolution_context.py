@@ -100,8 +100,14 @@ def is_target_compatible(detection: DetectionResult, target: ProfileDefinition) 
 # après détection positive par leurs marqueurs qualifiés (G-03), et auxquels la
 # politique de déclaration de version ci-dessous s'applique (préséance locale
 # HD-P02-04). Les autres profils UBL ne sont pas concernés.
-INTERNAL_TARGET_CONTEXT_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_CREDITNOTE"})
-UBL_VERSION_POLICY_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_CREDITNOTE"})
+# R15 : la facture EN 16931 suit la même politique que l'avoir (même contrat de
+# marqueur exact, même énoncé harmonisé de la déclaration de version).
+INTERNAL_TARGET_CONTEXT_PROFILE_IDS: frozenset[str] = frozenset(
+    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE"}
+)
+UBL_VERSION_POLICY_PROFILE_IDS: frozenset[str] = frozenset(
+    {"EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE"}
+)
 
 # Libellés de trace (provenance INC-5 / E1). Ce ne sont pas des valeurs
 # d'énumération fermée : ils ne figurent que dans la trace d'exécution.

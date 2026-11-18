@@ -29,6 +29,9 @@ def test_load_resource_inventory_from_default_csv():
         "AIFE_BASE_INVOICE_SCHEMA",
         "AIFE_BASE_CREDITNOTE_SCHEMA",
         "EN16931_UBL_CREDITNOTE_SCHEMA",
+        # R15 : schéma principal OASIS UBL 2.1 Invoice du profil EN16931 Invoice
+        # (activé ; même fermeture d'imports, aucune ligne d'import ajoutée).
+        "EN16931_UBL_INVOICE_SCHEMA",
     } | oasis_imports
     assert len(oasis_imports) == 13
     assert inventory.resources["AIFE_BASE_INVOICE_SCHEMA"].enabled is True
@@ -37,6 +40,11 @@ def test_load_resource_inventory_from_default_csv():
     assert main.enabled is True
     assert main.relative_path == "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd"
     assert main.sha256 == "a54651b1225052f811bf2ba01346f13f2454e7cc3e0be290c91dd680dc7b7b1a"
+    invoice_main = inventory.resources["EN16931_UBL_INVOICE_SCHEMA"]
+    assert invoice_main.enabled is True
+    assert invoice_main.relative_path == "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
+    assert invoice_main.sha256 == "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
+    assert invoice_main.validate(PROJECT_ROOT).is_file()
     for rid in oasis_imports:
         descriptor = inventory.resources[rid]
         assert descriptor.enabled is False

@@ -297,6 +297,32 @@ _EN16931_UBL_CREDITNOTE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
     source_version="1.3.16",
 )
 
+# R15 — EN16931 Core UBL Invoice. XSD : schéma principal OASIS UBL 2.1 Invoice
+# copié sous schemas/oasis_ubl_2_1/maindoc/ (octets identiques au paquet
+# officiel, inventaire), même fermeture d'imports que le schéma CreditNote.
+# Marqueur : même valeur exacte de cbc:CustomizationID que l'avoir (contrat
+# MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT du catalogue P01), enfant direct de
+# la racine, sensible à la casse, sans normalisation ; la racine Invoice
+# discrimine le type de document ; cbc:ProfileID n'est pas discriminant. Une
+# valeur préfixée (Peppol « #compliant# », etc.) n'appartient pas à ce profil.
+EN16931_UBL_INVOICE_XSD_SOURCE_REF = (
+    "OASIS_UBL_2.1_os-UBL-2.1/xsd/maindoc/UBL-Invoice-2.1.xsd"
+    "_sha256_match_official_package"
+)
+EN16931_UBL_INVOICE_MARKER_SOURCE_REF = (
+    "CEN_TC434_EN16931_VALIDATION_1.3.16_buildconfig-ubl.xml_and_official_examples"
+    "_CustomizationID_urn:cen.eu:en16931:2017_EXACT"
+)
+EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER_ID = "MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT"
+_EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
+    marker_id=EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value="urn:cen.eu:en16931:2017",
+    match_mode=MarkerMatchMode.EXACT,
+    source_id="CEN_TC434_EN16931_VALIDATION_UBL",
+    source_version="1.3.16",
+)
+
 
 def _profile(**overrides: object) -> ProfileDefinition:
     values: dict = dict(_NO_MARKERS)
@@ -364,8 +390,18 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         document_type=DocumentType.INVOICE,
         schema_ref="EN16931_UBL_INVOICE_SCHEMA",
         declared_rulesets=("EN16931_CORE_INVOICE",),
-        profile_status=ProfileStatus.PLANNED,
-        max_validation_level=ValidationLevel.SEMANTIC_RULES,
+        # R15 : support technique livré jusqu'au parsing (détection par
+        # marqueur exact, schéma OASIS UBL 2.1 Invoice, lecture du document).
+        # Aucune règle métier n'est exécutée : plafond PARSED, conformité non
+        # évaluée. Support partiel : jamais SUPPORTED.
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.PARSED,
+        required_marker_ids=(EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER_ID,),
+        detection_markers=(_EN16931_UBL_INVOICE_CUSTOMIZATION_MARKER,),
+        normative_source_refs=(
+            EN16931_UBL_INVOICE_XSD_SOURCE_REF,
+            EN16931_UBL_INVOICE_MARKER_SOURCE_REF,
+        ),
     ),
     _profile(
         profile_id="EN16931_CORE_UBL_CREDITNOTE",

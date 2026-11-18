@@ -2,7 +2,7 @@
 # Parser Resolver (R7) : sélection du parser métier compatible avec le tuple
 # syntaxe / version de syntaxe / type documentaire.
 #
-# resolve_parser(*, syntax, syntax_version, document_type) -> ParserResolution
+# resolve_parser(*, syntax, syntax_version, document_type, profile_id=None) -> ParserResolution
 #
 # Le resolver ne lit aucun document, n'ouvre aucun fichier et n'appelle jamais
 # le parser : il indique seulement quel identifiant stable de parser est
@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Callable, Mapping
 
 from parsers.ubl_creditnote_parser import parse_ubl_creditnote
+from parsers.ubl_invoice_parser import parse_ubl_invoice
 from parsers.ubl_parser import parse_ubl
 from profiles.models import (
     DocumentType,
@@ -32,6 +33,9 @@ from profiles.models import (
 PARSER_ID_UBL_INVOICE = "ubl_invoice"
 PARSER_ID_UBL_CREDITNOTE = "ubl_creditnote"
 PARSER_ID_CII_INVOICE = "cii_invoice"
+# R15 : facture UBL des profils EN 16931 (modèle UblInvoice, distinct du modèle
+# du service historique AIFE BASE).
+PARSER_ID_UBL_INVOICE_EN16931 = "ubl_invoice_en16931"
 
 # Table de compatibilité explicite : un tuple non listé n'a aucun parser.
 # Aucune version UNKNOWN n'y figure : l'inconnu n'est jamais assimilé à UBL 2.1
@@ -54,6 +58,17 @@ PARSER_BINDINGS: dict[str, Callable[[str], object] | None] = {
     PARSER_ID_UBL_INVOICE: parse_ubl,
     PARSER_ID_UBL_CREDITNOTE: parse_ubl_creditnote,
     PARSER_ID_CII_INVOICE: None,
+    PARSER_ID_UBL_INVOICE_EN16931: parse_ubl_invoice,
+}
+
+# R15 : parser propre à un profil. Deux profils du même tuple syntaxe / version
+# / type n'ont pas forcément le même modèle : le service historique AIFE BASE
+# garde `ubl_invoice` (parse_ubl, modèle Invoice, inchangés) ; la facture
+# EN 16931 est lue par `ubl_invoice_en16931`. Table fermée : un profil absent
+# de cette table garde le parser de son tuple ; le tuple doit d'abord être
+# couvert (aucun parser n'est créé pour un tuple inconnu).
+PROFILE_PARSER_IDS: Mapping[str, str] = {
+    "EN16931_CORE_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931,
 }
 
 
@@ -66,8 +81,13 @@ def resolve_parser(
     syntax: SyntaxType,
     syntax_version: SyntaxVersion,
     document_type: DocumentType,
+    profile_id: str | None = None,
 ) -> ParserResolution:
     """Résout le parser compatible sans l'appeler.
+
+    `profile_id` (optionnel, keyword-only, R15) : profil sélectionné par R6.
+    Sans lui, ou pour un profil absent de PROFILE_PARSER_IDS, le comportement
+    est strictement celui du tuple syntaxe / version / type.
 
     Refus canoniques déterministes :
       - type documentaire UNKNOWN -> DOCUMENT_TYPE_UNSUPPORTED ;
@@ -94,6 +114,13 @@ def resolve_parser(
     parser_id = PARSER_COMPATIBILITY.get((syntax, syntax_version, document_type))
     if parser_id is None:
         return _refused(ResolutionReason.PARSER_NOT_AVAILABLE)
+    if profile_id is not None:
+        if not isinstance(profile_id, str):
+            raise ValueError("PROFILE_ID_INVALID")
+        # La substitution ne vaut que pour le tuple « facture UBL » : un profil de
+        # facture ne change jamais le parser d'un autre type de document.
+        if parser_id == PARSER_ID_UBL_INVOICE:
+            parser_id = PROFILE_PARSER_IDS.get(profile_id, parser_id)
 
     binding = PARSER_BINDINGS.get(parser_id)
     if binding is None or not callable(binding):

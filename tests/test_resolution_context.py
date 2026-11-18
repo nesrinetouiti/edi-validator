@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from profiles.detector import detect_document
+import pipeline.validator as validator
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE
+from profiles.detector import detect_document, inspect_document, resolve_profile
 from profiles.models import (
     ContainerFormat,
     DetectionReason,
@@ -121,11 +123,29 @@ def test_target_aife_allowed_only_when_unknowns_are_version_and_profile():
 
 
 def test_real_r5_detection_is_compatible_with_aife_target_without_being_modified():
-    detection = detect_document(PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml")
+    # R15 : la facture AIFE porte le marqueur exact du profil EN 16931. La
+    # détection complète l'attribue à ce profil (incompatible avec la cible AIFE,
+    # comme tout autre profil résolu) ; le service historique AIFE BASE ne la
+    # soumet pas à cette reconnaissance : sa détection réelle reste celle d'avant
+    # R15 (profil None, version UNKNOWN), compatible avec la cible et jamais modifiée.
+    path = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+    full = detect_document(path)
+    assert full.resolved_profile_id == "EN16931_CORE_UBL_INVOICE"
+    assert is_target_compatible(full, AIFE) is False
+    detection = resolve_profile(
+        inspect_document(path),
+        profiles=validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None),
+    )
     assert detection.resolved_profile_id is None and detection.syntax_version is SyntaxVersion.UNKNOWN
     snapshot = dataclasses.replace(detection)
     assert is_target_compatible(detection, AIFE) is True
     assert detection == snapshot
+    # Détection complète d'une facture sans identification de profil : même contrat.
+    unknown = detect_document(PROJECT_ROOT / "tests" / "fixtures" / "invoice_ubl_sans_profil.xml")
+    assert unknown.resolved_profile_id is None and unknown.syntax_version is SyntaxVersion.UNKNOWN
+    unknown_snapshot = dataclasses.replace(unknown)
+    assert is_target_compatible(unknown, AIFE) is True
+    assert unknown == unknown_snapshot
     # Documents réels non compatibles avec la cible Invoice AIFE.
     for name in ("creditnote_ubl.xml", "valid_cii.xml", "unknown_format.xml"):
         other = detect_document(PROJECT_ROOT / "tests" / "fixtures" / name)

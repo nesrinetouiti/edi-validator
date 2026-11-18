@@ -15,6 +15,7 @@ import pytest
 import pipeline.parser_resolver as parser_resolver
 import pipeline.xsd_validator as xsd_validator
 from parsers.ubl_creditnote_parser import parse_ubl_creditnote
+from parsers.ubl_invoice_parser import parse_ubl_invoice
 from parsers.ubl_parser import parse_ubl
 from pipeline.parser_resolver import (
     PARSER_BINDINGS,
@@ -22,6 +23,8 @@ from pipeline.parser_resolver import (
     PARSER_ID_CII_INVOICE,
     PARSER_ID_UBL_CREDITNOTE,
     PARSER_ID_UBL_INVOICE,
+    PARSER_ID_UBL_INVOICE_EN16931,
+    PROFILE_PARSER_IDS,
     resolve_parser,
 )
 from pipeline.validator import validate_invoice
@@ -183,17 +186,35 @@ def test_parser_ids_unique_and_bound():
     ids = list(PARSER_COMPATIBILITY.values())
     assert all(isinstance(parser_id, str) and parser_id for parser_id in ids)
     assert set(ids) <= set(PARSER_BINDINGS)
-    assert len(set(PARSER_BINDINGS)) == len(PARSER_BINDINGS) == 3
+    # R15 : quatre identifiants liés (avant R15 : 3) ; la table des tuples garde
+    # ses trois identifiants, le quatrième est le parser propre au profil EN 16931.
+    assert len(set(PARSER_BINDINGS)) == len(PARSER_BINDINGS) == 4
     assert len(set(ids)) == 3
+    assert set(PARSER_BINDINGS) - set(ids) == {PARSER_ID_UBL_INVOICE_EN16931}
+    assert dict(PROFILE_PARSER_IDS) == {"EN16931_CORE_UBL_INVOICE": PARSER_ID_UBL_INVOICE_EN16931}
+    assert PARSER_ID_UBL_INVOICE_EN16931 == "ubl_invoice_en16931"
     # Identifiants alignés sur les required_parser_ids déclarés par le registre R4.
     declared = {pid for ruleset in list_rulesets() for pid in ruleset.required_parser_ids}
     assert {PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_CII_INVOICE} <= declared
-    # Bindings réellement disponibles : ubl_invoice et, depuis R13, ubl_creditnote
-    # (le parser CII reste absent).
+    # Bindings réellement disponibles : ubl_invoice, depuis R13 ubl_creditnote et,
+    # depuis R15, ubl_invoice_en16931 (le parser CII reste absent).
     assert [pid for pid, binding in PARSER_BINDINGS.items() if callable(binding)] == [
-        PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE,
+        PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_UBL_INVOICE_EN16931,
     ]
+    assert PARSER_BINDINGS[PARSER_ID_UBL_INVOICE_EN16931] is parse_ubl_invoice
+    assert PARSER_BINDINGS[PARSER_ID_UBL_INVOICE_EN16931] is not PARSER_BINDINGS[PARSER_ID_UBL_INVOICE]
     assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is None
+    # R15 : sans profil, ou pour un profil absent de la table fermée, le parser
+    # reste celui du tuple ; seul le profil EN 16931 Invoice obtient le sien.
+    assert _resolve().parser_id == PARSER_ID_UBL_INVOICE
+    assert resolve_parser(
+        syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1, document_type=DocumentType.INVOICE,
+        profile_id="AIFE_BASE_UBL_INVOICE",
+    ) == ParserResolution(parser_id=PARSER_ID_UBL_INVOICE, supported=True, reason=ResolutionReason.OK)
+    assert resolve_parser(
+        syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1, document_type=DocumentType.INVOICE,
+        profile_id="EN16931_CORE_UBL_INVOICE",
+    ) == ParserResolution(parser_id=PARSER_ID_UBL_INVOICE_EN16931, supported=True, reason=ResolutionReason.OK)
 
 
 def test_missing_or_non_callable_binding_is_refused(monkeypatch):
@@ -255,8 +276,15 @@ def test_invalid_inputs_raise():
 
 def test_resolver_has_no_document_access_and_static_bindings():
     parameters = inspect.signature(resolve_parser).parameters
-    assert list(parameters) == ["syntax", "syntax_version", "document_type"]
+    # R15 : paramètre optionnel profile_id (profil sélectionné par R6), toujours
+    # keyword-only ; les trois premiers restent obligatoires. Aucun chemin ni
+    # document n'est reçu.
+    assert list(parameters) == ["syntax", "syntax_version", "document_type", "profile_id"]
     assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters.values())
+    assert [name for name, p in parameters.items() if p.default is inspect.Parameter.empty] == [
+        "syntax", "syntax_version", "document_type",
+    ]
+    assert parameters["profile_id"].default is None
     source = Path(parser_resolver.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
     imported = set()
@@ -266,7 +294,8 @@ def test_resolver_has_no_document_access_and_static_bindings():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
     assert imported == {
-        "__future__", "typing", "parsers.ubl_parser", "parsers.ubl_creditnote_parser", "profiles.models",
+        "__future__", "typing", "parsers.ubl_parser", "parsers.ubl_creditnote_parser",
+        "parsers.ubl_invoice_parser", "profiles.models",
     }
     forbidden_calls = {"open", "eval", "exec", "__import__", "import_module"}
     called = {node.func.id for node in ast.walk(tree)

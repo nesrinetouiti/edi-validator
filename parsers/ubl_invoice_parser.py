@@ -1,0 +1,281 @@
+# parsers/ubl_invoice_parser.py
+# Parser UBL 2.1 Invoice des profils EN 16931 (R15) : remplit le modèle
+# models.ubl_invoice.UblInvoice.
+#
+# Distinct de parsers/ubl_parser.py (service historique AIFE BASE, protégé et
+# inchangé). Appelé uniquement après une validation XSD réussie contre le
+# schéma OASIS UBL 2.1 Invoice. Lecture sécurisée (aucune entité résolue, aucun
+# accès réseau). Le parser lit ; il ne valide ni ne corrige :
+#   - les éléments d'en-tête sont lus comme enfants directs de la racine ;
+#   - toutes les occurrences des éléments répétables sont conservées ;
+#   - un montant illisible garde son texte source, une valeur absente reste
+#     None, aucun signe n'est inversé ;
+#   - aucune règle métier n'est évaluée (R16).
+#
+# Les blocs UBL communs à la facture et à l'avoir sont lus par les fonctions de
+# lecture du parser de l'avoir (mêmes éléments cac/cbc). Seul ce qui dépend du
+# type de document est défini ici : racine, ligne de facture, emplacements.
+
+from typing import Optional
+
+from lxml import etree
+
+from models.credit_note import (
+    BillingReference,
+    CreditNoteTaxSubtotal,
+    CreditNoteTaxTotal,
+    DocumentPeriod,
+    PaymentMeans,
+    TaxCategoryOccurrence,
+    XmlLocation,
+)
+from models.ubl_invoice import UblInvoice, UblInvoiceLine
+from parsers.ubl_creditnote_parser import (
+    NS,
+    _allowance_charge,
+    _amount,
+    _first,
+    _line,
+    _monetary_total,
+    _party,
+    _quantity,
+    _raw_text,
+    _tax_category,
+    _text,
+    _text_or_empty,
+)
+
+NS_INVOICE = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+_INVOICE_ROOT = f"{{{NS_INVOICE}}}Invoice"
+_PREFIXES = {NS_INVOICE: "ubl", NS["cac"]: "cac", NS["cbc"]: "cbc"}
+_LINE_TAG = "{%s}InvoiceLine" % NS["cac"]
+
+
+class InvoiceParsingError(Exception):
+    """Le document transmis au parser n'est pas un Invoice UBL."""
+
+
+# ============================================================
+# Emplacement des éléments répétables
+# ============================================================
+
+def _qualified_name(node) -> str:
+    name = etree.QName(node)
+    prefix = _PREFIXES.get(name.namespace)
+    return f"{prefix}:{name.localname}" if prefix else name.localname
+
+
+def _xml_path(node) -> str:
+    """Chemin XML réel de l'élément, avec indice lorsque plusieurs frères
+    portent le même nom."""
+    parts = []
+    while node is not None:
+        parent = node.getparent()
+        name = _qualified_name(node)
+        if parent is not None:
+            same = [child for child in parent if child.tag == node.tag]
+            if len(same) > 1:
+                name += "[%d]" % (1 + next(i for i, child in enumerate(same) if child is node))
+        parts.append(name)
+        node = parent
+    return "/" + "/".join(reversed(parts))
+
+
+def _location(node, root) -> XmlLocation:
+    parent = node.getparent()
+    top = node
+    while top is not None and top.getparent() is not root:
+        top = top.getparent()
+    line_position = None
+    if top is not None and top is not node and top.tag == _LINE_TAG:
+        lines = [child for child in root if child.tag == _LINE_TAG]
+        line_position = 1 + next(i for i, child in enumerate(lines) if child is top)
+    return XmlLocation(
+        path=_xml_path(node),
+        line=_line(node),
+        document_level=parent is root,
+        credit_note_line=line_position,
+        direct_child_of_line=parent is not None and parent.tag == _LINE_TAG,
+    )
+
+
+# ============================================================
+# Blocs situés dans le document
+# ============================================================
+
+def _payment_means(node, root) -> PaymentMeans:
+    account = _first(node, "cac:PayeeFinancialAccount")
+    return PaymentMeans(
+        code_raw=_raw_text(node, "cbc:PaymentMeansCode"),
+        payment_ids=[value.text or "" for value in node.xpath("cbc:PaymentID", namespaces=NS)],
+        payee_account_present=account is not None,
+        payee_account_id=_raw_text(account, "cbc:ID") if account is not None else None,
+        payee_account_line=_line(account),
+        source_line=_line(node),
+        location=_location(node, root),
+    )
+
+
+def _period(node, root=None) -> Optional[DocumentPeriod]:
+    if node is None:
+        return None
+    return DocumentPeriod(
+        start_date=_text(node, "cbc:StartDate"),
+        end_date=_text(node, "cbc:EndDate"),
+        source_line=_line(node),
+        location=_location(node, root) if root is not None else None,
+    )
+
+
+def _tax_total(node, root) -> CreditNoteTaxTotal:
+    return CreditNoteTaxTotal(
+        tax_amount=_amount(node, "cbc:TaxAmount"),
+        subtotals=[
+            CreditNoteTaxSubtotal(
+                taxable_amount=_amount(subtotal, "cbc:TaxableAmount"),
+                tax_amount=_amount(subtotal, "cbc:TaxAmount"),
+                category=_tax_category(_first(subtotal, "cac:TaxCategory")),
+                source_line=_line(subtotal),
+            )
+            for subtotal in node.xpath("cac:TaxSubtotal", namespaces=NS)
+        ],
+        source_line=_line(node),
+        location=_location(node, root),
+    )
+
+
+def _category_occurrence(node, root) -> TaxCategoryOccurrence:
+    return TaxCategoryOccurrence(
+        code=_text_or_empty(node, "cbc:ID"),
+        scheme=_text(node, "cac:TaxScheme/cbc:ID"),
+        location=_location(node, root),
+    )
+
+
+def _invoice_line(node) -> UblInvoiceLine:
+    return UblInvoiceLine(
+        line_id=_text(node, "cbc:ID"),
+        invoiced_quantity=_quantity(node, "cbc:InvoicedQuantity"),
+        line_extension_amount=_amount(node, "cbc:LineExtensionAmount"),
+        item_name=_text(node, "cac:Item/cbc:Name"),
+        price_amount=_amount(node, "cac:Price/cbc:PriceAmount"),
+        base_quantity=_quantity(node, "cac:Price/cbc:BaseQuantity"),
+        tax_category=_tax_category(_first(node, "cac:Item/cac:ClassifiedTaxCategory")),
+        allowance_charges=[
+            _allowance_charge(item) for item in node.xpath("cac:AllowanceCharge", namespaces=NS)
+        ],
+        period=_period(_first(node, "cac:InvoicePeriod")),
+        source_line=_line(node),
+    )
+
+
+# ============================================================
+# Point d'entrée
+# ============================================================
+
+def parse_ubl_invoice(filepath: str) -> UblInvoice:
+    """Lit une facture UBL 2.1 déjà validée par le XSD et retourne un UblInvoice.
+
+    Lève InvoiceParsingError si la racine n'est pas un Invoice UBL (le parser
+    n'accepte jamais un avoir), et propage les erreurs de lecture XML : ce sont
+    des défaillances techniques, pas des violations métier.
+    """
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.parse(filepath, parser).getroot()
+    if root.tag != _INVOICE_ROOT:
+        raise InvoiceParsingError("ROOT_IS_NOT_UBL_INVOICE")
+
+    invoice = UblInvoice(raw_xml_path=filepath)
+
+    # --- En-tête : enfants directs de la racine uniquement ---
+    header_fields = (
+        ("invoice_id", "cbc:ID"),
+        ("issue_date", "cbc:IssueDate"),
+        ("due_date", "cbc:DueDate"),
+        ("invoice_type_code", "cbc:InvoiceTypeCode"),
+        ("profile_id", "cbc:ProfileID"),
+        ("buyer_reference", "cbc:BuyerReference"),
+    )
+    for name, xpath in header_fields:
+        setattr(invoice, name, _text(root, xpath))
+        invoice.xml_lines[name] = _line(_first(root, xpath))
+
+    # BT-5, BT-6, BT-24 : texte brut, sans normalisation.
+    for name, xpath in (
+        ("document_currency_code", "cbc:DocumentCurrencyCode"),
+        ("tax_currency_code", "cbc:TaxCurrencyCode"),
+        ("customization_id", "cbc:CustomizationID"),
+    ):
+        setattr(invoice, name, _raw_text(root, xpath))
+        invoice.xml_lines[name] = _line(_first(root, xpath))
+
+    invoice.declared_ubl_version_texts = [
+        node.text or "" for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
+    ]
+    invoice.notes = [
+        node.text.strip() for node in root.xpath("cbc:Note", namespaces=NS)
+        if node.text and node.text.strip()
+    ]
+    invoice.payment_terms_notes = [
+        node.text.strip() for node in root.xpath("cac:PaymentTerms/cbc:Note", namespaces=NS)
+        if node.text and node.text.strip()
+    ]
+
+    # --- Parties ---
+    invoice.seller = _party(_first(root, "cac:AccountingSupplierParty/cac:Party"))
+    invoice.buyer = _party(_first(root, "cac:AccountingCustomerParty/cac:Party"))
+
+    # --- Références et périodes ---
+    invoice.billing_references = [
+        BillingReference(
+            invoice_id=_text(node, "cac:InvoiceDocumentReference/cbc:ID"),
+            issue_date=_text(node, "cac:InvoiceDocumentReference/cbc:IssueDate"),
+            source_line=_line(node),
+        )
+        for node in root.xpath("cac:BillingReference", namespaces=NS)
+    ]
+    invoice.order_reference_id = _text(root, "cac:OrderReference/cbc:ID")
+    # Chaque cac:InvoicePeriod du document, où qu'il soit ; `period` est la
+    # première période de niveau document (même objet).
+    invoice.all_periods = [
+        _period(node, root) for node in root.xpath(".//cac:InvoicePeriod", namespaces=NS)
+    ]
+    document_periods = [p for p in invoice.all_periods if p.location.document_level]
+    invoice.period = document_periods[0] if document_periods else None
+
+    # --- Moyens de paiement : chaque occurrence du document ---
+    invoice.payment_means = [
+        _payment_means(node, root) for node in root.xpath(".//cac:PaymentMeans", namespaces=NS)
+    ]
+    invoice.all_payment_ids = [
+        node.text or "" for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
+    ]
+    invoice.all_payment_means_codes = [
+        node.text or "" for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
+    ]
+
+    # --- Taxes, remises/charges et totaux ---
+    # Chaque cac:TaxTotal du document ; `tax_totals` en est la vue de niveau
+    # document (mêmes objets).
+    invoice.all_tax_totals = [
+        _tax_total(node, root) for node in root.xpath(".//cac:TaxTotal", namespaces=NS)
+    ]
+    invoice.tax_totals = [t for t in invoice.all_tax_totals if t.location.document_level]
+    invoice.allowance_charges = [
+        _allowance_charge(node) for node in root.xpath("cac:AllowanceCharge", namespaces=NS)
+    ]
+    invoice.monetary_total = _monetary_total(_first(root, "cac:LegalMonetaryTotal"))
+
+    # --- Catégories de TVA où que ce soit dans le document ---
+    invoice.tax_category_codes = [
+        _category_occurrence(node, root) for node in root.xpath(".//cac:TaxCategory", namespaces=NS)
+    ]
+    invoice.classified_tax_category_codes = [
+        _category_occurrence(node, root) for node in root.xpath(".//cac:ClassifiedTaxCategory", namespaces=NS)
+    ]
+
+    # --- Lignes de facture ---
+    invoice.lines = [
+        _invoice_line(node) for node in root.xpath("cac:InvoiceLine", namespaces=NS)
+    ]
+    return invoice
