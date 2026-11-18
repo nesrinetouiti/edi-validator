@@ -27,6 +27,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 import pipeline.validator as validator
 from models.credit_note import AllowanceCharge, CreditNote, CreditNoteLine
@@ -66,7 +67,8 @@ XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
 # 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) + 49 (R16-a lot 3) + 33 (R16-a lot 4) + 38 (R16-a lot 5)
 # fixtures de règles inv_r16_* ; 65 jusqu'au lot 2, 114 jusqu'au lot 3, 147 jusqu'au lot 4.
-EXPECTED_FIXTURE_COUNT = 185
+# R16-a, clôture : + 8 fixtures de frontière inv_frontiere_* (185 jusqu'au lot 5).
+EXPECTED_FIXTURE_COUNT = 193
 RULESET = "EN16931_CORE_INVOICE"
 # Implémentations des lots 1 à 5 de la facture (R16-a), dans l'ordre d'exécution.
 INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
@@ -343,6 +345,127 @@ def test_unreadable_xml_is_rejected_at_input(tmp_path):
     report = _run("inv_xml_malforme.xml", tmp_path).report
     assert report["processing_status"] == "INPUT_REJECTED" and _codes(report) == ["IRR_XML_MALFORMED"]
     assert report["xsd_status"] == "NOT_RUN" and report["compliance_status"] == "NOT_EVALUATED"
+
+
+# ------------------------------------------------------------
+# Frontières (R16-a, clôture) : règles de la liste fermée interceptées avant les règles métier
+# ------------------------------------------------------------
+
+CAC_XSD_PATH = "schemas/oasis_ubl_2_1/common/UBL-CommonAggregateComponents-2.1.xsd"
+# Règle interceptée par le contrôle de structure -> (fixture de frontière, fichier du schéma, type du schéma,
+# élément que ce type déclare obligatoire). Chaque fixture est dérivée de inv_en16931_valide.xml par une seule
+# modification : l'élément est retiré, ou son parent est ajouté sans lui.
+XSD_FRONTIERS = {
+    "BR-03": ("inv_frontiere_br03_date_emission_absente.xml", XSD_PATH, "InvoiceType", "cbc:IssueDate"),
+    "BR-15": ("inv_frontiere_br15_montant_a_payer_absent.xml", CAC_XSD_PATH, "MonetaryTotalType", "cbc:PayableAmount"),
+    "BR-16": ("inv_frontiere_br16_aucune_ligne.xml", XSD_PATH, "InvoiceType", "cac:InvoiceLine"),
+    "BR-24": ("inv_frontiere_br24_ligne_sans_montant_net.xml", CAC_XSD_PATH, "InvoiceLineType",
+              "cbc:LineExtensionAmount"),
+    "BR-31": ("inv_frontiere_br31_remise_document_sans_montant.xml", CAC_XSD_PATH, "AllowanceChargeType", "cbc:Amount"),
+    "BR-36": ("inv_frontiere_br36_charge_document_sans_montant.xml", CAC_XSD_PATH, "AllowanceChargeType", "cbc:Amount"),
+    "BR-46": ("inv_frontiere_br46_ventilation_sans_montant_tva.xml", CAC_XSD_PATH, "TaxSubtotalType", "cbc:TaxAmount"),
+    "BR-49": ("inv_frontiere_br49_moyen_paiement_sans_code.xml", CAC_XSD_PATH, "PaymentMeansType",
+              "cbc:PaymentMeansCode"),
+}
+# Liste fermée des 9 règles interceptées : BR-01 par la reconnaissance du profil (identification absente), les
+# huit autres par le contrôle de structure. Avec les 38 règles livrées : les 47 règles de la liste fermée du profil.
+INTERCEPTED_RULE_FIXTURES = {"BR-01": "inv_marqueur_absent.xml",
+                             **{rule_id: entry[0] for rule_id, entry in XSD_FRONTIERS.items()}}
+
+
+def _schema_occurrences(xsd_path, type_name, element):
+    """(minOccurs, maxOccurs) de `element` tel que le type `type_name` du schéma le déclare."""
+    xs = "{http://www.w3.org/2001/XMLSchema}"
+    tree = etree.parse(str(PROJECT_ROOT / xsd_path))
+    (complex_type,) = [node for node in tree.iter(xs + "complexType") if node.get("name") == type_name]
+    (declaration,) = [node for node in complex_type.iter(xs + "element") if node.get("ref") == element]
+    return declaration.get("minOccurs"), declaration.get("maxOccurs")
+
+
+def _lines(name):
+    """Lignes d'une fixture sans son commentaire d'en-tête (fins de ligne du checkout normalisées)."""
+    data = (FIX / name).read_bytes()
+    assert not data.startswith(b"\xef\xbb\xbf"), name                         # UTF-8 sans BOM
+    lines = data.replace(b"\r\n", b"\n").decode("utf-8").split("\n")
+    assert "\r" not in "".join(lines) and lines[1].startswith("<!-- FIXTURE SYNTHETIQUE (donnees fictives) - "), name
+    return lines[:1] + lines[2:], lines[1]
+
+
+def test_the_intercepted_rules_are_a_closed_list_outside_the_delivered_rules(monkeypatch, tmp_path):
+    delivered = {implementation_id.split(".", 1)[1] for implementation_id in INVOICE_IMPLEMENTATION_IDS}
+    assert len(INTERCEPTED_RULE_FIXTURES) == 9 and len(delivered) == 38
+    assert not set(INTERCEPTED_RULE_FIXTURES) & delivered                    # jamais livrées, jamais exécutées
+    assert len(delivered | set(INTERCEPTED_RULE_FIXTURES)) == 47             # liste fermée du profil
+    assert tuple(INTERCEPTED_RULE_FIXTURES) == (
+        "BR-01", "BR-03", "BR-15", "BR-16", "BR-24", "BR-31", "BR-36", "BR-46", "BR-49")
+    for rule_id in INTERCEPTED_RULE_FIXTURES:
+        assert not any(key.endswith("." + rule_id) for key in dispatcher.IMPLEMENTATION_BINDINGS
+                       if key.startswith("EN16931-INV.")), rule_id
+    # Une fixture de frontière par règle interceptée par le contrôle de structure, et aucune autre.
+    assert sorted(path.name for path in FIX.glob("inv_frontiere_*.xml")) == sorted(
+        entry[0] for entry in XSD_FRONTIERS.values())
+    assert len(set(INTERCEPTED_RULE_FIXTURES.values())) == 9
+    # BR-01 : le schéma n'impose pas l'identification du profil ; c'est la reconnaissance du profil qui arrête
+    # le document — rien n'est contrôlé, aucune lecture métier, aucune règle, et la règle n'est jamais nommée.
+    assert _schema_occurrences(XSD_PATH, "InvoiceType", "cbc:CustomizationID") == ("0", "1")
+    assert "cbc:CustomizationID>" not in (FIX / "inv_marqueur_absent.xml").read_text(encoding="utf-8")
+    spies = _Spies(monkeypatch)
+    report = _run(INTERCEPTED_RULE_FIXTURES["BR-01"], tmp_path).report
+    assert report["processing_status"] == "UNKNOWN_PROFILE" and _codes(report) == ["UNKNOWN_PROFILE"]
+    assert report["xsd_status"] == "NOT_RUN" and report["validation_level"] == "DETECTION_ONLY"
+    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert "BR-01" not in json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("rule_id", sorted(XSD_FRONTIERS))
+def test_frontier_is_rejected_by_the_structure_check_before_any_rule(monkeypatch, tmp_path, rule_id):
+    """Chaque règle réputée interceptée par le contrôle de structure l'est réellement : le schéma impose
+    l'élément, et le document qui en est privé s'arrête à la structure — aucune lecture métier, aucune règle
+    exécutée, la règle jamais nommée. Une frontière qui passerait la structure changerait le décompte du profil."""
+    name, xsd_path, type_name, element = XSD_FRONTIERS[rule_id]
+    # Le schéma : l'élément est obligatoire dans son type.
+    min_occurs, _max_occurs = _schema_occurrences(xsd_path, type_name, element)
+    assert min_occurs == "1", (rule_id, element)
+    # La fixture : la facture de référence, à une seule modification près (un bloc de lignes retiré, ou ajouté).
+    reference, _comment = _lines("inv_en16931_valide.xml")
+    frontier, comment = _lines(name)
+    assert comment.startswith(
+        f"<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator R16-a cloture - frontiere {rule_id} : ")
+    assert comment.endswith(" (rejet attendu au XSD) -->") and "--" not in comment[4:-3]
+    prefix = 0
+    while prefix < min(len(reference), len(frontier)) and reference[prefix] == frontier[prefix]:
+        prefix += 1
+    suffix = 0
+    while (suffix < min(len(reference), len(frontier)) - prefix
+           and reference[len(reference) - 1 - suffix] == frontier[len(frontier) - 1 - suffix]):
+        suffix += 1
+    removed = reference[prefix:len(reference) - suffix]
+    added = frontier[prefix:len(frontier) - suffix]
+    assert (removed and not added) or (added and not removed), (rule_id, removed, added)
+    if removed:
+        assert any(f"<{element}" in line for line in removed), rule_id       # l'élément obligatoire est retiré
+    else:
+        assert not any(f"<{element}" in line for line in added), rule_id     # son parent est ajouté sans lui
+    # Le vrai pipeline : rejet à l'étape de structure, par le schéma OASIS, pour cet élément.
+    spies = _Spies(monkeypatch)
+    result = _run(name, tmp_path)
+    report = result.report
+    assert report["profil"] == PROFILE_ID and report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert report["xsd_status"] == "FAILED" and report["validation_level"] == "XSD_ONLY"
+    assert report["validation_level"] != "SEMANTIC_RULES" and report["ruleset_used"] == []
+    assert report["compliance_status"] == "NON_COMPLIANT" and report["code_statut"] == 251
+    assert result.trace.rule_result is None and result.trace.ruleset_used == ()
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    (entry,) = report["erreurs"]
+    assert entry["code"] == "IRR_SYNTAX" and entry["niveau"] != "REGLE METIER"
+    assert f"Balise attendue : {element}." in entry["message"], entry["message"]
+    # L'identifiant de la règle n'apparaît nulle part : ni message, ni recommandation, ni rapport écrit.
+    for text in (entry["message"], entry.get("recommandation") or "", entry.get("regle") or ""):
+        assert rule_id not in text, text
+    written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+    assert rule_id not in json.dumps(written, ensure_ascii=False)
+    assert written == {k: v for k, v in report.items() if k != "_filepath"}
 
 
 # ============================================================
@@ -762,7 +885,9 @@ def test_data_added_for_lot_5_agree_with_what_the_parser_already_read():
             assert (first_reason or None) == existing.reason, path.name
             assert ((item.reason_code or "").strip(" \t\r\n") or None) == existing.reason_code, path.name
     # 27 remises et charges de niveau document dans les fixtures des lots 1 à 4, 32 dans celles du lot 5.
-    assert parsed == EXPECTED_FIXTURE_COUNT - 1 and compared == 59
+    # R16-a, clôture — attendu actualisé (jusqu'au lot 5 : 59) : les frontières BR-31 et BR-36 portent chacune
+    # une remise ou une charge de niveau document (sans montant) : 59 + 2.
+    assert parsed == EXPECTED_FIXTURE_COUNT - 1 and compared == 61
 
 
 # ============================================================

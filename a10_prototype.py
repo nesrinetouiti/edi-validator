@@ -1396,6 +1396,13 @@ CREDIT_NOTE_ENGINE_TITLES = {
     "UNSUPPORTED_PROFILE": "Profil ou version non pris en charge",
     "RULESET_INCOMPATIBLE": "Règles métier non contrôlées",
     "TECHNICAL_FAILURE": "Contrôle interrompu",
+    # Refus du contrôle d'entrée (facture confiée au moteur en détection automatique).
+    "IRR_EMPTY_FILE": "Fichier vide",
+    "IRR_TYPE": "Fichier non accepté",
+    "IRR_TAILLE": "Fichier trop volumineux",
+    "IRR_NOT_XML": "Fichier qui n'est pas un document XML",
+    "IRR_XML_MALFORMED": "Document XML illisible",
+    "IRR_XML_INVALID_CHAR": "Caractère non autorisé dans le document XML",
 }
 CREDIT_NOTE_TECHNICAL_FAILURE_TEXT = (
     "Le contrôle de ce document a été interrompu par un incident technique. "
@@ -1584,6 +1591,13 @@ if uploaded_file is not None:
     col_name, col_btn, col_reset = st.columns([4, 1, 1])
     with col_name:
         st.markdown(selected_file_html(uploaded_file.name), unsafe_allow_html=True)
+        # Option explicite, décochée par défaut : sans elle, une facture suit le
+        # parcours historique AIFE. Placée sous le nom du fichier, avant les boutons.
+        detection_auto = st.checkbox(
+            AUTO_DETECTION_LABEL,
+            key=f"detection_auto_option_{st.session_state.uploader_key}",
+            help=AUTO_DETECTION_HELP,
+        )
     with col_btn:
         lancer = st.button("Lancer la validation", type="primary",
                            use_container_width=True)
@@ -1595,14 +1609,6 @@ if uploaded_file is not None:
             st.session_state.detection_auto = False
             st.session_state.incident = False
             st.rerun()
-
-    # Option explicite, décochée par défaut : sans elle, une facture suit le
-    # parcours historique AIFE.
-    detection_auto = st.checkbox(
-        AUTO_DETECTION_LABEL,
-        key=f"detection_auto_option_{st.session_state.uploader_key}",
-        help=AUTO_DETECTION_HELP,
-    )
 
     if lancer:
         with tempfile.NamedTemporaryFile(

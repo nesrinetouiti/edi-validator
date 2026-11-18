@@ -896,3 +896,50 @@ def test_a10_prototype_aife_rendering_ignores_the_option_when_it_is_not_set():
     for path in (_INVOICE_VALID, _INVOICE_MULTI):
         report = validate_invoice(str(path), output_dir=tempfile.mkdtemp())
         assert _render(report) == _render(report, auto_invoice=False)
+
+
+# ============================================================
+# R16-a — retouches de présentation relevées à l'essai réel
+# ============================================================
+
+def _input_refusal(tmp_path, name, data):
+    path = tmp_path / name
+    path.write_bytes(data)
+    return validate_document(str(path), output_dir=str(tmp_path)).report
+
+
+@pytest.mark.parametrize("name, data, code, title", [
+    ("illisible.xml", b"<?xml version='1.0'?><Invoice><a></Invoice>", "IRR_XML_MALFORMED", "Document XML illisible"),
+    ("vide.xml", b"", "IRR_EMPTY_FILE", "Fichier vide"),
+    ("texte.xml", b"bonjour", "IRR_NOT_XML", "Fichier qui n'est pas un document XML"),
+])
+def test_a10_prototype_input_refusals_of_an_invoice_in_automatic_detection_have_a_readable_title(
+        tmp_path, name, data, code, title):
+    report = _input_refusal(tmp_path, name, data)
+    assert [entry["code"] for entry in report["erreurs"]] == [code]
+    page = _visible(_render(report, auto_invoice=True))
+    titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
+    assert titles == [title]                                      # plus de code technique dans le titre
+    assert f"<b>Référence technique :</b> {code}</span>" in page  # le code reste dans la référence technique
+    assert f'<div class="desc-block">{_html.escape(report["erreurs"][0]["message"], quote=False)}</div>' in page
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "Contrôle non conclu — la conformité de la facture n'a pas été évaluée" in page
+    # Parcours historique (option non cochée) : rendu inchangé, titre historique.
+    legacy = _visible(_render(report))
+    assert title not in legacy and f"{code} — {code}" in legacy
+
+
+def test_a10_prototype_engine_titles_cover_every_input_control_code():
+    titles = _display_functions()["CREDIT_NOTE_ENGINE_TITLES"]
+    source = (_ROOT / "pipeline" / "input_handler.py").read_text(encoding="utf-8")
+    codes = set(_re.findall(r'"(IRR_[A-Z_]+)"', source))
+    assert codes == {"IRR_EMPTY_FILE", "IRR_TYPE", "IRR_TAILLE", "IRR_NOT_XML", "IRR_XML_MALFORMED",
+                     "IRR_XML_INVALID_CHAR"}
+    for code in codes:
+        assert titles[code] and "IRR_" not in titles[code] and titles[code][0].isupper(), code
+
+
+def test_a10_prototype_automatic_detection_option_is_placed_before_the_buttons():
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    option, launch = source.index("detection_auto = st.checkbox("), source.index('st.button("Lancer la validation"')
+    assert source.index("with col_name:") < option < source.index("with col_btn:") < launch

@@ -343,3 +343,32 @@ objet dans un document y sont signalées « non applicables »).
 À savoir : les factures AIFE du projet (`data/`) portent le même identifiant de profil
 (`urn:cen.eu:en16931:2017`). Le service historique AIFE BASE continue de les valider selon AIFE ; la
 détection automatique les attribue au profil EN 16931.
+
+## Frontières — règles interceptées avant les règles métier (R16-a, clôture)
+
+La liste fermée du profil compte 47 règles. 38 sont livrées et exécutées (lots 1 à 5). Les 9 autres ne sont
+jamais exécutées comme règles métier : le défaut qu'elles visent est arrêté plus tôt, par la reconnaissance du
+profil (BR-01) ou par le contrôle de structure (schéma UBL 2.1 Invoice). Une règle interceptée n'est jamais
+comptée comme évaluée, et son identifiant n'apparaît dans aucun message.
+
+Les huit fichiers `inv_frontiere_*.xml` sont dérivés de `inv_en16931_valide.xml` par une seule modification.
+Pour chacun, le schéma déclare l'élément concerné obligatoire (`minOccurs="1"`), et le contrôle s'arrête à la
+structure : aucune lecture métier, aucune règle exécutée, `ruleset_used` vide, niveau `XSD_ONLY`.
+
+| Règle | Fichier | Modification | Élément obligatoire dans le schéma | Étape qui intercepte |
+|---|---|---|---|---|
+| BR-01 | `inv_marqueur_absent.xml` | identification du profil retirée | (facultatif dans le schéma) | reconnaissance du profil : profil non reconnu, aucun contrôle |
+| BR-03 | `inv_frontiere_br03_date_emission_absente.xml` | date d'émission retirée | `cbc:IssueDate` dans `Invoice` | contrôle de structure |
+| BR-15 | `inv_frontiere_br15_montant_a_payer_absent.xml` | montant à payer retiré | `cbc:PayableAmount` dans `cac:LegalMonetaryTotal` | contrôle de structure |
+| BR-16 | `inv_frontiere_br16_aucune_ligne.xml` | unique ligne de facture retirée | `cac:InvoiceLine` dans `Invoice` | contrôle de structure |
+| BR-24 | `inv_frontiere_br24_ligne_sans_montant_net.xml` | montant net de la ligne retiré | `cbc:LineExtensionAmount` dans `cac:InvoiceLine` | contrôle de structure |
+| BR-31 | `inv_frontiere_br31_remise_document_sans_montant.xml` | remise de niveau document ajoutée sans montant | `cbc:Amount` dans `cac:AllowanceCharge` | contrôle de structure |
+| BR-36 | `inv_frontiere_br36_charge_document_sans_montant.xml` | charge de niveau document ajoutée sans montant | `cbc:Amount` dans `cac:AllowanceCharge` | contrôle de structure |
+| BR-46 | `inv_frontiere_br46_ventilation_sans_montant_tva.xml` | montant de TVA de la ventilation retiré | `cbc:TaxAmount` dans `cac:TaxSubtotal` | contrôle de structure |
+| BR-49 | `inv_frontiere_br49_moyen_paiement_sans_code.xml` | moyen de paiement ajouté sans code | `cbc:PaymentMeansCode` dans `cac:PaymentMeans` | contrôle de structure |
+
+La remise et la charge des frontières BR-31 et BR-36 portent un motif et une catégorie de TVA : seul leur montant
+manque. Les mêmes éléments, montant présent, passent le contrôle de structure.
+
+Ces fichiers sont repris dans la zone de validation manuelle
+(`tests/manual_validation/EN16931_CORE_UBL_INVOICE/`, dossiers `04_xml_xsd/` et `05_profils_versions/`).
