@@ -28,7 +28,15 @@
 # avoir, rien ne change. BR-11 (pays de l'acheteur) est écrite de la même
 # façon, mais n'est livrée que pour la facture. La composition de la facture
 # est dans rules/common/en16931_invoice.py ; celle de l'avoir (30 règles) reste
-# ici. Les règles des lots 2 à 5 n'acceptent que l'avoir.
+# ici.
+#
+# R16-a, lot 2 — BR-12, BR-13, BR-14 (totaux), BR-CO-13 et BR-CO-15 (calculs)
+# deviennent communes de la même façon (contexte cac:LegalMonetaryTotal, ou
+# « /ubl:Invoice | /cn:CreditNote »). BR-CO-16 (montant à payer) est écrite de
+# la même façon, mais n'est livrée que pour la facture. BR-CO-10 (somme des
+# lignes) n'accepte que la facture : elle lit toutes les lignes du document, y
+# compris les lignes imbriquées, que seul le modèle de la facture porte. Les
+# autres règles des lots 2 à 5 n'acceptent que l'avoir.
 #
 # Conventions :
 #   - « vide » a le sens de normalize-space(x) = '' : seuls les espaces XML
@@ -105,7 +113,6 @@ _DOCUMENT = "l'avoir"
 _DE_DOCUMENT = "de l'avoir"
 
 _XPATH_ROOT = "/cn:CreditNote"
-_XPATH_TOTAL = _XPATH_ROOT + "/cac:LegalMonetaryTotal"
 
 
 # ============================================================
@@ -143,6 +150,10 @@ class _DocumentKind:
     @property
     def xpath_buyer(self) -> str:
         return self.xpath_root + "/cac:AccountingCustomerParty/cac:Party"
+
+    @property
+    def xpath_total(self) -> str:
+        return self.xpath_root + "/cac:LegalMonetaryTotal"
 
 
 _CREDIT_NOTE_KIND = _DocumentKind(
@@ -439,22 +450,25 @@ def check_br_11(model: object) -> List[RuleError]:
 # Contexte officiel : cac:LegalMonetaryTotal ; assertion exists(cbc:X). Un
 # montant présent mais vide ou illisible est rejeté par le XSD (type décimal) :
 # seule l'absence de l'élément atteint ces règles.
+# R16-a, lot 2 : règles communes à l'avoir et à la facture (dans les deux
+# schémas, cac:LegalMonetaryTotal n'existe qu'au niveau du document).
 
-def _scope_monetary_total(credit_note: CreditNote) -> Scope:
-    if credit_note.monetary_total is None:
+def _scope_monetary_total(document) -> Scope:
+    if document.monetary_total is None:
         return _NOT_APPLICABLE
     return _EVALUATED
 
 
 def _check_total_presence(model: object, rule_id: str, bt: str, label: str, tag: str,
                           attribute: str) -> List[RuleError]:
-    credit_note = _require_credit_note(model)
-    if _scope_monetary_total(credit_note)[0] != SCOPE_EVALUATED:
+    kind = _document_kind(model)
+    if _scope_monetary_total(model)[0] != SCOPE_EVALUATED:
         return []
-    total = credit_note.monetary_total
+    total = model.monetary_total
     if getattr(total, attribute) is not None:
         return []
-    return [_violation(rule_id, bt=bt, field_name=label, xpath=_XPATH_TOTAL + "/" + tag, line=total.source_line)]
+    return [_violation(rule_id, bt=bt, field_name=label, xpath=kind.xpath_total + "/" + tag,
+                       line=total.source_line, kind=kind)]
 
 
 def check_cn_br_12(model: object) -> List[RuleError]:
@@ -1060,11 +1074,12 @@ def check_cn_br_co_13(model: object) -> List[RuleError]:
     """BR-CO-13 — contexte cac:LegalMonetaryTotal :
     BT-109 = round((BT-106 + BT-108 − BT-107) × 100) ÷ 100, les totaux de charges
     (BT-108) et de remises (BT-107) absents étant omis ; sans aucun des deux,
-    BT-109 = BT-106 exactement."""
-    credit_note = _require_credit_note(model)
-    if _scope_monetary_total(credit_note)[0] != SCOPE_EVALUATED:
+    BT-109 = BT-106 exactement. R16-a, lot 2 : règle commune à l'avoir et à la
+    facture."""
+    kind = _document_kind(model)
+    if _scope_monetary_total(model)[0] != SCOPE_EVALUATED:
         return []
-    total = credit_note.monetary_total
+    total = model.monetary_total
     exclusive = _decimal_of(total.tax_exclusive_amount)
     lines = _decimal_of(total.line_extension_amount)
     charge_value = _decimal_of(total.charge_total_amount)
@@ -1072,10 +1087,10 @@ def check_cn_br_co_13(model: object) -> List[RuleError]:
     if exclusive is None or lines is None:
         return [_violation(
             "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA",
-            xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="operande",
+            xpath=kind.xpath_total + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="operande",
             values={"missing": _missing((("le montant total hors TVA", False, exclusive),
                                          ("la somme des lignes", True, lines)))},
-            received=_shown(total.tax_exclusive_amount) or None,
+            received=_shown(total.tax_exclusive_amount) or None, kind=kind,
         )]
     if charge_value is None and allowance_value is None:
         expected = lines
@@ -1093,14 +1108,14 @@ def check_cn_br_co_13(model: object) -> List[RuleError]:
         return []
     return [_violation(
         "BR-CO-13", bt="BT-109", field_name="Montant total hors TVA",
-        xpath=_XPATH_TOTAL + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="ecart",
+        xpath=kind.xpath_total + "/cbc:TaxExclusiveAmount", line=total.source_line, variant="ecart",
         values={"observed": _shown(total.tax_exclusive_amount), "expected": f"{expected:.2f}", "operands": operands},
-        received=_shown(total.tax_exclusive_amount), expected=f"{expected:.2f}",
+        received=_shown(total.tax_exclusive_amount), expected=f"{expected:.2f}", kind=kind,
     )]
 
 
-def _scope_br_co_15(credit_note: CreditNote) -> Scope:
-    if credit_note.document_currency_code is None:
+def _scope_br_co_15(document) -> Scope:
+    if document.document_currency_code is None:
         return _NOT_APPLICABLE
     return _EVALUATED
 
@@ -1110,21 +1125,22 @@ def check_cn_br_co_15(model: object) -> List[RuleError]:
     (exactement un montant total de TVA dans cette devise) and
     BT-112 = round((BT-109 + BT-110) × 100) ÷ 100. La devise est comparée telle
     quelle aux attributs currencyID des cac:TaxTotal de niveau document
-    (chemin relatif à la racine dans l'assertion)."""
-    credit_note = _require_credit_note(model)
-    if _scope_br_co_15(credit_note)[0] != SCOPE_EVALUATED:
+    (chemin relatif à la racine dans l'assertion). R16-a, lot 2 : règle commune
+    à l'avoir et à la facture."""
+    kind = _document_kind(model)
+    if _scope_br_co_15(model)[0] != SCOPE_EVALUATED:
         return []
-    currency = credit_note.document_currency_code
-    total = credit_note.monetary_total
+    currency = model.document_currency_code
+    total = model.monetary_total
     matching = [
-        tax_total.tax_amount for tax_total in credit_note.tax_totals
+        tax_total.tax_amount for tax_total in model.tax_totals
         if tax_total.tax_amount is not None and tax_total.tax_amount.currency_id == currency
     ]
     inclusive = _decimal_of(total.tax_inclusive_amount) if total is not None else None
     exclusive = _decimal_of(total.tax_exclusive_amount) if total is not None else None
     common = dict(
-        bt="BT-112", field_name="Montant total TTC", xpath=_XPATH_TOTAL + "/cbc:TaxInclusiveAmount",
-        line=total.source_line if total is not None else None,
+        bt="BT-112", field_name="Montant total TTC", xpath=kind.xpath_total + "/cbc:TaxInclusiveAmount",
+        line=total.source_line if total is not None else None, kind=kind,
     )
     shown_inclusive = _shown(total.tax_inclusive_amount) if total is not None else ""
     if len(matching) != 1:
@@ -1147,6 +1163,210 @@ def check_cn_br_co_15(model: object) -> List[RuleError]:
         values={"observed": shown_inclusive, "exclusive": _shown(total.tax_exclusive_amount),
                 "tax": _shown(matching[0]), "expected": f"{expected:.2f}"},
         received=shown_inclusive, expected=f"{expected:.2f}", **common)]
+
+
+# ------------------------------------------------------------
+# R16-a, lot 2 — montant à payer (BR-CO-16), livrée pour la facture seulement
+# ------------------------------------------------------------
+# EN16931-UBL-validation-preprocessed.sch, règle de contexte
+# cac:LegalMonetaryTotal (ligne 57), assertion BR-CO-16 (ligne 66) :
+#   (exists(cbc:PrepaidAmount) and not(exists(cbc:PayableRoundingAmount))
+#      and (xs:decimal(cbc:PayableAmount)
+#           = (round((xs:decimal(cbc:TaxInclusiveAmount) - xs:decimal(cbc:PrepaidAmount)) * 10 * 10) div 100)))
+#   or (not(exists(cbc:PrepaidAmount)) and not(exists(cbc:PayableRoundingAmount))
+#      and xs:decimal(cbc:PayableAmount) = xs:decimal(cbc:TaxInclusiveAmount))
+#   or (exists(cbc:PrepaidAmount) and exists(cbc:PayableRoundingAmount)
+#      and ((round((xs:decimal(cbc:PayableAmount) - xs:decimal(cbc:PayableRoundingAmount)) * 10 * 10) div 100)
+#           = (round((xs:decimal(cbc:TaxInclusiveAmount) - xs:decimal(cbc:PrepaidAmount)) * 10 * 10) div 100)))
+#   or (not(exists(cbc:PrepaidAmount)) and exists(cbc:PayableRoundingAmount)
+#      and ((round((xs:decimal(cbc:PayableAmount) - xs:decimal(cbc:PayableRoundingAmount)) * 10 * 10) div 100)
+#           = xs:decimal(cbc:TaxInclusiveAmount)))
+# Quatre branches, selon la présence du montant déjà payé (BT-113) et de
+# l'arrondi (BT-114). Le total TTC n'est arrondi que lorsqu'un montant déjà
+# payé en est déduit ; le montant à payer n'est arrondi que lorsqu'un arrondi
+# en est retiré. Sans l'un ni l'autre, l'égalité est exacte.
+# Un opérande absent rend l'égalité fausse (règle violée, comme BR-CO-13 et
+# BR-CO-15). Un opérande présent mais illisible ne peut pas survenir après le
+# XSD ; s'il survient, la règle est NON ÉVALUABLE : ni violation, ni succès.
+
+_BR_CO_16_OPERANDS = ("payable_amount", "tax_inclusive_amount", "prepaid_amount", "payable_rounding_amount")
+
+
+def _scope_br_co_16(document) -> Scope:
+    total = document.monetary_total
+    if total is None:
+        return _NOT_APPLICABLE
+    amounts = (getattr(total, name) for name in _BR_CO_16_OPERANDS)
+    if any(amount is not None and amount.value is None for amount in amounts):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def _common_currency(*amounts: Optional[MonetaryAmount]) -> str:
+    """Devise déclarée (currencyID) commune aux montants présents ; '' s'ils
+    n'en déclarent pas tous une seule et même. Aucune devise n'est supposée."""
+    currencies = {_normalize_space(amount.currency_id) for amount in amounts if amount is not None}
+    return currencies.pop() if len(currencies) == 1 else ""
+
+
+def _with_currency(text: str, currency: str) -> str:
+    return f"{text} {currency}" if currency else text
+
+
+def _shown_money(amount: Optional[MonetaryAmount]) -> str:
+    """Montant tel que déclaré, suivi de sa devise déclarée."""
+    return _with_currency(_shown(amount), _normalize_space(amount.currency_id)) if amount is not None else ""
+
+
+def _plain(value: Decimal) -> str:
+    """Valeur calculée : deux décimales lorsqu'elle est exacte au centime,
+    sinon toutes ses décimales (aucun arrondi d'affichage ne masque un écart)."""
+    return f"{value:.2f}" if value == _round2(value) else format(value, "f")
+
+
+def check_br_co_16(model: object) -> List[RuleError]:
+    """BR-CO-16 — contexte cac:LegalMonetaryTotal : montant à payer (BT-115) =
+    montant total TTC (BT-112) − montant déjà payé (BT-113) + arrondi (BT-114),
+    selon les quatre branches de l'assertion (ligne 66 du fichier source).
+    R16-a, lot 2 : livrée pour la facture seulement ; elle ne figure pas dans la
+    composition de l'avoir et son texte n'existe que dans le registre de la
+    facture."""
+    kind = _document_kind(model)
+    if _scope_br_co_16(model)[0] != SCOPE_EVALUATED:
+        return []
+    total = model.monetary_total
+    payable = _decimal_of(total.payable_amount)
+    inclusive = _decimal_of(total.tax_inclusive_amount)
+    prepaid = _decimal_of(total.prepaid_amount)
+    rounding = _decimal_of(total.payable_rounding_amount)
+    common = dict(
+        bt="BT-115", field_name="Montant à payer", xpath=kind.xpath_total + "/cbc:PayableAmount",
+        line=total.source_line, received=_shown(total.payable_amount) or None, kind=kind,
+    )
+    if payable is None or inclusive is None:
+        return [_violation(
+            "BR-CO-16", variant="operande",
+            values={"missing": _missing((("le montant à payer", False, payable),
+                                         ("le montant total TTC", False, inclusive)))},
+            **common)]
+    # Reste dû : total TTC, diminué du montant déjà payé puis arrondi s'il y en a un.
+    due = inclusive if prepaid is None else _round2(inclusive - prepaid)
+    # Montant comparé : montant à payer, diminué de l'arrondi puis arrondi s'il y en a un.
+    compared = payable if rounding is None else _round2(payable - rounding)
+    if compared == due:
+        return []
+    currency = _common_currency(total.payable_amount, total.tax_inclusive_amount, total.prepaid_amount,
+                                total.payable_rounding_amount)
+    values = {
+        "observed": _shown_money(total.payable_amount),
+        "inclusive": _shown_money(total.tax_inclusive_amount),
+        "prepaid": _shown_money(total.prepaid_amount),
+        "rounding": _shown_money(total.payable_rounding_amount),
+        "computed": _with_currency(_plain(compared), currency),
+        "expected": _with_currency(_plain(due), currency),
+    }
+    if rounding is None:
+        variant, expected = ("egalite" if prepaid is None else "acompte"), due
+    else:
+        variant = "arrondi" if prepaid is None else "acompte_arrondi"
+        # Montant à payer attendu : reste dû augmenté de l'arrondi. Il n'est
+        # publié que s'il diffère du montant déclaré (toujours le cas lorsque
+        # les montants sont exprimés au centime).
+        expected = due + rounding if due + rounding != payable else None
+    return [_violation(
+        "BR-CO-16", variant=variant, values=values,
+        expected=_plain(expected) if expected is not None else None, **common)]
+
+
+# ------------------------------------------------------------
+# R16-a, lot 2 — somme des lignes (BR-CO-10), livrée pour la facture seulement
+# ------------------------------------------------------------
+# EN16931-UBL-validation-preprocessed.sch, règle de contexte
+# cac:LegalMonetaryTotal (ligne 57), assertion BR-CO-10 (ligne 62) :
+#   (xs:decimal(cbc:LineExtensionAmount)
+#    = xs:decimal(round(sum(//(cac:InvoiceLine|cac:CreditNoteLine)/xs:decimal(cbc:LineExtensionAmount))
+#                       * 10 * 10) div 100))
+# « // » : CHAQUE cac:InvoiceLine du document, où qu'elle soit. Le schéma UBL
+# 2.1 en autorise à l'intérieur d'un cac:GoodsItem : la somme porte donc sur
+# les lignes de niveau document ET sur les lignes imbriquées (`all_lines` du
+# modèle de la facture ; aucune cac:CreditNoteLine ne peut figurer dans une
+# facture). Seule la somme est arrondie au centime ; le total déclaré (BT-106)
+# est comparé tel quel. Une ligne sans montant net (impossible après le XSD)
+# n'apporte rien à la somme, comme dans l'assertion.
+# Total déclaré absent : l'égalité est fausse (règle violée, comme BR-CO-13).
+# Montant présent mais illisible (impossible après le XSD) : NON ÉVALUABLE.
+# La règle lit `all_lines`, que seul le modèle de la facture porte : elle
+# refuse tout autre modèle, avoir compris.
+
+def _require_invoice(model: object) -> UblInvoice:
+    """Modèle de la facture UBL EN 16931 ; tout autre modèle est refusé (le
+    modèle du service historique avec le code d'origine, l'avoir avec un code
+    propre)."""
+    if _document_kind(model) is not _INVOICE_KIND:
+        raise TypeError("UBL_INVOICE_MODEL_REQUIRED")
+    return model
+
+
+def _line_net_amounts(invoice: UblInvoice) -> List[MonetaryAmount]:
+    """Montant net (BT-131) de chaque cac:InvoiceLine du document qui en porte un."""
+    return [line.line_extension_amount for line in invoice.all_lines if line.line_extension_amount is not None]
+
+
+def _scope_br_co_10(document) -> Scope:
+    invoice = _require_invoice(document)
+    total = invoice.monetary_total
+    if total is None:
+        return _NOT_APPLICABLE
+    amounts = [total.line_extension_amount] + _line_net_amounts(invoice)
+    if any(amount is not None and amount.value is None for amount in amounts):
+        return (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)
+    return _EVALUATED
+
+
+def check_br_co_10(model: object) -> List[RuleError]:
+    """BR-CO-10 — contexte cac:LegalMonetaryTotal : somme des montants nets des
+    lignes (BT-106) = Σ montants nets de ligne (BT-131) de toutes les
+    cac:InvoiceLine du document, arrondie au centime (assertion ligne 62 du
+    fichier source). R16-a, lot 2 : livrée pour la facture seulement ; elle ne
+    figure pas dans la composition de l'avoir et son texte n'existe que dans le
+    registre de la facture."""
+    invoice = _require_invoice(model)
+    kind = _INVOICE_KIND
+    if _scope_br_co_10(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    total = invoice.monetary_total
+    declared = _decimal_of(total.line_extension_amount)
+    common = dict(
+        bt="BT-106", field_name="Somme des montants nets de lignes",
+        xpath=kind.xpath_total + "/cbc:LineExtensionAmount", line=total.source_line,
+        received=_shown(total.line_extension_amount) or None, kind=kind,
+    )
+    if declared is None:
+        return [_violation(
+            "BR-CO-10", variant="operande",
+            values={"missing": _missing((("le total des lignes", False, declared),))}, **common)]
+    amounts = _line_net_amounts(invoice)
+    expected = _round2(sum((amount.value for amount in amounts), Decimal(0)))
+    if declared == expected:
+        return []
+    count = len(amounts)
+    nested = sum(1 for line in invoice.nested_lines if line.line_extension_amount is not None)
+    plural = kind.line_label.replace("ligne", "lignes", 1)
+    if count == 1:
+        basis = f"au montant net de la {kind.line_label}"
+        if nested:
+            basis += ", placée à l'intérieur d'un autre élément"
+    else:
+        basis = f"à la somme des montants nets des {count} {plural}" if count else (
+            f"à la somme des montants nets des {plural} (aucun montant de ligne)")
+        if nested:
+            basis += f", dont {nested} placée{'s' if nested > 1 else ''} à l'intérieur d'un autre élément"
+    currency = _common_currency(total.line_extension_amount, *amounts)
+    return [_violation(
+        "BR-CO-10", variant="ecart",
+        values={"observed": _shown_money(total.line_extension_amount), "basis": basis,
+                "expected": _with_currency(f"{expected:.2f}", currency)},
+        expected=f"{expected:.2f}", **common)]
 
 
 def _standard_rated_breakdowns(credit_note: CreditNote) -> List[Tuple[str, str, CreditNoteTaxSubtotal]]:
@@ -1337,6 +1557,14 @@ SHARED_SCOPES: dict[str, Callable[[object], Scope]] = {
     "BR-07": lambda document: _scope_legal_name(document.buyer),
     "BR-09": _scope_br_09,
     "BR-11": _scope_br_11,
+    # R16-a, lot 2
+    "BR-12": _scope_monetary_total,
+    "BR-13": _scope_monetary_total,
+    "BR-14": _scope_monetary_total,
+    "BR-CO-10": _scope_br_co_10,
+    "BR-CO-13": _scope_monetary_total,
+    "BR-CO-15": _scope_br_co_15,
+    "BR-CO-16": _scope_br_co_16,
 }
 
 

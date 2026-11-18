@@ -15,6 +15,7 @@
 # portée — avec ses propres identifiants d'implémentation « EN16931-INV.<règle> ».
 #
 # Lot 1 : BR-02, BR-04, BR-05, BR-06, BR-07, BR-08, BR-09, BR-10, BR-11.
+# Lot 2 : BR-12, BR-13, BR-14 (totaux), BR-CO-10, BR-CO-13, BR-CO-15, BR-CO-16 (calculs).
 #
 # Une règle livrée pour l'avoir n'entre dans cette composition que si elle
 # figure dans la liste fermée de la facture : aucune autre règle de l'avoir ne
@@ -56,6 +57,14 @@ IMPLEMENTATIONS = (
     ("EN16931-INV.BR-09", "BR-09", "COV-INV-05", common.check_cn_br_09),
     ("EN16931-INV.BR-10", "BR-10", "COV-INV-06", common.check_cn_br_10),
     ("EN16931-INV.BR-11", "BR-11", "COV-INV-06", common.check_br_11),
+    # Lot 2
+    ("EN16931-INV.BR-12", "BR-12", "COV-INV-07", common.check_cn_br_12),
+    ("EN16931-INV.BR-13", "BR-13", "COV-INV-07", common.check_cn_br_13),
+    ("EN16931-INV.BR-14", "BR-14", "COV-INV-07", common.check_cn_br_14),
+    ("EN16931-INV.BR-CO-10", "BR-CO-10", "COV-INV-08", common.check_br_co_10),
+    ("EN16931-INV.BR-CO-13", "BR-CO-13", "COV-INV-10", common.check_cn_br_co_13),
+    ("EN16931-INV.BR-CO-15", "BR-CO-15", "COV-INV-12", common.check_cn_br_co_15),
+    ("EN16931-INV.BR-CO-16", "BR-CO-16", "COV-INV-13", common.check_br_co_16),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)

@@ -29,12 +29,17 @@ from models.credit_note import (
     Quantity,
     TaxCategory,
     TaxCategoryOccurrence,
+    XmlLocation,
 )
 
 
 @dataclass
 class UblInvoiceLine:
-    """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine."""
+    """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
+
+    `location` (R16-a, lot 2) : emplacement réel de l'élément dans le document
+    (chemin XML, ligne, niveau document ou non) ; None si le modèle n'a pas été
+    rempli par le parser."""
 
     line_id: Optional[str] = None                               # BT-126
     invoiced_quantity: Optional[Quantity] = None                # BT-129 / BT-130
@@ -46,6 +51,7 @@ class UblInvoiceLine:
     allowance_charges: List[AllowanceCharge] = field(default_factory=list)
     period: Optional[DocumentPeriod] = None                     # BG-26
     source_line: Optional[int] = None
+    location: Optional[XmlLocation] = None
 
 
 @dataclass
@@ -104,7 +110,15 @@ class UblInvoice:
     monetary_total: Optional[MonetaryTotal] = None
 
     # --- Lignes ---
+    # `lines` : les cac:InvoiceLine de niveau document (enfants directs de la
+    # racine), dans l'ordre du document.
     lines: List[UblInvoiceLine] = field(default_factory=list)
+    # R16-a, lot 2 — `nested_lines` : les cac:InvoiceLine qui ne sont PAS enfants
+    # directs de la racine, dans l'ordre du document. Le schéma UBL 2.1 en
+    # autorise à l'intérieur d'un cac:GoodsItem (par exemple sous
+    # cac:Delivery/cac:Shipment), y compris à l'intérieur d'une autre ligne.
+    # Une cac:SubInvoiceLine porte un autre nom : elle n'y figure pas.
+    nested_lines: List[UblInvoiceLine] = field(default_factory=list)
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"
@@ -117,6 +131,14 @@ class UblInvoice:
     def document_id(self) -> Optional[str]:
         """Identifiant du document pour le rapport (numéro de la facture)."""
         return self.invoice_id
+
+    @property
+    def all_lines(self) -> List[UblInvoiceLine]:
+        """Toutes les cac:InvoiceLine du document (« //cac:InvoiceLine ») : les
+        lignes de niveau document, puis les lignes imbriquées — chaque groupe
+        dans l'ordre du document. Ce n'est pas l'ordre du document entre les
+        deux groupes ; les règles qui lisent cette liste n'en dépendent pas."""
+        return list(self.lines) + list(self.nested_lines)
 
     def get_nb_lines(self) -> int:
         return len(self.lines)

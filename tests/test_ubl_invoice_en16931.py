@@ -20,6 +20,7 @@ CATALOGUE_FIXTURES_INVOICE_EN16931.csv.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import hashlib
 import json
 from decimal import Decimal
@@ -28,6 +29,8 @@ from pathlib import Path
 import pytest
 
 import pipeline.validator as validator
+from models.credit_note import CreditNote, CreditNoteLine
+from models.ubl_invoice import UblInvoice, UblInvoiceLine
 from parsers.ubl_invoice_parser import InvoiceParsingError, parse_ubl_invoice
 from pipeline import parser_resolver
 from pipeline.parser_resolver import PARSER_BINDINGS, PROFILE_PARSER_IDS, resolve_parser
@@ -61,11 +64,12 @@ PROFILE_ID = "EN16931_CORE_UBL_INVOICE"
 CN_PROFILE_ID = "EN16931_CORE_UBL_CREDITNOTE"
 XSD_PATH = "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd"
 XSD_SHA256 = "40fae8cb436f3a9506d7acce65ba162caef3b0bed4d5cbc0992b2153ded4edf4"
-EXPECTED_FIXTURE_COUNT = 37          # 22 (R15) + 15 fixtures de règles inv_r16_* (R16-a lot 1)
+EXPECTED_FIXTURE_COUNT = 65          # 22 (R15) + 15 (R16-a lot 1) + 28 (R16-a lot 2) fixtures de règles inv_r16_*
 RULESET = "EN16931_CORE_INVOICE"
-# Implémentations du lot 1 de la facture (R16-a), dans l'ordre d'exécution.
+# Implémentations des lots 1 et 2 de la facture (R16-a), dans l'ordre d'exécution.
 INVOICE_IMPLEMENTATION_IDS = tuple("EN16931-INV." + rule_id for rule_id in (
-    "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11"))
+    "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11",
+    "BR-12", "BR-13", "BR-14", "BR-CO-10", "BR-CO-13", "BR-CO-15", "BR-CO-16"))
 
 
 def _run(name, tmp_path, **kwargs):
@@ -376,6 +380,126 @@ def test_parser_keeps_every_repeated_occurrence():
 def test_parser_never_accepts_a_credit_note():
     with pytest.raises(InvoiceParsingError):
         parse_ubl_invoice(str(CN_FIX / "cn_en16931_valide.xml"))
+
+
+# ------------------------------------------------------------
+# Lignes imbriquées (R16-a, lot 2) : cac:InvoiceLine hors du niveau document
+# ------------------------------------------------------------
+
+NESTED_LINE_FIXTURES = ("inv_r16_brco10_ligne_imbriquee_comptee.xml", "inv_r16_brco10_ligne_imbriquee_non_comptee.xml")
+NESTED_LINE_PATH = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+
+
+def test_only_the_two_dedicated_fixtures_have_a_nested_invoice_line():
+    """Toutes les fixtures lisibles : `lines` = lignes de niveau document, avec
+    leur emplacement réel ; `nested_lines` vide, sauf pour les deux fixtures
+    écrites pour ce cas."""
+    parsed = 0
+    for path in sorted(FIX.glob("inv_*.xml")):
+        if path.name == "inv_xml_malforme.xml":
+            continue
+        invoice = parse_ubl_invoice(str(path))
+        parsed += 1
+        assert len(invoice.nested_lines) == (1 if path.name in NESTED_LINE_FIXTURES else 0), path.name
+        assert invoice.all_lines == invoice.lines + invoice.nested_lines, path.name
+        assert invoice.get_nb_lines() == len(invoice.lines), path.name
+        several = len(invoice.lines) > 1
+        for position, line in enumerate(invoice.lines, 1):
+            assert line.location.document_level and line.location.line == line.source_line, path.name
+            assert line.location.credit_note_line is None and not line.location.direct_child_of_line
+            assert line.location.path == "/ubl:Invoice/cac:InvoiceLine" + (f"[{position}]" if several else ""), path.name
+    assert parsed == EXPECTED_FIXTURE_COUNT - 1
+
+
+def test_parser_reads_a_nested_invoice_line_with_its_amount_and_real_location():
+    name = "inv_r16_brco10_ligne_imbriquee_non_comptee.xml"
+    invoice = parse_ubl_invoice(str(FIX / name))
+    reference = parse_ubl_invoice(str(FIX / "inv_en16931_valide.xml"))
+    # La ligne de niveau document est lue comme avant (seule sa position dans le fichier change).
+    (line,) = invoice.lines
+    (expected,) = reference.lines
+    assert dataclasses.replace(line, source_line=None, location=None, line_extension_amount=None,
+                               invoiced_quantity=None, price_amount=None) == dataclasses.replace(
+        expected, source_line=None, location=None, line_extension_amount=None, invoiced_quantity=None, price_amount=None)
+    assert line.line_extension_amount.raw_text == "200.00" and line.location.path == "/ubl:Invoice/cac:InvoiceLine"
+    # La ligne imbriquée : même lecture, chemin réel, jamais « /ubl:Invoice/cac:InvoiceLine[n] ».
+    (nested,) = invoice.nested_lines
+    assert nested.line_id == "N1" and nested.item_name == "Article exemple imbrique"
+    assert nested.line_extension_amount.value == Decimal("50.00") and nested.line_extension_amount.currency_id == "EUR"
+    assert nested.invoiced_quantity is None and nested.price_amount is None and nested.tax_category is None
+    location = nested.location
+    assert location.path == NESTED_LINE_PATH
+    assert (location.document_level, location.credit_note_line, location.direct_child_of_line) == (False, None, False)
+    numbers = [number for number, text in enumerate((FIX / name).read_text(encoding="utf-8").split("\n"), 1)
+               if "<cac:InvoiceLine>" in text]
+    assert location.line == nested.source_line == numbers[0] and line.source_line == numbers[1]
+    assert invoice.all_lines == [line, nested]
+    assert invoice.get_nb_lines() == 1
+
+
+def test_nested_lines_inside_a_line_are_read_in_document_order_and_sub_lines_are_not_lines(tmp_path):
+    """Une cac:InvoiceLine imbriquée dans une ligne de facture, une autre imbriquée
+    dans la première, et une cac:SubInvoiceLine (autre élément : ce n'est pas une
+    cac:InvoiceLine). Document conforme au schéma UBL 2.1 Invoice."""
+    text = (FIX / "inv_en16931_valide.xml").read_text(encoding="utf-8")
+
+    def once(source, old, new):
+        assert source.count(old) == 1, old
+        return source.replace(old, new)
+
+    def nested_line(identifier, value, indent, inner=""):
+        pad = " " * indent
+        return (f"{pad}<cac:Delivery>\n{pad}  <cac:Shipment>\n{pad}    <cbc:ID>EXP-{identifier}</cbc:ID>\n"
+                f"{pad}    <cac:GoodsItem>\n{pad}      <cac:InvoiceLine>\n{pad}        <cbc:ID>{identifier}</cbc:ID>\n"
+                f'{pad}        <cbc:LineExtensionAmount currencyID="EUR">{value}</cbc:LineExtensionAmount>\n'
+                f"{inner}{pad}        <cac:Item>\n{pad}          <cbc:Name>Article {identifier}</cbc:Name>\n"
+                f"{pad}        </cac:Item>\n{pad}      </cac:InvoiceLine>\n{pad}    </cac:GoodsItem>\n"
+                f"{pad}  </cac:Shipment>\n{pad}</cac:Delivery>\n")
+
+    amount = ('    <cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity>\n'
+              '    <cbc:LineExtensionAmount currencyID="EUR">200.00</cbc:LineExtensionAmount>\n')
+    text = once(text, amount, amount.replace("200.00", "150.00")
+                + nested_line("N1", "30.00", 4, inner=nested_line("N2", "20.00", 12)))
+    text = once(text, "    </cac:Price>\n  </cac:InvoiceLine>\n",
+                "    </cac:Price>\n    <cac:SubInvoiceLine>\n      <cbc:ID>S1</cbc:ID>\n"
+                '      <cbc:LineExtensionAmount currencyID="EUR">5.00</cbc:LineExtensionAmount>\n'
+                "      <cac:Item>\n        <cbc:Name>Sous-ligne</cbc:Name>\n      </cac:Item>\n"
+                "    </cac:SubInvoiceLine>\n  </cac:InvoiceLine>\n")
+    path = tmp_path / "facture_lignes_imbriquees.xml"
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+    invoice = parse_ubl_invoice(str(path))
+    assert [(line.line_id, line.line_extension_amount.raw_text) for line in invoice.lines] == [("1", "150.00")]
+    assert invoice.lines[0].item_name == "Article exemple 1"            # la ligne ne lit pas le contenu imbriqué
+    assert [(line.line_id, line.line_extension_amount.raw_text) for line in invoice.nested_lines] == [
+        ("N1", "30.00"), ("N2", "20.00")]
+    inside = "/ubl:Invoice/cac:InvoiceLine/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+    first, second = invoice.nested_lines
+    assert first.location.path == inside and first.item_name == "Article N1"
+    assert second.location.path == inside + "/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+    # Position de la ligne de niveau document qui les contient ; aucune n'est de niveau document.
+    assert [(l.location.document_level, l.location.credit_note_line) for l in invoice.nested_lines] == [(False, 1)] * 2
+    assert [line.line_id for line in invoice.all_lines] == ["1", "N1", "N2"]
+    # Par le vrai pipeline : document conforme au schéma ; 150.00 + 30.00 + 20.00 = 200.00 (la
+    # sous-ligne de 5.00 ne compte pas) : aucune violation.
+    result = validate_document(str(path), output_dir=str(tmp_path / "rapport"))
+    assert result.report["xsd_status"] == "PASSED" and result.report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+
+
+def test_the_credit_note_model_has_no_nested_line_field():
+    """L'extension est propre au modèle de la facture : le modèle de l'avoir et
+    son parser ne changent pas."""
+    credit_note_fields = {field.name for field in dataclasses.fields(CreditNote)}
+    assert "nested_lines" not in credit_note_fields and not hasattr(CreditNote, "all_lines")
+    assert "location" not in {field.name for field in dataclasses.fields(CreditNoteLine)}
+    invoice_fields = {field.name for field in dataclasses.fields(UblInvoice)}
+    assert invoice_fields - credit_note_fields == {
+        "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines"}
+    assert {field.name for field in dataclasses.fields(UblInvoiceLine)} - {
+        field.name for field in dataclasses.fields(CreditNoteLine)} == {"invoiced_quantity", "location"}
+    # Valeurs par défaut : un modèle construit sans parser n'a aucune ligne imbriquée.
+    assert UblInvoice().nested_lines == [] and UblInvoice().all_lines == [] and UblInvoiceLine().location is None
 
 
 # ============================================================

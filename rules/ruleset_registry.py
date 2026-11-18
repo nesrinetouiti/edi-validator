@@ -38,7 +38,7 @@ _EN16931_CORE_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CN.BR-CO-13", "EN16931-CN.BR-CO-15", "EN16931-CN.BR-S-09", "EN16931-CN.BR-E-01",
 )
 
-# R16-a, lot 1 — implémentations du ruleset EN16931_CORE_INVOICE (facture UBL),
+# R16-a — implémentations du ruleset EN16931_CORE_INVOICE (facture UBL),
 # dans l'ordre d'exécution (composition : rules/common/en16931_invoice.py ;
 # fonctions communes à l'avoir : rules/common/en16931_creditnote.py ; liaison
 # fermée : rules/dispatcher.py). Identifiants distincts de ceux de l'avoir et
@@ -47,6 +47,9 @@ _EN16931_CORE_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-INV.BR-02", "EN16931-INV.BR-04", "EN16931-INV.BR-05",
     "EN16931-INV.BR-06", "EN16931-INV.BR-07", "EN16931-INV.BR-08",
     "EN16931-INV.BR-09", "EN16931-INV.BR-10", "EN16931-INV.BR-11",
+    # Lot 2
+    "EN16931-INV.BR-12", "EN16931-INV.BR-13", "EN16931-INV.BR-14",
+    "EN16931-INV.BR-CO-10", "EN16931-INV.BR-CO-13", "EN16931-INV.BR-CO-15", "EN16931-INV.BR-CO-16",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.

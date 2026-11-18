@@ -591,12 +591,22 @@ EN16931_REGISTRY: TemplateRegistry = build_en16931_registry()
 # n'est ajoutée que lorsqu'il le faut :
 #   - BR-05, variante « feminin » : même phrase que pour l'avoir, accordée avec
 #     « la facture » (« … dans laquelle la facture est établie ») ;
-#   - BR-11 : règle livrée pour la facture seulement.
+#   - BR-11 : règle livrée pour la facture seulement ;
+#   - BR-CO-10 (lot 2) : règle livrée pour la facture seulement ; le message
+#     dit sur combien de lignes porte la somme, et combien sont imbriquées ;
+#   - BR-CO-16 (lot 2) : règle livrée pour la facture seulement. Une
+#     formulation par branche de l'assertion (ni montant déjà payé ni arrondi,
+#     montant déjà payé seul, arrondi seul, les deux) ; chaque montant cité est
+#     suivi de la devise qu'il déclare.
 
 # Templates de l'avoir repris tels quels (liste fermée, complétée à chaque lot).
 _EN16931_INVOICE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "en16931.BR-02", "en16931.BR-04", "en16931.BR-06", "en16931.BR-07",
     "en16931.BR-08", "en16931.BR-09", "en16931.BR-10",
+    # Lot 2 — totaux et calculs
+    "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
+    "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande",
+    "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
 )
 
 # (règle, variante ou None, message, recommandation)
@@ -608,6 +618,38 @@ _EN16931_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("BR-11", None,
      "Le pays de l'acheteur n'est pas renseigné dans son adresse.",
      "Renseignez le code du pays dans l'adresse de l'acheteur, " + _RELANCER),
+    # ---- Lot 2 — somme des lignes
+    ("BR-CO-10", "ecart",
+     "Le total des lignes indiqué ({observed}) ne correspond pas {basis}, soit {expected}.",
+     "Vérifiez le montant net de chaque ligne et le total des lignes, puis corrigez la donnée erronée. "
+     "Relancez ensuite la validation."),
+    ("BR-CO-10", "operande",
+     "Le total des lignes ne peut pas être vérifié : {missing}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
+    # ---- Lot 2 — montant à payer
+    ("BR-CO-16", "egalite",
+     "Le montant à payer indiqué ({observed}) ne correspond pas au montant total TTC ({inclusive}), "
+     "alors qu'aucun montant déjà payé ni arrondi n'est indiqué.",
+     "Vérifiez le montant total TTC et le montant à payer, puis corrigez la donnée erronée. Si un règlement "
+     "a déjà été reçu, indiquez le montant déjà payé. Relancez ensuite la validation."),
+    ("BR-CO-16", "acompte",
+     "Le montant à payer indiqué ({observed}) ne correspond pas au total TTC ({inclusive}) diminué du "
+     "montant déjà payé ({prepaid}), soit {expected}.",
+     "Vérifiez le montant total TTC et le montant déjà payé, puis corrigez le montant à payer ou la donnée "
+     "erronée. Relancez ensuite la validation."),
+    ("BR-CO-16", "arrondi",
+     "Le montant à payer indiqué ({observed}), une fois l'arrondi ({rounding}) retiré, s'établit à {computed} "
+     "et ne correspond pas au montant total TTC ({inclusive}).",
+     "Vérifiez le montant total TTC et l'arrondi, puis corrigez le montant à payer ou la donnée erronée. "
+     "Relancez ensuite la validation."),
+    ("BR-CO-16", "acompte_arrondi",
+     "Le montant à payer indiqué ({observed}), une fois l'arrondi ({rounding}) retiré, s'établit à {computed} "
+     "et ne correspond pas au total TTC ({inclusive}) diminué du montant déjà payé ({prepaid}), soit {expected}.",
+     "Vérifiez le montant total TTC, le montant déjà payé et l'arrondi, puis corrigez le montant à payer ou "
+     "la donnée erronée. Relancez ensuite la validation."),
+    ("BR-CO-16", "operande",
+     "Le montant à payer ne peut pas être vérifié : {missing}.",
+     "Complétez les totaux {de_document}, " + _RELANCER),
 )
 
 EN16931_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

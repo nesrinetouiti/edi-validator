@@ -152,7 +152,9 @@ def _category_occurrence(node, root) -> TaxCategoryOccurrence:
     )
 
 
-def _invoice_line(node) -> UblInvoiceLine:
+def _invoice_line(node, root) -> UblInvoiceLine:
+    """Lit une cac:InvoiceLine, de niveau document ou imbriquée : même lecture,
+    avec l'emplacement réel de l'élément."""
     return UblInvoiceLine(
         line_id=_text(node, "cbc:ID"),
         invoiced_quantity=_quantity(node, "cbc:InvoicedQuantity"),
@@ -166,6 +168,7 @@ def _invoice_line(node) -> UblInvoiceLine:
         ],
         period=_period(_first(node, "cac:InvoicePeriod")),
         source_line=_line(node),
+        location=_location(node, root),
     )
 
 
@@ -275,7 +278,14 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
     ]
 
     # --- Lignes de facture ---
+    # `lines` : enfants directs de la racine. `nested_lines` : chaque autre
+    # cac:InvoiceLine du document (le schéma en autorise dans un cac:GoodsItem),
+    # dans l'ordre du document, avec son chemin réel.
     invoice.lines = [
-        _invoice_line(node) for node in root.xpath("cac:InvoiceLine", namespaces=NS)
+        _invoice_line(node, root) for node in root.xpath("cac:InvoiceLine", namespaces=NS)
+    ]
+    invoice.nested_lines = [
+        _invoice_line(node, root) for node in root.xpath(".//cac:InvoiceLine", namespaces=NS)
+        if node.getparent() is not root
     ]
     return invoice

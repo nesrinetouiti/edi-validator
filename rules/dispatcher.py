@@ -136,12 +136,13 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_creditnote.IMPLEMENTATIONS
     },
-    # R16-a, lot 1 — EN16931_CORE_INVOICE (composition : rules/common/
+    # R16-a — EN16931_CORE_INVOICE (composition : rules/common/
     # en16931_invoice.py). Identifiants propres à la facture EN 16931. Les
-    # règles de ce lot sont communes à l'avoir et à la facture : mêmes
-    # fonctions que ci-dessus, qui tirent du type du modèle reçu ce qui en
-    # dépend (le ruleset exige en outre le modèle UblInvoice ; le modèle du
-    # service historique AIFE reste refusé).
+    # règles livrées sont écrites pour l'avoir et la facture : fonctions du
+    # module commun, qui tirent du type du modèle reçu ce qui en dépend (le
+    # ruleset exige en outre le modèle UblInvoice ; le modèle du service
+    # historique AIFE reste refusé). BR-11, BR-CO-10 et BR-CO-16 ne sont liées
+    # qu'à la facture.
     **{
         implementation_id: implementation
         for implementation_id, _rule_id, _coverage_id, implementation
