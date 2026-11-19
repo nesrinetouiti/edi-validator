@@ -41,6 +41,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 import pipeline.validator as validator
 import profiles.detector as detector
@@ -71,6 +72,8 @@ from profiles.resolution_context import (
     ValidationTargetContext,
 )
 from rules import dispatcher
+from rules.common import en16931_invoice as en16931_rules
+from rules.profiles import peppol_bis_invoice as peppol_rules
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIX = PROJECT_ROOT / "tests" / "fixtures" / "invoice_peppol"
@@ -91,6 +94,9 @@ EXPECTED_FIXTURE_COUNT = 28                 # fixtures de R15-b (support techniq
 # R16-b, lot 4 — attendu actualisé (avant : 34 + 37 + 44) : 41 fixtures du lot 4 s'ajoutent.
 # R16-b, lot 5 — attendu actualisé (avant : 34 + 37 + 44 + 41) : 79 fixtures du lot 5 s'ajoutent.
 EXPECTED_R16_FIXTURE_COUNT = 34 + 37 + 44 + 41 + 79   # fixtures de R16-b, lots 1 à 5 (règles) : pep_r16_*.xml
+# R16-b, clôture — deux fixtures de frontière pep_frontiere_*.xml s'ajoutent (BR-03 et BR-15, interceptées par le
+# contrôle de structure) : troisième famille, avec sa propre table (XSD_FRONTIERS).
+EXPECTED_FRONTIER_FIXTURE_COUNT = 2
 EN_RULESET = "EN16931_CORE_INVOICE"
 PEPPOL_RULESET = "PEPPOL_BIS_INVOICE"
 COMPOSITION = (EN_RULESET, PEPPOL_RULESET)
@@ -596,11 +602,16 @@ def test_detection_table_covers_every_fixture():
     # R16-b — attendu actualisé (avant : la table couvrait tous les fichiers pep_*.xml) : elle couvre les 28
     # fixtures de R15-b ; les 34 fixtures de règles pep_r16_*.xml, toutes reconnues, ont leur propre table
     # (tests/test_peppol_invoice_rules.py).
+    # R16-b, clôture — attendu actualisé (avant : tout fichier hors pep_r16_*.xml figurait dans la table, et le
+    # total valait 28 + 235) : les deux fixtures de frontière pep_frontiere_*.xml, reconnues elles aussi, ont leur
+    # propre table (XSD_FRONTIERS) ; le total vaut 28 + 235 + 2.
     every = sorted(p.name for p in FIX.glob("pep_*.xml"))
     r16 = [name for name in every if name.startswith("pep_r16_")]
-    assert sorted(DETECTION) == [name for name in every if name not in r16]
-    assert len(r16) == EXPECTED_R16_FIXTURE_COUNT and len(every) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT
-    assert all(detect_document(FIX / name).resolved_profile_id == PROFILE_ID for name in r16)
+    frontiers = [name for name in every if name.startswith("pep_frontiere_")]
+    assert sorted(DETECTION) == [name for name in every if name not in r16 and name not in frontiers]
+    assert len(r16) == EXPECTED_R16_FIXTURE_COUNT and len(frontiers) == EXPECTED_FRONTIER_FIXTURE_COUNT
+    assert len(every) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT + EXPECTED_FRONTIER_FIXTURE_COUNT
+    assert all(detect_document(FIX / name).resolved_profile_id == PROFILE_ID for name in r16 + frontiers)
     assert len(DETECTION) == EXPECTED_FIXTURE_COUNT and len(RECOGNISED) == 14 and len(NOT_SELECTED) == 12
     # Non sélectionnés : 5 exclus par R004 (UNKNOWN_PROFILE), 7 identifications incomplètes ou contradictoires.
     assert sum(1 for name in NOT_SELECTED if DETECTION[name][1] is UNKNOWN) == 5
@@ -996,6 +1007,259 @@ def test_unreadable_xml_is_rejected_at_input(monkeypatch, tmp_path):
 
 
 # ============================================================
+# Frontières (R16-b, clôture) : règles de la liste fermée interceptées avant les règles métier
+# ============================================================
+
+CAC_XSD_PATH = "schemas/oasis_ubl_2_1/common/UBL-CommonAggregateComponents-2.1.xsd"
+REFERENCE_FIXTURE = "pep_valide_processus_01.xml"
+# Règle interceptée par le contrôle de structure -> (fixture de frontière, fichier du schéma, type du schéma,
+# élément que ce type déclare obligatoire). Chaque fixture est la facture Peppol de référence privée de cet élément.
+XSD_FRONTIERS = {
+    "BR-03": ("pep_frontiere_br03_date_emission_absente.xml", XSD_PATH, "InvoiceType", "cbc:IssueDate"),
+    "BR-15": ("pep_frontiere_br15_montant_a_payer_absent.xml", CAC_XSD_PATH, "MonetaryTotalType", "cbc:PayableAmount"),
+}
+# Règle interceptée par la reconnaissance du profil -> (fixture de R15-b réutilisée, élément d'identification que le
+# schéma laisse facultatif). Chaque fixture est la facture Peppol de référence privée de cet élément.
+RECOGNITION_FRONTIERS = {
+    "PEPPOL-EN16931-R001": ("pep_processus_absent.xml", "cbc:ProfileID"),
+    "BR-01": ("pep_marqueur_customization_absent.xml", "cbc:CustomizationID"),
+}
+# Liste fermée des 4 règles interceptées (jamais livrées, jamais exécutées, jamais comptées comme évaluées).
+INTERCEPTED_RULE_FIXTURES = {
+    **{rule_id: entry[0] for rule_id, entry in RECOGNITION_FRONTIERS.items()},
+    **{rule_id: entry[0] for rule_id, entry in XSD_FRONTIERS.items()},
+}
+
+
+def _schema_occurrences(xsd_path, type_name, element):
+    """(minOccurs, maxOccurs) de `element` tel que le type `type_name` du schéma le déclare."""
+    xs = "{http://www.w3.org/2001/XMLSchema}"
+    tree = etree.parse(str(PROJECT_ROOT / xsd_path))
+    (complex_type,) = [node for node in tree.iter(xs + "complexType") if node.get("name") == type_name]
+    (declaration,) = [node for node in complex_type.iter(xs + "element") if node.get("ref") == element]
+    return declaration.get("minOccurs"), declaration.get("maxOccurs")
+
+
+def _single_removed_line(name):
+    """La fixture est la facture de référence à une seule ligne près (commentaire d'en-tête mis à part) : rend
+    cette ligne et le commentaire de la fixture. Fins de ligne du checkout neutralisées."""
+    reference, fixture = _lf_lines(FIX / REFERENCE_FIXTURE), _lf_lines(FIX / name)
+    comment = fixture[1]
+    assert comment.startswith("<!-- FIXTURE SYNTHETIQUE (donnees fictives) - ") and comment.endswith(" -->")
+    reference, fixture = reference[:1] + reference[2:], fixture[:1] + fixture[2:]
+    assert len(fixture) == len(reference) - 1, name
+    index = next(i for i, line in enumerate(reference) if i >= len(fixture) or fixture[i] != line)
+    assert reference[:index] + reference[index + 1:] == fixture, name          # une seule modification
+    return reference[index], comment
+
+
+def test_the_frontier_fixtures_are_a_closed_list(tmp_path):
+    assert tuple(INTERCEPTED_RULE_FIXTURES) == ("PEPPOL-EN16931-R001", "BR-01", "BR-03", "BR-15")
+    assert len(set(INTERCEPTED_RULE_FIXTURES.values())) == 4
+    # Une fixture de frontière par règle interceptée par le contrôle de structure, et aucune autre ; les deux
+    # frontières de la reconnaissance du profil sont des fixtures de R15-b, réutilisées telles quelles.
+    assert sorted(path.name for path in FIX.glob("pep_frontiere_*.xml")) == sorted(
+        entry[0] for entry in XSD_FRONTIERS.values())
+    assert len(XSD_FRONTIERS) == EXPECTED_FRONTIER_FIXTURE_COUNT
+    for name, _element in RECOGNITION_FRONTIERS.values():
+        assert name in DETECTION and DETECTION[name][0] is None                # profil non sélectionné (table de R15-b)
+    # Aucune des quatre règles n'a d'implémentation liée, dans aucun des deux rulesets de la composition.
+    for rule_id in INTERCEPTED_RULE_FIXTURES:
+        assert not any(key.endswith("." + rule_id) for key in dispatcher.IMPLEMENTATION_BINDINGS
+                       if key.startswith(("EN16931-INV.", "PEPPOL-INV."))), rule_id
+    # La facture de référence, elle, atteint les règles : les frontières n'en diffèrent que par l'élément retiré.
+    report = _run(REFERENCE_FIXTURE, tmp_path).report
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["ruleset_used"] == list(COMPOSITION)
+
+
+@pytest.mark.parametrize("rule_id", sorted(XSD_FRONTIERS))
+def test_frontier_is_rejected_by_the_structure_check_before_any_rule(monkeypatch, tmp_path, rule_id):
+    """BR-03 et BR-15 sont réellement interceptées par le contrôle de structure : le schéma impose l'élément, et
+    la facture Peppol qui en est privée s'arrête à la structure — aucune lecture métier, aucune règle exécutée,
+    la règle jamais nommée ni comptée. Une frontière qui passerait la structure changerait le décompte du profil."""
+    name, xsd_path, type_name, element = XSD_FRONTIERS[rule_id]
+    assert _schema_occurrences(xsd_path, type_name, element) == ("1", "1"), (rule_id, element)
+    removed, comment = _single_removed_line(name)
+    assert removed.strip().startswith(f"<{element}"), rule_id                 # l'élément obligatoire est retiré
+    assert comment.startswith(
+        f"<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator R16-b cloture - frontiere {rule_id} : ")
+    assert comment.endswith(" (rejet attendu au XSD) -->") and "--" not in comment[4:-3]
+    # Le document est reconnu comme facture Peppol ; le vrai pipeline l'arrête à la structure, pour cet élément.
+    assert detect_document(FIX / name).resolved_profile_id == PROFILE_ID
+    spies = _Spies(monkeypatch)
+    result = _run(name, tmp_path)
+    report = result.report
+    assert report["profil"] == PROFILE_ID and report["xsd_used"] == "UBL-Invoice-2.1.xsd"
+    assert report["xsd_status"] == "FAILED" and report["validation_level"] == "XSD_ONLY"
+    assert report["validation_level"] != "SEMANTIC_RULES" and report["ruleset_used"] == []
+    assert report["compliance_status"] == "NON_COMPLIANT" and report["code_statut"] == 251
+    assert result.trace.rule_result is None and result.trace.ruleset_used == ()
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert spies.steps == {"resolve_rulesets": 0, "dispatch_rules": 0}
+    assert [Path(p).name for p in spies.xsd_paths] == ["UBL-Invoice-2.1.xsd"]
+    (entry,) = report["erreurs"]
+    assert entry["code"] == "IRR_SYNTAX" and entry["niveau"] == "SYNTAXIQUE XSD"
+    assert f"Balise attendue : {element}." in entry["message"], entry["message"]
+    # Aucune règle n'est comptée comme évaluée, et l'identifiant de la règle n'apparaît nulle part.
+    scope = report["portee_validation"]
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_en_violation"]) == (0, 0, 0)
+    assert scope["detail_non_evaluees"] == []
+    written = _written(report)
+    assert rule_id not in json.dumps(written, ensure_ascii=False)
+    assert written == {k: v for k, v in report.items() if k != "_filepath"}
+
+
+@pytest.mark.parametrize("rule_id", sorted(RECOGNITION_FRONTIERS))
+def test_frontier_is_stopped_by_the_recognition_of_the_profile(monkeypatch, tmp_path, rule_id):
+    """PEPPOL-EN16931-R001 (identifiant de processus absent) et BR-01 (identifiant de spécification absent) : le
+    schéma laisse ces deux éléments facultatifs ; c'est la reconnaissance du profil qui arrête le document. Il
+    n'est reconnu comme facture d'aucun profil (identification incomplète) : rien n'est contrôlé — ni structure,
+    ni lecture métier, ni règle —, la conformité n'est pas évaluée, et la règle n'est ni nommée ni comptée."""
+    name, element = RECOGNITION_FRONTIERS[rule_id]
+    assert _schema_occurrences(XSD_PATH, "InvoiceType", element) == ("0", "1"), element
+    removed, _comment = _single_removed_line(name)
+    assert removed.startswith(f"  <{element}>") and f"<{element}" not in (FIX / name).read_text(encoding="utf-8")
+    detection = detect_document(FIX / name)
+    assert detection.resolved_profile_id is None and detection.reason is INSUFFICIENT
+    spies = _Spies(monkeypatch)
+    result = _run(name, tmp_path)
+    report = result.report
+    assert report["profil"] == "INCONNU" and report["processing_status"] == "UNKNOWN_PROFILE"
+    assert _codes(report) == ["PROFILE_MARKERS_INSUFFICIENT"]
+    assert report["xsd_status"] == "NOT_RUN" and report["xsd_used"] is None
+    assert report["validation_level"] == "DETECTION_ONLY" and report["validation_level"] != "SEMANTIC_RULES"
+    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
+    assert result.trace.rule_result is None and result.trace.ruleset_used == ()
+    assert spies.nothing_was_executed()
+    assert all(entry["niveau"] != "REGLE METIER" for entry in report["erreurs"])
+    # Aucun décompte de règles n'est publié, et l'identifiant de la règle n'apparaît nulle part.
+    assert report.get("portee_validation") is None
+    written = _written(report)
+    text = json.dumps(written, ensure_ascii=False)
+    assert rule_id not in text and "R001" not in text
+    assert written == {k: v for k, v in report.items() if k != "_filepath"}
+
+
+def test_r001_is_not_checked_for_an_invoice_element_placed_in_an_extension(tmp_path):
+    """Limite déclarée depuis le lot 1 (en-tête de rules/profiles/peppol_bis_invoice.py), rappelée ici pour que le
+    classement de R001 ne dise pas plus que ce qui est vrai : R001 est interceptée pour la RACINE du fichier, qui
+    est le document reconnu. Un élément Invoice placé dans une extension — autre contexte de la même règle
+    officielle — n'est pas contrôlé par R001 : un document reconnu qui en porte un, sans identifiant de processus,
+    atteint les règles, et R001 n'est ni publiée ni comptée."""
+    name = "pep_r16_r003_document_dans_extension.xml"
+    root = etree.parse(str(FIX / name)).getroot()
+    ubl, cbc = "{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}", (
+        "{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}")
+    (nested,) = [element for element in root.iter(ubl + "Invoice") if element is not root]
+    assert nested.find(cbc + "ProfileID") is None and root.find(cbc + "ProfileID") is not None
+    report = _run(name, tmp_path).report
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["ruleset_used"] == list(COMPOSITION)
+    assert "PEPPOL-EN16931-R001" not in json.dumps(_written(report), ensure_ascii=False)
+    assert peppol_rules.INTERCEPTED_UPSTREAM == ("PEPPOL-EN16931-R001",)
+
+
+# ------------------------------------------------------------
+# Répartition des 65 lignes de la liste fermée du profil
+# ------------------------------------------------------------
+# Les 65 identifiants de la liste fermée (matrice Q9 finale, lignes du profil, dans l'ordre du fichier), figés ici :
+# la matrice est sous docs/, qui n'est pas dans un clone.
+CLOSED_LIST_BUSINESS = (
+    "BR-01", "BR-02", "BR-03", "BR-04", "BR-05", "BR-06", "BR-08", "BR-09", "BR-07", "BR-10", "BR-11", "BR-12",
+    "BR-13", "BR-14", "BR-15", "BR-CO-10", "BR-CO-11", "BR-CO-12", "BR-CO-13", "BR-CO-14", "BR-CO-15",
+    "PEPPOL-EN16931-R001", "PEPPOL-EN16931-R007", "PEPPOL-EN16931-R004", "PEPPOL-EN16931-R003",
+    "PEPPOL-EN16931-R020", "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R053", "PEPPOL-EN16931-R054",
+    "PEPPOL-EN16931-R055", "PEPPOL-EN16931-R005", "PEPPOL-EN16931-R051", "PEPPOL-EN16931-R040",
+    "PEPPOL-EN16931-R041", "PEPPOL-EN16931-R042", "PEPPOL-EN16931-R043", "PEPPOL-EN16931-R120",
+    "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130")
+CLOSED_LIST_SYNTAX = (
+    "PEPPOL-EN16931-F001", "PEPPOL-EN16931-R008", "PEPPOL-EN16931-R002", "PEPPOL-EN16931-R100",
+    "PEPPOL-EN16931-R101", "UBL-DT-01", "UBL-SR-12", "UBL-SR-18", "UBL-SR-48")
+CLOSED_LIST_CODE_LISTS = (
+    "PEPPOL-EN16931-CL001", "PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL006",
+    "PEPPOL-EN16931-CL007", "PEPPOL-EN16931-CL008", "PEPPOL-EN16931-P0100", "PEPPOL-EN16931-P0112",
+    "BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14", "BR-CL-16", "BR-CL-17", "BR-CL-18", "BR-CL-22", "BR-CL-23")
+CLOSED_LIST = CLOSED_LIST_BUSINESS + CLOSED_LIST_SYNTAX + CLOSED_LIST_CODE_LISTS
+# Répartition, écrite à la main. Exécutées par le ruleset EN16931_CORE_INVOICE (18 des 38 règles de ce ruleset :
+# les 20 autres s'exécutent sur une facture Peppol sans être des lignes de cette liste).
+EXECUTED_BY_THE_EN16931_RULESET = (
+    "BR-02", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11", "BR-12", "BR-13", "BR-14",
+    "BR-CO-10", "BR-CO-11", "BR-CO-12", "BR-CO-13", "BR-CO-14", "BR-CO-15")
+# Exécutées par le ruleset PEPPOL_BIS_INVOICE : 17 règles métier, 9 compléments syntaxiques, 14 listes de codes.
+EXECUTED_BY_THE_PEPPOL_RULESET = (
+    "PEPPOL-EN16931-R007", "PEPPOL-EN16931-R004", "PEPPOL-EN16931-R003", "PEPPOL-EN16931-R020",
+    "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R053", "PEPPOL-EN16931-R054", "PEPPOL-EN16931-R055",
+    "PEPPOL-EN16931-R005", "PEPPOL-EN16931-R051", "PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041",
+    "PEPPOL-EN16931-R042", "PEPPOL-EN16931-R043", "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121",
+    "PEPPOL-EN16931-R130",
+    "PEPPOL-EN16931-F001", "PEPPOL-EN16931-R008", "PEPPOL-EN16931-R002", "PEPPOL-EN16931-R100",
+    "PEPPOL-EN16931-R101", "UBL-DT-01", "UBL-SR-12", "UBL-SR-18", "UBL-SR-48",
+    "PEPPOL-EN16931-CL001", "PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL006",
+    "PEPPOL-EN16931-P0112", "BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14", "BR-CL-16", "BR-CL-17", "BR-CL-18",
+    "BR-CL-22", "BR-CL-23")
+# Retenues sans livraison -> motif (liste propre à l'artefact Peppol, licence de redistribution non établie).
+WITHHELD_RULE_MOTIFS = {
+    rule_id: "LISTE_PROPRE_A_L_ARTEFACT_PEPPOL_LICENCE_DE_REDISTRIBUTION_NON_ETABLIE"
+    for rule_id in ("PEPPOL-EN16931-CL007", "PEPPOL-EN16931-CL008", "PEPPOL-EN16931-P0100")}
+MATRIX = (PROJECT_ROOT / "docs" / "referentiel_v1_2_5" / "02_REFERENTIEL_NORMATIF_V1_2_5"
+          / "07_CONTROLES_QUALITE_ET_RECONCILIATION" / "MATRICE_Q9_FINALE.csv")
+
+
+def test_the_65_lines_of_the_closed_list_are_executed_intercepted_or_withheld(record_property, tmp_path):
+    """Répartition complète de la liste fermée du profil : 58 règles exécutées, 4 interceptées en amont (chacune
+    avec son fichier), 3 retenues sans livraison (chacune avec son motif). La somme vaut 65 ; aucune règle
+    n'appartient à deux groupes ; une règle interceptée ou retenue n'est jamais exécutée ni comptée."""
+    assert len(CLOSED_LIST) == len(set(CLOSED_LIST)) == 65
+    assert (len(CLOSED_LIST_BUSINESS), len(CLOSED_LIST_SYNTAX), len(CLOSED_LIST_CODE_LISTS)) == (39, 9, 17)
+    executed = EXECUTED_BY_THE_EN16931_RULESET + EXECUTED_BY_THE_PEPPOL_RULESET
+    groups = (set(executed), set(INTERCEPTED_RULE_FIXTURES), set(WITHHELD_RULE_MOTIFS))
+    assert [len(group) for group in groups] == [58, 4, 3] and len(executed) == 58
+    assert set().union(*groups) == set(CLOSED_LIST) and sum(len(group) for group in groups) == 65   # aucun doublon
+    # Le code dit la même chose : ce que les deux rulesets de la composition exécutent réellement.
+    en_rule_ids = set(en16931_rules.RULE_ID_BY_IMPLEMENTATION.values())
+    peppol_rule_ids = tuple(peppol_rules.RULE_ID_BY_IMPLEMENTATION.values())
+    assert len(en_rule_ids) == 38 and len(peppol_rule_ids) == len(set(peppol_rule_ids)) == 40
+    assert en_rule_ids & set(CLOSED_LIST) == set(EXECUTED_BY_THE_EN16931_RULESET)
+    assert len(en_rule_ids - set(CLOSED_LIST)) == 20                          # exécutées, hors de la liste fermée
+    assert set(peppol_rule_ids) == set(EXECUTED_BY_THE_PEPPOL_RULESET) and not en_rule_ids & set(peppol_rule_ids)
+    assert tuple(peppol_rules.WITHHELD_CODE_LIST_RULES) == tuple(WITHHELD_RULE_MOTIFS)
+    assert set(WITHHELD_RULE_MOTIFS.values()) == {peppol_rules.WITHHELD_CODE_LIST_MOTIF}
+    assert set(peppol_rules.INTERCEPTED_UPSTREAM) <= set(INTERCEPTED_RULE_FIXTURES)
+    # Par nature : 39 règles métier (18 + 17 exécutées, 4 interceptées), 9 compléments (tous exécutés),
+    # 17 listes de codes (14 exécutées, 3 retenues).
+    assert set(CLOSED_LIST_BUSINESS) - groups[0] == groups[1] and len(set(CLOSED_LIST_BUSINESS) & groups[0]) == 35
+    assert set(CLOSED_LIST_SYNTAX) <= groups[0]
+    assert set(CLOSED_LIST_CODE_LISTS) - groups[0] == groups[2] and len(set(CLOSED_LIST_CODE_LISTS) & groups[0]) == 14
+    # Une facture Peppol appelle 78 règles : les 58 de la liste, et les 20 autres règles du ruleset EN 16931.
+    report = _run(REFERENCE_FIXTURE, tmp_path).report
+    assert report["portee_validation"]["regles_appelees"] == 78 == len(en_rule_ids) + len(peppol_rule_ids)
+    # Aucune règle interceptée ou retenue n'a d'implémentation liée, ni de mention dans le rapport.
+    text = json.dumps(_written(report), ensure_ascii=False)
+    for rule_id in list(INTERCEPTED_RULE_FIXTURES) + list(WITHHELD_RULE_MOTIFS):
+        assert not any(key.endswith("." + rule_id) for key in dispatcher.IMPLEMENTATION_BINDINGS
+                       if key.startswith(("EN16931-INV.", "PEPPOL-INV."))), rule_id
+        assert rule_id not in text, rule_id
+    # Chaque règle interceptée a son fichier ; chaque règle retenue n'a aucune fixture.
+    for name in INTERCEPTED_RULE_FIXTURES.values():
+        assert (FIX / name).is_file(), name
+    for rule_id in WITHHELD_RULE_MOTIFS:
+        assert not list(FIX.glob("pep_*_" + rule_id.rsplit("-", 1)[-1].lower() + "_*.xml")), rule_id
+    # La matrice elle-même, lorsqu'elle est présente sur le poste (docs/ n'est pas suivi).
+    if not MATRIX.is_file():
+        reason = "docs/referentiel_v1_2_5 est absent de ce poste (dossier non suivi)"
+        record_property("non_verifie", f"relecture de la matrice Q9 finale : {reason}")
+        print(f"NON VERIFIE — relecture de la matrice Q9 finale : {reason}")
+        return
+    with MATRIX.open(encoding="utf-8-sig", newline="") as stream:
+        rows = [row for row in csv.DictReader(stream) if row["profile_id"] == PROFILE_ID]
+    assert tuple(row["rule_id_officiel"] for row in rows) == CLOSED_LIST
+    assert {row["statut_documentaire"] for row in rows} == {"VERIFIED"}
+    by_kind = {kind: tuple(row["rule_id_officiel"] for row in rows if row["kind"] == kind)
+               for kind in ("METIER", "COMPLEMENT", "LISTE_CODES")}
+    assert by_kind == {"METIER": CLOSED_LIST_BUSINESS, "COMPLEMENT": CLOSED_LIST_SYNTAX,
+                       "LISTE_CODES": CLOSED_LIST_CODE_LISTS}
+
+
+# ============================================================
 # Cible explicite : confirmée par les marqueurs, jamais imposée
 # ============================================================
 
@@ -1275,10 +1539,16 @@ def test_catalogue_has_the_columns_of_the_en16931_invoice_catalogue():
     # pep_r16_*.xml, dérivées de la
     # facture Peppol de référence ; leur colonne « regles_violees » est contrôlée dans
     # tests/test_peppol_invoice_rules.py. Les 28 lignes de R15-b gardent leurs exigences.
-    assert len(rows) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT == len({row["fixture"] for row in rows})
+    # R16-b, clôture — attendu actualisé (avant : 28 + 235 lignes ; toute ligne hors pep_r16_*.xml était une ligne
+    # de R15-b) : deux lignes s'ajoutent en fin de catalogue pour les fixtures de frontière pep_frontiere_*.xml,
+    # dérivées elles aussi de la facture Peppol de référence ; elles ne sont pas des lignes de R15-b.
+    assert len(rows) == EXPECTED_FIXTURE_COUNT + EXPECTED_R16_FIXTURE_COUNT + EXPECTED_FRONTIER_FIXTURE_COUNT == len(
+        {row["fixture"] for row in rows})
     assert sorted(p.name for p in FIX.iterdir()) == sorted(
         [row["fixture"] for row in rows] + ["CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv", "LISEZ_MOI.md"])
-    r15b = [row for row in rows if not row["fixture"].startswith("pep_r16_")]
+    assert [row["fixture"] for row in rows[-EXPECTED_FRONTIER_FIXTURE_COUNT:]] == sorted(
+        p.name for p in FIX.glob("pep_frontiere_*.xml"))                    # les frontières restent en fin de catalogue
+    r15b = [row for row in rows if not row["fixture"].startswith(("pep_r16_", "pep_frontiere_"))]
     assert len(r15b) == EXPECTED_FIXTURE_COUNT and [row["fixture"] for row in rows[:EXPECTED_FIXTURE_COUNT]] == [
         row["fixture"] for row in r15b]                                     # les lignes de R15-b restent en tête
     for row in rows:
@@ -1329,7 +1599,9 @@ def test_fixture_catalogue_matches_the_observed_outcomes(tmp_path):
             assert (detection.reason.value if detection.reason else "aucune") == expected["raison"], row["fixture"]
             # Le catalogue et la table de détection du test disent la même chose (fixtures de R15-b ; les
             # fixtures de règles de R16-b sont toutes reconnues).
-            if row["fixture"].startswith("pep_r16_"):
+            # R16-b, clôture — attendu actualisé (avant : seules les fixtures pep_r16_*.xml étaient hors de la
+            # table de détection) : les deux fixtures de frontière pep_frontiere_*.xml sont reconnues elles aussi.
+            if row["fixture"].startswith(("pep_r16_", "pep_frontiere_")):
                 assert detection.resolved_profile_id == PROFILE_ID
             else:
                 assert DETECTION[row["fixture"]][0] == detection.resolved_profile_id

@@ -285,3 +285,33 @@ liste, reçoivent une violation du lot 5 (leur XML n'est pas modifié) :
 
 Les exemples officiels suivis sous `data/real_cases/peppol/` (octets protégés, jamais copiés ici) servent
 d'échantillons réels dans les mêmes tests.
+
+## Frontières — règles interceptées avant les règles métier (R16-b, clôture)
+
+La liste fermée du profil compte 65 règles. 58 sont exécutées : 18 par le ruleset `EN16931_CORE_INVOICE` et 40
+par le ruleset `PEPPOL_BIS_INVOICE` (les 20 autres règles EN 16931 de la facture s'exécutent aussi, sans être des
+lignes de cette liste). 3 règles de listes de codes sont retenues sans livraison (CL007, CL008, P0100). Les 4
+autres ne sont jamais exécutées comme règles métier : le défaut qu'elles visent est arrêté plus tôt, par la
+reconnaissance du profil ou par le contrôle de structure (schéma UBL 2.1 Invoice). Une règle interceptée n'est
+jamais comptée comme évaluée, et son identifiant n'apparaît dans aucun message.
+
+| Règle | Fichier | Modification de la facture de référence | Dans le schéma | Étape qui intercepte | Résultat |
+|---|---|---|---|---|---|
+| PEPPOL-EN16931-R001 | `pep_processus_absent.xml` (R15-b, réutilisé) | `cbc:ProfileID` retiré | facultatif | reconnaissance du profil | document reconnu comme facture d'aucun profil (`PROFILE_MARKERS_INSUFFICIENT`) ; ni structure, ni lecture métier, ni règle ; conformité non évaluée |
+| BR-01 | `pep_marqueur_customization_absent.xml` (R15-b, réutilisé) | `cbc:CustomizationID` retiré | facultatif | reconnaissance du profil | même résultat |
+| BR-03 | `pep_frontiere_br03_date_emission_absente.xml` | `cbc:IssueDate` retiré | obligatoire dans `Invoice` | contrôle de structure | document reconnu comme facture Peppol ; arrêt à la structure (`XSD_ONLY`), aucune lecture métier, aucune règle, `ruleset_used` vide |
+| BR-15 | `pep_frontiere_br15_montant_a_payer_absent.xml` | `cbc:PayableAmount` retiré | obligatoire dans `cac:LegalMonetaryTotal` | contrôle de structure | même résultat |
+
+Les deux fichiers `pep_frontiere_*.xml` sont dérivés de `pep_valide_processus_01.xml` par une seule modification ;
+les deux fixtures de R15-b réutilisées en diffèrent, elles aussi, par une seule ligne. `pep_structure_une_erreur.xml`
+(R15-b) porte la même modification que la frontière BR-15 : il reste la fixture de l'arrêt à la structure, la
+frontière est celle de la règle.
+
+Limite déclarée depuis le lot 1 : R001 est interceptée pour la racine du fichier, qui est le document reconnu. Un
+élément `Invoice` placé dans une extension, autre contexte de la même règle officielle, n'est pas contrôlé par R001
+(`pep_r16_r003_document_dans_extension.xml` : il n'a pas d'identifiant de processus, le document atteint les règles,
+R001 n'est ni publiée ni comptée).
+
+Ces fichiers sont repris dans la zone de validation manuelle (`tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/`,
+dossiers `04_xml_xsd/` et `05_profils_versions/`). Tests : `tests/test_ubl_invoice_peppol.py` (frontières et
+répartition des 65 règles) et `tests/test_manual_validation_peppol_invoice.py`.
