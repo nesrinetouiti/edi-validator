@@ -902,7 +902,9 @@ def test_dispatcher_bindings_unchanged():
     assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids + peppol_ids
     # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout) : les neuf liaisons des
     # compléments syntaxiques du lot 3 suivent celles du lot 2.
-    assert len(peppol_ids) == 26 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 26
+    # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout) : les cinq liaisons des
+    # règles de listes de codes du lot 4 suivent celles du lot 3.
+    assert len(peppol_ids) == 31 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 31
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
@@ -910,8 +912,13 @@ def test_dispatcher_bindings_unchanged():
     assert dispatcher.available_code_list_ids()[:3] == (
         "ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES",
     )
+    # R16-b, lot 4 — attendu actualisé (avant : les deux seules listes de l'avoir) : s'y ajoutent, à la suite, les quatre
+    # listes des assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24, lues par les règles Peppol de listes de codes
+    # de la facture.
     assert dispatcher.available_code_list_ids()[3:] == (
         "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305",
+        "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
+        "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
     )
 
 

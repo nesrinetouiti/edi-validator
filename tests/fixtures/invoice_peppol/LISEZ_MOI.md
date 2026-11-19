@@ -6,15 +6,16 @@ Profil : `PEPPOL_BIS_UBL_INVOICE` (Peppol BIS Billing 3.0.21, facture UBL 2.1). 
 `CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv` (mêmes colonnes que le catalogue de la facture EN 16931).
 
 Depuis R16-b, un document reconnu, de structure correcte et de version acceptée reçoit la composition du
-profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis vingt-six règles Peppol
-(`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2, neuf compléments syntaxiques au lot 3). Le résultat ne porte
+profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis trente et une règles Peppol
+(`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2, neuf compléments syntaxiques au lot 3, cinq règles de listes
+de codes au lot 4). Le résultat ne porte
 que sur ces règles : la couverture est partielle, et le rapport le dit (`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau
 `PARSED`).
 
 Les 28 fichiers de R15-b sont dérivés de `tests/fixtures/invoice_en16931/inv_en16931_valide.xml` (et, pour le
 cas multi-taux, de `inv_en16931_multi_taux_remises_devises.xml`) : la ligne `cbc:CustomizationID` est remplacée
-par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 115
-fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2, 44 au lot 3) sont dérivés de la facture de référence
+par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 156
+fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2, 44 au lot 3, 41 au lot 4) sont dérivés de la facture de référence
 `pep_valide_processus_01.xml`.
 
 ## Reconnaissance du profil
@@ -33,7 +34,7 @@ interdit du registre : la négation exacte de la même assertion) ; le résultat
 
 | Famille | Fichiers | Ce qu'on y vérifie |
 |---|---|---|
-| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 26 règles s'exécutent, aucune violation |
+| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 31 règles s'exécutent, aucune violation |
 | Marqueur admis par la règle officielle | `pep_marqueur_suffixe_extension.xml`, `pep_marqueur_espaces_xml.xml` | un suffixe après la valeur Peppol et des espaces XML autour des deux marqueurs n'empêchent pas la reconnaissance ; la valeur observée est conservée telle quelle |
 | Identifiant de spécification présent et refusé par R004 | `pep_marqueur_double_deux_points.xml`, `pep_marqueur_prefixe_tronque.xml`, `pep_marqueur_casse_differente.xml`, `pep_marqueur_conformant.xml`, `pep_marqueur_espace_insecable.xml` | R004 est une assertion fatale : le document est positivement exclu du profil, même avec un identifiant de processus Peppol ; profil inconnu (`UNKNOWN_PROFILE`), aucune preuve partielle, aucun contrôle |
 | Identifiant de spécification absent de la racine ou en double | `pep_marqueur_customization_absent.xml`, `pep_marqueur_customization_non_enfant_direct.xml`, `pep_marqueur_customization_duplique.xml` | profil non sélectionné ; l'identifiant de processus Peppol étant présent, la preuve est partielle (`PROFILE_MARKERS_INSUFFICIENT`) ; aucun contrôle |
@@ -67,9 +68,10 @@ Ces exigences sont relevées par lecture de la source officielle. Depuis R16-b (
 PEPPOL-EN16931-R007, R004, R003, R010, R020, R051, R053, R054, ainsi que R055 et R005 (devise de
 comptabilisation) ; depuis le lot 2, R040, R041, R042 et R043 (remises et charges), R120, R121 et R130 (lignes) ;
 depuis le lot 3, F001 (dates), R008 (éléments vides), R002 (notes), R100 et R101 (références de document d'une
-ligne), ainsi que quatre règles du noyau CEN que Peppol applique (UBL-DT-01, UBL-SR-12, UBL-SR-18, UBL-SR-48).
+ligne), ainsi que quatre règles du noyau CEN que Peppol applique (UBL-DT-01, UBL-SR-12, UBL-SR-18, UBL-SR-48) ;
+depuis le lot 4, cinq règles de listes de codes (CL002, CL003, CL006, P0112, CL001).
 R001 est arrêtée en amont par la reconnaissance du profil : un document reconnu a toujours un
-`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL008, P0100…). Les autres
+`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL007, CL008, P0100…). Les autres
 fixtures de R15-b ne prétendent pas les satisfaire.
 
 R007 et R004 sont livrées comme règles parce que la reconnaissance du profil lit un identifiant jusqu'au premier
@@ -186,6 +188,44 @@ leur règle (toujours satisfaite), mais ne sont plus « sans violation ».
 | `pep_r16_r010_acheteur_sans_partie.xml` | BR-07, BR-10 | BR-07, BR-10, R008 |
 | `pep_r16_r005_devises_vides.xml` | BR-05, BR-CO-15, R051 (neuf fois), R054, R055, R005 | les mêmes, puis R008 (deux fois) |
 | `pep_r16_r040_document_dans_extension.xml` | R041, R042 | R041, R042, R008 (deux fois) |
+
+## Fixtures des règles (R16-b, lot 4) : listes de codes
+
+Cinq règles du fichier de validation Peppol, à la suite des précédentes. **Aucune liste de codes n'est recopiée
+depuis l'artefact Peppol** (sa licence de redistribution n'est pas établie) : chacune des quatre règles de liste
+livrées lit, dans le code, la liste d'une assertion des artefacts CEN EN 16931 1.3.16 (licence EUPL 1.2) dont
+l'ensemble de codes est exactement celui de la variable Peppol — égalité prouvée par les tests (empreinte de
+l'ensemble ; relecture du fichier CEN et du fichier Peppol lorsqu'ils sont présents sur le poste). Les codes
+écrits dans les fixtures sont des codes isolés, choisis à la main.
+
+| Règle | Assertion officielle (résumé) | Liste exécutée (source CEN) | Fixtures en violation | Cas valides ou limites |
+|---|---|---|---|---|
+| PEPPOL-EN16931-CL002 | le code de motif d'une remise (indicateur écrit `false`) appartient à la liste des motifs de remise | liste de BR-CL-19 (UNCL 5189) | `pep_r16_cl002_code_hors_liste.xml`, `…_espace_insecable.xml` (ce n'est pas un espace XML), `…_remise_de_ligne.xml`, `…_remise_de_prix.xml`, `…_remise_dans_conditions_de_livraison.xml`, `…_code_dans_extension.xml`, `…_indicateur_commentaire_vise.xml` | `…_code_valide.xml`, `…_espaces_xml_autour.xml`, `…_commentaire_dans_code.xml` (deux nœuds texte : règle non évaluable), `…_indicateur_0_non_vise.xml` et `…_indicateur_espaces_non_vise.xml` (indicateur qui n'est pas exactement `false` : code hors du contexte) |
+| PEPPOL-EN16931-CL003 | le code de motif d'une charge (indicateur écrit `true`) appartient à la liste des motifs de charge | liste de BR-CL-20 (UNCL 7161) | `pep_r16_cl003_code_hors_liste.xml`, `…_casse_differente.xml`, `…_charge_de_ligne.xml` | `…_code_valide.xml`, `…_indicateur_1_non_vise.xml` |
+| PEPPOL-EN16931-CL006 | le code de description d'une période de facturation appartient à la liste des codes de date d'exigibilité de la TVA | liste de BR-CL-06 (UNCL 2005) | `pep_r16_cl006_code_hors_liste.xml`, `…_espace_insecable.xml`, `…_code_vide.xml` (avec R008), `…_periode_de_ligne.xml`, `…_deux_codes.xml` | `…_code_valide.xml`, `…_espaces_xml_autour.xml`, `…_commentaire_dans_code.xml` (règle non évaluable), `…_code_hors_periode_de_facturation.xml` (autre période : hors du contexte) |
+| PEPPOL-EN16931-P0112 | les codes de type 326 et 384 ne sont admis que si le vendeur et l'acheteur sont tous deux établis en Allemagne | aucune (les deux codes sont écrits dans l'assertion) | `pep_r16_p0112_type_326_parties_francaises.xml`, `…_type_384_parties_francaises.xml`, `…_type_384_vendeur_seul_allemand.xml`, `…_type_326_espaces.xml`, `…_type_dans_extension.xml` | `…_type_326_parties_allemandes.xml`, `…_type_384_parties_allemandes.xml` (casse et espaces du code de pays indifférents), `…_type_326_espace_insecable.xml` (la valeur n'est ni 326 ni 384) |
+| PEPPOL-EN16931-CL001 | le type de fichier d'une pièce jointe (attribut `mimeCode`, comparé tel quel) appartient à la liste des types admis | liste de BR-CL-24 | `pep_r16_cl001_type_hors_liste.xml`, `…_casse_differente.xml`, `…_espace_apres_le_type.xml`, `…_type_vide.xml`, `…_piece_d_un_contrat.xml` | `…_type_valide.xml` |
+
+Contextes relatifs : le code de motif est visé où que soit la remise ou la charge — niveau document, ligne, prix
+(`pep_r16_cl002_remise_de_prix.xml`, que R040 à R043 ne visent pas), conditions de livraison, extension — pourvu
+que son parent soit un `cac:AllowanceCharge` (`pep_r16_cl002_code_dans_extension.xml` : un code placé hors de toute
+remise n'est pas visé). De même, le code de description n'est visé que dans un `cac:InvoicePeriod`
+(`pep_r16_cl006_code_hors_periode_de_facturation.xml`).
+
+Le prédicat du contexte de CL002 et de CL003 compare l'indicateur à une chaîne, sans normalisation : écrit `0`,
+`1` ou entouré d'espaces, l'indicateur ne désigne ni une remise ni une charge pour ces deux règles, et le code de
+motif n'est alors contrôlé par aucune des deux (R043 signale l'indicateur `0` ou `1`).
+
+Un code de motif vide placé dans une remise ou une charge n'a pas de fixture : R008 le signale par le nom de ses
+balises (« AllowanceChargeReasonCode », « AllowanceCharge »), que le critère de lisibilité des messages des
+fixtures n'admet pas. Ce cas est vérifié par les tests sur une variante temporaire.
+
+Plusieurs erreurs du lot : `pep_r16_lot4_multi_erreurs.xml` (les cinq règles, dans l'ordre de la composition).
+Aucune fixture des lots précédents ne reçoit de violation nouvelle au lot 4.
+
+Règles de listes de codes retenues **sans livraison** : PEPPOL-EN16931-CL007 (devise des montants), CL008 (schéma
+d'adresse électronique) et P0100 (code de type de facture). Leur liste n'existe que dans l'artefact Peppol ; elles
+restent non implémentées, sans fixture, en attente d'une décision.
 
 Les exemples officiels suivis sous `data/real_cases/peppol/` (octets protégés, jamais copiés ici) servent
 d'échantillons réels dans les mêmes tests.

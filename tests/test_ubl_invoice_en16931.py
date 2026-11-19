@@ -691,7 +691,12 @@ def test_the_credit_note_model_has_no_nested_line_field():
         # syntaxiques du profil Peppol (dates, éléments vides, pays et enregistrements fiscaux des parties,
         # éléments de montant), sans modifier les autres.
         "date_occurrences", "empty_elements", "supplier_country_codes", "customer_country_codes",
-        "amount_named_elements", "root_supplier_tax_schemes", "root_customer_tax_schemes"}
+        "amount_named_elements", "root_supplier_tax_schemes", "root_customer_tax_schemes",
+        # R16-b, lot 4 — attendu actualisé (avant : les vingt-trois premiers) : quatre champs ajoutés pour les règles de
+        # listes de codes du profil Peppol (codes de motif, codes de description de période, codes de type,
+        # pièces jointes), sans modifier les autres.
+        "allowance_charge_reason_codes", "period_description_codes", "invoice_type_code_occurrences",
+        "embedded_documents"}
     # R16-a, lot 3 : un champ ajouté à la ligne de facture (jusqu'au lot 2 : les deux premiers).
     assert {field.name for field in dataclasses.fields(UblInvoiceLine)} - {
         field.name for field in dataclasses.fields(CreditNoteLine)} == {

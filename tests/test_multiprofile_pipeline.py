@@ -323,7 +323,8 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     assert tuple(IMPLEMENTATION_BINDINGS)[peppol_start:] == PEPPOL_INVOICE_RULE_IDS
     # R16-b, lot 2 — attendu actualisé (avant : dix liaisons Peppol, 19 + 30 + 38 + 10 en tout).
     # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout).
-    assert len(PEPPOL_INVOICE_RULE_IDS) == 26 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 26
+    # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout).
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 31 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 31
     for rule_id in BASELINE_RULE_IDS:
         function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__
@@ -340,11 +341,17 @@ def test_available_code_lists_are_the_executed_constants_only():
     # R14 lot 4 : les trois listes historiques restent les premières ; les deux
     # suivantes sont celles du ruleset CreditNote (assertions BR-CL-16 / BR-CL-18).
     assert available_code_list_ids()[:3] == tuple(get_ruleset(BASELINE).code_list_refs)
-    assert available_code_list_ids()[3:] == tuple(get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs)
+    # R16-b, lot 4 — attendu actualisé (avant : « [3:] » pour les deux listes de l'avoir, cinq listes en tout) : les
+    # quatre suivantes sont celles du ruleset PEPPOL_BIS_INVOICE (assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et
+    # BR-CL-24).
+    assert available_code_list_ids()[3:5] == tuple(get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs)
+    assert available_code_list_ids()[5:] == tuple(get_ruleset("PEPPOL_BIS_INVOICE").code_list_refs) == (
+        "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
+        "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",)
     assert AVAILABLE_CODE_LISTS["ALLOWED_INVOICE_TYPES"] is business_rules.ALLOWED_INVOICE_TYPES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_RATES"] is business_rules.ALLOWED_TAX_RATES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_CATEGORIES"] is business_rules.ALLOWED_TAX_CATEGORIES
-    assert len(AVAILABLE_CODE_LISTS) == 5
+    assert len(AVAILABLE_CODE_LISTS) == 9                                      # lot 4 — avant : 5
     with pytest.raises(TypeError):
         AVAILABLE_CODE_LISTS["NEW_LIST"] = set()  # type: ignore[index]
 

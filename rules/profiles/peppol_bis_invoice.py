@@ -42,6 +42,15 @@
 #   UBL-SR-48 (une catégorie de TVA, et une seule, par ligne).
 # Les quatre règles « UBL-… » viennent du noyau CEN que Peppol applique : leur
 # source est le fichier de validation CEN (voir la section du lot 3).
+# Lot 4 (cinq règles de listes de codes, à la suite) :
+#   PEPPOL-EN16931-CL002, CL003 (code de motif d'une remise, d'une charge),
+#   PEPPOL-EN16931-CL006 (code de la date d'exigibilité de la TVA),
+#   PEPPOL-EN16931-P0112 (codes de type de facture 326 et 384),
+#   PEPPOL-EN16931-CL001 (type de fichier d'une pièce jointe).
+# Aucune liste de codes n'est recopiée depuis le fichier Peppol : les quatre
+# listes exécutées sont celles, identiques, des assertions CEN BR-CL-19,
+# BR-CL-20, BR-CL-06 et BR-CL-24 (voir la section du lot 4). Trois autres règles
+# de listes de codes sont retenues sans livraison (WITHHELD_CODE_LIST_RULES).
 #
 # Reconnaissance du profil et règles R001, R007, R004. Le profil n'est reconnu
 # que si le document porte un cbc:CustomizationID conforme à R004 et un
@@ -125,12 +134,16 @@ from models.ubl_invoice import (
     UblAmountOccurrence,
     UblDateOccurrence,
     UblDocumentContext,
+    UblEmbeddedDocumentOccurrence,
     UblEmptyElement,
     UblInvoice,
+    UblInvoiceTypeCodeOccurrence,
     UblLineContext,
     UblPartyOccurrence,
     UblPartyTaxSchemeValues,
+    UblPeriodDescriptionCode,
     UblPriceBaseQuantity,
+    UblReasonCodeOccurrence,
     UblTaxCurrencyCodeOccurrence,
 )
 # Valeurs officielles déjà déclarées pour la reconnaissance du profil (préfixe
@@ -166,6 +179,10 @@ __all__ = [
     "IMPLEMENTATIONS", "IMPLEMENTATION_IDS", "RULE_ID_BY_IMPLEMENTATION",
     "INTERCEPTED_UPSTREAM", "MOTIF_FRAGMENTED_TEXT", "MOTIF_DIVISION_PRECISION", "SCOPE_EVALUATED",
     "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
+    # Lot 4 — listes de codes
+    "CODE_LISTS", "CODE_LIST_BR_CL_19_ID", "CODE_LIST_BR_CL_20_ID", "CODE_LIST_BR_CL_06_ID", "CODE_LIST_BR_CL_24_ID",
+    "CODE_LIST_BR_CL_19", "CODE_LIST_BR_CL_20", "CODE_LIST_BR_CL_06", "CODE_LIST_BR_CL_24",
+    "WITHHELD_CODE_LIST_RULES", "WITHHELD_CODE_LIST_MOTIF",
 ]
 
 RULESET_ID = "PEPPOL_BIS_INVOICE"
@@ -2494,11 +2511,572 @@ def check_ubl_sr_48(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# LOT 4 — listes de codes
+# ============================================================
+# Cinq règles, dans l'ordre d'exécution :
+#   PEPPOL-EN16931-CL002 (code de motif d'une remise),
+#   PEPPOL-EN16931-CL003 (code de motif d'une charge),
+#   PEPPOL-EN16931-CL006 (code de la date d'exigibilité de la TVA),
+#   PEPPOL-EN16931-P0112 (codes de type de facture 326 et 384),
+#   PEPPOL-EN16931-CL001 (type de fichier d'une pièce jointe).
+#
+# Licence et provenance des listes. La licence de redistribution des artefacts
+# Peppol n'est établie par aucune pièce du projet : AUCUNE liste de codes n'est
+# recopiée depuis PEPPOL-EN16931-UBL.sch. Les quatre règles de liste livrées
+# lisent leur liste dans une variable de ce fichier ($UNCL5189, ligne 809 ;
+# $UNCL7161, ligne 810 ; $UNCL2005, ligne 808 ; $MIMECODE, ligne 807) dont le
+# contenu est, code pour code, le même ensemble que la liste d'une assertion des
+# artefacts de validation CEN EN 16931, version 1.3.16 (licence EUPL 1.2,
+# jointe au dépôt) : c'est la liste CEN qui est recopiée ci-dessous, depuis
+# EN16931-UBL-validation-preprocessed.sch (pattern « Codesmodel », lignes 1148
+# à 1217 ; SHA-256
+# 268d4f7a2688676695e6c69cba6fba69a6802604fee12cb544a6b30ff09555a3), avec sa
+# ligne. L'égalité des ensembles est prouvée par les tests (empreinte de chaque
+# ensemble, relecture du fichier CEN et, sur un poste qui détient le fichier
+# Peppol, relecture de la variable).
+#   variable Peppol   assertion CEN (ligne de l'assertion ; ligne de sa règle de contexte)
+#   $UNCL5189         BR-CL-19 (l.1193 ; l.1192)
+#   $UNCL7161         BR-CL-20 (l.1196 ; l.1195)
+#   $UNCL2005         BR-CL-06 (l.1162 ; l.1161)
+#   $MIMECODE         BR-CL-24 (l.1209 ; l.1208)
+# Test des trois premières assertions CEN (même forme pour les trois) :
+#   ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(.), ' '))))
+# Test de BR-CL-24 : six égalités « @mimeCode = '<valeur>' » réunies par « or ».
+# L'édition des listes UNTDID correspondantes n'est pas établie par ces
+# artefacts (réserve R-CL du référentiel) : les règles vérifient l'appartenance
+# à la liste de l'assertion 1.3.16, rien de plus.
+#
+# Règles de listes de codes retenues SANS livraison (WITHHELD_CODE_LIST_RULES) :
+# leur liste n'existe que dans l'artefact Peppol — aucune assertion CEN ne porte
+# le même ensemble de codes. Elles ne sont ni écrites, ni liées, ni exécutées,
+# ni comptées ; leurs codes ne figurent nulle part dans le dépôt. Une décision
+# de la responsable est attendue.
+#
+# Les règles CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24 elles-mêmes ne sont
+# PAS livrées (ni ici, ni dans EN16931_CORE_INVOICE) : seules leurs listes sont
+# reprises. Leurs tests diffèrent de ceux de Peppol (valeur textuelle entière,
+# code contenant un espace refusé, indicateur comparé comme un booléen) ; ce
+# sont les assertions Peppol qui sont réimplémentées ici, à la lettre.
+#
+# Pattern des listes de codes (lignes 804 à 882 du fichier source). Règles de
+# ce pattern, dans l'ordre (un nœud n'est traité que par la PREMIÈRE règle dont
+# le contexte lui correspond) :
+#   l.813  cbc:EmbeddedDocumentBinaryObject[@mimeCode]                                  (CL001)
+#   l.818  cac:AllowanceCharge[cbc:ChargeIndicator = 'false']/cbc:AllowanceChargeReasonCode   (CL002)
+#   l.823  cac:AllowanceCharge[cbc:ChargeIndicator = 'true']/cbc:AllowanceChargeReasonCode    (CL003)
+#   l.828  cac:InvoicePeriod/cbc:DescriptionCode                                        (CL006)
+#   l.833  éléments de montant                                                          (CL007, non livrée)
+#   l.838  cbc:InvoiceTypeCode                                                          (P0100, non livrée ; P0112)
+#   l.845  cbc:CreditNoteTypeCode                                                       (avoir)
+#   l.850  éléments de date                                                             (F001, lot 3)
+#   l.853  cbc:EndpointID[@schemeID]                                                    (CL008, non livrée)
+#   l.858 à l.879  cac:TaxCategory[…]                                                   (non livrées)
+# Seuls les contextes des lignes 818 et 823 peuvent désigner le même nœud : le
+# code de motif d'un cac:AllowanceCharge qui porterait à la fois un indicateur
+# « false » et un indicateur « true » (deux cbc:ChargeIndicator, refusé par le
+# schéma) est capté par la règle 818 et n'atteint pas la règle 823. Aucun autre
+# contexte du lot ne perd de nœud.
+#
+# Les cinq contextes sont des chemins relatifs : l'élément est visé où qu'il
+# soit dans le fichier ; lorsqu'un chemin a deux niveaux, le parent est imposé
+# (le code de motif est un enfant direct d'un cac:AllowanceCharge, le code de
+# description un enfant direct d'un cac:InvoicePeriod), jamais le grand-parent.
+# Dans une facture conforme au schéma UBL 2.1, un cac:AllowanceCharge peut
+# figurer à la racine, dans une ligne, dans un prix, dans des conditions de
+# livraison (cac:DeliveryTerms), dans une ligne de référence de facturation… ;
+# un cac:InvoicePeriod à la racine et dans une ligne ; un
+# cbc:EmbeddedDocumentBinaryObject dans le cac:Attachment de toute référence de
+# document ; un cbc:InvoiceTypeCode à la racine seulement — et chacun, comme
+# tout élément UBL, à l'intérieur d'une extension.
+#
+# Ce que le schéma garantit, et ce qu'il laisse passer (vérifié sur
+# schemas/oasis_ubl_2_1/ et par des documents conformes au schéma — fixtures du
+# lot) :
+#   - cbc:AllowanceChargeReasonCode, cbc:DescriptionCode et cbc:InvoiceTypeCode
+#     sont des codes de texte libre : toute valeur est admise, vide comprise ;
+#     l'attribut mimeCode est obligatoire et de texte libre. Le schéma ne
+#     contraint aucune de ces valeurs : aucune des cinq règles n'est interceptée
+#     par le schéma ;
+#   - un cac:AllowanceCharge porte exactement un cbc:ChargeIndicator
+#     (xs:boolean : « true », « false », « 1 », « 0 », espaces de bord admis) et
+#     au plus un code de motif ; un cac:InvoicePeriod peut porter plusieurs
+#     cbc:DescriptionCode — chacun est un contexte ;
+#   - un commentaire placé dans un code passe le schéma, qui lit la valeur
+#     entière.
+#
+# Lecture, à la lettre (CL002, CL003, CL006) :
+#   some $code in $LISTE satisfies normalize-space(text()) = $code
+# « text() » désigne les nœuds texte enfants du code, un par un :
+#   - un seul nœud texte : ses espaces XML sont normalisés, puis il est comparé
+#     à chaque code de la liste, caractère pour caractère (casse stricte ; une
+#     espace insécable n'est pas un espace XML et n'est pas retirée) ;
+#   - aucun nœud texte (élément vide) : normalize-space(()) vaut '', qui n'est
+#     pas un code de la liste — l'assertion est fausse ;
+#   - plusieurs nœuds texte (un commentaire placé dans le code en sépare deux) :
+#     normalize-space reçoit une séquence de plus d'un élément — erreur de type,
+#     la règle est NON ÉVALUABLE, jamais violée ni satisfaite.
+# Recouvrements :
+#   - un code vide est aussi signalé par PEPPOL-EN16931-R008 (élément présent
+#     mais vide) : celle-ci constate l'élément vide, la règle de liste dit que
+#     le code attendu appartient à une liste — deux assertions distinctes,
+#     toutes deux fausses, deux phrases différentes ;
+#   - BR-33 et BR-38 (règles EN 16931 livrées : motif ou code de motif d'une
+#     remise, d'une charge de niveau document) sont des tests d'existence : un
+#     code hors liste les satisfait ; aucune phrase ne se répète ;
+#   - aucune règle EN 16931 livrée ou prévue pour ce profil ne contrôle ces
+#     quatre listes (BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24 ne figurent pas
+#     parmi les règles retenues) : aucun double message.
+
+# Identifiants des listes (même forme que ceux de l'avoir : artefact, version,
+# assertion CEN, liste) — déclarés dans `code_list_refs` du ruleset.
+CODE_LIST_BR_CL_19_ID = "EN16931_1_3_16_BR_CL_19_UNCL5189"
+CODE_LIST_BR_CL_20_ID = "EN16931_1_3_16_BR_CL_20_UNCL7161"
+CODE_LIST_BR_CL_06_ID = "EN16931_1_3_16_BR_CL_06_UNCL2005"
+CODE_LIST_BR_CL_24_ID = "EN16931_1_3_16_BR_CL_24_MIME"
+
+# Valeurs recopiées à l'identique des assertions BR-CL-19, BR-CL-20, BR-CL-06 et
+# BR-CL-24 des artefacts CEN 1.3.16 (EN16931-UBL-validation-preprocessed.sch,
+# EUPL 1.2), dans l'ordre de l'assertion.
+# BR-CL-19 (ligne 1193, contexte ligne 1192) — motifs de remise, 19 codes.
+CODE_LIST_BR_CL_19: frozenset = frozenset(
+    "41 42 60 62 63 64 65 66 67 68 70 71 88 95 100 102 103 104 105".split(" ")
+)
+# BR-CL-20 (ligne 1196, contexte ligne 1195) — motifs de charge, 178 codes.
+CODE_LIST_BR_CL_20: frozenset = frozenset(
+    "AA AAA AAC AAD AAE AAF AAH AAI AAS AAT AAV AAY AAZ ABA ABB ABC ABD ABF ABK ABL ABN ABR ABS ABT "
+    "ABU ACF ACG ACH ACI ACJ ACK ACL ACM ACS ADC ADE ADJ ADK ADL ADM ADN ADO ADP ADQ ADR ADT ADW ADY "
+    "ADZ AEA AEB AEC AED AEF AEH AEI AEJ AEK AEL AEM AEN AEO AEP AES AET AEU AEV AEW AEX AEY AEZ AJ "
+    "AU CA CAB CAD CAE CAF CAI CAJ CAK CAL CAM CAN CAO CAP CAQ CAR CAS CAT CAU CAV CAW CAX CAY CAZ CD "
+    "CG CS CT DAB DAD DAC DAF DAG DAH DAI DAJ DAK DAL DAM DAN DAO DAP DAQ DL EG EP ER FAA FAB FAC FC "
+    "FH FI GAA HAA HD HH IAA IAB ID IF IR IS KO L1 LA LAA LAB LF MAE MI ML NAA OA PA PAA PC PL PRV "
+    "RAB RAC RAD RAF RE RF RH RV SA SAA SAD SAE SAI SG SH SM SU TAB TAC TT TV V1 V2 WH XAA YY ZZZ".split(" ")
+)
+# BR-CL-06 (ligne 1162, contexte ligne 1161) — date d'exigibilité de la TVA, 3 codes.
+CODE_LIST_BR_CL_06: frozenset = frozenset(
+    "3 35 432".split(" ")
+)
+# BR-CL-24 (ligne 1209, contexte ligne 1208) — types de fichier d'une pièce jointe, 6 valeurs.
+CODE_LIST_BR_CL_24: frozenset = frozenset((
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "text/csv",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.oasis.opendocument.spreadsheet",
+))
+
+# Listes de codes réellement exécutées par ce module (identifiant -> valeurs),
+# dans l'ordre des règles qui les lisent.
+CODE_LISTS = {
+    CODE_LIST_BR_CL_19_ID: CODE_LIST_BR_CL_19,
+    CODE_LIST_BR_CL_20_ID: CODE_LIST_BR_CL_20,
+    CODE_LIST_BR_CL_06_ID: CODE_LIST_BR_CL_06,
+    CODE_LIST_BR_CL_24_ID: CODE_LIST_BR_CL_24,
+}
+
+# Règles officielles de listes de codes retenues sans livraison (liste fermée),
+# et leur motif : la liste de chacune n'existe que dans l'artefact Peppol, dont
+# la licence de redistribution n'est pas établie. Elles restent NOT_IMPLEMENTED.
+WITHHELD_CODE_LIST_RULES: tuple[str, ...] = (
+    "PEPPOL-EN16931-CL007", "PEPPOL-EN16931-CL008", "PEPPOL-EN16931-P0100",
+)
+WITHHELD_CODE_LIST_MOTIF = "LISTE_PROPRE_A_L_ARTEFACT_PEPPOL_LICENCE_DE_REDISTRIBUTION_NON_ETABLIE"
+
+
+def _first_text_node(text_nodes: List[str]) -> str:
+    """normalize-space(text()) pour zéro ou un nœud texte : '' sans nœud."""
+    return _normalize_space(text_nodes[0]) if text_nodes else ""
+
+
+def _scope_listed_codes(occurrences) -> Scope:
+    """Portée d'une règle « normalize-space(text()) = $code » : NON APPLICABLE
+    sans élément de son contexte ; NON ÉVALUABLE dès qu'un élément du contexte
+    porte plusieurs nœuds texte."""
+    if not occurrences:
+        return _NOT_APPLICABLE
+    if any(len(occurrence.text_nodes) > 1 for occurrence in occurrences):
+        return _FRAGMENTED_TEXT
+    return _EVALUATED
+
+
+_CASE_GAP = "majuscules et minuscules sont distinguées"
+_SPACING_GAP = "une espace insécable ou un autre caractère d'espacement l'accompagne"
+_ATTRIBUTE_SPACING_GAP = "un caractère d'espacement l'accompagne"
+_NO_VALUE = "sans valeur"
+
+
+def _near_code(value: str, code_list: frozenset) -> Optional[Tuple[str, bool]]:
+    """Code de la liste dont `value`, qui n'y figure pas, ne diffère que par
+    l'écriture : (code, True) lorsqu'il n'en diffère que par des caractères
+    d'espacement placés autour de lui, (code, False) lorsqu'il n'en diffère que
+    par les majuscules et les minuscules ; None dans tous les autres cas. Sert
+    au seul choix de la phrase : la décision de la règle n'en dépend pas."""
+    core = value.strip()
+    if core != value:
+        return (core, True) if core in code_list else None
+    matches = sorted(code for code in code_list if code.upper() == value.upper())
+    return (matches[0], False) if len(matches) == 1 else None
+
+
+def _code_variant(value: str, code_list: frozenset,
+                  spacing_gap: str = _SPACING_GAP) -> Tuple[Optional[str], dict, Optional[str]]:
+    """(variante du gabarit, valeurs de la phrase, valeur reçue publiée) pour
+    un code qui ne figure pas dans la liste : variante « ecriture » lorsqu'il ne
+    diffère d'un code de la liste que par l'écriture, None sinon. `code` est le
+    code tel que la phrase le cite, entre guillemets — sans le caractère
+    d'espacement qui l'accompagne, que la phrase signale — ou « sans valeur »
+    pour un code vide ; la valeur reçue publiée est ce même code (None pour un
+    code vide)."""
+    if not value.strip():
+        return None, {"code": _NO_VALUE}, None
+    near = _near_code(value, code_list)
+    if near is None:
+        return None, {"code": f"« {value} »"}, value
+    code, spacing = near
+    shown = value.strip() if spacing else value
+    return "ecriture", {"code": f"« {shown} »", "proche": code,
+                        "ecart": spacing_gap if spacing else _CASE_GAP}, shown
+
+
+# ------------------------------------------------------------
+# Codes de motif des remises et des charges — PEPPOL-EN16931-CL002, CL003
+# ------------------------------------------------------------
+# Règles de contexte (lignes 818 et 823), où que soit la remise ou la charge :
+#   cac:AllowanceCharge[cbc:ChargeIndicator = 'false']/cbc:AllowanceChargeReasonCode
+#   cac:AllowanceCharge[cbc:ChargeIndicator = 'true']/cbc:AllowanceChargeReasonCode
+# Assertions (lignes 819 à 821, 824 à 826) :
+#   some $code in $UNCL5189 satisfies normalize-space(text()) = $code
+#   some $code in $UNCL7161 satisfies normalize-space(text()) = $code
+# Le prédicat compare la valeur textuelle ENTIÈRE de cbc:ChargeIndicator à une
+# CHAÎNE, sans normalisation (comparaison générale : il suffit d'un
+# cbc:ChargeIndicator de cette valeur) :
+#   - « false » et « true » seulement ; un indicateur écrit « 0 » ou « 1 », ou
+#     entouré d'espaces (toutes écritures admises par le schéma), ne désigne ni
+#     une remise ni une charge pour ces deux règles : son code de motif n'est
+#     visé par aucune des deux (PEPPOL-EN16931-R043 signale l'indicateur) ;
+#   - un commentaire placé dans l'indicateur ne change pas sa valeur entière :
+#     « fal<!-- -->se » désigne une remise.
+
+def _reason_codes(invoice: UblInvoice) -> List[UblReasonCodeOccurrence]:
+    return _determined(invoice.allowance_charge_reason_codes, "ALLOWANCE_CHARGE_REASON_CODES_UNDETERMINED")
+
+
+def _allowance_reason_codes(invoice: UblInvoice) -> List[UblReasonCodeOccurrence]:
+    """Contexte de la règle de la ligne 818 : [cbc:ChargeIndicator = 'false']."""
+    return [occurrence for occurrence in _reason_codes(invoice) if "false" in occurrence.charge_indicators]
+
+
+def _charge_reason_codes(invoice: UblInvoice) -> List[UblReasonCodeOccurrence]:
+    """Contexte de la règle de la ligne 823 : [cbc:ChargeIndicator = 'true'],
+    moins les codes déjà captés par la règle de la ligne 818."""
+    return [occurrence for occurrence in _reason_codes(invoice)
+            if "true" in occurrence.charge_indicators and "false" not in occurrence.charge_indicators]
+
+
+def _scope_cl002(invoice: UblInvoice) -> Scope:
+    return _scope_listed_codes(_allowance_reason_codes(invoice))
+
+
+def _scope_cl003(invoice: UblInvoice) -> Scope:
+    return _scope_listed_codes(_charge_reason_codes(invoice))
+
+
+def _reason_code_holder(invoice: UblInvoice, occurrence: UblReasonCodeOccurrence, noun: str,
+                        labels: Dict[str, str], designated: Dict[str, str]) -> Tuple[str, str]:
+    """(désignation de la remise ou de la charge qui porte le code, terme métier
+    du code : celui du niveau document, celui de la ligne, '' ailleurs).
+
+    Une remise ou une charge de niveau document, ou d'une ligne de niveau
+    document, est désignée comme dans les règles du lot 2 (même fonction) ;
+    celle d'un prix, d'une ligne placée ailleurs ou d'un autre élément est
+    désignée par sa situation."""
+    item = occurrence.allowance_charge_location
+    holder = occurrence.holder_location
+    level = ("document" if occurrence.holder_element in _DOCUMENT_ELEMENT_NAMES
+             else "ligne" if occurrence.holder_element in ("cac:InvoiceLine", "cac:CreditNoteLine") else "")
+    if item is not None and item.path in designated:
+        return designated[item.path], level
+    amount = occurrence.amounts[0] if occurrence.amounts else None
+    money = f" de {_money(amount)}" if amount is not None and _normalize_space(amount.raw_text) else ""
+    if level == "document":
+        # Même forme que la désignation du lot 2 (sans rang : la liste des
+        # remises et des charges de niveau document n'a pas été remplie).
+        wording = (_NESTED_ITEM_DOCUMENT if _in_nested_document(invoice, occurrence.location)
+                   else _ROOT_WORDING.de_document)
+        return f"{noun} appliquée à l'ensemble {wording}" + (f" ({_money(amount)})" if money else ""), level
+    if occurrence.holder_element == "cac:Price":
+        parent = occurrence.holder_parent_location
+        line = labels.get(parent.path) if parent is not None else None
+        return f"{noun}{money} appliquée au prix unitaire " + (f"de la {line}" if line else "d'un article"), ""
+    if holder is not None and holder.path in labels:
+        return f"{noun}{money} appliquée à la {labels[holder.path]}", level
+    if occurrence.holder_element:
+        return f"{noun}{money} placée dans « {_local(occurrence.holder_element)} »", ""
+    return f"{noun}{money}", ""
+
+
+def _check_reason_codes(rule_id: str, invoice: UblInvoice, occurrences: List[UblReasonCodeOccurrence],
+                        code_list: frozenset, noun: str, terms: Dict[str, str]) -> List[RuleError]:
+    if _scope_listed_codes(occurrences)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(invoice)
+    items = invoice.allowance_charge_contexts or []
+    designated = {
+        item.location.path: designation.label
+        for item, designation in zip(items, _item_designations(invoice, items)) if item.location is not None}
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        value = _first_text_node(occurrence.text_nodes)
+        if value in code_list:
+            continue
+        element, level = _reason_code_holder(invoice, occurrence, noun, labels, designated)
+        variant, values, received = _code_variant(value, code_list)
+        values.update({"element": element, "cette": "cette " + noun})
+        errors.append(_violation(
+            rule_id, bt=terms.get(level, ""), field_name=f"Code de motif de la {noun}",
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:AllowanceCharge/cbc:AllowanceChargeReasonCode"),
+            line=_line(occurrence.location), variant=variant, values=values, received=received,
+        ))
+    return errors
+
+
+def check_peppol_cl002(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL002 (lignes 819 à 821), contexte ligne 818 (code de
+    motif de chaque remise, où qu'elle soit) :
+        some $code in $UNCL5189 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des motifs de remise — liste CEN de
+    l'assertion BR-CL-19, égale à $UNCL5189 (lecture : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    return _check_reason_codes(
+        "PEPPOL-EN16931-CL002", invoice, _allowance_reason_codes(invoice), CODE_LIST_BR_CL_19, "remise",
+        {"document": "BT-98", "ligne": "BT-140"})
+
+
+def check_peppol_cl003(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL003 (lignes 824 à 826), contexte ligne 823 (code de
+    motif de chaque charge, où qu'elle soit, que la règle 818 n'a pas capté) :
+        some $code in $UNCL7161 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des motifs de charge — liste CEN de
+    l'assertion BR-CL-20, égale à $UNCL7161."""
+    invoice = _require_invoice(model)
+    return _check_reason_codes(
+        "PEPPOL-EN16931-CL003", invoice, _charge_reason_codes(invoice), CODE_LIST_BR_CL_20, "charge",
+        {"document": "BT-105", "ligne": "BT-145"})
+
+
+# ------------------------------------------------------------
+# Code de la date d'exigibilité de la TVA — PEPPOL-EN16931-CL006
+# ------------------------------------------------------------
+# Règle de contexte (ligne 828), où que soit la période :
+#   cac:InvoicePeriod/cbc:DescriptionCode
+# Assertion (lignes 829 à 831) :
+#   some $code in $UNCL2005 satisfies normalize-space(text()) = $code
+# Chaque cbc:DescriptionCode enfant direct d'un cac:InvoicePeriod est un
+# contexte : celui de la période de facturation de niveau document (BT-8, code
+# de la date d'exigibilité de la TVA), celui de la période d'une ligne, et tout
+# autre. Le schéma en admet plusieurs par période.
+
+def _period_description_codes(invoice: UblInvoice) -> List[UblPeriodDescriptionCode]:
+    return _determined(invoice.period_description_codes, "PERIOD_DESCRIPTION_CODES_UNDETERMINED")
+
+
+def _scope_cl006(invoice: UblInvoice) -> Scope:
+    return _scope_listed_codes(_period_description_codes(invoice))
+
+
+def _period_place(invoice: UblInvoice, occurrence: UblPeriodDescriptionCode, labels: Dict[str, str]) -> Tuple[str, str]:
+    """(situation de la période qui porte le code, terme métier du code)."""
+    holder = occurrence.holder_location
+    if occurrence.holder_element in _DOCUMENT_ELEMENT_NAMES:
+        if _in_nested_document(invoice, occurrence.location):
+            return f"dans la période de facturation {_NESTED_DOCUMENT}", ""
+        return "dans la période de facturation", "BT-8"
+    if holder is not None and holder.path in labels:
+        return f"dans la période de facturation de la {labels[holder.path]}", ""
+    if occurrence.holder_element:
+        return f"dans une période de facturation placée dans « {_local(occurrence.holder_element)} »", ""
+    return "dans une période de facturation", ""
+
+
+def check_peppol_cl006(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL006 (lignes 829 à 831), contexte ligne 828 (chaque code
+    de description d'une période de facturation, où qu'elle soit) :
+        some $code in $UNCL2005 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des codes de date d'exigibilité de la TVA —
+    liste CEN de l'assertion BR-CL-06, égale à $UNCL2005."""
+    invoice = _require_invoice(model)
+    occurrences = _period_description_codes(invoice)
+    if _scope_listed_codes(occurrences)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(invoice)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        value = _first_text_node(occurrence.text_nodes)
+        if value in CODE_LIST_BR_CL_06:
+            continue
+        place, term = _period_place(invoice, occurrence, labels)
+        variant, values, received = _code_variant(value, CODE_LIST_BR_CL_06)
+        values["lieu"] = place
+        # Titre de la carte : le terme métier n'existe que pour la période de
+        # facturation de niveau document (BT-8).
+        field_name = ("Code de la date d'exigibilité de la TVA" if term
+                      else "Code de description de la période de facturation")
+        errors.append(_violation(
+            "PEPPOL-EN16931-CL006", bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:InvoicePeriod/cbc:DescriptionCode"),
+            line=_line(occurrence.location), variant=variant, values=values, received=received,
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Codes de type de facture 326 et 384 — PEPPOL-EN16931-P0112
+# ------------------------------------------------------------
+# Règle de contexte (ligne 838), où que soit l'élément :
+#   cbc:InvoiceTypeCode
+# Assertion (ligne 842) :
+#   not(normalize-space(.) = '326' or normalize-space(.) = '384')
+#   or ($supplierCountryIsDE and $customerCountryIsDE)
+# avec les variables globales des lignes 50 et 51, déjà reproduites pour
+# PEPPOL-EN16931-R002 (lot 3) : le pays de l'adresse postale du vendeur et celui
+# de l'acheteur, lus à la RACINE du fichier, espaces XML normalisés, casse
+# indifférente, valent « DE ».
+# « normalize-space(.) » lit la valeur textuelle ENTIÈRE du code (un commentaire
+# placé à l'intérieur n'en fait pas partie), espaces XML normalisés : « 326 »
+# entouré d'espaces est visé ; « 326 » suivi d'une espace insécable ne l'est
+# pas. Tout autre code satisfait l'assertion sans que les variables soient
+# consultées. Cette assertion ne lit aucune liste : les deux codes sont écrits
+# dans son test. L'autre assertion de la même règle de contexte
+# (PEPPOL-EN16931-P0100, ligne 839) n'est pas livrée.
+# NON ÉVALUABLE (impossible après le schéma, qui n'admet qu'un code de pays par
+# adresse) : un code vaut 326 ou 384 et l'une des deux variables reçoit
+# plusieurs codes de pays — normalize-space échoue sur une erreur de type.
+# Recouvrement : BR-CL-01 (noyau CEN, non livrée à ce lot) admet 326 et 384
+# dans sa liste ; elle ne dit rien du pays des parties.
+
+_GERMAN_ONLY_TYPE_CODES = ("326", "384")
+
+
+def _invoice_type_codes(invoice: UblInvoice) -> List[UblInvoiceTypeCodeOccurrence]:
+    return _determined(invoice.invoice_type_code_occurrences, "INVOICE_TYPE_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _german_only_type_codes(invoice: UblInvoice) -> List[UblInvoiceTypeCodeOccurrence]:
+    return [occurrence for occurrence in _invoice_type_codes(invoice)
+            if _normalize_space(occurrence.raw_text) in _GERMAN_ONLY_TYPE_CODES]
+
+
+def _scope_p0112(invoice: UblInvoice) -> Scope:
+    occurrences = _invoice_type_codes(invoice)
+    supplier, customer = _country_codes(invoice)
+    if not occurrences:
+        return _NOT_APPLICABLE
+    if _german_only_type_codes(invoice) and (len(supplier) > 1 or len(customer) > 1):
+        return _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def check_peppol_p0112(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-P0112 (ligne 842), contexte ligne 838 (chaque code de type
+    de facture, où qu'il soit) : les codes 326 et 384 ne sont admis que si le
+    vendeur et l'acheteur sont tous deux établis en Allemagne (texte de
+    l'assertion et variables : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_p0112(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    supplier, customer = _country_codes(invoice)
+    if _is_germany(supplier) and _is_germany(customer):
+        return []
+    countries = f"pays du vendeur : {_shown_country(supplier)}, pays de l'acheteur : {_shown_country(customer)}"
+    errors: List[RuleError] = []
+    for occurrence in _german_only_type_codes(invoice):
+        # Terme métier : celui du code de type de la facture elle-même (racine).
+        term = ""
+        if occurrence.parent not in _DOCUMENT_ELEMENT_NAMES:
+            holder = f"placé dans « {_local(occurrence.parent)} »" if occurrence.parent else "du document"
+        elif _in_nested_document(invoice, occurrence.location):
+            holder = _NESTED_DOCUMENT
+        else:
+            holder, term = _ROOT_WORDING.de_document, "BT-3"
+        code = _normalize_space(occurrence.raw_text)
+        errors.append(_violation(
+            "PEPPOL-EN16931-P0112", bt=term, field_name="Code de type de la facture",
+            xpath=_path(occurrence.location, "/ubl:Invoice/cbc:InvoiceTypeCode"), line=_line(occurrence.location),
+            values={"code": f"« {code} »", "porteur": holder, "pays": countries}, received=code,
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Type de fichier d'une pièce jointe — PEPPOL-EN16931-CL001
+# ------------------------------------------------------------
+# Règle de contexte (ligne 813), première règle du pattern, où que soit
+# l'élément :
+#   cbc:EmbeddedDocumentBinaryObject[@mimeCode]
+# Assertion (lignes 814 à 816) :
+#   some $code in $MIMECODE satisfies @mimeCode = $code
+# L'attribut est comparé TEL QUEL à chaque valeur de la liste : aucune
+# normalisation, pas même celle des espaces XML ; casse stricte. Le schéma rend
+# l'attribut obligatoire : tout cbc:EmbeddedDocumentBinaryObject conforme au
+# schéma est dans le contexte. Toujours évaluable.
+# La pièce jointe est d'ordinaire celle d'un document justificatif
+# (cac:AdditionalDocumentReference/cac:Attachment, BT-125) ; le schéma admet un
+# cac:Attachment dans toute référence de document.
+
+def _embedded_documents(invoice: UblInvoice) -> List[UblEmbeddedDocumentOccurrence]:
+    return _determined(invoice.embedded_documents, "EMBEDDED_DOCUMENTS_UNDETERMINED")
+
+
+def _scope_cl001(invoice: UblInvoice) -> Scope:
+    return _EVALUATED if _embedded_documents(invoice) else _NOT_APPLICABLE
+
+
+def _attachment_designation(invoice: UblInvoice, occurrence: UblEmbeddedDocumentOccurrence) -> Tuple[str, str]:
+    """(désignation de la pièce jointe, terme métier)."""
+    if (occurrence.holder_element == "cac:AdditionalDocumentReference"
+            and occurrence.holder_parent_element in _DOCUMENT_ELEMENT_NAMES):
+        identifiers = [_normalize_space(value) for value in occurrence.holder_ids if _normalize_space(value)]
+        piece = (f"pièce jointe du document justificatif « {identifiers[0]} »" if identifiers
+                 else "pièce jointe d'un document justificatif")
+        if _in_nested_document(invoice, occurrence.location):
+            return f"{piece} ({_IN_NESTED_DOCUMENT})", ""
+        return piece, "BT-125"
+    if occurrence.holder_element:
+        return f"pièce jointe placée dans « {_local(occurrence.holder_element)} »", ""
+    return "pièce jointe", ""
+
+
+def check_peppol_cl001(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL001 (lignes 814 à 816), contexte ligne 813 (chaque
+    pièce jointe qui déclare un type de fichier, où qu'elle soit) :
+        some $code in $MIMECODE satisfies @mimeCode = $code
+    Le type de fichier déclaré appartient à la liste des types admis — liste
+    CEN de l'assertion BR-CL-24, égale à $MIMECODE."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for occurrence in _embedded_documents(invoice):
+        value = occurrence.mime_code
+        if value in CODE_LIST_BR_CL_24:
+            continue
+        piece, term = _attachment_designation(invoice, occurrence)
+        variant, values, received = _code_variant(value, CODE_LIST_BR_CL_24, _ATTRIBUTE_SPACING_GAP)
+        values["piece"] = piece
+        errors.append(_violation(
+            "PEPPOL-EN16931-CL001", bt=term, field_name="Type de fichier de la pièce jointe",
+            xpath=_path(occurrence.location, "/ubl:Invoice//cbc:EmbeddedDocumentBinaryObject") + "/@mimeCode",
+            line=_line(occurrence.location), variant=variant, values=values, received=received,
+        ))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
 # fonction). Plusieurs règles peuvent relever de la même couverture (aucun
-# double comptage).
+# double comptage). Une règle de liste de codes n'a pas de coverage_id (None) :
+# elle n'est comptée ni comme couverture métier, ni comme complément syntaxique.
 
 IMPLEMENTATIONS = (
     ("PEPPOL-INV.PEPPOL-EN16931-R007", "PEPPOL-EN16931-R007", "COV-PEP-13", check_peppol_r007),
@@ -2530,6 +3108,13 @@ IMPLEMENTATIONS = (
     ("PEPPOL-INV.UBL-SR-12", "UBL-SR-12", "SYN-PEP-CORE-02", check_ubl_sr_12),
     ("PEPPOL-INV.UBL-SR-18", "UBL-SR-18", "SYN-PEP-CORE-03", check_ubl_sr_18),
     ("PEPPOL-INV.UBL-SR-48", "UBL-SR-48", "SYN-PEP-CORE-04", check_ubl_sr_48),
+    # Lot 4 — listes de codes (sans coverage_id : comptées à part des
+    # couvertures métier et des compléments syntaxiques).
+    ("PEPPOL-INV.PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL002", None, check_peppol_cl002),
+    ("PEPPOL-INV.PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL003", None, check_peppol_cl003),
+    ("PEPPOL-INV.PEPPOL-EN16931-CL006", "PEPPOL-EN16931-CL006", None, check_peppol_cl006),
+    ("PEPPOL-INV.PEPPOL-EN16931-P0112", "PEPPOL-EN16931-P0112", None, check_peppol_p0112),
+    ("PEPPOL-INV.PEPPOL-EN16931-CL001", "PEPPOL-EN16931-CL001", None, check_peppol_cl001),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -2537,7 +3122,9 @@ RULE_ID_BY_IMPLEMENTATION = {entry[0]: entry[1] for entry in IMPLEMENTATIONS}
 
 # Provenance par implémentation : le fichier de validation Peppol, sauf pour les
 # quatre règles du noyau CEN (identifiant officiel « UBL-… »), dont la source est
-# le fichier de validation CEN.
+# le fichier de validation CEN. Les règles de listes de codes du lot 4 sont des
+# assertions du fichier Peppol ; la provenance CEN de leurs LISTES est portée
+# par les identifiants de CODE_LISTS.
 SOURCE_REF_BY_IMPLEMENTATION = {
     entry[0]: CEN_SOURCE_REF if entry[1].startswith("UBL-") else SOURCE_REF for entry in IMPLEMENTATIONS
 }
@@ -2572,6 +3159,12 @@ _SCOPES: dict[str, Callable[[UblInvoice], Scope]] = {
     "PEPPOL-INV.UBL-SR-12": _scope_sr_12,
     "PEPPOL-INV.UBL-SR-18": _scope_sr_18,
     "PEPPOL-INV.UBL-SR-48": _scope_lot3_lines,
+    # Lot 4
+    "PEPPOL-INV.PEPPOL-EN16931-CL002": _scope_cl002,
+    "PEPPOL-INV.PEPPOL-EN16931-CL003": _scope_cl003,
+    "PEPPOL-INV.PEPPOL-EN16931-CL006": _scope_cl006,
+    "PEPPOL-INV.PEPPOL-EN16931-P0112": _scope_p0112,
+    "PEPPOL-INV.PEPPOL-EN16931-CL001": _scope_cl001,
 }
 
 

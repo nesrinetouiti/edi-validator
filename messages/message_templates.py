@@ -913,6 +913,26 @@ EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()
 #   - UBL-SR-12, UBL-SR-18 : plusieurs identifiants de TVA du vendeur, de
 #     l'acheteur (`identifiants` : les valeurs déclarées) ;
 #   - UBL-SR-48 : article d'une ligne sans catégorie de TVA, ou avec plusieurs.
+#
+# Lot 4 — listes de codes. Le message cite le code lu (`code` : le code entre
+# guillemets, ou « sans valeur » pour un code vide) et nomme la liste à laquelle
+# il doit appartenir ; la recommandation renvoie à cette liste, sans proposer un
+# code au hasard. Une liste longue (motifs de remise, de charge) est nommée, non
+# énumérée ; les deux listes courtes sont données en entier, parce que le
+# lecteur peut alors corriger sans chercher ailleurs : les trois codes de date
+# d'exigibilité de la TVA avec leur sens (liste de l'assertion CEN BR-CL-06 ;
+# sens : EN 16931-1, BT-8) et les six formats de pièce jointe en clair (liste de
+# l'assertion CEN BR-CL-24). Deux formulations par règle de liste : code
+# hors liste ; variante « ecriture » lorsque le code ne diffère d'un code de la
+# liste que par son écriture (`proche` : ce code de la liste ; `ecart` : ce qui
+# diffère — majuscules et minuscules, ou caractère d'espacement non ignoré).
+#   - PEPPOL-EN16931-CL002, CL003 : code de motif d'une remise, d'une charge
+#     (`element` : la remise ou la charge, désignée comme au lot 2 ; `cette`) ;
+#   - PEPPOL-EN16931-CL006 : code de la date d'exigibilité de la TVA (`lieu` :
+#     la période de facturation qui le porte) ;
+#   - PEPPOL-EN16931-P0112 : code de type de facture réservé aux factures entre
+#     un vendeur et un acheteur allemands (`porteur` : le document ; `pays`) ;
+#   - PEPPOL-EN16931-CL001 : type de fichier d'une pièce jointe (`piece`).
 
 # (règle, variante ou None, message, recommandation)
 _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
@@ -1071,6 +1091,48 @@ _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("UBL-SR-48", "plusieurs",
      "L'article de la {ligne} indique {count} catégories de TVA, alors qu'il n'en faut qu'une seule.",
      "Conservez une seule catégorie de TVA pour l'article de cette ligne, " + _RELANCER),
+    # ---- Lot 4 — listes de codes
+    ("PEPPOL-EN16931-CL002", None,
+     "Le code de motif {code} de la {element} ne figure pas dans la liste des codes de motif de remise admis "
+     "(UNCL 5189).",
+     "Indiquez un code de la liste UNCL 5189 des motifs de remise ou, si aucun ne convient, retirez ce code et "
+     "indiquez le motif de {cette} en toutes lettres, " + _RELANCER),
+    ("PEPPOL-EN16931-CL002", "ecriture",
+     "Le code de motif {code} de la {element} n'est pas écrit comme dans la liste UNCL 5189 des motifs de remise : "
+     "{ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("PEPPOL-EN16931-CL003", None,
+     "Le code de motif {code} de la {element} ne figure pas dans la liste des codes de motif de charge admis "
+     "(UNCL 7161).",
+     "Indiquez un code de la liste UNCL 7161 des motifs de charge ou, si aucun ne convient, retirez ce code et "
+     "indiquez le motif de {cette} en toutes lettres, " + _RELANCER),
+    ("PEPPOL-EN16931-CL003", "ecriture",
+     "Le code de motif {code} de la {element} n'est pas écrit comme dans la liste UNCL 7161 des motifs de charge : "
+     "{ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("PEPPOL-EN16931-CL006", None,
+     "Le code {code} indiqué {lieu} ne figure pas dans la liste des codes admis pour la date d'exigibilité de la TVA "
+     "(UNCL 2005).",
+     "Indiquez l'un des trois codes admis : 3 (date d'émission de la facture), 35 (date de livraison effective) ou "
+     "432 (date de paiement), ou retirez ce code s'il n'a pas lieu d'être, " + _RELANCER),
+    ("PEPPOL-EN16931-CL006", "ecriture",
+     "Le code {code} indiqué {lieu} n'est pas écrit comme dans la liste UNCL 2005 des codes de date d'exigibilité de "
+     "la TVA : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("PEPPOL-EN16931-P0112", None,
+     "Le code de type {code} {porteur} est réservé aux factures dont le vendeur et l'acheteur sont tous deux établis "
+     "en Allemagne ({pays}).",
+     "Indiquez le code de type qui correspond à ce document, ou corrigez le pays de l'adresse du vendeur ou de "
+     "l'acheteur s'il est erroné, " + _RELANCER),
+    ("PEPPOL-EN16931-CL001", None,
+     "Le type de fichier {code} de la {piece} ne figure pas dans la liste des types de fichier (types MIME) admis "
+     "pour une pièce jointe.",
+     "Indiquez l'un des six types de fichier admis (PDF, PNG, JPEG, CSV, classeur .xlsx ou .ods), en joignant le "
+     "document dans ce format, ou retirez la pièce jointe, " + _RELANCER),
+    ("PEPPOL-EN16931-CL001", "ecriture",
+     "Le type de fichier {code} de la {piece} n'est pas écrit comme dans la liste des types de fichier admis : "
+     "{ecart}.",
+     "Écrivez ce type de fichier exactement comme dans la liste : « {proche} », " + _RELANCER),
 )
 
 

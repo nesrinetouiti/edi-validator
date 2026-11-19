@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""R16-b, lots 1 à 3 — messages et recommandations des règles Peppol de la facture.
+"""R16-b, lots 1 à 4 — messages et recommandations des règles Peppol de la facture.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
 rapport pour les règles Peppol livrées (ruleset PEPPOL_BIS_INVOICE : dix règles
@@ -20,6 +20,14 @@ libellé métier ; le nom d'une balise n'apparaît, entre guillemets et sans pr�
 pour un élément que le projet ne sait pas nommer. Les attendus qui photographiaient le
 lot 2 (17 règles, 16 avec message, 25 gabarits) valent désormais 26, 25 et 38 ; chaque
 ligne modifiée porte la mention « lot 3 ».
+
+R16-b, lot 4 — cinq règles de listes de codes s'ajoutent (neuf gabarits). Le message cite le
+code lu et nomme la liste à laquelle il doit appartenir ; la recommandation renvoie à cette
+liste, sans proposer un code au hasard : une liste longue est nommée, les deux listes courtes
+(trois codes de date d'exigibilité de la TVA, six formats de pièce jointe) sont données en
+entier, pour que le lecteur puisse corriger sans chercher ailleurs. Les attendus qui photographiaient le lot 3 (26
+règles, 25 avec message, 38 gabarits) valent désormais 31, 30 et 47 ; chaque ligne modifiée
+porte la mention « lot 4 ».
 """
 from __future__ import annotations
 
@@ -68,7 +76,12 @@ F001, R008, R002 = "PEPPOL-EN16931-F001", "PEPPOL-EN16931-R008", "PEPPOL-EN16931
 R100, R101 = "PEPPOL-EN16931-R100", "PEPPOL-EN16931-R101"
 DT01, SR12, SR18, SR48 = "UBL-DT-01", "UBL-SR-12", "UBL-SR-18", "UBL-SR-48"
 LOT3_RULE_IDS = (F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48)
-LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS + LOT3_RULE_IDS
+# R16-b, lot 4 — attendu actualisé (avant : les vingt-six règles des lots 1 à 3) : les cinq règles de listes de codes suivent.
+CL002, CL003, CL006 = "PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL006"
+P0112, CL001 = "PEPPOL-EN16931-P0112", "PEPPOL-EN16931-CL001"
+LOT4_RULE_IDS = (CL002, CL003, CL006, P0112, CL001)
+LOT_RULE_IDS = ((R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS + LOT3_RULE_IDS
+                + LOT4_RULE_IDS)
 # R004 n'émet jamais de violation (elle peut seulement être non évaluable) : elle n'a ni message ni gabarit.
 RULES_WITH_MESSAGES = tuple(rule for rule in LOT_RULE_IDS if rule != R004)
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in peppol.IMPLEMENTATIONS}
@@ -164,6 +177,25 @@ L3_ADVICE_ONE_REFERENCE = ("Conservez une seule référence de document sur cett
 L3_ADVICE_REFERENCE_TYPE = ("Indiquez le code 130 pour la référence qui désigne l'objet facturé, et retirez de la ligne "
                             "toute autre référence de document, puis relancez la validation.")
 L3_ADVICE_DECIMALS = "Écrivez ce montant avec deux décimales au plus, puis relancez la validation."
+# Lot 4 (ajout)
+L4_ADVICE_ALLOWANCE = ("Indiquez un code de la liste UNCL 5189 des motifs de remise ou, si aucun ne convient, retirez "
+                       "ce code et indiquez le motif de cette remise en toutes lettres, puis relancez la validation.")
+L4_ADVICE_CHARGE = ("Indiquez un code de la liste UNCL 7161 des motifs de charge ou, si aucun ne convient, retirez ce "
+                    "code et indiquez le motif de cette charge en toutes lettres, puis relancez la validation.")
+L4_ADVICE_PERIOD = ("Indiquez l'un des trois codes admis : 3 (date d'émission de la facture), 35 (date de livraison "
+                    "effective) ou 432 (date de paiement), ou retirez ce code s'il n'a pas lieu d'être, puis relancez "
+                    "la validation.")
+L4_ADVICE_TYPE = ("Indiquez le code de type qui correspond à ce document, ou corrigez le pays de l'adresse du vendeur "
+                  "ou de l'acheteur s'il est erroné, puis relancez la validation.")
+L4_ADVICE_FILE = ("Indiquez l'un des six types de fichier admis (PDF, PNG, JPEG, CSV, classeur .xlsx ou .ods), en "
+                  "joignant le document dans ce format, ou retirez la pièce jointe, puis relancez la validation.")
+L4_ADVICE_PDF = "Écrivez ce type de fichier exactement comme dans la liste : « application/pdf », puis relancez la validation."
+L4_NOT_ALLOWANCE = " ne figure pas dans la liste des codes de motif de remise admis (UNCL 5189)."
+L4_NOT_CHARGE = " ne figure pas dans la liste des codes de motif de charge admis (UNCL 7161)."
+L4_NOT_PERIOD = " ne figure pas dans la liste des codes admis pour la date d'exigibilité de la TVA (UNCL 2005)."
+L4_NOT_FILE = " ne figure pas dans la liste des types de fichier (types MIME) admis pour une pièce jointe."
+L4_GERMAN = (" est réservé aux factures dont le vendeur et l'acheteur sont tous deux établis en Allemagne (pays du "
+             "vendeur : {supplier}, pays de l'acheteur : {customer}).")
 # (fixture, règle, identifiant du template, message exact, recommandation exacte)
 RULE_MESSAGES = [
     # ---- R007
@@ -498,6 +530,106 @@ RULE_MESSAGES = [
     ("pep_r16_sr48_ligne_deux_categories.xml", SR48, T + SR48 + ".plusieurs",
      "L'article de la ligne de facture n° 1 indique 2 catégories de TVA, alors qu'il n'en faut qu'une seule.",
      "Conservez une seule catégorie de TVA pour l'article de cette ligne, puis relancez la validation."),
+    # ================= LOT 4 (écrit à la main) =================
+    # ---- CL002
+    ("pep_r16_cl002_code_hors_liste.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise appliquée à l'ensemble de la facture (20.00 EUR)" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_indicateur_commentaire_vise.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise appliquée à l'ensemble de la facture (20.00 EUR)" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_lot4_multi_erreurs.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise appliquée à l'ensemble de la facture (20.00 EUR)" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_remise_de_ligne.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise de 10.00 EUR appliquée à la ligne de facture n° 1" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_remise_de_prix.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise de 10.00 EUR appliquée au prix unitaire de la ligne de facture n° 1"
+     + L4_NOT_ALLOWANCE, L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_remise_dans_conditions_de_livraison.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise de 0.00 EUR placée dans « DeliveryTerms »" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_code_dans_extension.xml", CL002, T + CL002,
+     "Le code de motif « ZZZ » de la remise de 0.00 EUR placée dans « ExtensionContent »" + L4_NOT_ALLOWANCE,
+     L4_ADVICE_ALLOWANCE),
+    ("pep_r16_cl002_espace_insecable.xml", CL002, T + CL002 + ".ecriture",
+     "Le code de motif « 95 » de la remise appliquée à l'ensemble de la facture (20.00 EUR) n'est pas écrit comme dans "
+     "la liste UNCL 5189 des motifs de remise : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « 95 », puis relancez la validation."),
+    # R043 sur les deux fixtures du lot 4 dont l'indicateur est écrit « 0 » ou « 1 » (code de motif hors du contexte).
+    ("pep_r16_cl002_indicateur_0_non_vise.xml", R043, T + R043,
+     "L'indicateur qui distingue une remise d'une charge est écrit « 0 » pour la remise appliquée à l'ensemble de la "
+     "facture (20.00 EUR), alors que seules les valeurs « true » et « false » sont admises.", ADVICE_INDICATOR),
+    ("pep_r16_cl003_indicateur_1_non_vise.xml", R043, T + R043,
+     "L'indicateur qui distingue une remise d'une charge est écrit « 1 » pour la charge appliquée à l'ensemble de la "
+     "facture (15.00 EUR), alors que seules les valeurs « true » et « false » sont admises.", ADVICE_INDICATOR),
+    # ---- CL003
+    ("pep_r16_cl003_code_hors_liste.xml", CL003, T + CL003,
+     "Le code de motif « 95 » de la charge appliquée à l'ensemble de la facture (15.00 EUR)" + L4_NOT_CHARGE,
+     L4_ADVICE_CHARGE),
+    ("pep_r16_lot4_multi_erreurs.xml", CL003, T + CL003,
+     "Le code de motif « 95 » de la charge appliquée à l'ensemble de la facture (15.00 EUR)" + L4_NOT_CHARGE,
+     L4_ADVICE_CHARGE),
+    ("pep_r16_cl003_charge_de_ligne.xml", CL003, T + CL003,
+     "Le code de motif « 95 » de la charge de 5.00 EUR appliquée à la ligne de facture n° 1" + L4_NOT_CHARGE,
+     L4_ADVICE_CHARGE),
+    ("pep_r16_cl003_casse_differente.xml", CL003, T + CL003 + ".ecriture",
+     "Le code de motif « fc » de la charge appliquée à l'ensemble de la facture (15.00 EUR) n'est pas écrit comme dans "
+     "la liste UNCL 7161 des motifs de charge : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « FC », puis relancez la validation."),
+    # ---- CL006
+    ("pep_r16_cl006_code_hors_liste.xml", CL006, T + CL006,
+     "Le code « 99 » indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD),
+    ("pep_r16_cl006_deux_codes.xml", CL006, T + CL006,
+     "Le code « 99 » indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD),
+    ("pep_r16_lot4_multi_erreurs.xml", CL006, T + CL006,
+     "Le code « 99 » indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD),
+    ("pep_r16_cl006_periode_de_ligne.xml", CL006, T + CL006,
+     "Le code « 99 » indiqué dans la période de facturation de la ligne de facture n° 1" + L4_NOT_PERIOD,
+     L4_ADVICE_PERIOD),
+    ("pep_r16_cl006_code_vide.xml", CL006, T + CL006,
+     "Le code sans valeur indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD),
+    # R008 sur la fixture du lot 4 qui porte un code vide (les deux règles disent deux choses différentes).
+    ("pep_r16_cl006_code_vide.xml", R008, T + R008,
+     "L'élément « DescriptionCode », placé dans « InvoicePeriod », est présent mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_cl006_espace_insecable.xml", CL006, T + CL006 + ".ecriture",
+     "Le code « 35 » indiqué dans la période de facturation n'est pas écrit comme dans la liste UNCL 2005 des codes de "
+     "date d'exigibilité de la TVA : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « 35 », puis relancez la validation."),
+    # ---- P0112
+    ("pep_r16_p0112_type_326_parties_francaises.xml", P0112, T + P0112,
+     "Le code de type « 326 » de la facture" + L4_GERMAN.format(supplier="FR", customer="FR"), L4_ADVICE_TYPE),
+    ("pep_r16_p0112_type_326_espaces.xml", P0112, T + P0112,
+     "Le code de type « 326 » de la facture" + L4_GERMAN.format(supplier="FR", customer="FR"), L4_ADVICE_TYPE),
+    ("pep_r16_lot4_multi_erreurs.xml", P0112, T + P0112,
+     "Le code de type « 326 » de la facture" + L4_GERMAN.format(supplier="FR", customer="FR"), L4_ADVICE_TYPE),
+    ("pep_r16_p0112_type_384_parties_francaises.xml", P0112, T + P0112,
+     "Le code de type « 384 » de la facture" + L4_GERMAN.format(supplier="FR", customer="FR"), L4_ADVICE_TYPE),
+    ("pep_r16_p0112_type_384_vendeur_seul_allemand.xml", P0112, T + P0112,
+     "Le code de type « 384 » de la facture" + L4_GERMAN.format(supplier="DE", customer="FR"), L4_ADVICE_TYPE),
+    ("pep_r16_p0112_type_dans_extension.xml", P0112, T + P0112,
+     "Le code de type « 384 » placé dans « ExtensionContent »" + L4_GERMAN.format(supplier="FR", customer="FR"),
+     L4_ADVICE_TYPE),
+    # ---- CL001
+    ("pep_r16_cl001_type_hors_liste.xml", CL001, T + CL001,
+     "Le type de fichier « application/xml » de la pièce jointe du document justificatif « PJ-1 »"
+     + L4_NOT_FILE, L4_ADVICE_FILE),
+    ("pep_r16_lot4_multi_erreurs.xml", CL001, T + CL001,
+     "Le type de fichier « application/xml » de la pièce jointe du document justificatif « PJ-1 »"
+     + L4_NOT_FILE, L4_ADVICE_FILE),
+    ("pep_r16_cl001_type_vide.xml", CL001, T + CL001,
+     "Le type de fichier sans valeur de la pièce jointe du document justificatif « PJ-1 »" + L4_NOT_FILE,
+     L4_ADVICE_FILE),
+    ("pep_r16_cl001_piece_d_un_contrat.xml", CL001, T + CL001,
+     "Le type de fichier « text/plain » de la pièce jointe placée dans « ContractDocumentReference »"
+     + L4_NOT_FILE, L4_ADVICE_FILE),
+    ("pep_r16_cl001_casse_differente.xml", CL001, T + CL001 + ".ecriture",
+     "Le type de fichier « Application/PDF » de la pièce jointe du document justificatif « PJ-1 » n'est pas écrit "
+     "comme dans la liste des types de fichier admis : majuscules et minuscules sont distinguées.", L4_ADVICE_PDF),
+    ("pep_r16_cl001_espace_apres_le_type.xml", CL001, T + CL001 + ".ecriture",
+     "Le type de fichier « application/pdf » de la pièce jointe du document justificatif « PJ-1 » n'est pas écrit "
+     "comme dans la liste des types de fichier admis : un caractère d'espacement l'accompagne.", L4_ADVICE_PDF),
 ]
 
 # Identifiants du registre Peppol (liste fermée, écrite à la main).
@@ -505,8 +637,13 @@ RULE_MESSAGES = [
 # R16-b, lot 3 — attendu actualisé (avant : les 25 gabarits des lots 1 et 2, de « peppol.PEPPOL-EN16931-R003 » à
 # « peppol.PEPPOL-EN16931-R130.ecriture ») : treize gabarits du lot 3 s'ajoutent, à leur place dans l'ordre
 # alphabétique du registre — ceux des règles « UBL-… » viennent après ceux des règles « PEPPOL-… ».
+# R16-b, lot 4 — attendu actualisé (avant : les 38 gabarits des lots 1 à 3, de « peppol.PEPPOL-EN16931-F001 » à
+# « peppol.UBL-SR-48.plusieurs ») : neuf gabarits du lot 4 s'ajoutent, à leur place dans l'ordre alphabétique du
+# registre — ceux des règles « CL… » en tête, celui de P0112 entre F001 et R002.
 TEMPLATE_IDS = (
-    T + F001, T + F001 + ".espaces", T + R002,
+    T + CL001, T + CL001 + ".ecriture", T + CL002, T + CL002 + ".ecriture", T + CL003, T + CL003 + ".ecriture",
+    T + CL006, T + CL006 + ".ecriture",
+    T + F001, T + F001 + ".espaces", T + P0112, T + R002,
     T + R003, T + R005, T + R005 + ".vide", T + R007, T + R008, T + R010, T + R020,
     T + R040, T + R041, T + R042, T + R043,
     T + R051, T + R051 + ".devise_absente", T + R051 + ".ecriture",
@@ -519,6 +656,7 @@ TEMPLATE_IDS = (
 )
 LOT2_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT2_RULE_IDS)
 LOT3_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT3_RULE_IDS)
+LOT4_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT4_RULE_IDS)
 
 # Titre de la carte (nom du champ) par règle ; pour R051, le nom du montant concerné.
 FIELD_NAMES = {
@@ -557,6 +695,12 @@ FIELD_NAMES = {
     SR12: {"Identifiant de TVA du vendeur"},
     SR18: {"Identifiant de TVA de l'acheteur"},
     SR48: {"Catégorie de TVA de l'article"},
+    # Lot 4 (ajout)
+    CL002: {"Code de motif de la remise"},
+    CL003: {"Code de motif de la charge"},
+    CL006: {"Code de la date d'exigibilité de la TVA", "Code de description de la période de facturation"},
+    P0112: {"Code de type de la facture"},
+    CL001: {"Type de fichier de la pièce jointe"},
 }
 
 # Lot 2 : s'y ajoutent les noms d'éléments et d'attributs des remises, des charges et des lignes.
@@ -583,7 +727,7 @@ def _reference():
 
 def test_the_table_covers_every_delivered_rule_and_every_template():
     assert {rule for _f, rule, _t, _m, _r in RULE_MESSAGES} == set(RULES_WITH_MESSAGES)
-    assert len(LOT_RULE_IDS) == 26 and len(RULES_WITH_MESSAGES) == 25     # lot 3 — avant : 17 et 16 (lot 2 : 10 et 9)
+    assert len(LOT_RULE_IDS) == 31 and len(RULES_WITH_MESSAGES) == 30     # lot 4 — avant : 26 et 25 (lot 3 : 17 et 16)
     assert {template for _f, _rule, template, _m, _r in RULE_MESSAGES} == set(TEMPLATE_IDS)
     assert all(template.startswith("peppol." + rule) for _f, rule, template, _m, _r in RULE_MESSAGES)
 
@@ -835,7 +979,7 @@ def test_r054_and_r005_wording_for_a_document_placed_inside_the_invoice():
 # ============================================================
 
 def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_untouched():
-    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 38   # lot 3 — avant : 25
+    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 47   # lot 4 — avant : 38
     assert tuple(sorted(t.template_id for t in mt.PEPPOL_INVOICE_TEMPLATES)) == TEMPLATE_IDS
     assert {template_id.split(".")[1] for template_id in TEMPLATE_IDS} == set(RULES_WITH_MESSAGES)
     assert all(t.message_type == "BUSINESS" and t.optional_placeholders == frozenset() for t in mt.PEPPOL_INVOICE_TEMPLATES)
@@ -852,10 +996,13 @@ def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_unt
         assert not set(registry.template_ids()) & set(TEMPLATE_IDS)
     # R16-b, lot 3 — attendu actualisé (avant : tous les identifiants commençaient par « peppol.PEPPOL-EN16931-R ») : s'y
     # ajoutent la règle de format F001 et les quatre règles « UBL-… » du noyau CEN que Peppol applique.
-    assert all(template_id.startswith(("peppol.PEPPOL-EN16931-R", "peppol.PEPPOL-EN16931-F001", "peppol.UBL-"))
+    # R16-b, lot 4 — attendu actualisé (avant : trois préfixes, et les seuls gabarits du lot 3 hors « …-R ») : s'y ajoutent
+    # les règles de listes de codes « CL… » et la règle P0112, dont tous les gabarits sont ceux du lot 4.
+    assert all(template_id.startswith(("peppol.PEPPOL-EN16931-R", "peppol.PEPPOL-EN16931-F001", "peppol.UBL-",
+                                       "peppol.PEPPOL-EN16931-CL00", "peppol.PEPPOL-EN16931-P0112"))
                for template_id in TEMPLATE_IDS)
     assert sorted(t for t in TEMPLATE_IDS if not t.startswith("peppol.PEPPOL-EN16931-R")) == sorted(
-        t for t in LOT3_TEMPLATE_IDS if t.split(".")[1] in (F001, DT01, SR12, SR18, SR48))
+        [t for t in LOT3_TEMPLATE_IDS if t.split(".")[1] in (F001, DT01, SR12, SR18, SR48)] + list(LOT4_TEMPLATE_IDS))
     # La règle interceptée en amont (R001) et la règle qui n'émet jamais de violation (R004) n'ont aucun texte.
     for without_text in ("PEPPOL-EN16931-R001", "PEPPOL-EN16931-R004"):
         assert not any(without_text in template_id for template_id in TEMPLATE_IDS)
@@ -1290,7 +1437,7 @@ def test_lot3_templates_are_closed_and_their_placeholders_are_exact():
     assert LOT3_TEMPLATE_IDS == (
         T + F001, T + F001 + ".espaces", T + R002, T + R008, T + R100, T + R101, T + R101 + ".ecriture",
         T + DT01, T + DT01 + ".espaces", T + SR12, T + SR18, T + SR48 + ".aucune", T + SR48 + ".plusieurs")
-    assert len(LOT3_TEMPLATE_IDS) == 13 and len(TEMPLATE_IDS) == 16 + 9 + 13
+    assert len(LOT3_TEMPLATE_IDS) == 13 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9          # lot 4 — avant : 16 + 9 + 13
     placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
                     for template_id in LOT3_TEMPLATE_IDS}
     assert placeholders == {
@@ -1804,3 +1951,366 @@ def test_ubl_sr_48_formulations(categories, message, advice):
     assert error.message == message and error.recommendation == advice
     assert (error.field_name, error.bt, error.received_value, error.expected_value) == (
         "Catégorie de TVA de l'article", "BT-151", str(categories), "1")
+
+
+# ====================================================================================================
+# LOT 4 — formulations des règles de listes de codes
+# ====================================================================================================
+# Hors fixture : modèle de la facture de référence, complété à la main. Textes écrits à la main.
+
+from models.ubl_invoice import (  # noqa: E402
+    UblEmbeddedDocumentOccurrence,
+    UblInvoiceTypeCodeOccurrence,
+    UblPeriodDescriptionCode,
+    UblReasonCodeOccurrence,
+)
+
+L4_ITEM = "/ubl:Invoice/cac:AllowanceCharge"
+ADVICE_WRITE_CODE = "Écrivez ce code exactement comme dans la liste : « {code} », puis relancez la validation."
+SPACING = "une espace insécable ou un autre caractère d'espacement l'accompagne"
+CASE = "majuscules et minuscules sont distinguées"
+
+
+def _l4_reason(nodes, indicator="false", *, holder="ubl:Invoice", path=L4_ITEM, amount="20.00", parent=None,
+               parent_path=None, currency="EUR"):
+    nodes = _texts(nodes)
+    return UblReasonCodeOccurrence(
+        text_nodes=nodes, raw_text="".join(nodes), charge_indicators=[indicator],
+        amounts=[_money(amount, "cbc:Amount", path, currency)] if amount is not None else [],
+        allowance_charge_location=XmlLocation(path=path, line=67),
+        holder_element=holder, holder_location=XmlLocation(path=path.rsplit("/", 1)[0], line=3),
+        holder_parent_element=parent, holder_parent_location=XmlLocation(path=parent_path, line=8) if parent_path else None,
+        location=XmlLocation(path=path + "/cbc:AllowanceChargeReasonCode", line=69))
+
+
+def _l4_reasons_model(*occurrences, items=()):
+    model = _reference()
+    model.allowance_charge_reason_codes = list(occurrences)
+    model.allowance_charge_contexts = list(items)
+    return model
+
+
+def _l4_period(nodes, *, holder="ubl:Invoice", path="/ubl:Invoice/cac:InvoicePeriod"):
+    nodes = _texts(nodes)
+    return UblPeriodDescriptionCode(
+        text_nodes=nodes, raw_text="".join(nodes), holder_element=holder,
+        holder_location=XmlLocation(path=path.rsplit("/", 1)[0], line=3),
+        location=XmlLocation(path=path + "/cbc:DescriptionCode", line=16))
+
+
+def _l4_periods_model(*occurrences):
+    model = _reference()
+    model.period_description_codes = list(occurrences)
+    return model
+
+
+def _l4_attachment(mime, *, holder="cac:AdditionalDocumentReference", parent="ubl:Invoice", identifiers=("PJ-1",),
+                   path=None):
+    path = path or f"/ubl:Invoice/{holder}"
+    return UblEmbeddedDocumentOccurrence(
+        mime_code=mime, holder_element=holder, holder_parent_element=parent, holder_ids=list(identifiers),
+        holder_location=XmlLocation(path=path, line=16),
+        location=XmlLocation(path=path + "/cac:Attachment/cbc:EmbeddedDocumentBinaryObject", line=18))
+
+
+def _l4_attachments_model(*occurrences):
+    model = _reference()
+    model.embedded_documents = list(occurrences)
+    return model
+
+
+def test_lot4_templates_are_closed_and_their_placeholders_are_exact():
+    assert LOT4_TEMPLATE_IDS == (
+        T + CL001, T + CL001 + ".ecriture", T + CL002, T + CL002 + ".ecriture", T + CL003, T + CL003 + ".ecriture",
+        T + CL006, T + CL006 + ".ecriture", T + P0112)
+    assert len(LOT4_TEMPLATE_IDS) == 9 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9
+    placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
+                    for template_id in LOT4_TEMPLATE_IDS}
+    assert placeholders == {
+        T + CL001: {"code", "piece"},
+        T + CL001 + ".ecriture": {"code", "piece", "ecart", "proche"},
+        T + CL002: {"code", "element", "cette"},
+        T + CL002 + ".ecriture": {"code", "element", "ecart", "proche"},
+        T + CL003: {"code", "element", "cette"},
+        T + CL003 + ".ecriture": {"code", "element", "ecart", "proche"},
+        T + CL006: {"code", "lieu"},
+        T + CL006 + ".ecriture": {"code", "lieu", "ecart", "proche"},
+        T + P0112: {"code", "porteur", "pays"},
+    }
+    recommendations = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).recommendation_pattern
+                       for template_id in LOT4_TEMPLATE_IDS}
+    write_code = ADVICE_WRITE_CODE.replace("{code}", "{proche}")
+    assert recommendations == {
+        T + CL001: L4_ADVICE_FILE,
+        T + CL001 + ".ecriture": L4_ADVICE_PDF.replace("application/pdf", "{proche}"),
+        T + CL002: L4_ADVICE_ALLOWANCE.replace("cette remise", "{cette}"), T + CL002 + ".ecriture": write_code,
+        T + CL003: L4_ADVICE_CHARGE.replace("cette charge", "{cette}"), T + CL003 + ".ecriture": write_code,
+        T + CL006: L4_ADVICE_PERIOD, T + CL006 + ".ecriture": write_code,
+        T + P0112: L4_ADVICE_TYPE,
+    }
+    # Aucun gabarit du lot ne nomme une balise, un attribut ni un identifiant de règle. Les listes sont nommées
+    # (« UNCL 5189 », « UNCL 7161 », « UNCL 2005 », « types MIME ») : aucun mot d'un message n'est un code de l'une
+    # des quatre listes exécutées, et aucune recommandation ne propose un code d'une liste longue. Seule exception,
+    # voulue : la recommandation de CL006 donne les trois codes admis, tous et eux seuls, avec leur sens (la liste
+    # est courte : le lecteur corrige sans chercher ailleurs). Celle de CL001 nomme les six formats en clair, sans
+    # écrire aucun type MIME.
+    codes = set().union(*peppol.CODE_LISTS.values())
+    assert len(codes) == 19 + 178 + 3 + 6
+    for template_id in LOT4_TEMPLATE_IDS:
+        template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
+        both = template.message_pattern + template.recommendation_pattern
+        assert _PEPPOL_ARTEFACT.search(both) is None and "cbc" not in both and "mimeCode" not in both, template_id
+        assert not re.search(r"ReasonCode|DescriptionCode|InvoiceTypeCode|BinaryObject|normalize|\$", both), template_id
+        assert not codes & set(re.findall(r"[A-Za-z0-9/.+-]+", template.message_pattern)), template_id
+        proposed = codes & set(re.findall(r"[A-Za-z0-9/.+-]+", template.recommendation_pattern))
+        assert proposed == (set(peppol.CODE_LIST_BR_CL_06) if template_id == T + CL006 else set()), template_id
+        assert "326" not in both and "384" not in both, template_id        # les deux codes viennent du document
+    names = "".join(mt.PEPPOL_INVOICE_REGISTRY.get_template(t).message_pattern for t in LOT4_TEMPLATE_IDS)
+    assert [names.count(name) for name in ("UNCL 5189", "UNCL 7161", "UNCL 2005", "types MIME")] == [2, 2, 2, 1]
+
+
+@pytest.mark.parametrize("rule_id, indicator, nodes, message, advice, received", [
+    # Code hors liste : le code lu est cité, la liste est nommée.
+    (CL002, "false", "ZZZ", "Le code de motif « ZZZ » de la remise appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_ALLOWANCE, L4_ADVICE_ALLOWANCE, "ZZZ"),
+    (CL003, "true", "95", "Le code de motif « 95 » de la charge appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_CHARGE, L4_ADVICE_CHARGE, "95"),
+    # Espaces XML internes : le code est cité tel que la règle le compare (espaces normalisés).
+    (CL002, "false", " 9 \n 5 ", "Le code de motif « 9 5 » de la remise appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_ALLOWANCE, L4_ADVICE_ALLOWANCE, "9 5"),
+    # Code vide, ou fait des seuls espaces : rien n'est cité entre guillemets.
+    (CL002, "false", None, "Le code de motif sans valeur de la remise appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_ALLOWANCE, L4_ADVICE_ALLOWANCE, None),
+    (CL003, "true", " \n ", "Le code de motif sans valeur de la charge appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_CHARGE, L4_ADVICE_CHARGE, None),
+    # Code de la liste accompagné d'un caractère d'espacement que normalize-space ne retire pas.
+    (CL002, "false", "95 ",
+     "Le code de motif « 95 » de la remise appliquée à l'ensemble de la facture (20.00 EUR) n'est pas écrit comme dans "
+     "la liste UNCL 5189 des motifs de remise : " + SPACING + ".", ADVICE_WRITE_CODE.format(code="95"), "95"),
+    (CL003, "true", " FC", "Le code de motif « FC » de la charge appliquée à l'ensemble de la facture (20.00 EUR) "
+     "n'est pas écrit comme dans la liste UNCL 7161 des motifs de charge : " + SPACING + ".",
+     ADVICE_WRITE_CODE.format(code="FC"), "FC"),
+    # Code de la liste écrit avec d'autres majuscules ou minuscules.
+    (CL003, "true", "Fc", "Le code de motif « Fc » de la charge appliquée à l'ensemble de la facture (20.00 EUR) n'est "
+     "pas écrit comme dans la liste UNCL 7161 des motifs de charge : " + CASE + ".",
+     ADVICE_WRITE_CODE.format(code="FC"), "Fc"),
+    # Casse ET espacement à la fois, ou code simplement absent de la liste : formulation générale.
+    (CL003, "true", "fc ", "Le code de motif « fc  » de la charge appliquée à l'ensemble de la facture (20.00 EUR)"
+     + L4_NOT_CHARGE, L4_ADVICE_CHARGE, "fc "),
+])
+def test_reason_code_formulations(rule_id, indicator, nodes, message, advice, received):
+    error = _one(rule_id, _l4_reasons_model(_l4_reason(nodes, indicator)))
+    assert error.message == message and error.recommendation == advice
+    assert error.received_value == received and error.expected_value is None
+    noun = "remise" if rule_id == CL002 else "charge"
+    assert error.field_name == f"Code de motif de la {noun}"
+    assert error.bt == ("BT-98" if rule_id == CL002 else "BT-105")
+
+
+def test_reason_code_designations_of_the_allowance_or_charge():
+    """La remise ou la charge qui porte le code est désignée comme au lot 2 lorsqu'elle est de niveau document ou
+    de ligne (même fonction, rang compris) ; par sa situation lorsqu'elle est ailleurs."""
+    line = XmlLocation(path=LINE_1, line=8, document_level=True)
+    # Deux remises de niveau document : chacune porte son rang, comme dans les messages du lot 2.
+    items = [_item("false", "20.00", position=1), _item("false", "7.00", position=2)]
+    model = _l4_reasons_model(_l4_reason("ZZZ", path=L4_ITEM + "[2]", amount="7.00"), items=items)
+    error = _one(CL002, model)
+    assert error.message == ("Le code de motif « ZZZ » de la 2e remise appliquée à l'ensemble de la facture (7.00 EUR)"
+                             + L4_NOT_ALLOWANCE)
+    assert error.message.split(" de la ", 1)[1].startswith(CHECKS[R043](_items_model(
+        _item("0", "20.00", position=1), _item("0", "7.00", position=2)))[1].message.split(" pour la ", 1)[1].split(",")[0])
+    # Remise et charge de ligne.
+    model = _l4_reasons_model(
+        _l4_reason("ZZZ", holder="cac:InvoiceLine", path=LINE_1 + "/cac:AllowanceCharge", amount="5.00"),
+        items=[_item("false", "5.00", line=line)])
+    model.allowance_charge_contexts[0].location = XmlLocation(path=LINE_1 + "/cac:AllowanceCharge", line=91)
+    error = _one(CL002, model)
+    assert error.message == ("Le code de motif « ZZZ » de la remise de 5.00 EUR appliquée à la ligne de facture n° 1"
+                             + L4_NOT_ALLOWANCE)
+    assert (error.bt, error.field_name) == ("BT-140", "Code de motif de la remise")
+    error = _one(CL003, _l4_reasons_model(
+        _l4_reason("95", "true", holder="cac:InvoiceLine", path=LINE_1 + "/cac:AllowanceCharge", amount="3.00")))
+    assert error.message == ("Le code de motif « 95 » de la charge de 3.00 EUR appliquée à la ligne de facture n° 1"
+                             + L4_NOT_CHARGE)
+    assert (error.bt, error.recommendation) == ("BT-145", L4_ADVICE_CHARGE)
+    # Remise d'un prix : la ligne est citée ; sans ligne connue, « d'un article ». Aucun terme métier.
+    price = LINE_1 + "/cac:Price/cac:AllowanceCharge"
+    error = _one(CL002, _l4_reasons_model(
+        _l4_reason("ZZZ", holder="cac:Price", path=price, amount="1.50", parent="cac:InvoiceLine", parent_path=LINE_1)))
+    assert error.message == ("Le code de motif « ZZZ » de la remise de 1.50 EUR appliquée au prix unitaire de la ligne de "
+                             "facture n° 1" + L4_NOT_ALLOWANCE)
+    assert error.bt == ""
+    error = _one(CL002, _l4_reasons_model(_l4_reason(
+        "ZZZ", holder="cac:Price", path="/ubl:Invoice/x/cac:Price/cac:AllowanceCharge", amount=None, parent="x",
+        parent_path="/ubl:Invoice/x")))
+    assert error.message == "Le code de motif « ZZZ » de la remise appliquée au prix unitaire d'un article" + L4_NOT_ALLOWANCE
+    # Ailleurs : le nom de l'élément qui porte la remise, entre guillemets et sans préfixe.
+    error = _one(CL003, _l4_reasons_model(_l4_reason(
+        "95", "true", holder="cac:DeliveryTerms", path="/ubl:Invoice/cac:DeliveryTerms/cac:AllowanceCharge", amount=None)))
+    assert error.message == "Le code de motif « 95 » de la charge placée dans « DeliveryTerms »" + L4_NOT_CHARGE
+    assert error.bt == ""
+    # Document placé dans la facture.
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    nested.allowance_charge_reason_codes = [_l4_reason("ZZZ", path=NESTED + "/cac:AllowanceCharge", amount="2.00")]
+    error = _one(CL002, nested)
+    assert error.message == ("Le code de motif « ZZZ » de la remise appliquée à l'ensemble d'un document placé à "
+                             "l'intérieur de la facture (2.00 EUR)" + L4_NOT_ALLOWANCE)
+
+
+@pytest.mark.parametrize("occurrence, message, advice, field_name, bt, received", [
+    (_l4_period("99"), "Le code « 99 » indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD,
+     "Code de la date d'exigibilité de la TVA", "BT-8", "99"),
+    (_l4_period(None), "Le code sans valeur indiqué dans la période de facturation" + L4_NOT_PERIOD, L4_ADVICE_PERIOD,
+     "Code de la date d'exigibilité de la TVA", "BT-8", None),
+    (_l4_period("35 "), "Le code « 35 » indiqué dans la période de facturation n'est pas écrit comme dans la liste "
+     "UNCL 2005 des codes de date d'exigibilité de la TVA : " + SPACING + ".", ADVICE_WRITE_CODE.format(code="35"),
+     "Code de la date d'exigibilité de la TVA", "BT-8", "35"),
+    # Période d'une ligne, période placée ailleurs : le lieu est dit, sans terme métier.
+    (_l4_period("99", holder="cac:InvoiceLine", path=LINE_1 + "/cac:InvoicePeriod"),
+     "Le code « 99 » indiqué dans la période de facturation de la ligne de facture n° 1" + L4_NOT_PERIOD,
+     L4_ADVICE_PERIOD, "Code de description de la période de facturation", "", "99"),
+    (_l4_period("99", holder="cac:Shipment", path="/ubl:Invoice/cac:Delivery/cac:Shipment/cac:InvoicePeriod"),
+     "Le code « 99 » indiqué dans une période de facturation placée dans « Shipment »" + L4_NOT_PERIOD,
+     L4_ADVICE_PERIOD, "Code de description de la période de facturation", "", "99"),
+])
+def test_cl006_formulations(occurrence, message, advice, field_name, bt, received):
+    error = _one(CL006, _l4_periods_model(occurrence))
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.received_value) == (field_name, bt, received)
+    assert (error.xml_tag, error.line) == (occurrence.location.path, 16)
+
+
+def test_cl006_wording_for_a_document_placed_inside_the_invoice():
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    nested.period_description_codes = [_l4_period("99", path=NESTED + "/cac:InvoicePeriod")]
+    error = _one(CL006, nested)
+    assert error.message == ("Le code « 99 » indiqué dans la période de facturation d'un document placé à l'intérieur de "
+                             "la facture" + L4_NOT_PERIOD)
+    assert error.bt == ""
+
+
+def _l4_types_model(codes, supplier=("FR",), customer=("FR",)):
+    model = _reference()
+    model.invoice_type_code_occurrences = list(codes)
+    model.supplier_country_codes, model.customer_country_codes = list(supplier), list(customer)
+    return model
+
+
+def test_p0112_formulations():
+    root = UblInvoiceTypeCodeOccurrence(raw_text=" 326\n", parent="ubl:Invoice",
+                                        location=XmlLocation(path="/ubl:Invoice/cbc:InvoiceTypeCode", line=11))
+    error = _one(P0112, _l4_types_model([root]))
+    assert error.message == "Le code de type « 326 » de la facture" + L4_GERMAN.format(supplier="FR", customer="FR")
+    assert error.recommendation == L4_ADVICE_TYPE
+    assert (error.field_name, error.bt, error.received_value) == ("Code de type de la facture", "BT-3", "326")
+    # Pays : cités tels que lus (espaces normalisés) ; « non indiqué » lorsqu'une adresse n'en porte pas.
+    error = _one(P0112, _l4_types_model([root], supplier=(" de ",), customer=()))
+    assert error.message == "Le code de type « 326 » de la facture" + L4_GERMAN.format(supplier="de", customer="non indiqué")
+    # Document placé dans la facture ; élément placé hors de tout document.
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    nested.invoice_type_code_occurrences = [
+        UblInvoiceTypeCodeOccurrence(raw_text="384", parent="ubl:Invoice",
+                                     location=XmlLocation(path=NESTED + "/cbc:InvoiceTypeCode", line=12)),
+        UblInvoiceTypeCodeOccurrence(raw_text="384", parent="ExtensionContent", location=XmlLocation(
+            path="/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/cbc:InvoiceTypeCode", line=10))]
+    first, second = CHECKS[P0112](nested)
+    assert first.message == ("Le code de type « 384 » d'un document placé à l'intérieur de la facture"
+                             + L4_GERMAN.format(supplier="FR", customer="FR"))
+    assert second.message == ("Le code de type « 384 » placé dans « ExtensionContent »"
+                              + L4_GERMAN.format(supplier="FR", customer="FR"))
+    assert (first.bt, second.bt) == ("", "")
+    for error in (first, second):
+        assert_reads_like_plain_french(error.message)
+
+
+@pytest.mark.parametrize("occurrence, message, advice, bt, received", [
+    (_l4_attachment("application/xml"),
+     "Le type de fichier « application/xml » de la pièce jointe du document justificatif « PJ-1 »" + L4_NOT_FILE,
+     L4_ADVICE_FILE, "BT-125", "application/xml"),
+    # Référence du document justificatif : espaces normalisés ; sans référence, rien n'est cité.
+    (_l4_attachment("image/gif", identifiers=("  Bon de\n livraison 7 ",)),
+     "Le type de fichier « image/gif » de la pièce jointe du document justificatif « Bon de livraison 7 »"
+     + L4_NOT_FILE, L4_ADVICE_FILE, "BT-125", "image/gif"),
+    (_l4_attachment("image/gif", identifiers=("",)),
+     "Le type de fichier « image/gif » de la pièce jointe d'un document justificatif" + L4_NOT_FILE,
+     L4_ADVICE_FILE, "BT-125", "image/gif"),
+    # Attribut vide, ou fait des seuls espaces.
+    (_l4_attachment(""), "Le type de fichier sans valeur de la pièce jointe du document justificatif « PJ-1 »"
+     + L4_NOT_FILE, L4_ADVICE_FILE, "BT-125", None),
+    (_l4_attachment("  "), "Le type de fichier sans valeur de la pièce jointe du document justificatif « PJ-1 »"
+     + L4_NOT_FILE, L4_ADVICE_FILE, "BT-125", None),
+    # Type de la liste écrit autrement : casse, espaces (aucune normalisation pour un attribut).
+    (_l4_attachment("IMAGE/PNG"),
+     "Le type de fichier « IMAGE/PNG » de la pièce jointe du document justificatif « PJ-1 » n'est pas écrit "
+     "comme dans la liste des types de fichier admis : " + CASE + ".",
+     L4_ADVICE_PDF.replace("application/pdf", "image/png"), "BT-125", "IMAGE/PNG"),
+    (_l4_attachment(" text/csv"),
+     "Le type de fichier « text/csv » de la pièce jointe du document justificatif « PJ-1 » n'est pas écrit "
+     "comme dans la liste des types de fichier admis : un caractère d'espacement l'accompagne.",
+     L4_ADVICE_PDF.replace("application/pdf", "text/csv"), "BT-125", "text/csv"),
+    # Pièce jointe d'une autre référence de document, ou placée hors de toute référence : aucun terme métier.
+    (_l4_attachment("text/plain", holder="cac:ContractDocumentReference"),
+     "Le type de fichier « text/plain » de la pièce jointe placée dans « ContractDocumentReference »"
+     + L4_NOT_FILE, L4_ADVICE_FILE, "", "text/plain"),
+    (_l4_attachment("text/plain", holder=None, parent=None, identifiers=(), path="/ubl:Invoice/x"),
+     "Le type de fichier « text/plain » de la pièce jointe" + L4_NOT_FILE, L4_ADVICE_FILE, "", "text/plain"),
+])
+def test_cl001_formulations(occurrence, message, advice, bt, received):
+    error = _one(CL001, _l4_attachments_model(occurrence))
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.received_value) == ("Type de fichier de la pièce jointe", bt, received)
+    assert error.xml_tag == occurrence.location.path + "/@mimeCode" and error.line == 18
+
+
+def test_cl001_wording_for_a_document_placed_inside_the_invoice_and_for_the_longest_type():
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    nested.embedded_documents = [_l4_attachment("a/b", path=NESTED + "/cac:AdditionalDocumentReference")]
+    error = _one(CL001, nested)
+    assert error.message == ("Le type de fichier « a/b » de la pièce jointe du document justificatif « PJ-1 » "
+                             "(dans un document placé à l'intérieur de la facture)" + L4_NOT_FILE)
+    assert error.bt == ""
+    # Le plus long type de la liste, écrit avec une majuscule : la phrase reste sous la longueur admise.
+    longest = max(peppol.CODE_LIST_BR_CL_24, key=len)
+    error = _one(CL001, _l4_attachments_model(_l4_attachment(longest.capitalize())))
+    assert error.message.endswith(" : " + CASE + ".") and longest.capitalize() in error.message
+    assert error.recommendation == L4_ADVICE_PDF.replace("application/pdf", longest)
+
+
+def test_list_rule_and_r008_say_two_different_things_about_the_same_empty_code(tmp_path):
+    """Un code vide donne deux messages, de deux assertions officielles distinctes : R008 dit que l'élément est
+    présent mais vide ; la règle de liste dit à quelle liste le code doit appartenir. Les deux phrases ne se
+    répètent pas, et portent sur le même emplacement."""
+    report = _run("pep_r16_cl006_code_vide.xml", tmp_path).report
+    assert [(e["regle"], e["message"], e["balise_xml"]) for e in report["erreurs"]] == [
+        (R008, "L'élément « DescriptionCode », placé dans « InvoicePeriod », est présent mais vide.",
+         "/ubl:Invoice/cac:InvoicePeriod/cbc:DescriptionCode"),
+        (CL006, "Le code sans valeur indiqué dans la période de facturation" + L4_NOT_PERIOD,
+         "/ubl:Invoice/cac:InvoicePeriod/cbc:DescriptionCode")]
+    assert [e["recommandation"] for e in report["erreurs"]] == [L3_ADVICE_EMPTY, L4_ADVICE_PERIOD]
+
+
+def test_lot4_messages_quote_the_code_read_and_never_enumerate_the_list(tmp_path):
+    """Le message cite le code du document et nomme la liste ; ni lui ni la recommandation ne citent entre
+    guillemets un code de la liste — sauf, pour un code mal écrit, le code même que le document a voulu écrire.
+    (La recommandation de CL006 donne, hors guillemets, les trois codes admis : test des gabarits ci-dessus.)"""
+    own = {CL002: peppol.CODE_LIST_BR_CL_19, CL003: peppol.CODE_LIST_BR_CL_20, CL006: peppol.CODE_LIST_BR_CL_06,
+           CL001: peppol.CODE_LIST_BR_CL_24}
+    seen = 0
+    for name in sorted(p.name for p in FIX.glob("pep_r16_*.xml")):
+        report = _run(name, tmp_path / name).report
+        for entry in (e for e in report["erreurs"] if e["regle"] in LOT4_RULE_IDS):
+            seen += 1
+            if entry.get("valeur_recue") is not None:
+                assert f"« {entry['valeur_recue']} »" in entry["message"], (name, entry["message"])
+            if entry["regle"] == P0112:
+                assert entry["valeur_recue"] in ("326", "384"), name
+                continue
+            words = set(re.findall(r"« ([^»]*) »", entry["message"] + " " + entry["recommandation"]))
+            quoted_codes = {word for word in words if word in own[entry["regle"]]}
+            if quoted_codes:
+                # Seule la variante « écriture » cite un code de la liste : celui que le document porte, mal écrit.
+                assert "n'est pas écrit comme dans la liste" in entry["message"], (name, entry["message"])
+                assert len(quoted_codes) == 1 and entry["valeur_recue"].lower() == quoted_codes.pop().lower(), name
+            else:
+                assert "ne figure pas dans la liste" in entry["message"], (name, entry["message"])
+    assert seen == 30

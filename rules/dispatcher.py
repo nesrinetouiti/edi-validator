@@ -151,10 +151,10 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_invoice.IMPLEMENTATIONS
     },
-    # R16-b, lots 1 à 3 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
+    # R16-b, lots 1 à 4 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
     # Identifiants propres aux règles Peppol de la facture (dix au lot 1, sept
     # au lot 2 — remises, charges et lignes —, neuf compléments syntaxiques au
-    # lot 3, à la suite). Pour une facture
+    # lot 3, cinq règles de listes de codes au lot 4, à la suite). Pour une facture
     # Peppol, les 38 implémentations de EN16931_CORE_INVOICE ci-dessus
     # s'exécutent d'abord, une seule fois (mêmes fonctions, mêmes
     # identifiants) ; celles-ci s'y ajoutent. Le ruleset exige le modèle
@@ -178,6 +178,11 @@ AVAILABLE_CODE_LISTS: Mapping[str, Collection] = MappingProxyType({
     # R14 lot 4 — listes des assertions BR-CL-16 / BR-CL-18 (artefacts CEN
     # 1.3.16), réellement exécutées par rules/common/en16931_creditnote.py.
     **en16931_creditnote.CODE_LISTS,
+    # R16-b lot 4 — listes des assertions BR-CL-19, BR-CL-20, BR-CL-06 et
+    # BR-CL-24 (artefacts CEN 1.3.16), réellement exécutées par
+    # rules/profiles/peppol_bis_invoice.py (règles Peppol de listes de codes de
+    # la facture). Aucune liste ne vient de l'artefact Peppol.
+    **peppol_bis_invoice.CODE_LISTS,
 })
 
 

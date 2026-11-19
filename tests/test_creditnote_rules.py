@@ -1561,7 +1561,13 @@ def test_code_lists_are_the_values_of_the_official_assertions():
         assert dispatcher.AVAILABLE_CODE_LISTS[code_list_id] is values
     assert dispatcher.available_code_list_ids()[:3] == (           # listes historiques AIFE en tête, inchangées
         "ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES")
-    assert dispatcher.available_code_list_ids()[3:] == tuple(cn_rules.CODE_LISTS)
+    # R16-b, lot 4 — attendu actualisé (avant : « available_code_list_ids()[3:] == tuple(cn_rules.CODE_LISTS) ») : les deux
+    # listes de l'avoir gardent leur place ; les quatre listes CEN des règles Peppol de listes de codes de la facture
+    # les suivent.
+    assert dispatcher.available_code_list_ids()[3:5] == tuple(cn_rules.CODE_LISTS)
+    assert dispatcher.available_code_list_ids()[5:] == (
+        "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
+        "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",)
 
 
 @pytest.mark.parametrize("code, valid", [

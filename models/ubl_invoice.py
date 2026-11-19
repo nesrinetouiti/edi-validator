@@ -344,6 +344,88 @@ class UblPartyTaxSchemeValues:
 
 
 @dataclass
+class UblReasonCodeOccurrence:
+    """Un cbc:AllowanceChargeReasonCode enfant direct d'un cac:AllowanceCharge,
+    où que soit cette remise ou cette charge dans le fichier (R16-b, lot 4 —
+    PEPPOL-EN16931-CL002, CL003) : niveau document, ligne, prix, ou tout autre
+    élément.
+
+    `text_nodes` : ses nœuds texte enfants, un par un, dans l'ordre (un
+    commentaire placé dans l'élément en sépare deux ; [] pour un élément vide).
+    `raw_text` : sa valeur textuelle entière, telle quelle.
+    `charge_indicators` : valeur textuelle entière de CHAQUE cbc:ChargeIndicator
+    du cac:AllowanceCharge qui le porte, telle quelle, sans normalisation (le
+    schéma en impose un). `amounts` : chaque cbc:Amount de ce
+    cac:AllowanceCharge. `allowance_charge_location` : emplacement de ce
+    cac:AllowanceCharge. `holder_element` : nom de l'élément qui porte le
+    cac:AllowanceCharge (« ubl:Invoice », « cac:InvoiceLine », « cac:Price »…) ;
+    `holder_location` : son emplacement ; `holder_parent_element`,
+    `holder_parent_location` : nom et emplacement de l'élément qui porte ce
+    dernier (None s'il n'y en a pas)."""
+
+    text_nodes: List[str] = field(default_factory=list)
+    raw_text: str = ""
+    charge_indicators: List[str] = field(default_factory=list)
+    amounts: List[UblAmountOccurrence] = field(default_factory=list)
+    allowance_charge_location: Optional[XmlLocation] = None
+    holder_element: Optional[str] = None
+    holder_location: Optional[XmlLocation] = None
+    holder_parent_element: Optional[str] = None
+    holder_parent_location: Optional[XmlLocation] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblPeriodDescriptionCode:
+    """Un cbc:DescriptionCode enfant direct d'un cac:InvoicePeriod, où que soit
+    cette période dans le fichier (R16-b, lot 4 — PEPPOL-EN16931-CL006).
+
+    `text_nodes` : ses nœuds texte enfants, un par un, dans l'ordre ([] pour un
+    élément vide). `raw_text` : sa valeur textuelle entière, telle quelle.
+    `holder_element` : nom de l'élément qui porte le cac:InvoicePeriod
+    (« ubl:Invoice », « cac:InvoiceLine »…) ; `holder_location` : son
+    emplacement (None s'il n'y en a pas)."""
+
+    text_nodes: List[str] = field(default_factory=list)
+    raw_text: str = ""
+    holder_element: Optional[str] = None
+    holder_location: Optional[XmlLocation] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblInvoiceTypeCodeOccurrence:
+    """Un cbc:InvoiceTypeCode, où qu'il soit dans le fichier (R16-b, lot 4 —
+    PEPPOL-EN16931-P0112). `raw_text` : sa valeur textuelle entière, telle
+    quelle (tous ses nœuds texte réunis ; un commentaire placé dans l'élément
+    n'en fait pas partie). `parent` : nom de l'élément qui le contient."""
+
+    raw_text: str = ""
+    parent: Optional[str] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblEmbeddedDocumentOccurrence:
+    """Un cbc:EmbeddedDocumentBinaryObject qui porte un attribut mimeCode, où
+    qu'il soit dans le fichier (R16-b, lot 4 — PEPPOL-EN16931-CL001).
+
+    `mime_code` : attribut mimeCode tel quel (aucune normalisation).
+    `holder_element` : nom de l'élément qui porte le cac:Attachment — ou tout
+    autre parent — de l'élément (« cac:AdditionalDocumentReference »…) ;
+    `holder_parent_element` : nom de l'élément qui porte ce dernier ;
+    `holder_ids` : valeur textuelle de chaque cbc:ID de `holder_element` (la
+    référence du document joint) ; `holder_location` : son emplacement."""
+
+    mime_code: str = ""
+    holder_element: Optional[str] = None
+    holder_parent_element: Optional[str] = None
+    holder_ids: List[str] = field(default_factory=list)
+    holder_location: Optional[XmlLocation] = None
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class UblInvoiceLine:
     """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
 
@@ -519,6 +601,24 @@ class UblInvoice:
     amount_named_elements: Optional[List[UblAmountOccurrence]] = None
     root_supplier_tax_schemes: Optional[List[UblPartyTaxSchemeValues]] = None
     root_customer_tax_schemes: Optional[List[UblPartyTaxSchemeValues]] = None
+
+    # --- R16-b, lot 4 — données lues par les règles de listes de codes du
+    # profil Peppol. Ajout : aucune donnée existante n'est modifiée ni relue
+    # autrement. None = non déterminé (modèle non rempli par le parser), [] =
+    # aucune occurrence. Chaque liste suit l'ordre du document.
+    #   allowance_charge_reason_codes : chaque
+    #     cac:AllowanceCharge/cbc:AllowanceChargeReasonCode, où que soit la
+    #     remise ou la charge (PEPPOL-EN16931-CL002, CL003) ;
+    #   period_description_codes : chaque cac:InvoicePeriod/cbc:DescriptionCode,
+    #     où que soit la période (PEPPOL-EN16931-CL006) ;
+    #   invoice_type_code_occurrences : chaque cbc:InvoiceTypeCode, où qu'il
+    #     soit (PEPPOL-EN16931-P0112) ;
+    #   embedded_documents : chaque cbc:EmbeddedDocumentBinaryObject qui porte
+    #     un attribut mimeCode, où qu'il soit (PEPPOL-EN16931-CL001).
+    allowance_charge_reason_codes: Optional[List[UblReasonCodeOccurrence]] = None
+    period_description_codes: Optional[List[UblPeriodDescriptionCode]] = None
+    invoice_type_code_occurrences: Optional[List[UblInvoiceTypeCodeOccurrence]] = None
+    embedded_documents: Optional[List[UblEmbeddedDocumentOccurrence]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

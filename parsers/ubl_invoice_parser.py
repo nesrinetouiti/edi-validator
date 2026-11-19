@@ -35,16 +35,20 @@ from models.ubl_invoice import (
     UblAmountOccurrence,
     UblDateOccurrence,
     UblDocumentContext,
+    UblEmbeddedDocumentOccurrence,
     UblEmptyElement,
     UblInvoice,
     UblInvoiceLine,
+    UblInvoiceTypeCodeOccurrence,
     UblLineContext,
     UblLineDocumentReference,
     UblPartyOccurrence,
     UblPartyTaxScheme,
     UblPartyTaxSchemeValues,
+    UblPeriodDescriptionCode,
     UblPriceBaseQuantity,
     UblQuantityOccurrence,
+    UblReasonCodeOccurrence,
     UblTaxCurrencyCodeOccurrence,
     UblTaxTotalOccurrence,
 )
@@ -547,6 +551,119 @@ def _party_tax_scheme_values(node, root) -> UblPartyTaxSchemeValues:
 
 
 # ============================================================
+# R16-b, lot 4 — données lues par les règles de listes de codes (ajout)
+# ============================================================
+# Même principe que les lots 1 à 3 : lecture seulement, là où l'assertion
+# officielle vise l'élément ; valeurs du modèle de données XPath (valeur
+# textuelle entière d'un élément, nœuds texte un par un, attribut tel quel).
+# Aucune de ces fonctions ne modifie ce que le parser lisait déjà.
+#
+# Profondeur des contextes (chemins relatifs : l'élément est visé où qu'il
+# soit, mais son PARENT est imposé par le chemin) :
+#   cac:AllowanceCharge[…]/cbc:AllowanceChargeReasonCode : le code est un enfant
+#     direct d'un cac:AllowanceCharge ;
+#   cac:InvoicePeriod/cbc:DescriptionCode : le code est un enfant direct d'un
+#     cac:InvoicePeriod ;
+#   cbc:InvoiceTypeCode : aucun parent imposé ;
+#   cbc:EmbeddedDocumentBinaryObject[@mimeCode] : aucun parent imposé ;
+#     l'attribut mimeCode doit exister.
+
+_REASON_CODE_TAG = "{%s}AllowanceChargeReasonCode" % NS["cbc"]
+_INVOICE_PERIOD_TAG = "{%s}InvoicePeriod" % NS["cac"]
+_DESCRIPTION_CODE_TAG = "{%s}DescriptionCode" % NS["cbc"]
+_INVOICE_TYPE_CODE_TAG = "{%s}InvoiceTypeCode" % NS["cbc"]
+_EMBEDDED_DOCUMENT_TAG = "{%s}EmbeddedDocumentBinaryObject" % NS["cbc"]
+
+
+def _element_parent(node):
+    """Élément parent ; None pour la racine du fichier."""
+    parent = node.getparent()
+    return parent if parent is not None and _is_element(parent) else None
+
+
+def _reason_code_occurrences(root) -> list:
+    """Chaque cbc:AllowanceChargeReasonCode enfant direct d'un
+    cac:AllowanceCharge, dans l'ordre du document, avec ce que les règles de
+    contexte lisent dans ce cac:AllowanceCharge : la valeur textuelle entière
+    de chacun de ses cbc:ChargeIndicator."""
+    found = []
+    for node in root.iter(_REASON_CODE_TAG):
+        item = _element_parent(node)
+        if item is None or item.tag != _ALLOWANCE_CHARGE_TAG:
+            continue
+        holder = _element_parent(item)
+        holder_parent = _element_parent(holder) if holder is not None else None
+        found.append(UblReasonCodeOccurrence(
+            text_nodes=_text_nodes([node]),
+            raw_text=_string_value(node),
+            charge_indicators=[
+                _string_value(indicator) for indicator in item.xpath("cbc:ChargeIndicator", namespaces=NS)],
+            amounts=[_amount_occurrence(amount, root) for amount in item.xpath("cbc:Amount", namespaces=NS)],
+            allowance_charge_location=_location(item, root),
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_location=_location(holder, root) if holder is not None else None,
+            holder_parent_element=_occurrence_name(holder_parent) if holder_parent is not None else None,
+            holder_parent_location=_location(holder_parent, root) if holder_parent is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _period_description_codes(root) -> list:
+    """Chaque cbc:DescriptionCode enfant direct d'un cac:InvoicePeriod, dans
+    l'ordre du document."""
+    found = []
+    for node in root.iter(_DESCRIPTION_CODE_TAG):
+        period = _element_parent(node)
+        if period is None or period.tag != _INVOICE_PERIOD_TAG:
+            continue
+        holder = _element_parent(period)
+        found.append(UblPeriodDescriptionCode(
+            text_nodes=_text_nodes([node]),
+            raw_text=_string_value(node),
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_location=_location(holder, root) if holder is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _invoice_type_code_occurrence(node, root) -> UblInvoiceTypeCodeOccurrence:
+    parent = _element_parent(node)
+    return UblInvoiceTypeCodeOccurrence(
+        raw_text=_string_value(node),
+        parent=_occurrence_name(parent) if parent is not None else None,
+        location=_location(node, root),
+    )
+
+
+def _embedded_documents(root) -> list:
+    """Chaque cbc:EmbeddedDocumentBinaryObject qui porte un attribut mimeCode,
+    dans l'ordre du document. L'élément qui le porte d'ordinaire est un
+    cac:Attachment, lui-même porté par une référence de document : c'est cette
+    référence (« ../.. ») qui est relevée, avec ses cbc:ID."""
+    found = []
+    for node in root.iter(_EMBEDDED_DOCUMENT_TAG):
+        mime_code = node.get("mimeCode")
+        if mime_code is None:
+            continue
+        attachment = _element_parent(node)
+        holder = _element_parent(attachment) if attachment is not None else None
+        holder_parent = _element_parent(holder) if holder is not None else None
+        found.append(UblEmbeddedDocumentOccurrence(
+            mime_code=mime_code,
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_parent_element=_occurrence_name(holder_parent) if holder_parent is not None else None,
+            holder_ids=(
+                [_string_value(identifier) for identifier in holder.xpath("cbc:ID", namespaces=NS)]
+                if holder is not None else []),
+            holder_location=_location(holder, root) if holder is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+# ============================================================
 # Point d'entrée
 # ============================================================
 
@@ -736,4 +853,15 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
     invoice.root_customer_tax_schemes = [
         _party_tax_scheme_values(node, root)
         for node in root.xpath(tax_scheme % "AccountingCustomerParty", namespaces=NS)]
+
+    # --- R16-b, lot 4 : données lues par les règles de listes de codes (ajout) ---
+    # Codes de motif des remises et des charges, codes de description des
+    # périodes de facturation, codes de type de facture et types de fichier des
+    # pièces jointes : où qu'ils soient (contextes relatifs), à la profondeur
+    # exacte que fixe chaque contexte.
+    invoice.allowance_charge_reason_codes = _reason_code_occurrences(root)
+    invoice.period_description_codes = _period_description_codes(root)
+    invoice.invoice_type_code_occurrences = [
+        _invoice_type_code_occurrence(node, root) for node in root.iter(_INVOICE_TYPE_CODE_TAG)]
+    invoice.embedded_documents = _embedded_documents(root)
     return invoice
