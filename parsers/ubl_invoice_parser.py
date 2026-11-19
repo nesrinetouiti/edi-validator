@@ -33,6 +33,7 @@ from models.ubl_invoice import (
     UblAllowanceCharge,
     UblAllowanceChargeValues,
     UblAmountOccurrence,
+    UblCodeOccurrence,
     UblDateOccurrence,
     UblDocumentContext,
     UblEmbeddedDocumentOccurrence,
@@ -664,6 +665,71 @@ def _embedded_documents(root) -> list:
 
 
 # ============================================================
+# R16-b, lot 5 — codes lus par les règles de listes de codes du noyau CEN (ajout)
+# ============================================================
+# Même principe que les lots 1 à 4 : lecture seulement, là où l'assertion
+# officielle vise l'élément ; valeurs du modèle de données XPath (valeur
+# textuelle entière d'un élément, attribut tel quel). Aucune de ces fonctions ne
+# modifie ce que le parser lisait déjà.
+#
+# Profondeur des contextes du pattern « Codesmodel » du fichier de validation
+# CEN (chemins relatifs : l'élément est visé où qu'il soit ; lorsqu'un chemin a
+# deux niveaux, le PARENT est imposé, jamais le grand-parent) :
+#   cbc:DocumentCurrencyCode                 : aucun parent imposé ;
+#   cac:Country/cbc:IdentificationCode       : enfant direct d'un cac:Country
+#     (le code d'un cac:OriginCountry relève d'une autre règle) ;
+#   cac:PaymentMeans/cbc:PaymentMeansCode    : enfant direct d'un cac:PaymentMeans ;
+#   cac:TaxCategory/cbc:ID                   : enfant direct d'un cac:TaxCategory ;
+#   cac:ClassifiedTaxCategory/cbc:ID         : enfant direct d'un
+#     cac:ClassifiedTaxCategory ;
+#   cbc:TaxExemptionReasonCode               : aucun parent imposé ;
+#   cbc:InvoicedQuantity[@unitCode] | cbc:BaseQuantity[@unitCode]
+#     | cbc:CreditedQuantity[@unitCode]      : aucun parent imposé ; l'attribut
+#     unitCode doit exister.
+
+_CBC = "{%s}" % NS["cbc"]
+_CAC = "{%s}" % NS["cac"]
+_UNIT_CODE_TAGS = (_CBC + "InvoicedQuantity", _CBC + "BaseQuantity", _CBC + "CreditedQuantity")
+
+
+def _ancestor_names(node) -> list:
+    """Noms des éléments qui contiennent `node`, du parent à la racine."""
+    return [_occurrence_name(ancestor) for ancestor in node.iterancestors()]
+
+
+def _code_occurrence(node, root, value=None) -> UblCodeOccurrence:
+    """`value` : valeur de l'attribut lu par l'assertion ; None lorsque
+    l'assertion lit la valeur textuelle de l'élément."""
+    return UblCodeOccurrence(
+        element=_occurrence_name(node),
+        value=_string_value(node) if value is None else value,
+        ancestors=_ancestor_names(node),
+        location=_location(node, root),
+    )
+
+
+def _code_occurrences(root, name: str, parent_name=None) -> list:
+    """Chaque élément cbc:`name` du fichier, dans l'ordre du document ; avec
+    `parent_name`, seulement ceux qui sont enfants directs d'un
+    cac:`parent_name`."""
+    found = []
+    for node in root.iter(_CBC + name):
+        if parent_name is not None:
+            parent = _element_parent(node)
+            if parent is None or parent.tag != _CAC + parent_name:
+                continue
+        found.append(_code_occurrence(node, root))
+    return found
+
+
+def _unit_code_occurrences(root) -> list:
+    """Chaque quantité des trois noms visés qui porte un attribut unitCode, dans
+    l'ordre du document ; `value` est la valeur de l'attribut, telle quelle."""
+    return [_code_occurrence(node, root, node.get("unitCode"))
+            for node in root.iter(*_UNIT_CODE_TAGS) if node.get("unitCode") is not None]
+
+
+# ============================================================
 # Point d'entrée
 # ============================================================
 
@@ -864,4 +930,16 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
     invoice.invoice_type_code_occurrences = [
         _invoice_type_code_occurrence(node, root) for node in root.iter(_INVOICE_TYPE_CODE_TAG)]
     invoice.embedded_documents = _embedded_documents(root)
+
+    # --- R16-b, lot 5 : codes lus par les règles de listes de codes du noyau CEN (ajout) ---
+    # Codes de devise du document, de pays, de moyen de paiement, de catégorie
+    # de TVA, de motif d'exonération et d'unité de mesure : où qu'ils soient
+    # (contextes relatifs), à la profondeur exacte que fixe chaque contexte.
+    invoice.document_currency_code_occurrences = _code_occurrences(root, "DocumentCurrencyCode")
+    invoice.country_code_occurrences = _code_occurrences(root, "IdentificationCode", "Country")
+    invoice.payment_means_code_occurrences = _code_occurrences(root, "PaymentMeansCode", "PaymentMeans")
+    invoice.tax_category_id_occurrences = _code_occurrences(root, "ID", "TaxCategory")
+    invoice.classified_tax_category_id_occurrences = _code_occurrences(root, "ID", "ClassifiedTaxCategory")
+    invoice.tax_exemption_reason_code_occurrences = _code_occurrences(root, "TaxExemptionReasonCode")
+    invoice.unit_code_occurrences = _unit_code_occurrences(root)
     return invoice

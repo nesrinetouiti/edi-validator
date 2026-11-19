@@ -426,6 +426,28 @@ class UblEmbeddedDocumentOccurrence:
 
 
 @dataclass
+class UblCodeOccurrence:
+    """Un code visé par une règle de liste de codes du noyau CEN, où qu'il soit
+    dans le fichier (R16-b, lot 5 — BR-CL-04, BR-CL-14, BR-CL-16, BR-CL-17,
+    BR-CL-18, BR-CL-22, BR-CL-23) : un élément de code, ou un attribut de code
+    porté par un élément.
+
+    `element` : nom de l'élément (« cbc:IdentificationCode »,
+    « cbc:InvoicedQuantity »). `value` : ce que lit l'assertion, tel quel, sans
+    aucune normalisation — la valeur textuelle entière de l'élément (tous ses
+    nœuds texte réunis ; un commentaire placé dans l'élément n'en fait pas
+    partie ; '' pour un élément vide) ou, pour un code porté par un attribut
+    (unitCode), la valeur de cet attribut. `ancestors` : noms des éléments qui
+    le contiennent, du parent jusqu'à la racine du fichier
+    (« cac:Country », « cac:PostalAddress », « cac:Party »…)."""
+
+    element: str = ""
+    value: str = ""
+    ancestors: List[str] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class UblInvoiceLine:
     """Ligne de facture (BG-25) : cac:InvoiceLine, jamais cac:CreditNoteLine.
 
@@ -619,6 +641,36 @@ class UblInvoice:
     period_description_codes: Optional[List[UblPeriodDescriptionCode]] = None
     invoice_type_code_occurrences: Optional[List[UblInvoiceTypeCodeOccurrence]] = None
     embedded_documents: Optional[List[UblEmbeddedDocumentOccurrence]] = None
+
+    # --- R16-b, lot 5 — données lues par les règles de listes de codes du noyau
+    # CEN que Peppol applique (BR-CL-…). Ajout : aucune donnée existante n'est
+    # modifiée ni relue autrement. None = non déterminé (modèle non rempli par
+    # le parser), [] = aucune occurrence. Chaque liste suit l'ordre du document
+    # et porte la valeur telle quelle, à la profondeur exacte du contexte de
+    # l'assertion.
+    #   document_currency_code_occurrences : chaque cbc:DocumentCurrencyCode, où
+    #     qu'il soit (BR-CL-04) ;
+    #   country_code_occurrences : chaque cac:Country/cbc:IdentificationCode
+    #     (BR-CL-14) ;
+    #   payment_means_code_occurrences : chaque
+    #     cac:PaymentMeans/cbc:PaymentMeansCode (BR-CL-16) ;
+    #   tax_category_id_occurrences : chaque cac:TaxCategory/cbc:ID (BR-CL-17) ;
+    #   classified_tax_category_id_occurrences : chaque
+    #     cac:ClassifiedTaxCategory/cbc:ID (BR-CL-18) ;
+    #   tax_exemption_reason_code_occurrences : chaque
+    #     cbc:TaxExemptionReasonCode, où qu'il soit (BR-CL-22) ;
+    #   unit_code_occurrences : chaque cbc:InvoicedQuantity, cbc:BaseQuantity
+    #     ou cbc:CreditedQuantity qui porte un attribut unitCode, où qu'il soit
+    #     — `value` est la valeur de l'attribut (BR-CL-23).
+    # BR-CL-01 lit `invoice_type_code_occurrences` (lot 4) et BR-CL-03
+    # `amount_occurrences` (lot 1) : mêmes éléments, mêmes valeurs.
+    document_currency_code_occurrences: Optional[List[UblCodeOccurrence]] = None
+    country_code_occurrences: Optional[List[UblCodeOccurrence]] = None
+    payment_means_code_occurrences: Optional[List[UblCodeOccurrence]] = None
+    tax_category_id_occurrences: Optional[List[UblCodeOccurrence]] = None
+    classified_tax_category_id_occurrences: Optional[List[UblCodeOccurrence]] = None
+    tax_exemption_reason_code_occurrences: Optional[List[UblCodeOccurrence]] = None
+    unit_code_occurrences: Optional[List[UblCodeOccurrence]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

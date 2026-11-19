@@ -51,6 +51,14 @@
 # listes exécutées sont celles, identiques, des assertions CEN BR-CL-19,
 # BR-CL-20, BR-CL-06 et BR-CL-24 (voir la section du lot 4). Trois autres règles
 # de listes de codes sont retenues sans livraison (WITHHELD_CODE_LIST_RULES).
+# Lot 5 (neuf règles de listes de codes du noyau CEN, à la suite) :
+#   BR-CL-01 (code de type de facture), BR-CL-03 (devise de chaque montant),
+#   BR-CL-04 (devise du document), BR-CL-14 (codes de pays),
+#   BR-CL-16 (code de moyen de paiement), BR-CL-17, BR-CL-18 (catégories de TVA),
+#   BR-CL-22 (code de motif d'exonération de TVA), BR-CL-23 (unité de mesure).
+# Comme les quatre règles « UBL-… » du lot 3, elles viennent du noyau CEN que
+# Peppol applique : leur source, et celle de leurs listes, est le fichier de
+# validation CEN (voir la section du lot 5).
 #
 # Reconnaissance du profil et règles R001, R007, R004. Le profil n'est reconnu
 # que si le document porte un cbc:CustomizationID conforme à R004 et un
@@ -132,6 +140,7 @@ from messages.message_templates import PEPPOL_INVOICE_REGISTRY, peppol_template_
 from models.ubl_invoice import (
     UblAllowanceChargeValues,
     UblAmountOccurrence,
+    UblCodeOccurrence,
     UblDateOccurrence,
     UblDocumentContext,
     UblEmbeddedDocumentOccurrence,
@@ -173,6 +182,18 @@ from rules.common.en16931_creditnote import SOURCE_REF as CEN_SOURCE_REF
 #   _round2 : round(x * 10 * 10) div 100 (fn:round, demis vers +infini).
 from rules.common.en16931_creditnote import _invoice_lines as _en16931_invoice_lines
 from rules.common.en16931_creditnote import _ordinal, _round2, _xs_boolean
+# Lot 5 — listes de codes des assertions CEN BR-CL-16 et BR-CL-18, déjà
+# recopiées pour l'avoir (R14) : les mêmes objets, lus sous le même identifiant,
+# jamais une seconde copie. `_breakdowns` : désignation de chaque ventilation de
+# TVA (« n° 1 », « n° 2 du total de TVA n° 2 »…), celle des règles EN 16931 de
+# la facture.
+from rules.common.en16931_creditnote import (
+    CODE_LIST_BR_CL_16,
+    CODE_LIST_BR_CL_16_ID,
+    CODE_LIST_BR_CL_18,
+    CODE_LIST_BR_CL_18_ID,
+)
+from rules.common.en16931_creditnote import _breakdowns as _en16931_breakdowns
 
 __all__ = [
     "RULESET_ID", "SOURCE_REF", "CEN_SOURCE_REF", "SOURCE_REF_BY_IMPLEMENTATION",
@@ -183,6 +204,12 @@ __all__ = [
     "CODE_LISTS", "CODE_LIST_BR_CL_19_ID", "CODE_LIST_BR_CL_20_ID", "CODE_LIST_BR_CL_06_ID", "CODE_LIST_BR_CL_24_ID",
     "CODE_LIST_BR_CL_19", "CODE_LIST_BR_CL_20", "CODE_LIST_BR_CL_06", "CODE_LIST_BR_CL_24",
     "WITHHELD_CODE_LIST_RULES", "WITHHELD_CODE_LIST_MOTIF",
+    # Lot 5 — listes de codes du noyau CEN
+    "CODE_LIST_BR_CL_01_ID", "CODE_LIST_BR_CL_03_ID", "CODE_LIST_BR_CL_04_ID", "CODE_LIST_BR_CL_14_ID",
+    "CODE_LIST_BR_CL_16_ID", "CODE_LIST_BR_CL_17_ID", "CODE_LIST_BR_CL_18_ID", "CODE_LIST_BR_CL_22_ID",
+    "CODE_LIST_BR_CL_23_ID",
+    "CODE_LIST_BR_CL_01", "CODE_LIST_BR_CL_03", "CODE_LIST_BR_CL_04", "CODE_LIST_BR_CL_14", "CODE_LIST_BR_CL_16",
+    "CODE_LIST_BR_CL_17", "CODE_LIST_BR_CL_18", "CODE_LIST_BR_CL_22", "CODE_LIST_BR_CL_23",
 ]
 
 RULESET_ID = "PEPPOL_BIS_INVOICE"
@@ -2044,6 +2071,33 @@ _EMPTY_LABELS: Dict[Tuple[str, str, Optional[str]], Tuple[str, str, str, str]] =
     ("cbc:Name", "cac:Item", None): ("le nom de l'article{ligne}", "m", "BT-153", "Nom de l'article"),
     ("cbc:Description", "cac:Item", None): (
         "la description de l'article{ligne}", "f", "BT-154", "Description de l'article"),
+    # R16-b, lot 5 (ajout) — éléments de code visés par les règles de listes de
+    # codes des lots 4 et 5, que le projet sait nommer sans ambiguïté à cette
+    # profondeur, avec leur terme métier. L'indicateur d'une remise ou d'une
+    # charge n'est pas lu ici : le code de motif est celui « d'une remise ou
+    # d'une charge », et les deux termes métier sont publiés. Ne sont pas
+    # nommés ici, faute de pouvoir l'être sans ambiguïté à cette profondeur : le
+    # code de pays (l'adresse peut être celle de plusieurs parties), la
+    # catégorie de TVA et le code de motif d'une remise ou d'une charge placée
+    # ailleurs qu'au niveau du document ou d'une ligne. Le code de description
+    # d'une période de facturation garde sa désignation d'avant (texte figé par
+    # une fixture).
+    ("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", "ubl:Invoice"): (
+        "le code de motif d'une remise ou d'une charge appliquée à l'ensemble {doc}", "m", "BT-98/BT-105",
+        "Code de motif d'une remise ou d'une charge"),
+    ("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", "cac:InvoiceLine"): (
+        "le code de motif d'une remise ou d'une charge{ligne}", "m", "BT-140/BT-145",
+        "Code de motif d'une remise ou d'une charge"),
+    ("cbc:PaymentMeansCode", "cac:PaymentMeans", None): (
+        "le code de moyen de paiement", "m", "BT-81", "Code de moyen de paiement"),
+    ("cbc:ID", "cac:TaxCategory", "cac:TaxSubtotal"): (
+        "le code de catégorie de TVA d'une ventilation de TVA", "m", "BT-118",
+        "Code de catégorie de TVA de la ventilation"),
+    ("cbc:ID", "cac:ClassifiedTaxCategory", "cac:Item"): (
+        "le code de catégorie de TVA de l'article{ligne}", "m", "BT-151", "Code de catégorie de TVA de l'article"),
+    ("cbc:TaxExemptionReasonCode", "cac:TaxCategory", "cac:TaxSubtotal"): (
+        "le code de motif d'exonération d'une ventilation de TVA", "m", "BT-121",
+        "Code de motif d'exonération de TVA"),
 }
 _EMPTY_STATE = {"m": "est présent mais vide", "f": "est présente mais vide",
                 "mp": "sont présents mais vides", "fp": "sont présentes mais vides"}
@@ -2706,21 +2760,27 @@ _ATTRIBUTE_SPACING_GAP = "un caractère d'espacement l'accompagne"
 _NO_VALUE = "sans valeur"
 
 
-def _near_code(value: str, code_list: frozenset) -> Optional[Tuple[str, bool]]:
+def _near_code(value: str, code_list: frozenset, fold: bool = False) -> Optional[Tuple[str, bool]]:
     """Code de la liste dont `value`, qui n'y figure pas, ne diffère que par
     l'écriture : (code, True) lorsqu'il n'en diffère que par des caractères
     d'espacement placés autour de lui, (code, False) lorsqu'il n'en diffère que
     par les majuscules et les minuscules ; None dans tous les autres cas. Sert
-    au seul choix de la phrase : la décision de la règle n'en dépend pas."""
+    au seul choix de la phrase : la décision de la règle n'en dépend pas.
+    `fold` (lot 5, BR-CL-22) : la règle compare le code mis en majuscules — la
+    casse n'est alors jamais un écart."""
     core = value.strip()
     if core != value:
+        if fold:
+            core = core.upper()
         return (core, True) if core in code_list else None
+    if fold:
+        return None
     matches = sorted(code for code in code_list if code.upper() == value.upper())
     return (matches[0], False) if len(matches) == 1 else None
 
 
-def _code_variant(value: str, code_list: frozenset,
-                  spacing_gap: str = _SPACING_GAP) -> Tuple[Optional[str], dict, Optional[str]]:
+def _code_variant(value: str, code_list: frozenset, spacing_gap: str = _SPACING_GAP,
+                  fold: bool = False) -> Tuple[Optional[str], dict, Optional[str]]:
     """(variante du gabarit, valeurs de la phrase, valeur reçue publiée) pour
     un code qui ne figure pas dans la liste : variante « ecriture » lorsqu'il ne
     diffère d'un code de la liste que par l'écriture, None sinon. `code` est le
@@ -2730,7 +2790,7 @@ def _code_variant(value: str, code_list: frozenset,
     code vide)."""
     if not value.strip():
         return None, {"code": _NO_VALUE}, None
-    near = _near_code(value, code_list)
+    near = _near_code(value, code_list, fold)
     if near is None:
         return None, {"code": f"« {value} »"}, value
     code, spacing = near
@@ -3071,12 +3131,911 @@ def check_peppol_cl001(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# LOT 5 — listes de codes du noyau CEN
+# ============================================================
+# Neuf règles du noyau CEN que Peppol applique, dans l'ordre d'exécution :
+#   BR-CL-01 (code de type de facture),
+#   BR-CL-03 (devise de chaque montant),
+#   BR-CL-04 (devise du document),
+#   BR-CL-14 (codes de pays),
+#   BR-CL-16 (code de moyen de paiement),
+#   BR-CL-17 (catégorie de TVA d'une ventilation, d'une remise ou d'une charge),
+#   BR-CL-18 (catégorie de TVA de l'article d'une ligne),
+#   BR-CL-22 (code de motif d'exonération de TVA),
+#   BR-CL-23 (unité de mesure d'une quantité).
+#
+# Source normative (documentaire, jamais exécutée) : celle des quatre règles
+# « UBL-… » du lot 3 et des listes du lot 4 —
+# EN16931-UBL-validation-preprocessed.sch, artefacts de validation CEN version
+# 1.3.16 (licence EUPL 1.2, jointe au dépôt), pattern « Codesmodel » (lignes
+# 1148 à 1217), SHA-256
+# 268d4f7a2688676695e6c69cba6fba69a6802604fee12cb544a6b30ff09555a3. La release
+# Peppol 3.0.21 livre ce fichier, aux mêmes octets, sous le nom
+# CEN-EN16931-UBL.sch. Ces neuf règles ne figurent pas dans la composition
+# EN16931_CORE_INVOICE et n'y entrent pas : elles sont livrées ici, pour le seul
+# profil Peppol, avec leur source CEN en provenance (CEN_SOURCE_REF). Rien ne
+# vient de l'artefact Peppol : ni liste, ni texte.
+#
+# Forme des neuf tests (X : la valeur lue — « . », la valeur textuelle entière
+# de l'élément, ou un attribut) :
+#   not(contains(normalize-space(X), ' '))
+#   and contains(' <liste> ', concat(' ', normalize-space(X), ' '))
+# Lecture, à la lettre :
+#   - les espaces XML de bord sont retirés et les suites d'espaces XML internes
+#     réduites à un espace (normalize-space) ; une espace insécable n'est pas un
+#     espace XML et n'est pas retirée ;
+#   - un code qui contient encore un espace est refusé (premier membre) ;
+#   - le second membre cherche le code, encadré de deux espaces, dans la liste
+#     écrite avec un espace entre chaque code : pour un code sans espace, c'est
+#     l'appartenance à la liste, caractère pour caractère (casse stricte) ; une
+#     valeur vide donne deux espaces de suite, qui ne figurent pas dans la
+#     liste — l'assertion est fausse ;
+#   - « . » lit la valeur ENTIÈRE de l'élément : un commentaire placé dans le
+#     code n'en fait pas partie et ne le coupe pas ; un attribut absent se lit
+#     comme une valeur vide. Aucune erreur de type n'est possible : chacune des
+#     neuf règles est toujours évaluable dès qu'elle a un contexte.
+# Deux tests s'écartent de cette forme :
+#   - BR-CL-01 a deux branches, « self::cbc:InvoiceTypeCode and (…) » et
+#     « self::cbc:CreditNoteTypeCode and (…) », chacune avec sa liste ; seule la
+#     branche de la facture est livrée (limite : voir BR-CL-01, plus bas) ;
+#   - BR-CL-22 cherche dans la liste normalize-space(upper-case(.)) : la casse
+#     du code est indifférente ; le premier membre lit normalize-space(.).
+#
+# Règles du pattern « Codesmodel », dans l'ordre (un nœud n'est traité que par
+# la PREMIÈRE règle dont le contexte lui correspond) :
+#   l.1149  cbc:InvoiceTypeCode | cbc:CreditNoteTypeCode                        (BR-CL-01)
+#   l.1152  cbc:Amount | cbc:BaseAmount | … | cbc:PayableAmount (treize noms)   (BR-CL-03)
+#   l.1155  cbc:DocumentCurrencyCode                                            (BR-CL-04)
+#   l.1158  cbc:TaxCurrencyCode                                                 (BR-CL-05, non livrée)
+#   l.1161  cac:InvoicePeriod/cbc:DescriptionCode                               (BR-CL-06, liste reprise au lot 4)
+#   l.1164  cac:AdditionalDocumentReference[…]/cbc:ID[@schemeID] | cac:DocumentReference[…]/cbc:ID[@schemeID]
+#   l.1167  cac:PartyIdentification/cbc:ID[@schemeID]
+#   l.1170  cac:PartyLegalEntity/cbc:CompanyID[@schemeID]
+#   l.1173  cac:CommodityClassification/cbc:ItemClassificationCode[@listID]
+#   l.1177  cac:Country/cbc:IdentificationCode                                  (BR-CL-14)
+#   l.1180  cac:OriginCountry/cbc:IdentificationCode                            (BR-CL-15, non livrée)
+#   l.1183  cac:PaymentMeans/cbc:PaymentMeansCode                               (BR-CL-16)
+#   l.1186  cac:TaxCategory/cbc:ID                                              (BR-CL-17)
+#   l.1189  cac:ClassifiedTaxCategory/cbc:ID                                    (BR-CL-18)
+#   l.1192, l.1195  cac:AllowanceCharge[…]/cbc:AllowanceChargeReasonCode        (BR-CL-19, BR-CL-20 : listes du lot 4)
+#   l.1198  cac:StandardItemIdentification/cbc:ID[@schemeID]
+#   l.1201  cbc:TaxExemptionReasonCode                                          (BR-CL-22)
+#   l.1204  cbc:InvoicedQuantity[@unitCode] | cbc:BaseQuantity[@unitCode] | cbc:CreditedQuantity[@unitCode]   (BR-CL-23)
+#   l.1208, l.1211, l.1214  pièce jointe, adresse électronique, lieu de livraison (non livrées)
+# Aucun de ces contextes ne peut désigner le même nœud qu'un autre : les noms
+# d'éléments diffèrent, et les contextes qui visent un cbc:ID ou un
+# cbc:IdentificationCode imposent chacun un parent de nom différent (un élément
+# n'a qu'un parent). Aucune des neuf règles n'est privée d'un nœud.
+#
+# Profondeur. Les neuf contextes sont des chemins relatifs : l'élément est visé
+# où qu'il soit dans le fichier ; lorsqu'un chemin a deux niveaux, le parent est
+# imposé, jamais le grand-parent. Dans une facture conforme au schéma UBL 2.1 :
+#   - cbc:InvoiceTypeCode et cbc:DocumentCurrencyCode ne figurent qu'à la racine ;
+#   - un montant des treize noms figure à la racine, dans une ligne, un prix, une
+#     remise ou une charge, un total de TVA et ses ventilations… ;
+#   - un cac:Country figure dans toute adresse (vendeur, acheteur, représentant
+#     fiscal, livraison, siège d'une entité…), et dans un compte financier ;
+#   - un cac:PaymentMeans à la racine et dans une remise ou une charge ;
+#   - un cac:TaxCategory dans une ventilation de TVA et dans une remise ou une
+#     charge, où qu'elles soient ; un cac:ClassifiedTaxCategory dans un article ;
+#   - un cbc:TaxExemptionReasonCode dans l'un ou l'autre ;
+#   - cbc:InvoicedQuantity dans une ligne, cbc:BaseQuantity dans un prix ;
+#   - et chacun, comme tout élément UBL, à l'intérieur d'une extension (un
+#     cbc:CreditedQuantity ne peut figurer que là).
+#
+# Ce que le schéma garantit, et ce qu'il laisse passer (vérifié sur
+# schemas/oasis_ubl_2_1/ et par des documents conformes au schéma — fixtures du
+# lot) :
+#   - tous ces codes sont de texte libre (xsd:normalizedString) : toute valeur
+#     est admise, vide comprise. Aucune des neuf règles n'est interceptée par le
+#     schéma ;
+#   - l'attribut currencyID est OBLIGATOIRE sur un montant, et de texte libre :
+#     chaque montant conforme au schéma porte l'attribut (un attribut absent ne
+#     peut pas atteindre BR-CL-03) ;
+#   - l'attribut unitCode est FACULTATIF sur une quantité : sans attribut, la
+#     quantité n'est pas dans le contexte de BR-CL-23 ;
+#   - un cac:PaymentMeans porte exactement un cbc:PaymentMeansCode ; le cbc:ID
+#     d'une catégorie de TVA est facultatif (au plus un).
+# Édition des listes : comme au lot 4, l'édition des listes UNTDID, ISO, UN/ECE
+# et VATEX correspondantes n'est pas établie par ces artefacts (réserve R-CL du
+# référentiel) : les règles vérifient l'appartenance à la liste de l'assertion
+# 1.3.16, rien de plus.
+#
+# Recouvrements (une même donnée fautive peut déclencher plusieurs règles ;
+# chaque message dit autre chose — vérifié sur les fixtures du lot) :
+#   - BR-CL-03 et PEPPOL-EN16931-R051 : R051 compare la devise d'un montant à
+#     celle du document, BR-CL-03 la cherche dans la liste ISO 4217 ;
+#   - BR-CL-01 et PEPPOL-EN16931-P0112 : les codes 326 et 384 figurent dans la
+#     liste ; P0112 les réserve aux factures entre parties allemandes ;
+#   - BR-CL-04 et BR-05, BR-CL-01 et BR-04, BR-CL-17 et BR-47, BR-32, BR-37,
+#     BR-CL-23 et BR-23 : les règles EN 16931 sont des tests d'existence (un
+#     élément vide existe) ; un code hors liste les satisfait ;
+#   - BR-CL-17 / BR-CL-18 et les règles de TVA au taux normal (BR-S-…) : un
+#     code hors liste n'est pas « S » ; ces règles ne signalent alors que leurs
+#     propres conséquences (ventilation restée sans origine…) ;
+#   - un code vide est aussi signalé par PEPPOL-EN16931-R008 (élément présent
+#     mais vide).
+
+# Identifiants des listes — même forme que ceux du lot 4 et de l'avoir.
+CODE_LIST_BR_CL_01_ID = "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE"
+CODE_LIST_BR_CL_03_ID = "EN16931_1_3_16_BR_CL_03_ISO4217"
+CODE_LIST_BR_CL_04_ID = "EN16931_1_3_16_BR_CL_04_ISO4217"
+CODE_LIST_BR_CL_14_ID = "EN16931_1_3_16_BR_CL_14_ISO3166"
+CODE_LIST_BR_CL_17_ID = "EN16931_1_3_16_BR_CL_17_UNCL5305"
+CODE_LIST_BR_CL_22_ID = "EN16931_1_3_16_BR_CL_22_VATEX"
+CODE_LIST_BR_CL_23_ID = "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21"
+# BR-CL-16 (ligne 1184, contexte ligne 1183) — codes de moyen de paiement, 84
+# codes — et BR-CL-18 (ligne 1190, contexte ligne 1189) — catégories de TVA, 10
+# codes : listes déjà recopiées pour l'avoir (rules/common/en16931_creditnote.py,
+# R14). Ce sont ces objets-là qui sont lus ici, sous leur identifiant : jamais
+# une seconde copie.
+
+# Valeurs recopiées à l'identique des assertions CEN 1.3.16
+# (EN16931-UBL-validation-preprocessed.sch, EUPL 1.2), dans l'ordre de chaque
+# assertion ; une constante par règle, même lorsque deux assertions portent la
+# même liste (BR-CL-03 et BR-CL-04 ; BR-CL-17 et BR-CL-18).
+# BR-CL-01 (ligne 1150, contexte ligne 1149) — codes de type de facture (branche cbc:InvoiceTypeCode), 50 codes.
+CODE_LIST_BR_CL_01: frozenset = frozenset(
+    "71 80 81 82 84 102 130 202 203 204 211 218 219 295 325 326 331 380 382 383 384 385 386 387 388 389 390 "
+    "393 394 395 456 457 471 472 473 500 501 527 553 575 623 633 751 780 817 870 875 876 877 935".split(" ")
+)
+# BR-CL-03 (ligne 1153, contexte ligne 1152) — codes de devise (attribut currencyID des montants), 178 codes.
+CODE_LIST_BR_CL_03: frozenset = frozenset(
+    "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF "
+    "CHE CHF CHW CLF CLP CNH CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS "
+    "GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD "
+    "KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK "
+    "NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP "
+    "STD SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VES VED VND VUV WST "
+    "XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA XXX YER ZAR ZMW ZWG".split(" ")
+)
+# BR-CL-04 (ligne 1156, contexte ligne 1155) — codes de devise (devise du document), 178 codes.
+CODE_LIST_BR_CL_04: frozenset = frozenset(
+    "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF "
+    "CHE CHF CHW CLF CLP CNH CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS "
+    "GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD "
+    "KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK "
+    "NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP "
+    "STD SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VES VED VND VUV WST "
+    "XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA XXX YER ZAR ZMW ZWG".split(" ")
+)
+# BR-CL-14 (ligne 1178, contexte ligne 1177) — codes de pays, 251 codes.
+CODE_LIST_BR_CL_14: frozenset = frozenset(
+    "1A AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV "
+    "BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET "
+    "FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM "
+    "IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD "
+    "ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE "
+    "PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST "
+    "SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS "
+    "XI YE YT ZA ZM ZW".split(" ")
+)
+# BR-CL-17 (ligne 1187, contexte ligne 1186) — catégories de TVA, 10 codes.
+CODE_LIST_BR_CL_17: frozenset = frozenset(
+    "AE L M E S Z G O K B".split(" ")
+)
+# BR-CL-22 (ligne 1202, contexte ligne 1201) — codes de motif d'exonération de TVA, 88 codes.
+CODE_LIST_BR_CL_22: frozenset = frozenset(
+    "VATEX-EU-79-C VATEX-EU-132 VATEX-EU-132-1A VATEX-EU-132-1B VATEX-EU-132-1C VATEX-EU-132-1D "
+    "VATEX-EU-132-1E VATEX-EU-132-1F VATEX-EU-132-1G VATEX-EU-132-1H VATEX-EU-132-1I VATEX-EU-132-1J "
+    "VATEX-EU-132-1K VATEX-EU-132-1L VATEX-EU-132-1M VATEX-EU-132-1N VATEX-EU-132-1O VATEX-EU-132-1P "
+    "VATEX-EU-132-1Q VATEX-EU-135-1 VATEX-EU-143 VATEX-EU-143-1A VATEX-EU-143-1B VATEX-EU-143-1C "
+    "VATEX-EU-143-1D VATEX-EU-143-1E VATEX-EU-143-1F VATEX-EU-143-1FA VATEX-EU-143-1G VATEX-EU-143-1H "
+    "VATEX-EU-143-1I VATEX-EU-143-1J VATEX-EU-143-1K VATEX-EU-143-1L VATEX-EU-144 VATEX-EU-146-1E "
+    "VATEX-EU-159 VATEX-EU-309 VATEX-EU-148 VATEX-EU-148-A VATEX-EU-148-B VATEX-EU-148-C VATEX-EU-148-D "
+    "VATEX-EU-148-E VATEX-EU-148-F VATEX-EU-148-G VATEX-EU-151 VATEX-EU-151-1A VATEX-EU-151-1AA "
+    "VATEX-EU-151-1B VATEX-EU-151-1C VATEX-EU-151-1D VATEX-EU-151-1E VATEX-EU-G VATEX-EU-O VATEX-EU-IC "
+    "VATEX-EU-AE VATEX-EU-D VATEX-EU-F VATEX-EU-I VATEX-EU-J VATEX-FR-FRANCHISE VATEX-FR-CNWVAT VATEX-EU-153 "
+    "VATEX-FR-CGI261-1 VATEX-FR-CGI261-2 VATEX-FR-CGI261-3 VATEX-FR-CGI261-4 VATEX-FR-CGI261-5 "
+    "VATEX-FR-CGI261-7 VATEX-FR-CGI261-8 VATEX-FR-CGI261A VATEX-FR-CGI261B VATEX-FR-CGI261C-1 "
+    "VATEX-FR-CGI261C-2 VATEX-FR-CGI261C-3 VATEX-FR-CGI261D-1 VATEX-FR-CGI261D-1BIS VATEX-FR-CGI261D-2 "
+    "VATEX-FR-CGI261D-3 VATEX-FR-CGI261D-4 VATEX-FR-CGI261E-1 VATEX-FR-CGI261E-2 VATEX-FR-CGI277A "
+    "VATEX-FR-CGI275 VATEX-FR-298SEXDECIESA VATEX-FR-CGI295 VATEX-FR-AE".split(" ")
+)
+# BR-CL-23 (ligne 1205, contexte ligne 1204) — codes d'unité de mesure, 2162 codes.
+CODE_LIST_BR_CL_23: frozenset = frozenset(
+    "10 11 13 14 15 20 21 22 23 24 25 27 28 33 34 35 37 38 40 41 56 57 58 59 60 61 74 77 80 81 85 87 89 91 1I "
+    "2A 2B 2C 2G 2H 2I 2J 2K 2L 2M 2N 2P 2Q 2R 2U 2X 2Y 2Z 3B 3C 4C 4G 4H 4K 4L 4M 4N 4O 4P 4Q 4R 4T 4U 4W 4X "
+    "5A 5B 5E 5J A10 A11 A12 A13 A14 A15 A16 A17 A18 A19 A2 A20 A21 A22 A23 A24 A26 A27 A28 A29 A3 A30 A31 "
+    "A32 A33 A34 A35 A36 A37 A38 A39 A4 A40 A41 A42 A43 A44 A45 A47 A48 A49 A5 A53 A54 A55 A56 A59 A6 A68 A69 "
+    "A7 A70 A71 A73 A74 A75 A76 A8 A84 A85 A86 A87 A88 A89 A9 A90 A91 A93 A94 A95 A96 A97 A98 A99 AA AB ACR "
+    "ACT AD AE AH AI AK AL AMH AMP ANN APZ AQ AS ASM ASU ATM AWG AY AZ B1 B10 B11 B12 B13 B14 B15 B16 B17 B18 "
+    "B19 B20 B21 B22 B23 B24 B25 B26 B27 B28 B29 B3 B30 B31 B32 B33 B34 B35 B4 B41 B42 B43 B44 B45 B46 B47 "
+    "B48 B49 B50 B52 B53 B54 B55 B56 B57 B58 B59 B60 B61 B62 B63 B64 B66 B67 B68 B69 B7 B70 B71 B72 B73 B74 "
+    "B75 B76 B77 B78 B79 B8 B80 B81 B82 B83 B84 B85 B86 B87 B88 B89 B90 B91 B92 B93 B94 B95 B96 B97 B98 B99 "
+    "BAR BB BFT BHP BIL BLD BLL BP BPM BQL BTU BUA BUI C0 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22 "
+    "C23 C24 C25 C26 C27 C28 C29 C3 C30 C31 C32 C33 C34 C35 C36 C37 C38 C39 C40 C41 C42 C43 C44 C45 C46 C47 "
+    "C48 C49 C50 C51 C52 C53 C54 C55 C56 C57 C58 C59 C60 C61 C62 C63 C64 C65 C66 C67 C68 C69 C7 C70 C71 C72 "
+    "C73 C74 C75 C76 C78 C79 C8 C80 C81 C82 C83 C84 C85 C86 C87 C88 C89 C9 C90 C91 C92 C93 C94 C95 C96 C97 "
+    "C99 CCT CDL CEL CEN CG CGM CKG CLF CLT CMK CMQ CMT CNP CNT COU CTG CTM CTN CUR CWA CWI D03 D04 D1 D10 "
+    "D11 D12 D13 D15 D16 D17 D18 D19 D2 D20 D21 D22 D23 D24 D25 D26 D27 D29 D30 D31 D32 D33 D34 D36 D41 D42 "
+    "D43 D44 D45 D46 D47 D48 D49 D5 D50 D51 D52 D53 D54 D55 D56 D57 D58 D59 D6 D60 D61 D62 D63 D65 D68 D69 "
+    "D73 D74 D77 D78 D80 D81 D82 D83 D85 D86 D87 D88 D89 D91 D93 D94 D95 DAA DAD DAY DB DBM DBW DD DEC DG DJ "
+    "DLT DMA DMK DMO DMQ DMT DN DPC DPR DPT DRA DRI DRL DT DTN DWT DZN DZP E01 E07 E08 E09 E10 E12 E14 E15 "
+    "E16 E17 E18 E19 E20 E21 E22 E23 E25 E27 E28 E30 E31 E32 E33 E34 E35 E36 E37 E38 E39 E4 E40 E41 E42 E43 "
+    "E44 E45 E46 E47 E48 E49 E50 E51 E52 E53 E54 E55 E56 E57 E58 E59 E60 E61 E62 E63 E64 E65 E66 E67 E68 E69 "
+    "E70 E71 E72 E73 E74 E75 E76 E77 E78 E79 E80 E81 E82 E83 E84 E85 E86 E87 E88 E89 E90 E91 E92 E93 E94 E95 "
+    "E96 E97 E98 E99 EA EB EQ F01 F02 F03 F04 F05 F06 F07 F08 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F21 "
+    "F22 F23 F24 F25 F26 F27 F28 F29 F30 F31 F32 F33 F34 F35 F36 F37 F38 F39 F40 F41 F42 F43 F44 F45 F46 F47 "
+    "F48 F49 F50 F51 F52 F53 F54 F55 F56 F57 F58 F59 F60 F61 F62 F63 F64 F65 F66 F67 F68 F69 F70 F71 F72 F73 "
+    "F74 F75 F76 F77 F78 F79 F80 F81 F82 F83 F84 F85 F86 F87 F88 F89 F90 F91 F92 F93 F94 F95 F96 F97 F98 F99 "
+    "FAH FAR FBM FC FF FH FIT FL FNU FOT FP FR FS FTK FTQ G01 G04 G05 G06 G08 G09 G10 G11 G12 G13 G14 G15 G16 "
+    "G17 G18 G19 G2 G20 G21 G23 G24 G25 G26 G27 G28 G29 G3 G30 G31 G32 G33 G34 G35 G36 G37 G38 G39 G40 G41 "
+    "G42 G43 G44 G45 G46 G47 G48 G49 G50 G51 G52 G53 G54 G55 G56 G57 G58 G59 G60 G61 G62 G63 G64 G65 G66 G67 "
+    "G68 G69 G70 G71 G72 G73 G74 G75 G76 G77 G78 G79 G80 G81 G82 G83 G84 G85 G86 G87 G88 G89 G90 G91 G92 G93 "
+    "G94 G95 G96 G97 G98 G99 GB GBQ GDW GE GF GFI GGR GIA GIC GII GIP GJ GL GLD GLI GLL GM GO GP GQ GRM GRN "
+    "GRO GV GWH H03 H04 H05 H06 H07 H08 H09 H10 H11 H12 H13 H14 H15 H16 H18 H19 H20 H21 H22 H23 H24 H25 H26 "
+    "H27 H28 H29 H30 H31 H32 H33 H34 H35 H36 H37 H38 H39 H40 H41 H42 H43 H44 H45 H46 H47 H48 H49 H50 H51 H52 "
+    "H53 H54 H55 H56 H57 H58 H59 H60 H61 H62 H63 H64 H65 H66 H67 H68 H69 H70 H71 H72 H73 H74 H75 H76 H77 H79 "
+    "H80 H81 H82 H83 H84 H85 H87 H88 H89 H90 H91 H92 H93 H94 H95 H96 H98 H99 HA HAD HBA HBX HC HDW HEA HGM HH "
+    "HIU HKM HLT HM HMO HMQ HMT HPA HTZ HUR HWE IA IE INH INK INQ ISD IU IUG IV J10 J12 J13 J14 J15 J16 J17 "
+    "J18 J19 J2 J20 J21 J22 J23 J24 J25 J26 J27 J28 J29 J30 J31 J32 J33 J34 J35 J36 J38 J39 J40 J41 J42 J43 "
+    "J44 J45 J46 J47 J48 J49 J50 J51 J52 J53 J54 J55 J56 J57 J58 J59 J60 J61 J62 J63 J64 J65 J66 J67 J68 J69 "
+    "J70 J71 J72 J73 J74 J75 J76 J78 J79 J81 J82 J83 J84 J85 J87 J90 J91 J92 J93 J95 J96 J97 J98 J99 JE JK JM "
+    "JNT JOU JPS JWL K1 K10 K11 K12 K13 K14 K15 K16 K17 K18 K19 K2 K20 K21 K22 K23 K26 K27 K28 K3 K30 K31 K32 "
+    "K33 K34 K35 K36 K37 K38 K39 K40 K41 K42 K43 K45 K46 K47 K48 K49 K50 K51 K52 K53 K54 K55 K58 K59 K6 K60 "
+    "K61 K62 K63 K64 K65 K66 K67 K68 K69 K70 K71 K73 K74 K75 K76 K77 K78 K79 K80 K81 K82 K83 K84 K85 K86 K87 "
+    "K88 K89 K90 K91 K92 K93 K94 K95 K96 K97 K98 K99 KA KAT KB KBA KCC KDW KEL KGM KGS KHY KHZ KI KIC KIP KJ "
+    "KJO KL KLK KLX KMA KMH KMK KMQ KMT KNI KNM KNS KNT KO KPA KPH KPO KPP KR KSD KSH KT KTN KUR KVA KVR KVT "
+    "KW KWH KWN KWO KWS KWT KWY KX L10 L11 L12 L13 L14 L15 L16 L17 L18 L19 L2 L20 L21 L23 L24 L25 L26 L27 L28 "
+    "L29 L30 L31 L32 L33 L34 L35 L36 L37 L38 L39 L40 L41 L42 L43 L44 L45 L46 L47 L48 L49 L50 L51 L52 L53 L54 "
+    "L55 L56 L57 L58 L59 L60 L63 L64 L65 L66 L67 L68 L69 L70 L71 L72 L73 L74 L75 L76 L77 L78 L79 L80 L81 L82 "
+    "L83 L84 L85 L86 L87 L88 L89 L90 L91 L92 L93 L94 L95 L96 L98 L99 LA LAC LBR LBT LD LEF LF LH LK LM LN LO "
+    "LP LPA LR LS LTN LTR LUB LUM LUX LY M1 M10 M11 M12 M13 M14 M15 M16 M17 M18 M19 M20 M21 M22 M23 M24 M25 "
+    "M26 M27 M29 M30 M31 M32 M33 M34 M35 M36 M37 M38 M39 M4 M40 M41 M42 M43 M44 M45 M46 M47 M48 M49 M5 M50 "
+    "M51 M52 M53 M55 M56 M57 M58 M59 M60 M61 M62 M63 M64 M65 M66 M67 M68 M69 M7 M70 M71 M72 M73 M74 M75 M76 "
+    "M77 M78 M79 M80 M81 M82 M83 M84 M85 M86 M87 M88 M89 M9 M90 M91 M92 M93 M94 M95 M96 M97 M98 M99 MAH MAL "
+    "MAM MAR MAW MBE MBF MBR MC MCU MD MGM MHZ MIK MIL MIN MIO MIU MKD MKM MKW MLD MLT MMK MMQ MMT MND MNJ "
+    "MON MPA MQD MQH MQM MQS MQW MRD MRM MRW MSK MTK MTQ MTR MTS MTZ MVA MWH N1 N10 N11 N12 N13 N14 N15 N16 "
+    "N17 N18 N19 N20 N21 N22 N23 N24 N25 N26 N27 N28 N29 N3 N30 N31 N32 N33 N34 N35 N36 N37 N38 N39 N40 N41 "
+    "N42 N43 N44 N45 N46 N47 N48 N49 N50 N51 N52 N53 N54 N55 N56 N57 N58 N59 N60 N61 N62 N63 N64 N65 N66 N67 "
+    "N68 N69 N70 N71 N72 N73 N74 N75 N76 N77 N78 N79 N80 N81 N82 N83 N84 N85 N86 N87 N88 N89 N90 N91 N92 N93 "
+    "N94 N95 N96 N97 N98 N99 NA NAR NCL NEW NF NIL NIU NL NM3 NMI NMP NPT NT NTU NU NX OA ODE ODG ODK ODM OHM "
+    "ON ONZ OPM OT OZA OZI P1 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P2 P20 P21 P22 P23 P24 P25 P26 P27 P28 "
+    "P29 P30 P31 P32 P33 P34 P35 P36 P37 P38 P39 P40 P41 P42 P43 P44 P45 P46 P47 P48 P49 P5 P50 P51 P52 P53 "
+    "P54 P55 P56 P57 P58 P59 P60 P61 P62 P63 P64 P65 P66 P67 P68 P69 P70 P71 P72 P73 P74 P75 P76 P77 P78 P79 "
+    "P80 P81 P82 P83 P84 P85 P86 P87 P88 P89 P90 P91 P92 P93 P94 P95 P96 P97 P98 P99 PAL PD PFL PGL PI PLA PO "
+    "PQ PR PS PTD PTI PTL PTN Q10 Q11 Q12 Q13 Q14 Q15 Q16 Q17 Q18 Q19 Q20 Q21 Q22 Q23 Q24 Q25 Q26 Q27 Q28 Q29 "
+    "Q3 Q30 Q31 Q32 Q33 Q34 Q35 Q36 Q37 Q38 Q39 Q40 Q41 Q42 QA QAN QB QR QTD QTI QTL QTR R1 R9 RH RM ROM RP "
+    "RPM RPS RT S3 S4 SAN SCO SCR SEC SET SG SIE SM3 SMI SQ SQR SR STC STI STK STL STN STW SW SX SYR T0 T3 "
+    "TAH TAN TI TIC TIP TKM TMS TNE TP TPI TPR TQD TRL TST TTS U1 U2 UB UC VA VLT VP W2 WA WB WCD WE WEB WEE "
+    "WG WHR WM WSD WTT X1 YDK YDQ YRD Z11 Z9 ZP ZZ X1A X1B X1D X1F X1G X1W X2C X3A X3H X43 X44 X4A X4B X4C "
+    "X4D X4F X4G X4H X5H X5L X5M X6H X6P X7A X7B X8A X8B X8C XAA XAB XAC XAD XAE XAF XAG XAH XAI XAJ XAL XAM "
+    "XAP XAT XAV XB4 XBA XBB XBC XBD XBE XBF XBG XBH XBI XBJ XBK XBL XBM XBN XBO XBP XBQ XBR XBS XBT XBU XBV "
+    "XBW XBX XBY XBZ XCA XCB XCC XCD XCE XCF XCG XCH XCI XCJ XCK XCL XCM XCN XCO XCP XCQ XCR XCS XCT XCU XCV "
+    "XCW XCX XCY XCZ XDA XDB XDC XDG XDH XDI XDJ XDK XDL XDM XDN XDP XDR XDS XDT XDU XDV XDW XDX XDY XEC XED "
+    "XEE XEF XEG XEH XEI XEN XFB XFC XFD XFE XFI XFL XFO XFP XFR XFT XFW XFX XGB XGI XGL XGR XGU XGY XGZ XHA "
+    "XHB XHC XHG XHN XHR XIA XIB XIC XID XIE XIF XIG XIH XIK XIL XIN XIZ XJB XJC XJG XJR XJT XJY XKG XKI XLE "
+    "XLG XLT XLU XLV XLZ XMA XMB XMC XME XMR XMS XMT XMW XMX XNA XNE XNF XNG XNS XNT XNU XNV XO1 XO2 XO3 XO4 "
+    "XO5 XO6 XO7 XO8 XO9 XOA XOB XOC XOD XOE XOF XOG XOH XOI XOJ XOK XOL XOM XON XOP XOQ XOR XOS XOT XOU XOV "
+    "XOW XOX XOY XOZ XP1 XP2 XP3 XP4 XPA XPB XPC XPD XPE XPF XPG XPH XPI XPJ XPK XPL XPN XPO XPP XPR XPT XPU "
+    "XPV XPX XPY XPZ XQA XQB XQC XQD XQF XQG XQH XQJ XQK XQL XQM XQN XQP XQQ XQR XQS XRD XRG XRJ XRK XRL XRO "
+    "XRT XRZ XSA XSB XSC XSD XSE XSH XSI XSK XSL XSM XSO XSP XSS XST XSU XSV XSW XSX XSY XSZ XT1 XTB XTC XTD "
+    "XTE XTG XTI XTK XTL XTN XTO XTR XTS XTT XTU XTV XTW XTY XTZ XUC XUN XVA XVG XVI XVK XVL XVN XVO XVP XVQ "
+    "XVR XVS XVY XWA XWB XWC XWD XWF XWG XWH XWJ XWK XWL XWM XWN XWP XWQ XWR XWS XWT XWU XWV XWW XWX XWY XWZ "
+    "XXA XXB XXC XXD XXF XXG XXH XXJ XXK XYA XYB XYC XYD XYF XYG XYH XYJ XYK XYL XYM XYN XYP XYQ XYR XYS XYT "
+    "XYV XYW XYX XYY XYZ XZA XZB XZC XZD XZF XZG XZH XZJ XZK XZL XZM XZN XZP XZQ XZR XZS XZT XZU XZV XZW XZX "
+    "XZY XZZ".split(" ")
+)
+
+# Listes de codes du lot 5 (identifiant -> valeurs), dans l'ordre des règles
+# qui les lisent ; ajoutées à CODE_LISTS.
+CODE_LISTS.update({
+    CODE_LIST_BR_CL_01_ID: CODE_LIST_BR_CL_01,
+    CODE_LIST_BR_CL_03_ID: CODE_LIST_BR_CL_03,
+    CODE_LIST_BR_CL_04_ID: CODE_LIST_BR_CL_04,
+    CODE_LIST_BR_CL_14_ID: CODE_LIST_BR_CL_14,
+    CODE_LIST_BR_CL_16_ID: CODE_LIST_BR_CL_16,
+    CODE_LIST_BR_CL_17_ID: CODE_LIST_BR_CL_17,
+    CODE_LIST_BR_CL_18_ID: CODE_LIST_BR_CL_18,
+    CODE_LIST_BR_CL_22_ID: CODE_LIST_BR_CL_22,
+    CODE_LIST_BR_CL_23_ID: CODE_LIST_BR_CL_23,
+})
+
+
+def _cen_listed(value: Optional[str], code_list: frozenset, *, upper_case: bool = False) -> bool:
+    """Test commun des assertions du pattern « Codesmodel » :
+        not(contains(normalize-space(X), ' '))
+        and contains(' <liste> ', concat(' ', normalize-space(X), ' '))
+    `upper_case` (BR-CL-22) : le second membre lit
+    normalize-space(upper-case(X))."""
+    raw = value or ""
+    if " " in _normalize_space(raw):
+        return False
+    return _normalize_space(raw.upper() if upper_case else raw) in code_list
+
+
+def _code_occurrences(values: Optional[List[UblCodeOccurrence]], code: str) -> List[UblCodeOccurrence]:
+    return _determined(values, code)
+
+
+def _scope_codes(occurrences) -> Scope:
+    """Portée d'une règle de liste du noyau CEN : NON APPLICABLE sans élément de
+    son contexte ; sinon toujours évaluée (aucune erreur de type possible)."""
+    return _EVALUATED if occurrences else _NOT_APPLICABLE
+
+
+def _nested_note(invoice: UblInvoice, location) -> str:
+    """« (dans un document placé à l'intérieur de la facture) », précédé d'une
+    espace, pour un élément placé dans un autre élément de document ; '' sinon."""
+    return f" ({_IN_NESTED_DOCUMENT})" if _in_nested_document(invoice, location) else ""
+
+
+def _up(location, levels: int) -> Optional[str]:
+    """Emplacement de l'ancêtre placé `levels` niveaux au-dessus de l'élément."""
+    if location is None:
+        return None
+    return location.path.rsplit("/", levels)[0]
+
+
+def _header_holder(invoice: UblInvoice, parent: Optional[str], location) -> Tuple[str, bool]:
+    """(désignation du document qui porte un code d'en-tête, True si ce document
+    est la facture elle-même) — même désignation que PEPPOL-EN16931-P0112."""
+    if parent not in _DOCUMENT_ELEMENT_NAMES:
+        return (f"placé dans « {_local(parent)} »" if parent else "du document"), False
+    if _in_nested_document(invoice, location):
+        return _NESTED_DOCUMENT, False
+    return _ROOT_WORDING.de_document, True
+
+
+def _listed_code_violation(rule_id: str, value: str, code_list: frozenset, *, bt: str, field_name: str,
+                           xpath: str, line: Optional[int], values: dict, fold: bool = False) -> RuleError:
+    """Violation d'une règle de liste du noyau CEN pour un code déjà normalisé
+    (`value`) : variante « ecriture » lorsqu'il ne diffère d'un code de la liste
+    que par son écriture."""
+    variant, shown, received = _code_variant(value, code_list, fold=fold)
+    shown.update(values)
+    return _violation(rule_id, bt=bt, field_name=field_name, xpath=xpath, line=line,
+                      variant=variant, values=shown, received=received)
+
+
+# ------------------------------------------------------------
+# Code de type de facture — BR-CL-01
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1149), où que soit l'élément :
+#   cbc:InvoiceTypeCode | cbc:CreditNoteTypeCode
+# Assertion (ligne 1150) :
+#   (self::cbc:InvoiceTypeCode and ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste des types de facture> ', concat(' ', normalize-space(.), ' ')))))
+#   or (self::cbc:CreditNoteTypeCode and ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste des types d'avoir> ', concat(' ', normalize-space(.), ' ')))))
+# Chaque cbc:InvoiceTypeCode du fichier est comparé à la liste des types de
+# facture (50 codes). Les éléments lus sont ceux de PEPPOL-EN16931-P0112
+# (`invoice_type_code_occurrences`, lot 4).
+# Limite déclarée : la seconde branche (cbc:CreditNoteTypeCode, avec sa propre
+# liste) n'est pas livrée pour ce profil. Dans une facture conforme au schéma,
+# un cbc:CreditNoteTypeCode ne peut figurer qu'à l'intérieur d'une extension :
+# un tel élément n'est pas contrôlé par cette règle, et sa liste n'est pas
+# recopiée.
+# Recouvrements : BR-04 (le code de type existe) est satisfaite par un code hors
+# liste ; PEPPOL-EN16931-P0112 ne vise que 326 et 384, qui figurent dans la
+# liste. La règle Peppol qui restreint les types de facture
+# (PEPPOL-EN16931-P0100) n'est pas livrée.
+
+def _scope_br_cl_01(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_invoice_type_codes(invoice))
+
+
+def check_br_cl_01(model: object) -> List[RuleError]:
+    """BR-CL-01 (fichier CEN, ligne 1150), contexte ligne 1149, branche
+    cbc:InvoiceTypeCode : le code de type de facture appartient à la liste de
+    l'assertion (texte, lecture et limite : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for occurrence in _invoice_type_codes(invoice):
+        if _cen_listed(occurrence.raw_text, CODE_LIST_BR_CL_01):
+            continue
+        holder, is_invoice = _header_holder(invoice, occurrence.parent, occurrence.location)
+        errors.append(_listed_code_violation(
+            "BR-CL-01", _normalize_space(occurrence.raw_text), CODE_LIST_BR_CL_01,
+            bt="BT-3" if is_invoice else "", field_name="Code de type de la facture",
+            xpath=_path(occurrence.location, "/ubl:Invoice/cbc:InvoiceTypeCode"), line=_line(occurrence.location),
+            values={"porteur": holder},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Devise de chaque montant — BR-CL-03
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1152), où que soit l'élément :
+#   cbc:Amount | cbc:BaseAmount | cbc:PriceAmount | cbc:TaxAmount
+#   | cbc:TaxableAmount | cbc:LineExtensionAmount | cbc:TaxExclusiveAmount
+#   | cbc:TaxInclusiveAmount | cbc:AllowanceTotalAmount | cbc:ChargeTotalAmount
+#   | cbc:PrepaidAmount | cbc:PayableRoundingAmount | cbc:PayableAmount
+# Assertion (ligne 1153) :
+#   ((not(contains(normalize-space(@currencyID), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(@currencyID), ' '))))
+# Treize noms, sans prédicat : TOUT cbc:TaxAmount est visé, y compris le montant
+# total de TVA dans la devise de comptabilisation, que PEPPOL-EN16931-R051 ne
+# vise pas. Les éléments lus sont ceux de `amount_occurrences` (lot 1).
+# L'attribut absent (refusé par le schéma) se lit comme une valeur vide :
+# l'assertion est fausse.
+
+_BR_CL_03_ELEMENTS = _R051_ELEMENTS | {"cbc:TaxAmount"}
+
+
+def _br_cl_03_term(amount: UblAmountOccurrence) -> str:
+    """Terme métier du montant : celui des montants déjà nommés (lot 3) ; le
+    prix unitaire d'une ligne (BT-146), que la règle du lot 3 ne vise pas, s'y
+    ajoute."""
+    if amount.element == "cbc:PriceAmount" and amount.parent == "cac:Price":
+        return "BT-146"
+    return _amount_term(amount)
+
+
+def _br_cl_03_amounts(invoice: UblInvoice) -> List[UblAmountOccurrence]:
+    amounts = _determined(invoice.amount_occurrences, "AMOUNT_OCCURRENCES_UNDETERMINED")
+    return [amount for amount in amounts if amount.element in _BR_CL_03_ELEMENTS]
+
+
+def _scope_br_cl_03(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_br_cl_03_amounts(invoice))
+
+
+def check_br_cl_03(model: object) -> List[RuleError]:
+    """BR-CL-03 (fichier CEN, ligne 1153), contexte ligne 1152 (chaque montant
+    des treize noms, où qu'il soit) : l'attribut currencyID appartient à la
+    liste des codes de devise de l'assertion."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for amount in _br_cl_03_amounts(invoice):
+        if _cen_listed(amount.currency_id, CODE_LIST_BR_CL_03):
+            continue
+        designation, field_name, _feminine = _named_amount_label(amount)
+        errors.append(_listed_code_violation(
+            "BR-CL-03", _normalize_space(amount.currency_id), CODE_LIST_BR_CL_03,
+            bt=_br_cl_03_term(amount), field_name=field_name,
+            xpath=_path(amount.location, "/ubl:Invoice//" + amount.element) + "/@currencyID",
+            line=_line(amount.location),
+            # « le montant à payer », « la base imposable… » : la désignation du montant, dans la phrase.
+            values={"montant": designation[:1].lower() + designation[1:], "valeur": _shown_value(amount.raw_text)},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Devise du document — BR-CL-04
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1155), où que soit l'élément :
+#   cbc:DocumentCurrencyCode
+# Assertion (ligne 1156) :
+#   ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(.), ' '))))
+# Même liste que BR-CL-03, recopiée de sa propre assertion.
+
+def _document_currency_codes(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.document_currency_code_occurrences,
+                             "DOCUMENT_CURRENCY_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_br_cl_04(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_document_currency_codes(invoice))
+
+
+def check_br_cl_04(model: object) -> List[RuleError]:
+    """BR-CL-04 (fichier CEN, ligne 1156), contexte ligne 1155 (chaque code de
+    devise de document, où qu'il soit) : le code appartient à la liste des
+    codes de devise de l'assertion."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for occurrence in _document_currency_codes(invoice):
+        if _cen_listed(occurrence.value, CODE_LIST_BR_CL_04):
+            continue
+        parent = occurrence.ancestors[0] if occurrence.ancestors else None
+        holder, is_invoice = _header_holder(invoice, parent, occurrence.location)
+        errors.append(_listed_code_violation(
+            "BR-CL-04", _normalize_space(occurrence.value), CODE_LIST_BR_CL_04,
+            bt="BT-5" if is_invoice else "", field_name="Devise de la facture" if is_invoice else "Code de devise",
+            xpath=_path(occurrence.location, "/ubl:Invoice/cbc:DocumentCurrencyCode"),
+            line=_line(occurrence.location), values={"porteur": holder},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Codes de pays — BR-CL-14
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1177), où que soit le pays :
+#   cac:Country/cbc:IdentificationCode
+# Assertion (ligne 1178) :
+#   ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(.), ' '))))
+# Chaque cbc:IdentificationCode enfant direct d'un cac:Country : pays de
+# l'adresse du vendeur (BT-40), de l'acheteur (BT-55), du représentant fiscal
+# (BT-69), de l'adresse de livraison (BT-80), et tout autre. Le pays d'origine
+# d'un article (cac:OriginCountry) relève de BR-CL-15, non livrée.
+# Recouvrement : PEPPOL-EN16931-R002 et P0112 lisent le pays du vendeur et de
+# l'acheteur sans tenir compte de la casse (« de » vaut « DE ») ; cette règle,
+# elle, exige le code tel qu'il figure dans la liste.
+
+# (éléments placés au-dessus du cac:Country, du plus proche au plus lointain) ->
+# (désignation de l'adresse, terme métier lorsque l'adresse est celle de la
+# facture elle-même).
+_COUNTRY_HOLDERS: Tuple[Tuple[Tuple[str, ...], str, str], ...] = (
+    (("cac:PostalAddress", "cac:Party", "cac:AccountingSupplierParty"), "de l'adresse du vendeur", "BT-40"),
+    (("cac:PostalAddress", "cac:Party", "cac:AccountingCustomerParty"), "de l'adresse de l'acheteur", "BT-55"),
+    (("cac:PostalAddress", "cac:TaxRepresentativeParty"), "de l'adresse du représentant fiscal du vendeur", "BT-69"),
+    (("cac:Address", "cac:DeliveryLocation", "cac:Delivery"), "de l'adresse de livraison", "BT-80"),
+)
+
+
+def _country_codes_anywhere(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.country_code_occurrences, "COUNTRY_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_br_cl_14(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_country_codes_anywhere(invoice))
+
+
+def _country_holder(invoice: UblInvoice, names: List[str], location) -> Tuple[str, str, str]:
+    """(désignation de l'adresse qui porte le pays, terme métier, nom du
+    champ). `names` : éléments placés au-dessus du cac:Country, du plus proche
+    à la racine."""
+    nested = _nested_note(invoice, location)
+    for chain, label, term in _COUNTRY_HOLDERS:
+        if tuple(names[:len(chain)]) == chain:
+            # Terme métier : celui de l'adresse portée par la facture elle-même (racine du fichier).
+            at_root = len(names) == len(chain) + 1 and names[-1] == "ubl:Invoice"
+            return label + nested, term if at_root else "", "Code de pays " + label
+    if names:
+        return f"placé dans « {_local(names[0])} »" + nested, "", "Code de pays"
+    return "du document", "", "Code de pays"
+
+
+def check_br_cl_14(model: object) -> List[RuleError]:
+    """BR-CL-14 (fichier CEN, ligne 1178), contexte ligne 1177 (chaque code de
+    pays d'un cac:Country, où qu'il soit) : le code appartient à la liste des
+    codes de pays de l'assertion."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for occurrence in _country_codes_anywhere(invoice):
+        if _cen_listed(occurrence.value, CODE_LIST_BR_CL_14):
+            continue
+        holder, term, field_name = _country_holder(invoice, occurrence.ancestors[1:], occurrence.location)
+        errors.append(_listed_code_violation(
+            "BR-CL-14", _normalize_space(occurrence.value), CODE_LIST_BR_CL_14, bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:Country/cbc:IdentificationCode"),
+            line=_line(occurrence.location), values={"porteur": holder},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Code de moyen de paiement — BR-CL-16
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1183), où que soit le moyen de paiement :
+#   cac:PaymentMeans/cbc:PaymentMeansCode
+# Assertion (ligne 1184) :
+#   ( ( not(contains(normalize-space(.),' '))
+#     and contains( ' <liste> ',concat(' ',normalize-space(.),' ') ) ) )
+# Liste : celle de l'avoir (CODE_LIST_BR_CL_16, importée). La fonction de
+# l'avoir (check_cn_br_cl_16) refuse le modèle de la facture et lit le premier
+# nœud texte du code ; celle-ci lit, pour la facture, la valeur entière de
+# chaque cbc:PaymentMeansCode enfant direct d'un cac:PaymentMeans.
+# Recouvrement : BR-50 (compte à créditer d'un virement) lit ce code tel
+# qu'écrit, pour savoir s'il vaut 30 ou 58 ; elle ne dit rien de la liste.
+
+_PAYMENT_MEANS_RANK = re.compile(r"/cac:PaymentMeans(?:\[([0-9]+)\])?/cbc:PaymentMeansCode(?:\[[0-9]+\])?$")
+
+
+def _payment_means_codes(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.payment_means_code_occurrences, "PAYMENT_MEANS_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_br_cl_16(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_payment_means_codes(invoice))
+
+
+def _payment_means_holder(invoice: UblInvoice, occurrence: UblCodeOccurrence) -> Tuple[str, str]:
+    """(désignation du moyen de paiement, terme métier). Un moyen de paiement de
+    niveau document est suivi de son rang lorsque le document en porte
+    plusieurs (indice de son emplacement réel)."""
+    holder = occurrence.ancestors[1] if len(occurrence.ancestors) > 1 else None
+    if holder in _DOCUMENT_ELEMENT_NAMES:
+        matched = _PAYMENT_MEANS_RANK.search(occurrence.location.path) if occurrence.location is not None else None
+        rank = f" n° {matched.group(1)}" if matched is not None and matched.group(1) else ""
+        if _in_nested_document(invoice, occurrence.location):
+            return f"moyen de paiement{rank} {_NESTED_DOCUMENT}", ""
+        return f"moyen de paiement{rank}", "BT-81"
+    if holder == "cac:AllowanceCharge":
+        return "moyen de paiement d'une remise ou d'une charge", ""
+    if holder:
+        return f"moyen de paiement placé dans « {_local(holder)} »", ""
+    return "moyen de paiement", ""
+
+
+def check_br_cl_16(model: object) -> List[RuleError]:
+    """BR-CL-16 (fichier CEN, ligne 1184), contexte ligne 1183 (le code de
+    chaque moyen de paiement, où qu'il soit) : le code appartient à la liste
+    des codes de moyen de paiement de l'assertion."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for occurrence in _payment_means_codes(invoice):
+        if _cen_listed(occurrence.value, CODE_LIST_BR_CL_16):
+            continue
+        means, term = _payment_means_holder(invoice, occurrence)
+        errors.append(_listed_code_violation(
+            "BR-CL-16", _normalize_space(occurrence.value), CODE_LIST_BR_CL_16,
+            bt=term, field_name="Code de moyen de paiement",
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:PaymentMeans/cbc:PaymentMeansCode"),
+            line=_line(occurrence.location), values={"moyen": means},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Catégories de TVA — BR-CL-17, BR-CL-18 ; motif d'exonération — BR-CL-22
+# ------------------------------------------------------------
+# Règles de contexte, où que soit la catégorie :
+#   cac:TaxCategory/cbc:ID              (ligne 1186, assertion BR-CL-17 ligne 1187)
+#   cac:ClassifiedTaxCategory/cbc:ID    (ligne 1189, assertion BR-CL-18 ligne 1190)
+#   cbc:TaxExemptionReasonCode          (ligne 1201, assertion BR-CL-22 ligne 1202)
+# Assertions BR-CL-17 et BR-CL-18 (même texte, même liste de dix codes) :
+#   ( ( not(contains(normalize-space(.),' '))
+#     and contains( ' AE L M E S Z G O K B ',concat(' ',normalize-space(.),' ') ) ) )
+# Assertion BR-CL-22 :
+#   ((not(contains(normalize-space(.), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(upper-case(.)), ' '))))
+# BR-CL-17 vise le code de la catégorie de TVA de CHAQUE cac:TaxCategory :
+# celle d'une ventilation de TVA (BT-118) et celle d'une remise ou d'une charge
+# (BT-95, BT-102), où qu'elles soient. BR-CL-18 vise celle de l'article d'une
+# ligne (BT-151). La liste de BR-CL-18 est celle de l'avoir
+# (CODE_LIST_BR_CL_18, importée) ; la fonction de l'avoir refuse le modèle de la
+# facture. BR-CL-22 vise tout cbc:TaxExemptionReasonCode — celui d'une
+# ventilation (BT-121) comme celui d'une autre catégorie — et compare le code
+# mis en majuscules : « vatex-eu-o » convient.
+# Sens des dix codes de catégorie, établi par les assertions du même fichier
+# (BR-S-01, BR-Z-01, BR-E-01, BR-AE-01, BR-IC-01, BR-G-01, BR-O-01, BR-AF-01,
+# BR-AG-01, BR-B-01) : S « Standard rated », Z « Zero rated », E « Exempt from
+# VAT », AE « Reverse charge », K « Intra-community supply », G « Export
+# outside the EU », O « Not subject to VAT », L « IGIC », M « IPSI »,
+# B « Split payment ». La recommandation les donne en français.
+
+@dataclass(frozen=True)
+class _Places:
+    """Désignations déjà établies par les autres règles, par emplacement XML :
+    lignes (lot 2), ventilations de TVA (règles EN 16931 de la facture), remises
+    et charges de niveau document ou de ligne (lot 2)."""
+
+    lines: Dict[str, str]
+    breakdowns: Dict[str, str]
+    items: Dict[str, _ItemDesignation]
+
+
+def _places(invoice: UblInvoice) -> _Places:
+    items = invoice.allowance_charge_contexts or []
+    breakdowns = _en16931_breakdowns(invoice) if invoice.all_tax_totals is not None else ()
+    return _Places(
+        lines=_line_labels(invoice),
+        breakdowns={xpath: "ventilation de TVA " + label for xpath, label, _subtotal in breakdowns},
+        items={item.location.path: designation
+               for item, designation in zip(items, _item_designations(invoice, items)) if item.location is not None},
+    )
+
+
+@dataclass(frozen=True)
+class _CategoryHolder:
+    """Porteur d'une catégorie de TVA : sa désignation dans la phrase, et ce
+    qu'il est — « ventilation », « article », la remise ou la charge désignée,
+    ou rien de connu."""
+
+    label: str
+    kind: str = ""                                  # « ventilation », « article », « remise ou charge », ''
+    item: Optional[_ItemDesignation] = None
+
+
+def _category_holder(invoice: UblInvoice, occurrence: UblCodeOccurrence, places: _Places) -> _CategoryHolder:
+    """Porteur de la catégorie de TVA dont `occurrence` est un enfant direct
+    (son code, son code de motif d'exonération)."""
+    names = occurrence.ancestors
+    category = names[0] if names else None
+    holder = names[1] if len(names) > 1 else None
+    location = occurrence.location
+    nested = _nested_note(invoice, location)
+    if category == "cac:TaxCategory" and holder == "cac:TaxSubtotal":
+        label = places.breakdowns.get(_up(location, 2) or "")
+        return _CategoryHolder(f"de la {label}" if label else "d'une ventilation de TVA" + nested, "ventilation")
+    if category == "cac:TaxCategory" and holder == "cac:AllowanceCharge":
+        item = places.items.get(_up(location, 2) or "")
+        if item is not None:
+            return _CategoryHolder(f"de la {item.label}", "remise ou charge", item)
+        line = _enclosing_line_label(places.lines, location)
+        return _CategoryHolder(
+            "d'une remise ou d'une charge" + (f" de la {line}" if line else nested), "remise ou charge")
+    if category == "cac:ClassifiedTaxCategory" and holder == "cac:Item":
+        line = places.lines.get(_up(location, 3) or "")
+        return _CategoryHolder(f"de l'article de la {line}" if line else "d'un article" + nested, "article")
+    if category in ("cac:TaxCategory", "cac:ClassifiedTaxCategory") and holder:
+        return _CategoryHolder(f"placé dans « {_local(holder)} »" + nested)
+    if category:
+        return _CategoryHolder(f"placé dans « {_local(category)} »" + nested)
+    return _CategoryHolder("du document")
+
+
+def _tax_category_ids(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.tax_category_id_occurrences, "TAX_CATEGORY_ID_OCCURRENCES_UNDETERMINED")
+
+
+def _classified_tax_category_ids(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.classified_tax_category_id_occurrences,
+                             "CLASSIFIED_TAX_CATEGORY_ID_OCCURRENCES_UNDETERMINED")
+
+
+def _tax_exemption_reason_codes(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.tax_exemption_reason_code_occurrences,
+                             "TAX_EXEMPTION_REASON_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_br_cl_17(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_tax_category_ids(invoice))
+
+
+def _scope_br_cl_18(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_classified_tax_category_ids(invoice))
+
+
+def _scope_br_cl_22(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_tax_exemption_reason_codes(invoice))
+
+
+# Terme métier du code de catégorie de TVA d'une remise ou d'une charge de
+# niveau document (EN 16931 n'en définit pas pour une remise de ligne).
+_ITEM_CATEGORY_TERMS = {False: "BT-95", True: "BT-102", None: "BT-95/BT-102"}
+
+
+def check_br_cl_17(model: object) -> List[RuleError]:
+    """BR-CL-17 (fichier CEN, ligne 1187), contexte ligne 1186 (le code de
+    chaque cac:TaxCategory, où qu'il soit) : le code appartient à la liste des
+    catégories de TVA de l'assertion."""
+    invoice = _require_invoice(model)
+    occurrences = [occurrence for occurrence in _tax_category_ids(invoice)
+                   if not _cen_listed(occurrence.value, CODE_LIST_BR_CL_17)]
+    if not occurrences:
+        return []
+    places = _places(invoice)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        holder = _category_holder(invoice, occurrence, places)
+        if holder.kind == "ventilation":
+            term, field_name = "BT-118", "Code de catégorie de TVA de la ventilation"
+        elif holder.item is not None:
+            term = "" if holder.item.line_level else _ITEM_CATEGORY_TERMS[holder.item.charge]
+            field_name = "Code de catégorie de TVA " + holder.item.de_la
+        else:
+            term, field_name = "", "Code de catégorie de TVA"
+        errors.append(_listed_code_violation(
+            "BR-CL-17", _normalize_space(occurrence.value), CODE_LIST_BR_CL_17, bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:TaxCategory/cbc:ID"),
+            line=_line(occurrence.location), values={"porteur": holder.label},
+        ))
+    return errors
+
+
+def check_br_cl_18(model: object) -> List[RuleError]:
+    """BR-CL-18 (fichier CEN, ligne 1190), contexte ligne 1189 (le code de
+    chaque cac:ClassifiedTaxCategory, où qu'il soit) : le code appartient à la
+    liste des catégories de TVA de l'assertion — celle de l'avoir, importée."""
+    invoice = _require_invoice(model)
+    occurrences = [occurrence for occurrence in _classified_tax_category_ids(invoice)
+                   if not _cen_listed(occurrence.value, CODE_LIST_BR_CL_18)]
+    if not occurrences:
+        return []
+    places = _places(invoice)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        holder = _category_holder(invoice, occurrence, places)
+        # Terme métier : celui de l'article d'une ligne de facture.
+        in_invoice_line = holder.kind == "article" and occurrence.ancestors[2:3] == ["cac:InvoiceLine"]
+        errors.append(_listed_code_violation(
+            "BR-CL-18", _normalize_space(occurrence.value), CODE_LIST_BR_CL_18,
+            bt="BT-151" if in_invoice_line else "", field_name="Code de catégorie de TVA de l'article",
+            xpath=_path(occurrence.location, "/ubl:Invoice//cac:ClassifiedTaxCategory/cbc:ID"),
+            line=_line(occurrence.location), values={"porteur": holder.label},
+        ))
+    return errors
+
+
+def check_br_cl_22(model: object) -> List[RuleError]:
+    """BR-CL-22 (fichier CEN, ligne 1202), contexte ligne 1201 (chaque code de
+    motif d'exonération de TVA, où qu'il soit) : le code, mis en majuscules,
+    appartient à la liste de l'assertion (casse indifférente)."""
+    invoice = _require_invoice(model)
+    occurrences = [occurrence for occurrence in _tax_exemption_reason_codes(invoice)
+                   if not _cen_listed(occurrence.value, CODE_LIST_BR_CL_22, upper_case=True)]
+    if not occurrences:
+        return []
+    places = _places(invoice)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        holder = _category_holder(invoice, occurrence, places)
+        errors.append(_listed_code_violation(
+            "BR-CL-22", _normalize_space(occurrence.value), CODE_LIST_BR_CL_22,
+            bt="BT-121" if holder.kind == "ventilation" else "", field_name="Code de motif d'exonération de TVA",
+            xpath=_path(occurrence.location, "/ubl:Invoice//cbc:TaxExemptionReasonCode"),
+            line=_line(occurrence.location), values={"porteur": holder.label}, fold=True,
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Unité de mesure d'une quantité — BR-CL-23
+# ------------------------------------------------------------
+# Règle de contexte (ligne 1204), où que soit la quantité :
+#   cbc:InvoicedQuantity[@unitCode] | cbc:BaseQuantity[@unitCode]
+#   | cbc:CreditedQuantity[@unitCode]
+# Assertion (ligne 1205) :
+#   ((not(contains(normalize-space(@unitCode), ' '))
+#     and contains(' <liste> ', concat(' ', normalize-space(@unitCode), ' '))))
+# Une quantité sans attribut unitCode n'est pas dans le contexte (le schéma rend
+# l'attribut facultatif) ; avec un attribut vide, elle y est, et l'assertion est
+# fausse. Liste : codes de la Recommandation 20 de l'UN/ECE et de son extension
+# de la Recommandation 21 (2 162 codes).
+# Recouvrements : BR-23 (l'unité de la quantité facturée existe) est satisfaite
+# par un code hors liste ; PEPPOL-EN16931-R130 compare l'unité de la quantité de
+# base à celle de la quantité facturée, sans les chercher dans une liste.
+
+# élément -> (nom de la quantité, terme métier dans une ligne de facture, nombre
+# de niveaux qui la séparent de la ligne).
+_QUANTITY_NAMES: Dict[str, Tuple[str, str, int]] = {
+    "cbc:InvoicedQuantity": ("quantité facturée", "BT-130", 1),
+    "cbc:BaseQuantity": ("quantité de base du prix unitaire", "BT-150", 2),
+    "cbc:CreditedQuantity": ("quantité créditée", "", 1),
+}
+
+
+def _unit_codes(invoice: UblInvoice) -> List[UblCodeOccurrence]:
+    return _code_occurrences(invoice.unit_code_occurrences, "UNIT_CODE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_br_cl_23(invoice: UblInvoice) -> Scope:
+    return _scope_codes(_unit_codes(invoice))
+
+
+def _quantity_holder(invoice: UblInvoice, occurrence: UblCodeOccurrence, lines: Dict[str, str]) -> Tuple[str, str, str]:
+    """(désignation de la quantité, terme métier, nom du champ)."""
+    noun, term, levels = _QUANTITY_NAMES.get(occurrence.element, ("quantité", "", 1))
+    field_name = "Unité de mesure de la " + noun
+    names = occurrence.ancestors
+    in_price = levels == 1 or names[:1] == ["cac:Price"]
+    line = lines.get(_up(occurrence.location, levels) or "") if in_price else None
+    if line:
+        in_invoice_line = names[levels - 1:levels] == ["cac:InvoiceLine"]
+        return f"de la {noun} de la {line}", term if in_invoice_line else "", field_name
+    holder = names[levels - 1] if in_price and len(names) >= levels else (names[0] if names else None)
+    place = f" placée dans « {_local(holder)} »" if holder else ""
+    return f"de la {noun}{place}" + _nested_note(invoice, occurrence.location), "", field_name
+
+
+def check_br_cl_23(model: object) -> List[RuleError]:
+    """BR-CL-23 (fichier CEN, ligne 1205), contexte ligne 1204 (chaque quantité
+    des trois noms qui porte un attribut unitCode, où qu'elle soit) : l'unité de
+    mesure appartient à la liste de l'assertion."""
+    invoice = _require_invoice(model)
+    occurrences = [occurrence for occurrence in _unit_codes(invoice)
+                   if not _cen_listed(occurrence.value, CODE_LIST_BR_CL_23)]
+    if not occurrences:
+        return []
+    lines = _line_labels(invoice)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        holder, term, field_name = _quantity_holder(invoice, occurrence, lines)
+        errors.append(_listed_code_violation(
+            "BR-CL-23", _normalize_space(occurrence.value), CODE_LIST_BR_CL_23, bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/ubl:Invoice//" + occurrence.element) + "/@unitCode",
+            line=_line(occurrence.location), values={"porteur": holder},
+        ))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
 # fonction). Plusieurs règles peuvent relever de la même couverture (aucun
-# double comptage). Une règle de liste de codes n'a pas de coverage_id (None) :
-# elle n'est comptée ni comme couverture métier, ni comme complément syntaxique.
+# double comptage). Une règle de liste de codes (lots 4 et 5) n'a pas de
+# coverage_id (None) : elle n'est comptée ni comme couverture métier, ni comme
+# complément syntaxique.
 
 IMPLEMENTATIONS = (
     ("PEPPOL-INV.PEPPOL-EN16931-R007", "PEPPOL-EN16931-R007", "COV-PEP-13", check_peppol_r007),
@@ -3115,18 +4074,29 @@ IMPLEMENTATIONS = (
     ("PEPPOL-INV.PEPPOL-EN16931-CL006", "PEPPOL-EN16931-CL006", None, check_peppol_cl006),
     ("PEPPOL-INV.PEPPOL-EN16931-P0112", "PEPPOL-EN16931-P0112", None, check_peppol_p0112),
     ("PEPPOL-INV.PEPPOL-EN16931-CL001", "PEPPOL-EN16931-CL001", None, check_peppol_cl001),
+    # Lot 5 — listes de codes du noyau CEN (identifiant officiel « BR-CL-… »,
+    # source CEN ; sans coverage_id, comme celles du lot 4).
+    ("PEPPOL-INV.BR-CL-01", "BR-CL-01", None, check_br_cl_01),
+    ("PEPPOL-INV.BR-CL-03", "BR-CL-03", None, check_br_cl_03),
+    ("PEPPOL-INV.BR-CL-04", "BR-CL-04", None, check_br_cl_04),
+    ("PEPPOL-INV.BR-CL-14", "BR-CL-14", None, check_br_cl_14),
+    ("PEPPOL-INV.BR-CL-16", "BR-CL-16", None, check_br_cl_16),
+    ("PEPPOL-INV.BR-CL-17", "BR-CL-17", None, check_br_cl_17),
+    ("PEPPOL-INV.BR-CL-18", "BR-CL-18", None, check_br_cl_18),
+    ("PEPPOL-INV.BR-CL-22", "BR-CL-22", None, check_br_cl_22),
+    ("PEPPOL-INV.BR-CL-23", "BR-CL-23", None, check_br_cl_23),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
 RULE_ID_BY_IMPLEMENTATION = {entry[0]: entry[1] for entry in IMPLEMENTATIONS}
 
 # Provenance par implémentation : le fichier de validation Peppol, sauf pour les
-# quatre règles du noyau CEN (identifiant officiel « UBL-… »), dont la source est
-# le fichier de validation CEN. Les règles de listes de codes du lot 4 sont des
-# assertions du fichier Peppol ; la provenance CEN de leurs LISTES est portée
-# par les identifiants de CODE_LISTS.
+# règles du noyau CEN (identifiant officiel « UBL-… » au lot 3, « BR-CL-… » au
+# lot 5), dont la source est le fichier de validation CEN. Les règles de listes
+# de codes du lot 4 sont des assertions du fichier Peppol ; la provenance CEN de
+# leurs LISTES est portée par les identifiants de CODE_LISTS.
 SOURCE_REF_BY_IMPLEMENTATION = {
-    entry[0]: CEN_SOURCE_REF if entry[1].startswith("UBL-") else SOURCE_REF for entry in IMPLEMENTATIONS
+    entry[0]: CEN_SOURCE_REF if entry[1].startswith(("UBL-", "BR-")) else SOURCE_REF for entry in IMPLEMENTATIONS
 }
 
 # Portée par implémentation : mêmes prédicats que ceux des règles elles-mêmes.
@@ -3165,6 +4135,16 @@ _SCOPES: dict[str, Callable[[UblInvoice], Scope]] = {
     "PEPPOL-INV.PEPPOL-EN16931-CL006": _scope_cl006,
     "PEPPOL-INV.PEPPOL-EN16931-P0112": _scope_p0112,
     "PEPPOL-INV.PEPPOL-EN16931-CL001": _scope_cl001,
+    # Lot 5
+    "PEPPOL-INV.BR-CL-01": _scope_br_cl_01,
+    "PEPPOL-INV.BR-CL-03": _scope_br_cl_03,
+    "PEPPOL-INV.BR-CL-04": _scope_br_cl_04,
+    "PEPPOL-INV.BR-CL-14": _scope_br_cl_14,
+    "PEPPOL-INV.BR-CL-16": _scope_br_cl_16,
+    "PEPPOL-INV.BR-CL-17": _scope_br_cl_17,
+    "PEPPOL-INV.BR-CL-18": _scope_br_cl_18,
+    "PEPPOL-INV.BR-CL-22": _scope_br_cl_22,
+    "PEPPOL-INV.BR-CL-23": _scope_br_cl_23,
 }
 
 

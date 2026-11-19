@@ -933,6 +933,26 @@ EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()
 #   - PEPPOL-EN16931-P0112 : code de type de facture réservé aux factures entre
 #     un vendeur et un acheteur allemands (`porteur` : le document ; `pays`) ;
 #   - PEPPOL-EN16931-CL001 : type de fichier d'une pièce jointe (`piece`).
+#
+# Lot 5 — listes de codes du noyau CEN (identifiants « BR-CL-… »). Mêmes
+# principes qu'au lot 4 : le message cite le code lu (`code`), dit de quelle
+# donnée il s'agit (`porteur`, `montant`, `moyen`) et nomme la liste en clair ;
+# les listes longues sont nommées, jamais énumérées (types de facture, devises,
+# pays, moyens de paiement, motifs d'exonération, unités de mesure). La liste
+# des dix catégories de TVA est donnée en entier, avec le sens de chaque code —
+# sens établi par les assertions CEN de chaque catégorie (BR-S-01, BR-Z-01,
+# BR-E-01, BR-AE-01, BR-IC-01, BR-G-01, BR-O-01, BR-AF-01, BR-AG-01, BR-B-01).
+# Deux formulations par règle : code hors liste ; variante « ecriture ».
+#   - BR-CL-01 : code de type de facture (`porteur` : le document) ;
+#   - BR-CL-03 : devise d'un montant (`montant` : le montant, désigné comme
+#     dans PEPPOL-EN16931-R051 ; `valeur` : sa valeur) ;
+#   - BR-CL-04 : devise du document (`porteur`) ;
+#   - BR-CL-14 : code de pays (`porteur` : l'adresse) ;
+#   - BR-CL-16 : code de moyen de paiement (`moyen`) ;
+#   - BR-CL-17, BR-CL-18 : code de catégorie de TVA (`porteur` : la ventilation,
+#     la remise ou la charge ; l'article d'une ligne) ;
+#   - BR-CL-22 : code de motif d'exonération de TVA (`porteur`) ;
+#   - BR-CL-23 : unité de mesure d'une quantité (`porteur` : la quantité).
 
 # (règle, variante ou None, message, recommandation)
 _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
@@ -1133,6 +1153,80 @@ _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "Le type de fichier {code} de la {piece} n'est pas écrit comme dans la liste des types de fichier admis : "
      "{ecart}.",
      "Écrivez ce type de fichier exactement comme dans la liste : « {proche} », " + _RELANCER),
+    # ---- Lot 5 — listes de codes du noyau CEN
+    ("BR-CL-01", None,
+     "Le code de type {code} {porteur} ne figure pas dans la liste des codes de type de facture admis (UNCL 1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, " + _RELANCER),
+    ("BR-CL-01", "ecriture",
+     "Le code de type {code} {porteur} n'est pas écrit comme dans la liste UNCL 1001 des codes de type de facture : "
+     "{ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-03", None,
+     "Le code de devise {code} indiqué pour {montant} ({valeur}) ne figure pas dans la liste des codes de devise "
+     "admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, "
+     + _RELANCER),
+    ("BR-CL-03", "ecriture",
+     "Le code de devise {code} indiqué pour {montant} ({valeur}) n'est pas écrit comme dans la liste ISO 4217 des "
+     "codes de devise : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-04", None,
+     "Le code de devise {code} {porteur} ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, " + _RELANCER),
+    ("BR-CL-04", "ecriture",
+     "Le code de devise {code} {porteur} n'est pas écrit comme dans la liste ISO 4217 des codes de devise : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-14", None,
+     "Le code de pays {code} {porteur} ne figure pas dans la liste des codes de pays admis (ISO 3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, " + _RELANCER),
+    ("BR-CL-14", "ecriture",
+     "Le code de pays {code} {porteur} n'est pas écrit comme dans la liste ISO 3166-1 des codes de pays : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-16", None,
+     "Le code {code} du {moyen} ne figure pas dans la liste des codes de moyen de paiement admis (UNCL 4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, " + _RELANCER),
+    ("BR-CL-16", "ecriture",
+     "Le code {code} du {moyen} n'est pas écrit comme dans la liste UNCL 4461 des codes de moyen de paiement : "
+     "{ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-17", None,
+     "Le code de catégorie de TVA {code} {porteur} ne figure pas dans la liste des codes de catégorie de TVA admis "
+     "(UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), "
+     "K (livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou "
+     "B (paiement scindé), " + _RELANCER),
+    ("BR-CL-17", "ecriture",
+     "Le code de catégorie de TVA {code} {porteur} n'est pas écrit comme dans la liste UNCL 5305 des codes de "
+     "catégorie de TVA : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-18", None,
+     "Le code de catégorie de TVA {code} {porteur} ne figure pas dans la liste des codes de catégorie de TVA admis "
+     "(UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), "
+     "K (livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou "
+     "B (paiement scindé), " + _RELANCER),
+    ("BR-CL-18", "ecriture",
+     "Le code de catégorie de TVA {code} {porteur} n'est pas écrit comme dans la liste UNCL 5305 des codes de "
+     "catégorie de TVA : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-22", None,
+     "Le code de motif d'exonération de TVA {code} {porteur} ne figure pas dans la liste des codes de motif "
+     "d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, " + _RELANCER),
+    ("BR-CL-22", "ecriture",
+     "Le code de motif d'exonération de TVA {code} {porteur} n'est pas écrit comme dans la liste VATEX des codes de "
+     "motif d'exonération : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
+    ("BR-CL-23", None,
+     "L'unité de mesure {code} {porteur} ne figure pas dans la liste des codes d'unité de mesure admis (UN/ECE, "
+     "Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, "
+     + _RELANCER),
+    ("BR-CL-23", "ecriture",
+     "L'unité de mesure {code} {porteur} n'est pas écrite comme dans la liste UN/ECE des codes d'unité de mesure : "
+     "{ecart}.",
+     "Écrivez ce code exactement comme dans la liste : « {proche} », " + _RELANCER),
 )
 
 

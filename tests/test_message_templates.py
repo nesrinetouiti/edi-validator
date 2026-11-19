@@ -904,7 +904,9 @@ def test_dispatcher_bindings_unchanged():
     # compléments syntaxiques du lot 3 suivent celles du lot 2.
     # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout) : les cinq liaisons des
     # règles de listes de codes du lot 4 suivent celles du lot 3.
-    assert len(peppol_ids) == 31 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 31
+    # R16-b, lot 5 — attendu actualisé (avant : 31 liaisons Peppol, 19 + 30 + 38 + 31 en tout) : les neuf liaisons des
+    # règles de listes de codes du noyau CEN du lot 5 suivent celles du lot 4.
+    assert len(peppol_ids) == 40 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
@@ -915,10 +917,17 @@ def test_dispatcher_bindings_unchanged():
     # R16-b, lot 4 — attendu actualisé (avant : les deux seules listes de l'avoir) : s'y ajoutent, à la suite, les quatre
     # listes des assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24, lues par les règles Peppol de listes de codes
     # de la facture.
+    # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à « …BR_CL_24_MIME ») : s'y ajoutent, à la suite, les
+    # sept listes nouvelles des règles du lot 5 ; les listes de BR-CL-16 et de BR-CL-18, que la facture Peppol lit aussi,
+    # sont celles de l'avoir — exposées une seule fois, à leur place d'origine.
     assert dispatcher.available_code_list_ids()[3:] == (
         "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305",
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
         "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+        "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+        "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+        "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+        "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",
     )
 
 

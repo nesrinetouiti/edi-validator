@@ -92,6 +92,15 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     # n'existe que dans cet artefact, n'y figurent pas.
     "PEPPOL-INV.PEPPOL-EN16931-CL002", "PEPPOL-INV.PEPPOL-EN16931-CL003", "PEPPOL-INV.PEPPOL-EN16931-CL006",
     "PEPPOL-INV.PEPPOL-EN16931-P0112", "PEPPOL-INV.PEPPOL-EN16931-CL001",
+    # R16-b, lot 5 — listes de codes du noyau CEN que Peppol applique (à la
+    # suite) : neuf règles « BR-CL-… » du fichier de validation CEN, pattern
+    # « Codesmodel ». Elles ne figurent pas dans EN16931_CORE_INVOICE et n'y
+    # entrent pas. Leurs listes sont celles de leurs assertions (voir
+    # `code_list_refs` plus bas) ; celles de BR-CL-16 et de BR-CL-18 sont les
+    # listes déjà déclarées pour l'avoir, sous le même identifiant.
+    "PEPPOL-INV.BR-CL-01", "PEPPOL-INV.BR-CL-03", "PEPPOL-INV.BR-CL-04", "PEPPOL-INV.BR-CL-14",
+    "PEPPOL-INV.BR-CL-16", "PEPPOL-INV.BR-CL-17", "PEPPOL-INV.BR-CL-18", "PEPPOL-INV.BR-CL-22",
+    "PEPPOL-INV.BR-CL-23",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -272,10 +281,12 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # la composition du profil ; jamais pour le modèle du service historique
         # AIFE. Composition partielle et déclarée comme telle (lots livrés
         # ci-dessus : lot 1, puis lot 2 — remises, charges et lignes —, puis
-        # lot 3 — compléments syntaxiques —, puis lot 4 — listes de codes) :
-        # ce n'est pas une couverture exhaustive de Peppol BIS Billing 3.0.
+        # lot 3 — compléments syntaxiques —, puis lot 4 — listes de codes —,
+        # puis lot 5 — listes de codes du noyau CEN) : ce n'est pas une
+        # couverture exhaustive de Peppol BIS Billing 3.0.
         # Seconde source (lot 3) : le fichier de validation CEN, pour les
-        # quatre règles « UBL-… » et (lot 4) pour les listes de codes.
+        # quatre règles « UBL-… », (lot 4) pour les listes de codes et (lot 5)
+        # pour les neuf règles « BR-CL-… » et leurs listes.
         required_parser_ids=("ubl_invoice_en16931",),
         required_model_types=("UblInvoice",),
         implementation_ids=_PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS,
@@ -283,9 +294,17 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # BR-CL-06 et BR-CL-24 (artefacts CEN 1.3.16), exécutées par
         # rules/profiles/peppol_bis_invoice.py pour PEPPOL-EN16931-CL002, CL003,
         # CL006 et CL001.
+        # R16-b, lot 5 — s'y ajoutent les listes des neuf assertions CEN
+        # BR-CL-01, 03, 04, 14, 16, 17, 18, 22 et 23, exécutées par le même
+        # module (les listes de BR-CL-16 et de BR-CL-18 sont celles de l'avoir).
         code_list_refs=(
             "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
             "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+            "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+            "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+            "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_17_UNCL5305",
+            "EN16931_1_3_16_BR_CL_18_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+            "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",
         ),
         normative_source_refs=(
             "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",

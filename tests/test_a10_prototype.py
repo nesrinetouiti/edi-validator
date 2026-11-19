@@ -1083,7 +1083,7 @@ def test_a10_prototype_route_of_a_peppol_invoice_is_the_engine_never_the_aife_se
     called = {k for k, n in counts.items() if n}
     assert legacy_calls == []                                                 # jamais le service AIFE
     assert called and all(k.startswith(("EN16931-INV.", "PEPPOL-INV.")) for k in called)   # aucune règle AIFE, aucune règle d'avoir
-    assert len(called) == 38 + 31                                             # R16-b, lot 4 — avant : 38 + 26
+    assert len(called) == 38 + 40                                             # R16-b, lot 5 — attendu actualisé (avant : 38 + 31)
     # Facture AIFE et facture EN 16931, option décochée : service historique, à l'identique (aucune règle
     # EN 16931 ni Peppol n'est appelée pendant cette seconde partie).
     before = dict(counts)
@@ -1123,7 +1123,8 @@ def test_a10_prototype_rendering_of_a_peppol_invoice_names_peppol_and_never_en16
     # Parcours et portée : les règles annoncées sont celles du rapport, sous le nom du référentiel Peppol.
     # R16-b, lot 3 — attendu actualisé (avant : étape « (55) », ici et dans les trois autres tests de ce bloc).
     # R16-b, lot 4 — attendu actualisé (avant : étape « (64) », ici et dans les trois autres tests de ce bloc).
-    assert page.count("Règles métier Peppol BIS Billing 3.0 (69) &nbsp;&rarr;&nbsp;") == 1
+    # R16-b, lot 5 — attendu actualisé (avant : étape « (69) », ici et dans les deux autres tests de ce bloc).
+    assert page.count("Règles métier Peppol BIS Billing 3.0 (78) &nbsp;&rarr;&nbsp;") == 1
     assert "Règles métier (non exécutées)" not in page and "Règles métier (19)" not in page
     assert "Règles métier EN 16931" not in page and "selon les contrôles AIFE v3.1 appliqués." not in page
     assert "Portée du contrôle — couverture partielle" in page and _html.escape(scope["mention"]) in page
@@ -1131,7 +1132,8 @@ def test_a10_prototype_rendering_of_a_peppol_invoice_names_peppol_and_never_en16
     # R16-b, lot 2 — attendus actualisés (avant : étape « (48) », 48 règles appelées, 42 évaluées).
     # R16-b, lot 3 — attendu actualisé (avant : 55 règles appelées, 44 évaluées).
     # R16-b, lot 4 — attendu actualisé (avant : 64 règles appelées, 52 évaluées).
-    assert "Règles appelées : <b>69</b>" in page and "évaluées : <b>53</b>" in page
+    # R16-b, lot 5 — attendu actualisé (avant : 69 règles appelées, 53 évaluées).
+    assert "Règles appelées : <b>78</b>" in page and "évaluées : <b>60</b>" in page
     assert "en violation : <b>0</b>" in page
     # Rien ne nomme une autre norme à la place du profil : ni « Facture EN 16931 », ni « conformité à
     # EN 16931 », ni avoir. Hors l'en-tête et le pied de page (mentions statiques), la seule occurrence est
@@ -1185,7 +1187,7 @@ def test_a10_prototype_peppol_screens_for_structure_version_and_extension(name, 
         assert "AIFE" not in entry["message"]
     if banner == "AUCUNE ANOMALIE":
         # Règles exécutées ; l'extension déclarée est signalée dans la portée, telle que le rapport la publie.
-        assert page.count("Règles métier Peppol BIS Billing 3.0 (69) &nbsp;&rarr;&nbsp;") == 1   # lot 4 — avant : (64)
+        assert page.count("Règles métier Peppol BIS Billing 3.0 (78) &nbsp;&rarr;&nbsp;") == 1   # lot 5 — avant : (69)
         assert "Règles métier (non exécutées)" not in page and report["erreurs"] == []
         mention = report["portee_validation"]["mention"]
         assert mention.endswith("Le document déclare une extension de la spécification Peppol "
@@ -1239,7 +1241,10 @@ def test_a10_prototype_peppol_violation_fixture_list_covers_the_delivered_rules(
     # montants à trois décimales) ; neuf règles s'ajoutent.
     # R16-b, lot 4 — attendu actualisé (avant : 25 + 25 + 3 + 32 fixtures en violation, 26 règles) : 28 fixtures du lot 4
     # portent une violation ; cinq règles s'ajoutent.
-    assert len(rows) == 25 + 25 + 3 + 32 + 28 and len(LOT_RULE_IDS) == 31
+    # R16-b, lot 5 — attendu actualisé (avant : 25 + 25 + 3 + 32 + 28 fixtures en violation, 31 règles) : 62 fixtures du lot 5
+    # portent une violation, et trois fixtures des lots 3 et 4, jusque-là sans violation, en portent une (pays écrit
+    # « de », code de type suivi d'une espace insécable) ; neuf règles s'ajoutent.
+    assert len(rows) == 25 + 25 + 3 + 32 + 28 + 3 + 62 and len(LOT_RULE_IDS) == 40
     # PEPPOL-EN16931-R004 n'émet jamais de violation : elle n'a pas de carte (elle figure dans la portée).
     # R16-b, lot 3 — attendu actualisé (avant : le filtre ne retenait que les identifiants « PEPPOL-… ») : quatre règles
     # livrées au lot 3 portent l'identifiant « UBL-… » du noyau CEN que Peppol applique.
@@ -1266,7 +1271,7 @@ def test_a10_prototype_peppol_violation_cards_are_readable_for_every_delivered_r
         assert f'<div class="action-block">{_html.escape(entry["recommandation"], quote=False)}</div>' in page
     assert "<b>Emplacement XML :</b> /ubl:Invoice" in page
     scope = report["portee_validation"]
-    assert page.count("Règles métier Peppol BIS Billing 3.0 (69) &nbsp;&rarr;&nbsp;") == 1   # lot 4 — avant : (64)
+    assert page.count("Règles métier Peppol BIS Billing 3.0 (78) &nbsp;&rarr;&nbsp;") == 1   # lot 5 — avant : (69)
     assert "Portée du contrôle — couverture partielle" in page and _html.escape(scope["mention"]) in page
     assert "au regard de Peppol BIS Billing 3.0" in scope["mention"]
     assert f'en violation : <b>{scope["regles_en_violation"]}</b>' in page
@@ -1282,4 +1287,5 @@ def test_a10_prototype_peppol_scope_lists_a_rule_that_could_not_be_evaluated():
     # R16-b, lot 2 — attendu actualisé (avant : 42 évaluées, 6 non évaluées).
     # R16-b, lot 3 — attendu actualisé (avant : 44 évaluées, 11 non évaluées).
     # R16-b, lot 4 — attendu actualisé (avant : 52 évaluées, 12 non évaluées).
-    assert "évaluées : <b>53</b>" in page and "non évaluées : <b>16</b>" in page
+    # R16-b, lot 5 — attendu actualisé (avant : 53 évaluées, 16 non évaluées).
+    assert "évaluées : <b>60</b>" in page and "non évaluées : <b>18</b>" in page

@@ -6,16 +6,16 @@ Profil : `PEPPOL_BIS_UBL_INVOICE` (Peppol BIS Billing 3.0.21, facture UBL 2.1). 
 `CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv` (mêmes colonnes que le catalogue de la facture EN 16931).
 
 Depuis R16-b, un document reconnu, de structure correcte et de version acceptée reçoit la composition du
-profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis trente et une règles Peppol
+profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis quarante règles Peppol
 (`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2, neuf compléments syntaxiques au lot 3, cinq règles de listes
-de codes au lot 4). Le résultat ne porte
+de codes au lot 4, neuf règles de listes de codes du noyau CEN au lot 5). Le résultat ne porte
 que sur ces règles : la couverture est partielle, et le rapport le dit (`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau
 `PARSED`).
 
 Les 28 fichiers de R15-b sont dérivés de `tests/fixtures/invoice_en16931/inv_en16931_valide.xml` (et, pour le
 cas multi-taux, de `inv_en16931_multi_taux_remises_devises.xml`) : la ligne `cbc:CustomizationID` est remplacée
-par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 156
-fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2, 44 au lot 3, 41 au lot 4) sont dérivés de la facture de référence
+par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 235
+fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2, 44 au lot 3, 41 au lot 4, 79 au lot 5) sont dérivés de la facture de référence
 `pep_valide_processus_01.xml`.
 
 ## Reconnaissance du profil
@@ -69,7 +69,8 @@ PEPPOL-EN16931-R007, R004, R003, R010, R020, R051, R053, R054, ainsi que R055 et
 comptabilisation) ; depuis le lot 2, R040, R041, R042 et R043 (remises et charges), R120, R121 et R130 (lignes) ;
 depuis le lot 3, F001 (dates), R008 (éléments vides), R002 (notes), R100 et R101 (références de document d'une
 ligne), ainsi que quatre règles du noyau CEN que Peppol applique (UBL-DT-01, UBL-SR-12, UBL-SR-18, UBL-SR-48) ;
-depuis le lot 4, cinq règles de listes de codes (CL002, CL003, CL006, P0112, CL001).
+depuis le lot 4, cinq règles de listes de codes (CL002, CL003, CL006, P0112, CL001) ;
+depuis le lot 5, neuf règles de listes de codes du noyau CEN (BR-CL-01, 03, 04, 14, 16, 17, 18, 22 et 23).
 R001 est arrêtée en amont par la reconnaissance du profil : un document reconnu a toujours un
 `cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL007, CL008, P0100…). Les autres
 fixtures de R15-b ne prétendent pas les satisfaire.
@@ -216,9 +217,9 @@ Le prédicat du contexte de CL002 et de CL003 compare l'indicateur à une chaîn
 `1` ou entouré d'espaces, l'indicateur ne désigne ni une remise ni une charge pour ces deux règles, et le code de
 motif n'est alors contrôlé par aucune des deux (R043 signale l'indicateur `0` ou `1`).
 
-Un code de motif vide placé dans une remise ou une charge n'a pas de fixture : R008 le signale par le nom de ses
-balises (« AllowanceChargeReasonCode », « AllowanceCharge »), que le critère de lisibilité des messages des
-fixtures n'admet pas. Ce cas est vérifié par les tests sur une variante temporaire.
+Un code de motif vide placé dans une remise n'avait pas de fixture au lot 4 (R008 le signalait par le nom de ses
+balises, que le critère de lisibilité des messages des fixtures n'admet pas). Depuis le lot 5, R008 le nomme par
+son libellé métier, et le cas a sa fixture : `pep_r16_lot5_code_de_motif_vide.xml` (voir la section du lot 5).
 
 Plusieurs erreurs du lot : `pep_r16_lot4_multi_erreurs.xml` (les cinq règles, dans l'ordre de la composition).
 Aucune fixture des lots précédents ne reçoit de violation nouvelle au lot 4.
@@ -226,6 +227,61 @@ Aucune fixture des lots précédents ne reçoit de violation nouvelle au lot 4.
 Règles de listes de codes retenues **sans livraison** : PEPPOL-EN16931-CL007 (devise des montants), CL008 (schéma
 d'adresse électronique) et P0100 (code de type de facture). Leur liste n'existe que dans l'artefact Peppol ; elles
 restent non implémentées, sans fixture, en attente d'une décision.
+
+## Fixtures des règles (R16-b, lot 5) : listes de codes du noyau CEN
+
+Neuf règles du noyau CEN que Peppol applique, à la suite des précédentes : BR-CL-01, BR-CL-03, BR-CL-04, BR-CL-14,
+BR-CL-16, BR-CL-17, BR-CL-18, BR-CL-22 et BR-CL-23 (source : `EN16931-UBL-validation-preprocessed.sch`, artefacts
+CEN 1.3.16, licence EUPL 1.2, pattern « Codesmodel » ; lue, jamais exécutée). Elles ne figurent pas dans la
+composition `EN16931_CORE_INVOICE` : elles sont livrées pour le seul profil Peppol. Chaque liste est celle de son
+assertion CEN (figée par son nombre de codes et son empreinte ; relue dans le fichier CEN lorsqu'il est présent) ;
+celles de BR-CL-16 et de BR-CL-18 sont les listes déjà déclarées pour l'avoir. **Rien ne vient de l'artefact
+Peppol.** Les codes écrits dans les fixtures sont des codes isolés, choisis à la main.
+
+Le test est le même pour les neuf règles : espaces XML normalisés ; un code qui contient encore un espace est
+refusé ; casse stricte (sauf BR-CL-22, qui compare le code mis en majuscules) ; une espace insécable n'est pas un
+espace XML ; une valeur vide est hors liste. Il lit la valeur entière de l'élément : un commentaire placé dans le
+code ne le coupe pas (aucun cas « non évaluable » dans ce lot).
+
+| Règle | Donnée contrôlée (contexte) | Liste | Fixtures en violation | Cas valides ou limites |
+|---|---|---|---|---|
+| BR-CL-01 | chaque `cbc:InvoiceTypeCode` | types de facture, UNCL 1001 (50 codes) | `pep_r16_brcl01_code_hors_liste.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_code_d_avoir.xml` (381 : type d'avoir), `…_code_vide.xml` (avec BR-04 et R008), `…_type_dans_extension.xml` | `…_code_valide.xml`, `…_espaces_xml_autour.xml`, `…_commentaire_dans_code.xml` |
+| BR-CL-03 | l'attribut `currencyID` de chaque montant (treize noms) | devises, ISO 4217 (178 codes) | `pep_r16_brcl03_devise_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_prix_de_ligne.xml` (toutes avec R051), `…_total_de_comptabilisation.xml` (montant que R051 ne vise pas) | `…_espaces_xml_autour.xml` (BR-CL-03 satisfaite ; R051 violée) |
+| BR-CL-04 | chaque `cbc:DocumentCurrencyCode` | devises, ISO 4217 (178 codes) | `pep_r16_brcl04_devise_hors_liste_partout.xml`, `…_casse_differente_partout.xml` (avec BR-CL-03 pour chacun des neuf montants), `…_extension_code_hors_liste.xml`, `…_extension_code_avec_espace.xml`, `…_extension_espace_insecable.xml` | `…_extension_espaces_xml_autour.xml` |
+| BR-CL-14 | chaque `cac:Country/cbc:IdentificationCode` | pays, ISO 3166-1 (251 codes) | `pep_r16_brcl14_code_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_adresse_de_livraison.xml`, `…_autres_adresses.xml` (deux violations), `…_code_vide.xml` (avec BR-09 et R008) | `…_code_valide.xml`, `…_espaces_xml_autour.xml`, `…_pays_d_origine_non_vise.xml` (`cac:OriginCountry` : hors du contexte) |
+| BR-CL-16 | chaque `cac:PaymentMeans/cbc:PaymentMeansCode` | moyens de paiement, UNCL 4461 (84 codes ; liste de l'avoir) | `pep_r16_brcl16_code_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_deux_moyens_un_seul_fautif.xml`, `…_moyen_dans_une_remise.xml`, `…_code_vide.xml` (avec R008) | `…_code_valide.xml`, `…_espaces_xml_autour.xml` |
+| BR-CL-17 | chaque `cac:TaxCategory/cbc:ID` (ventilation de TVA, remise, charge) | catégories de TVA, UNCL 5305 (10 codes) | `pep_r16_brcl17_code_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml` (toutes avec BR-S-01), `…_remise_document.xml` (avec BR-S-08), `…_remise_de_ligne.xml`, `…_code_vide.xml` (avec BR-S-01 et R008), `pep_r16_brcl17_brcl18_code_hors_liste_partout.xml` | `…_espaces_xml_autour.xml` |
+| BR-CL-18 | chaque `cac:ClassifiedTaxCategory/cbc:ID` (article d'une ligne) | catégories de TVA, UNCL 5305 (10 codes ; liste de l'avoir) | `pep_r16_brcl18_code_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml` (toutes avec BR-S-01 et BR-S-08), `…_deux_lignes_une_fautive.xml` (avec BR-S-08), `…_ligne_dans_extension.xml`, `…_code_vide.xml` (avec BR-S-01, BR-S-08 et R008) | `…_espaces_xml_autour.xml` |
+| BR-CL-22 | chaque `cbc:TaxExemptionReasonCode` | motifs d'exonération, VATEX (88 codes) | `pep_r16_brcl22_code_hors_liste.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_code_de_l_article.xml`, `…_code_vide.xml` (avec R008), `…_code_dans_extension.xml` | `…_code_valide.xml`, `…_casse_indifferente.xml`, `…_espaces_xml_autour.xml`, `…_commentaire_dans_code.xml` |
+| BR-CL-23 | l'attribut `unitCode` de chaque `cbc:InvoicedQuantity`, `cbc:BaseQuantity`, `cbc:CreditedQuantity` qui le porte | unités de mesure, UN/ECE Recommandations 20 et 21 (2 162 codes) | `pep_r16_brcl23_code_hors_liste.xml`, `…_casse_differente.xml`, `…_code_avec_espace.xml`, `…_espace_insecable.xml`, `…_quantite_de_base.xml` (avec R130), `…_unite_vide.xml`, `…_ligne_d_avoir_dans_extension.xml` | `…_code_valide.xml`, `…_espaces_xml_autour.xml` |
+
+Recouvrements : une même donnée fautive peut déclencher plusieurs règles, dont les phrases diffèrent — R051 compare
+la devise d'un montant à celle du document, BR-CL-03 la cherche dans la liste ; BR-04, BR-09 et R008 signalent un
+code non renseigné ou un élément vide, la règle de liste un code hors liste ; BR-S-01 et BR-S-08 signalent la
+ventilation de TVA restée sans article (ou l'inverse) lorsque le code fautif n'est plus « S ».
+
+Limite déclarée : la seconde branche de BR-CL-01 (`cbc:CreditNoteTypeCode`, avec la liste des types d'avoir) n'est
+pas livrée ; un tel élément ne peut figurer dans une facture qu'à l'intérieur d'une extension.
+
+Code de motif vide dans une remise (complément du lot 4) : `pep_r16_lot5_code_de_motif_vide.xml` — R008 (« Le code
+de motif d'une remise ou d'une charge appliquée à l'ensemble de la facture est présent mais vide. »), puis CL002.
+R008 nomme désormais par leur libellé métier les éléments de code que le projet sait nommer sans ambiguïté (code de
+motif d'une remise ou d'une charge de niveau document ou de ligne, code de moyen de paiement, code de catégorie de
+TVA d'une ventilation ou de l'article d'une ligne, code de motif d'exonération d'une ventilation).
+
+Plusieurs erreurs du lot : `pep_r16_lot5_multi_erreurs.xml` (les neuf règles, dans l'ordre de la composition ;
+BR-CL-03 pour chacun des neuf montants).
+
+Cinq fixtures des lots précédents, volontairement écrites avec un code vide ou un code écrit autrement que dans sa
+liste, reçoivent une violation du lot 5 (leur XML n'est pas modifié) :
+
+| Fixture | Avant le lot 5 | Depuis le lot 5 |
+|---|---|---|
+| `pep_r16_r051_devise_montant_vide.xml` | R051 | R051, BR-CL-03 |
+| `pep_r16_r005_devises_vides.xml` | BR-05, BR-CO-15, R051 (neuf fois), R054, R055, R005, R008 (deux fois) | les mêmes, puis BR-CL-04 |
+| `pep_r16_r002_pays_ecrit_en_minuscules.xml` | aucune | BR-CL-14 (pays du vendeur écrit `de`) |
+| `pep_r16_p0112_type_384_parties_allemandes.xml` | aucune | BR-CL-14 (pays du vendeur écrit `de`) |
+| `pep_r16_p0112_type_326_espace_insecable.xml` | aucune | BR-CL-01 (`326` suivi d'une espace insécable) |
 
 Les exemples officiels suivis sous `data/real_cases/peppol/` (octets protégés, jamais copiés ici) servent
 d'échantillons réels dans les mêmes tests.

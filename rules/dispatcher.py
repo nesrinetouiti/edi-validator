@@ -151,10 +151,11 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_invoice.IMPLEMENTATIONS
     },
-    # R16-b, lots 1 à 4 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
+    # R16-b, lots 1 à 5 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
     # Identifiants propres aux règles Peppol de la facture (dix au lot 1, sept
     # au lot 2 — remises, charges et lignes —, neuf compléments syntaxiques au
-    # lot 3, cinq règles de listes de codes au lot 4, à la suite). Pour une facture
+    # lot 3, cinq règles de listes de codes au lot 4, neuf règles de listes de
+    # codes du noyau CEN au lot 5, à la suite). Pour une facture
     # Peppol, les 38 implémentations de EN16931_CORE_INVOICE ci-dessus
     # s'exécutent d'abord, une seule fois (mêmes fonctions, mêmes
     # identifiants) ; celles-ci s'y ajoutent. Le ruleset exige le modèle
@@ -182,6 +183,11 @@ AVAILABLE_CODE_LISTS: Mapping[str, Collection] = MappingProxyType({
     # BR-CL-24 (artefacts CEN 1.3.16), réellement exécutées par
     # rules/profiles/peppol_bis_invoice.py (règles Peppol de listes de codes de
     # la facture). Aucune liste ne vient de l'artefact Peppol.
+    # R16-b lot 5 — s'y ajoutent les listes des assertions CEN BR-CL-01, 03, 04,
+    # 14, 17, 22 et 23. Les listes de BR-CL-16 et de BR-CL-18, que le même
+    # module lit pour la facture Peppol, sont celles de l'avoir : mêmes
+    # identifiants, mêmes objets — elles ne sont exposées qu'une fois, à leur
+    # place d'origine (aucun identifiant en double).
     **peppol_bis_invoice.CODE_LISTS,
 })
 
@@ -394,7 +400,11 @@ class RuleScopeSummary:
 # fermée). Chacune expose RULE_ID_BY_IMPLEMENTATION et evaluation_scope ; les
 # statuts sont ceux du module commun. R16-b : les règles Peppol de la facture
 # s'ajoutent à celles de la facture EN 16931 (identifiants d'implémentation et
-# identifiants officiels tous distincts).
+# identifiants officiels tous distincts). R16-b, lot 5 : BR-CL-16 et BR-CL-18,
+# règles du noyau CEN, sont livrées pour la facture Peppol comme pour l'avoir —
+# identifiants d'implémentation distincts (« PEPPOL-INV.… », « EN16931-CN.… ») ;
+# un même document n'exécute jamais les deux, et le résumé est établi par
+# identifiant d'implémentation.
 _SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice, peppol_bis_invoice)
 
 

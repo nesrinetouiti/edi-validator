@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""R16-b, lots 1 à 4 — messages et recommandations des règles Peppol de la facture.
+"""R16-b, lots 1 à 5 — messages et recommandations des règles Peppol de la facture.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
 rapport pour les règles Peppol livrées (ruleset PEPPOL_BIS_INVOICE : dix règles
@@ -28,6 +28,13 @@ liste, sans proposer un code au hasard : une liste longue est nommée, les deux 
 entier, pour que le lecteur puisse corriger sans chercher ailleurs. Les attendus qui photographiaient le lot 3 (26
 règles, 25 avec message, 38 gabarits) valent désormais 31, 30 et 47 ; chaque ligne modifiée
 porte la mention « lot 4 ».
+
+R16-b, lot 5 — neuf règles de listes de codes du noyau CEN s'ajoutent (dix-huit gabarits). Mêmes principes qu'au
+lot 4 : le message cite le code lu, dit de quelle donnée il s'agit et nomme la liste en clair ; les listes longues
+sont nommées, jamais énumérées ; la liste des dix catégories de TVA est donnée en entier, avec le sens de chaque
+code. Les attendus qui photographiaient le lot 4 (31 règles, 30 avec message, 47 gabarits) valent désormais 40, 39
+et 65 ; chaque ligne modifiée porte la mention « lot 5 ». R008 nomme désormais par leur libellé métier les éléments
+de code que le projet sait nommer sans ambiguïté (aucun texte déjà figé pour une fixture antérieure ne change).
 """
 from __future__ import annotations
 
@@ -80,8 +87,13 @@ LOT3_RULE_IDS = (F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48)
 CL002, CL003, CL006 = "PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL006"
 P0112, CL001 = "PEPPOL-EN16931-P0112", "PEPPOL-EN16931-CL001"
 LOT4_RULE_IDS = (CL002, CL003, CL006, P0112, CL001)
+# R16-b, lot 5 — attendu actualisé (avant : les trente et une règles des lots 1 à 4) : les neuf règles de listes de codes du
+# noyau CEN suivent.
+CL01, CL03, CL04, CL14, CL16 = "BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14", "BR-CL-16"
+CL17, CL18, CL22, CL23 = "BR-CL-17", "BR-CL-18", "BR-CL-22", "BR-CL-23"
+LOT5_RULE_IDS = (CL01, CL03, CL04, CL14, CL16, CL17, CL18, CL22, CL23)
 LOT_RULE_IDS = ((R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS + LOT3_RULE_IDS
-                + LOT4_RULE_IDS)
+                + LOT4_RULE_IDS + LOT5_RULE_IDS)
 # R004 n'émet jamais de violation (elle peut seulement être non évaluable) : elle n'a ni message ni gabarit.
 RULES_WITH_MESSAGES = tuple(rule for rule in LOT_RULE_IDS if rule != R004)
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in peppol.IMPLEMENTATIONS}
@@ -630,6 +642,551 @@ RULE_MESSAGES = [
     ("pep_r16_cl001_espace_apres_le_type.xml", CL001, T + CL001 + ".ecriture",
      "Le type de fichier « application/pdf » de la pièce jointe du document justificatif « PJ-1 » n'est pas écrit "
      "comme dans la liste des types de fichier admis : un caractère d'espacement l'accompagne.", L4_ADVICE_PDF),
+    # ================= LOT 5 : règles de listes de codes du noyau CEN, et les règles déjà livrées que les fixtures du
+    # lot déclenchent aussi (R051, R130, R008, CL002) ; les cinq dernières entrées sont celles des fixtures des lots
+    # précédents qui reçoivent une violation du lot 5. Textes en toutes lettres.
+    ("pep_r16_brcl01_code_avec_espace.xml", CL01, T + CL01,
+     "Le code de type « 38 0 » de la facture ne figure pas dans la liste des codes de type de facture admis (UNCL "
+     "1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_brcl01_code_d_avoir.xml", CL01, T + CL01,
+     "Le code de type « 381 » de la facture ne figure pas dans la liste des codes de type de facture admis (UNCL "
+     "1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_brcl01_code_hors_liste.xml", CL01, T + CL01,
+     "Le code de type « 999 » de la facture ne figure pas dans la liste des codes de type de facture admis (UNCL "
+     "1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_brcl01_code_vide.xml", R008, T + R008,
+     "Le code de type de la facture est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl01_code_vide.xml", CL01, T + CL01,
+     "Le code de type sans valeur de la facture ne figure pas dans la liste des codes de type de facture admis (UNCL "
+     "1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_brcl01_espace_insecable.xml", CL01, T + CL01 + ".ecriture",
+     "Le code de type « 380 » de la facture n'est pas écrit comme dans la liste UNCL 1001 des codes de type de "
+     "facture : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « 380 », puis relancez la validation."),
+    ("pep_r16_brcl01_type_dans_extension.xml", CL01, T + CL01,
+     "Le code de type « 999 » placé dans « ExtensionContent » ne figure pas dans la liste des codes de type de "
+     "facture admis (UNCL 1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_brcl03_casse_differente.xml", R051, T + R051,
+     "Le montant à payer (240.00) est exprimé en eur, alors que la devise de la facture est EUR.",
+     "Exprimez ce montant dans la devise de la facture, ou corrigez le code de cette devise s'il est erroné, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_casse_differente.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant à payer (240.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl03_code_avec_espace.xml", R051, T + R051,
+     "Le montant à payer (240.00) est exprimé en EU R, alors que la devise de la facture est EUR.",
+     "Exprimez ce montant dans la devise de la facture, ou corrigez le code de cette devise s'il est erroné, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_code_avec_espace.xml", CL03, T + CL03,
+     "Le code de devise « EU R » indiqué pour le montant à payer (240.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_devise_hors_liste.xml", R051, T + R051,
+     "Le montant à payer (240.00) est exprimé en EURO, alors que la devise de la facture est EUR.",
+     "Exprimez ce montant dans la devise de la facture, ou corrigez le code de cette devise s'il est erroné, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_devise_hors_liste.xml", CL03, T + CL03,
+     "Le code de devise « EURO » indiqué pour le montant à payer (240.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_espace_insecable.xml", R051, T + R051,
+     "Le montant à payer (240.00) est exprimé en EUR\u00a0, alors que la devise de la facture est EUR.",
+     "Exprimez ce montant dans la devise de la facture, ou corrigez le code de cette devise s'il est erroné, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_espace_insecable.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « EUR » indiqué pour le montant à payer (240.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl03_espaces_xml_autour.xml", R051, T + R051 + ".ecriture",
+     "Le montant à payer (240.00) est exprimé en EUR, mais ce code de devise et celui de la facture ne sont pas "
+     "écrits exactement de la même façon : l'un des deux comporte des espaces ou des retours à la ligne.",
+     "Écrivez les codes de devise sans espace ni retour à la ligne, puis relancez la validation."),
+    ("pep_r16_brcl03_prix_de_ligne.xml", R051, T + R051,
+     "Le prix unitaire de la ligne de facture n° 1 (100.00) est exprimé en EURO, alors que la devise de la facture "
+     "est EUR.",
+     "Exprimez ce montant dans la devise de la facture, ou corrigez le code de cette devise s'il est erroné, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_prix_de_ligne.xml", CL03, T + CL03,
+     "Le code de devise « EURO » indiqué pour le prix unitaire de la ligne de facture n° 1 (100.00) ne figure pas "
+     "dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl03_total_de_comptabilisation.xml", CL03, T + CL03,
+     "Le code de devise « USX » indiqué pour le montant total de TVA (38.50) ne figure pas dans la liste des codes "
+     "de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant total de TVA (40.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour la base imposable d'une ventilation de TVA (200.00) n'est pas écrit "
+     "comme dans la liste ISO 4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant de TVA d'une ventilation (40.00) n'est pas écrit comme dans "
+     "la liste ISO 4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le total des lignes (200.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant total hors TVA (200.00) n'est pas écrit comme dans la liste "
+     "ISO 4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant total TTC (240.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant à payer (240.00) n'est pas écrit comme dans la liste ISO "
+     "4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le montant net de la ligne de facture n° 1 (200.00) n'est pas écrit "
+     "comme dans la liste ISO 4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL03, T + CL03 + ".ecriture",
+     "Le code de devise « eur » indiqué pour le prix unitaire de la ligne de facture n° 1 (100.00) n'est pas écrit "
+     "comme dans la liste ISO 4217 des codes de devise : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_casse_differente_partout.xml", CL04, T + CL04 + ".ecriture",
+     "Le code de devise « eur » de la facture n'est pas écrit comme dans la liste ISO 4217 des codes de devise : "
+     "majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total de TVA (40.00) ne figure pas dans la liste des codes "
+     "de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour la base imposable d'une ventilation de TVA (200.00) ne figure pas dans "
+     "la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant de TVA d'une ventilation (40.00) ne figure pas dans la liste "
+     "des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le total des lignes (200.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total hors TVA (200.00) ne figure pas dans la liste des "
+     "codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total TTC (240.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant à payer (240.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant net de la ligne de facture n° 1 (200.00) ne figure pas dans "
+     "la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le prix unitaire de la ligne de facture n° 1 (100.00) ne figure pas "
+     "dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl04_devise_hors_liste_partout.xml", CL04, T + CL04,
+     "Le code de devise « EUX » de la facture ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl04_extension_code_avec_espace.xml", CL04, T + CL04,
+     "Le code de devise « EU R » placé dans « ExtensionContent » ne figure pas dans la liste des codes de devise "
+     "admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl04_extension_code_hors_liste.xml", CL04, T + CL04,
+     "Le code de devise « XXZ » placé dans « ExtensionContent » ne figure pas dans la liste des codes de devise "
+     "admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl04_extension_espace_insecable.xml", CL04, T + CL04 + ".ecriture",
+     "Le code de devise « EUR » placé dans « ExtensionContent » n'est pas écrit comme dans la liste ISO 4217 des "
+     "codes de devise : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « EUR », puis relancez la validation."),
+    ("pep_r16_brcl14_adresse_de_livraison.xml", CL14, T + CL14,
+     "Le code de pays « ZZ » de l'adresse de livraison ne figure pas dans la liste des codes de pays admis (ISO "
+     "3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_autres_adresses.xml", CL14, T + CL14,
+     "Le code de pays « QQ » placé dans « RegistrationAddress » ne figure pas dans la liste des codes de pays admis "
+     "(ISO 3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_autres_adresses.xml", CL14, T + CL14,
+     "Le code de pays « QQ » de l'adresse du représentant fiscal du vendeur ne figure pas dans la liste des codes de "
+     "pays admis (ISO 3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_casse_differente.xml", CL14, T + CL14 + ".ecriture",
+     "Le code de pays « fr » de l'adresse de l'acheteur n'est pas écrit comme dans la liste ISO 3166-1 des codes de "
+     "pays : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « FR », puis relancez la validation."),
+    ("pep_r16_brcl14_code_avec_espace.xml", CL14, T + CL14,
+     "Le code de pays « F R » de l'adresse du vendeur ne figure pas dans la liste des codes de pays admis (ISO "
+     "3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_code_hors_liste.xml", CL14, T + CL14,
+     "Le code de pays « XX » de l'adresse du vendeur ne figure pas dans la liste des codes de pays admis (ISO "
+     "3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_code_vide.xml", R008, T + R008,
+     "L'élément « IdentificationCode », placé dans « Country », est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl14_code_vide.xml", CL14, T + CL14,
+     "Le code de pays sans valeur de l'adresse du vendeur ne figure pas dans la liste des codes de pays admis (ISO "
+     "3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl14_espace_insecable.xml", CL14, T + CL14 + ".ecriture",
+     "Le code de pays « FR » de l'adresse du vendeur n'est pas écrit comme dans la liste ISO 3166-1 des codes de "
+     "pays : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « FR », puis relancez la validation."),
+    ("pep_r16_brcl16_casse_differente.xml", CL16, T + CL16 + ".ecriture",
+     "Le code « zzz » du moyen de paiement n'est pas écrit comme dans la liste UNCL 4461 des codes de moyen de "
+     "paiement : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « ZZZ », puis relancez la validation."),
+    ("pep_r16_brcl16_code_avec_espace.xml", CL16, T + CL16,
+     "Le code « 3 0 » du moyen de paiement ne figure pas dans la liste des codes de moyen de paiement admis (UNCL "
+     "4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl16_code_hors_liste.xml", CL16, T + CL16,
+     "Le code « 99 » du moyen de paiement ne figure pas dans la liste des codes de moyen de paiement admis (UNCL "
+     "4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl16_code_vide.xml", R008, T + R008,
+     "Le code de moyen de paiement est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl16_code_vide.xml", CL16, T + CL16,
+     "Le code sans valeur du moyen de paiement ne figure pas dans la liste des codes de moyen de paiement admis "
+     "(UNCL 4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl16_deux_moyens_un_seul_fautif.xml", CL16, T + CL16,
+     "Le code « 99 » du moyen de paiement n° 2 ne figure pas dans la liste des codes de moyen de paiement admis "
+     "(UNCL 4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl16_espace_insecable.xml", CL16, T + CL16 + ".ecriture",
+     "Le code « 1 » du moyen de paiement n'est pas écrit comme dans la liste UNCL 4461 des codes de moyen de "
+     "paiement : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « 1 », puis relancez la validation."),
+    ("pep_r16_brcl16_moyen_dans_une_remise.xml", CL16, T + CL16,
+     "Le code « 99 » du moyen de paiement d'une remise ou d'une charge ne figure pas dans la liste des codes de "
+     "moyen de paiement admis (UNCL 4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_brcl17_brcl18_code_hors_liste_partout.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « X » de la ventilation de TVA n° 1 ne figure pas dans la liste des codes de "
+     "catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_brcl18_code_hors_liste_partout.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « X » de l'article de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_casse_differente.xml", CL17, T + CL17 + ".ecriture",
+     "Le code de catégorie de TVA « s » de la ventilation de TVA n° 1 n'est pas écrit comme dans la liste UNCL 5305 "
+     "des codes de catégorie de TVA : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « S », puis relancez la validation."),
+    ("pep_r16_brcl17_code_avec_espace.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « A E » de la ventilation de TVA n° 1 ne figure pas dans la liste des codes de "
+     "catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_code_hors_liste.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « X » de la ventilation de TVA n° 1 ne figure pas dans la liste des codes de "
+     "catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_code_vide.xml", R008, T + R008,
+     "Le code de catégorie de TVA d'une ventilation de TVA est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl17_code_vide.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA sans valeur de la ventilation de TVA n° 1 ne figure pas dans la liste des codes de "
+     "catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_espace_insecable.xml", CL17, T + CL17 + ".ecriture",
+     "Le code de catégorie de TVA « S » de la ventilation de TVA n° 1 n'est pas écrit comme dans la liste UNCL 5305 "
+     "des codes de catégorie de TVA : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « S », puis relancez la validation."),
+    ("pep_r16_brcl17_remise_de_ligne.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « X » de la remise de 10.00 EUR appliquée à la ligne de facture n° 1 ne figure pas "
+     "dans la liste des codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl17_remise_document.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « X » de la remise appliquée à l'ensemble de la facture (20.00 EUR) ne figure pas "
+     "dans la liste des codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl18_casse_differente.xml", CL18, T + CL18 + ".ecriture",
+     "Le code de catégorie de TVA « s » de l'article de la ligne de facture n° 1 n'est pas écrit comme dans la liste "
+     "UNCL 5305 des codes de catégorie de TVA : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « S », puis relancez la validation."),
+    ("pep_r16_brcl18_code_avec_espace.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « A E » de l'article de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl18_code_hors_liste.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « X » de l'article de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl18_code_vide.xml", R008, T + R008,
+     "Le code de catégorie de TVA de l'article de la ligne de facture n° 1 est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl18_code_vide.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA sans valeur de l'article de la ligne de facture n° 1 ne figure pas dans la liste "
+     "des codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl18_deux_lignes_une_fautive.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « X » de l'article de la ligne de facture n° 2 ne figure pas dans la liste des "
+     "codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl18_espace_insecable.xml", CL18, T + CL18 + ".ecriture",
+     "Le code de catégorie de TVA « S » de l'article de la ligne de facture n° 1 n'est pas écrit comme dans la liste "
+     "UNCL 5305 des codes de catégorie de TVA : une espace insécable ou un autre caractère d'espacement "
+     "l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « S », puis relancez la validation."),
+    ("pep_r16_brcl18_ligne_dans_extension.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « X » de l'article de la ligne de facture placée à l'intérieur d'un autre élément "
+     "(identifiant « X1 ») ne figure pas dans la liste des codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_brcl22_code_avec_espace.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA « VATEX-EU 132 » de la ventilation de TVA n° 1 ne figure pas dans la "
+     "liste des codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_brcl22_code_dans_extension.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA « ZZ » placé dans « ExtensionContent » ne figure pas dans la liste des "
+     "codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_brcl22_code_de_l_article.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA « VATEX-XX-1 » de l'article de la ligne de facture n° 1 ne figure pas "
+     "dans la liste des codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_brcl22_code_hors_liste.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA « VATEX-XX-1 » de la ventilation de TVA n° 1 ne figure pas dans la liste "
+     "des codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_brcl22_code_vide.xml", R008, T + R008,
+     "Le code de motif d'exonération d'une ventilation de TVA est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_brcl22_code_vide.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA sans valeur de la ventilation de TVA n° 1 ne figure pas dans la liste "
+     "des codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_brcl22_espace_insecable.xml", CL22, T + CL22 + ".ecriture",
+     "Le code de motif d'exonération de TVA « vatex-eu-132 » de la ventilation de TVA n° 1 n'est pas écrit comme "
+     "dans la liste VATEX des codes de motif d'exonération : une espace insécable ou un autre caractère d'espacement "
+     "l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « VATEX-EU-132 », puis relancez la validation."),
+    ("pep_r16_brcl23_casse_differente.xml", CL23, T + CL23 + ".ecriture",
+     "L'unité de mesure « c62 » de la quantité facturée de la ligne de facture n° 1 n'est pas écrite comme dans la "
+     "liste UN/ECE des codes d'unité de mesure : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « C62 », puis relancez la validation."),
+    ("pep_r16_brcl23_code_avec_espace.xml", CL23, T + CL23,
+     "L'unité de mesure « C 62 » de la quantité facturée de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl23_code_hors_liste.xml", CL23, T + CL23,
+     "L'unité de mesure « ZZZZ » de la quantité facturée de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl23_espace_insecable.xml", CL23, T + CL23 + ".ecriture",
+     "L'unité de mesure « C62 » de la quantité facturée de la ligne de facture n° 1 n'est pas écrite comme dans la "
+     "liste UN/ECE des codes d'unité de mesure : une espace insécable ou un autre caractère d'espacement "
+     "l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « C62 », puis relancez la validation."),
+    ("pep_r16_brcl23_ligne_d_avoir_dans_extension.xml", CL23, T + CL23,
+     "L'unité de mesure « ZZZZ » de la quantité créditée de la ligne d'avoir placée à l'intérieur de la facture "
+     "(identifiant « C1 ») ne figure pas dans la liste des codes d'unité de mesure admis (UN/ECE, Recommandations 20 "
+     "et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl23_quantite_de_base.xml", R130, T + R130,
+     "Sur la ligne de facture n° 1, la quantité de base du prix unitaire est exprimée dans l'unité « ZZZZ », alors "
+     "que la quantité facturée est exprimée dans l'unité « C62 ».",
+     "Exprimez la quantité facturée et la quantité de base du prix unitaire dans la même unité de mesure, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl23_quantite_de_base.xml", CL23, T + CL23,
+     "L'unité de mesure « ZZZZ » de la quantité de base du prix unitaire de la ligne de facture n° 1 ne figure pas "
+     "dans la liste des codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_brcl23_unite_vide.xml", CL23, T + CL23,
+     "L'unité de mesure sans valeur de la quantité facturée de la ligne de facture n° 1 ne figure pas dans la liste "
+     "des codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_code_de_motif_vide.xml", R008, T + R008,
+     "Le code de motif d'une remise ou d'une charge appliquée à l'ensemble de la facture est présent mais vide.",
+     "Renseignez cet élément ou retirez-le du document, puis relancez la validation."),
+    ("pep_r16_lot5_code_de_motif_vide.xml", CL002, T + CL002,
+     "Le code de motif sans valeur de la remise appliquée à l'ensemble de la facture (20.00 EUR) ne figure pas dans "
+     "la liste des codes de motif de remise admis (UNCL 5189).",
+     "Indiquez un code de la liste UNCL 5189 des motifs de remise ou, si aucun ne convient, retirez ce code et "
+     "indiquez le motif de cette remise en toutes lettres, puis relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL01, T + CL01,
+     "Le code de type « 999 » de la facture ne figure pas dans la liste des codes de type de facture admis (UNCL "
+     "1001).",
+     "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total de TVA (0.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour la base imposable d'une ventilation de TVA (200.00) ne figure pas dans "
+     "la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant de TVA d'une ventilation (0.00) ne figure pas dans la liste "
+     "des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le total des lignes (200.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total hors TVA (200.00) ne figure pas dans la liste des "
+     "codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant total TTC (200.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant à payer (200.00) ne figure pas dans la liste des codes de "
+     "devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le montant net de la ligne de facture n° 1 (200.00) ne figure pas dans "
+     "la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL03, T + CL03,
+     "Le code de devise « EUX » indiqué pour le prix unitaire de la ligne de facture n° 1 (100.00) ne figure pas "
+     "dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL04, T + CL04,
+     "Le code de devise « EUX » de la facture ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+     "validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL14, T + CL14,
+     "Le code de pays « XX » de l'adresse du vendeur ne figure pas dans la liste des codes de pays admis (ISO "
+     "3166-1).",
+     "Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+     "validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL16, T + CL16,
+     "Le code « 99 » du moyen de paiement ne figure pas dans la liste des codes de moyen de paiement admis (UNCL "
+     "4461).",
+     "Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+     "validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL17, T + CL17,
+     "Le code de catégorie de TVA « X » de la ventilation de TVA n° 1 ne figure pas dans la liste des codes de "
+     "catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL18, T + CL18,
+     "Le code de catégorie de TVA « X » de l'article de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes de catégorie de TVA admis (UNCL 5305).",
+     "Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), K "
+     "(livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou B "
+     "(paiement scindé), puis relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL22, T + CL22,
+     "Le code de motif d'exonération de TVA « VATEX-XX-1 » de la ventilation de TVA n° 1 ne figure pas dans la liste "
+     "des codes de motif d'exonération admis (VATEX).",
+     "Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+     "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    ("pep_r16_lot5_multi_erreurs.xml", CL23, T + CL23,
+     "L'unité de mesure « ZZZZ » de la quantité facturée de la ligne de facture n° 1 ne figure pas dans la liste des "
+     "codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+     "Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, puis "
+     "relancez la validation."),
+    ("pep_r16_r051_devise_montant_vide.xml", CL03, T + CL03,
+     "Le code de devise sans valeur indiqué pour le montant à payer (240.00) ne figure pas dans la liste des codes "
+     "de devise admis (ISO 4217).",
+     "Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+     "relancez la validation."),
+    ("pep_r16_r002_pays_ecrit_en_minuscules.xml", CL14, T + CL14 + ".ecriture",
+     "Le code de pays « de » de l'adresse du vendeur n'est pas écrit comme dans la liste ISO 3166-1 des codes de "
+     "pays : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « DE », puis relancez la validation."),
+    ("pep_r16_p0112_type_384_parties_allemandes.xml", CL14, T + CL14 + ".ecriture",
+     "Le code de pays « de » de l'adresse du vendeur n'est pas écrit comme dans la liste ISO 3166-1 des codes de "
+     "pays : majuscules et minuscules sont distinguées.",
+     "Écrivez ce code exactement comme dans la liste : « DE », puis relancez la validation."),
+    ("pep_r16_p0112_type_326_espace_insecable.xml", CL01, T + CL01 + ".ecriture",
+     "Le code de type « 326 » de la facture n'est pas écrit comme dans la liste UNCL 1001 des codes de type de "
+     "facture : une espace insécable ou un autre caractère d'espacement l'accompagne.",
+     "Écrivez ce code exactement comme dans la liste : « 326 », puis relancez la validation."),
+    ("pep_r16_r005_devises_vides.xml", CL04, T + CL04,
+     "Le code de devise sans valeur de la facture ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+     "Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+     "validation."),
 ]
 
 # Identifiants du registre Peppol (liste fermée, écrite à la main).
@@ -640,7 +1197,13 @@ RULE_MESSAGES = [
 # R16-b, lot 4 — attendu actualisé (avant : les 38 gabarits des lots 1 à 3, de « peppol.PEPPOL-EN16931-F001 » à
 # « peppol.UBL-SR-48.plusieurs ») : neuf gabarits du lot 4 s'ajoutent, à leur place dans l'ordre alphabétique du
 # registre — ceux des règles « CL… » en tête, celui de P0112 entre F001 et R002.
+# R16-b, lot 5 — attendu actualisé (avant : les 47 gabarits des lots 1 à 4, de « peppol.PEPPOL-EN16931-CL001 » à
+# « peppol.UBL-SR-48.plusieurs ») : dix-huit gabarits du lot 5 s'ajoutent, en tête dans l'ordre alphabétique du
+# registre (« peppol.BR-CL-… » précède « peppol.PEPPOL-… »).
 TEMPLATE_IDS = (
+    T + CL01, T + CL01 + ".ecriture", T + CL03, T + CL03 + ".ecriture", T + CL04, T + CL04 + ".ecriture",
+    T + CL14, T + CL14 + ".ecriture", T + CL16, T + CL16 + ".ecriture", T + CL17, T + CL17 + ".ecriture",
+    T + CL18, T + CL18 + ".ecriture", T + CL22, T + CL22 + ".ecriture", T + CL23, T + CL23 + ".ecriture",
     T + CL001, T + CL001 + ".ecriture", T + CL002, T + CL002 + ".ecriture", T + CL003, T + CL003 + ".ecriture",
     T + CL006, T + CL006 + ".ecriture",
     T + F001, T + F001 + ".espaces", T + P0112, T + R002,
@@ -657,6 +1220,7 @@ TEMPLATE_IDS = (
 LOT2_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT2_RULE_IDS)
 LOT3_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT3_RULE_IDS)
 LOT4_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT4_RULE_IDS)
+LOT5_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT5_RULE_IDS)
 
 # Titre de la carte (nom du champ) par règle ; pour R051, le nom du montant concerné.
 FIELD_NAMES = {
@@ -683,10 +1247,15 @@ FIELD_NAMES = {
     F001: {"Date d'émission", "Date d'échéance", "Date d'exigibilité de la TVA", "Date de livraison",
            "Date de début de la période de facturation", "Date de fin de la période de facturation de la ligne",
            "Date d'émission de la facture antérieure", "Date"},
+    # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à « Élément vide ») : libellés métier des éléments de code
+    # vides que les fixtures du lot 5 portent.
     R008: {"Note de la facture", "Référence comptable de l'acheteur", "Référence de l'acheteur",
            "Adresse électronique de l'acheteur", "Informations sur le vendeur", "Informations sur l'acheteur",
            "Informations de livraison", "Conditions de paiement", "Devise de la facture",
-           "Devise de comptabilisation de la TVA", "Note de la ligne", "Description de l'article", "Élément vide"},
+           "Devise de comptabilisation de la TVA", "Note de la ligne", "Description de l'article", "Élément vide",
+           "Code de type de la facture", "Code de moyen de paiement", "Code de catégorie de TVA de la ventilation",
+           "Code de catégorie de TVA de l'article", "Code de motif d'exonération de TVA",
+           "Code de motif d'une remise ou d'une charge"},
     R002: {"Note de la facture"},
     R100: {"Référence de document de la ligne"},
     R101: {"Type de la référence de document de la ligne"},
@@ -701,6 +1270,21 @@ FIELD_NAMES = {
     CL006: {"Code de la date d'exigibilité de la TVA", "Code de description de la période de facturation"},
     P0112: {"Code de type de la facture"},
     CL001: {"Type de fichier de la pièce jointe"},
+    # Lot 5 (ajout) : pour BR-CL-03, le nom du montant concerné (comme pour R051).
+    CL01: {"Code de type de la facture"},
+    CL03: {"Montant à payer", "Prix unitaire", "Base imposable d'une ventilation de TVA", "Montant total de TVA",
+           "Montant de TVA d'une ventilation", "Total des lignes", "Montant total hors TVA", "Montant total TTC",
+           "Montant net"},
+    CL04: {"Devise de la facture", "Code de devise"},
+    CL14: {"Code de pays de l'adresse du vendeur", "Code de pays de l'adresse de l'acheteur",
+           "Code de pays de l'adresse de livraison", "Code de pays de l'adresse du représentant fiscal du vendeur",
+           "Code de pays"},
+    CL16: {"Code de moyen de paiement"},
+    CL17: {"Code de catégorie de TVA de la ventilation", "Code de catégorie de TVA de la remise"},
+    CL18: {"Code de catégorie de TVA de l'article"},
+    CL22: {"Code de motif d'exonération de TVA"},
+    CL23: {"Unité de mesure de la quantité facturée", "Unité de mesure de la quantité de base du prix unitaire",
+           "Unité de mesure de la quantité créditée"},
 }
 
 # Lot 2 : s'y ajoutent les noms d'éléments et d'attributs des remises, des charges et des lignes.
@@ -727,7 +1311,7 @@ def _reference():
 
 def test_the_table_covers_every_delivered_rule_and_every_template():
     assert {rule for _f, rule, _t, _m, _r in RULE_MESSAGES} == set(RULES_WITH_MESSAGES)
-    assert len(LOT_RULE_IDS) == 31 and len(RULES_WITH_MESSAGES) == 30     # lot 4 — avant : 26 et 25 (lot 3 : 17 et 16)
+    assert len(LOT_RULE_IDS) == 40 and len(RULES_WITH_MESSAGES) == 39     # lot 5 — avant : 31 et 30 (lot 4 : 26 et 25)
     assert {template for _f, _rule, template, _m, _r in RULE_MESSAGES} == set(TEMPLATE_IDS)
     assert all(template.startswith("peppol." + rule) for _f, rule, template, _m, _r in RULE_MESSAGES)
 
@@ -979,7 +1563,7 @@ def test_r054_and_r005_wording_for_a_document_placed_inside_the_invoice():
 # ============================================================
 
 def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_untouched():
-    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 47   # lot 4 — avant : 38
+    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 65   # lot 5 — avant : 47
     assert tuple(sorted(t.template_id for t in mt.PEPPOL_INVOICE_TEMPLATES)) == TEMPLATE_IDS
     assert {template_id.split(".")[1] for template_id in TEMPLATE_IDS} == set(RULES_WITH_MESSAGES)
     assert all(t.message_type == "BUSINESS" and t.optional_placeholders == frozenset() for t in mt.PEPPOL_INVOICE_TEMPLATES)
@@ -998,11 +1582,14 @@ def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_unt
     # ajoutent la règle de format F001 et les quatre règles « UBL-… » du noyau CEN que Peppol applique.
     # R16-b, lot 4 — attendu actualisé (avant : trois préfixes, et les seuls gabarits du lot 3 hors « …-R ») : s'y ajoutent
     # les règles de listes de codes « CL… » et la règle P0112, dont tous les gabarits sont ceux du lot 4.
+    # R16-b, lot 5 — attendu actualisé (avant : cinq préfixes, et les seuls gabarits des lots 3 et 4 hors « …-R ») : s'y ajoutent
+    # les règles de listes de codes du noyau CEN « BR-CL-… », dont tous les gabarits sont ceux du lot 5.
     assert all(template_id.startswith(("peppol.PEPPOL-EN16931-R", "peppol.PEPPOL-EN16931-F001", "peppol.UBL-",
-                                       "peppol.PEPPOL-EN16931-CL00", "peppol.PEPPOL-EN16931-P0112"))
+                                       "peppol.PEPPOL-EN16931-CL00", "peppol.PEPPOL-EN16931-P0112", "peppol.BR-CL-"))
                for template_id in TEMPLATE_IDS)
     assert sorted(t for t in TEMPLATE_IDS if not t.startswith("peppol.PEPPOL-EN16931-R")) == sorted(
-        [t for t in LOT3_TEMPLATE_IDS if t.split(".")[1] in (F001, DT01, SR12, SR18, SR48)] + list(LOT4_TEMPLATE_IDS))
+        [t for t in LOT3_TEMPLATE_IDS if t.split(".")[1] in (F001, DT01, SR12, SR18, SR48)] + list(LOT4_TEMPLATE_IDS)
+        + list(LOT5_TEMPLATE_IDS))
     # La règle interceptée en amont (R001) et la règle qui n'émet jamais de violation (R004) n'ont aucun texte.
     for without_text in ("PEPPOL-EN16931-R001", "PEPPOL-EN16931-R004"):
         assert not any(without_text in template_id for template_id in TEMPLATE_IDS)
@@ -1437,7 +2024,7 @@ def test_lot3_templates_are_closed_and_their_placeholders_are_exact():
     assert LOT3_TEMPLATE_IDS == (
         T + F001, T + F001 + ".espaces", T + R002, T + R008, T + R100, T + R101, T + R101 + ".ecriture",
         T + DT01, T + DT01 + ".espaces", T + SR12, T + SR18, T + SR48 + ".aucune", T + SR48 + ".plusieurs")
-    assert len(LOT3_TEMPLATE_IDS) == 13 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9          # lot 4 — avant : 16 + 9 + 13
+    assert len(LOT3_TEMPLATE_IDS) == 13 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9 + 18     # lot 5 — avant : 16 + 9 + 13 + 9
     placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
                     for template_id in LOT3_TEMPLATE_IDS}
     assert placeholders == {
@@ -1649,6 +2236,29 @@ EMPTY_DESIGNATIONS = [
     # Sans libellé métier : nom de la balise, entre guillemets et sans préfixe, et élément qui la contient.
     (_l3_empty("cac:PayeeParty", "ubl:Invoice", path=ROOT_PATH + "cac:PayeeParty", document_level=True),
      "L'élément « PayeeParty » de la facture est présent mais vide.", "Élément vide", ""),
+    # R16-b, lot 5 (ajout) : éléments de code visés par les règles de listes de codes des lots 4 et 5.
+    (_l3_empty("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", "ubl:Invoice",
+               path=ROOT_PATH + "cac:AllowanceCharge/cbc:AllowanceChargeReasonCode"),
+     "Le code de motif d'une remise ou d'une charge appliquée à l'ensemble de la facture est présent mais vide.",
+     "Code de motif d'une remise ou d'une charge", "BT-98/BT-105"),
+    (_l3_empty("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", "cac:InvoiceLine",
+               path=LINE_1 + "/cac:AllowanceCharge/cbc:AllowanceChargeReasonCode"),
+     "Le code de motif d'une remise ou d'une charge de la ligne de facture n° 1 est présent mais vide.",
+     "Code de motif d'une remise ou d'une charge", "BT-140/BT-145"),
+    (_l3_empty("cbc:PaymentMeansCode", "cac:PaymentMeans", "ubl:Invoice"),
+     "Le code de moyen de paiement est présent mais vide.", "Code de moyen de paiement", "BT-81"),
+    (_l3_empty("cbc:ID", "cac:TaxCategory", "cac:TaxSubtotal",
+               path=ROOT_PATH + "cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cbc:ID"),
+     "Le code de catégorie de TVA d'une ventilation de TVA est présent mais vide.",
+     "Code de catégorie de TVA de la ventilation", "BT-118"),
+    (_l3_empty("cbc:ID", "cac:ClassifiedTaxCategory", "cac:Item",
+               path=LINE_1 + "/cac:Item/cac:ClassifiedTaxCategory/cbc:ID"),
+     "Le code de catégorie de TVA de l'article de la ligne de facture n° 1 est présent mais vide.",
+     "Code de catégorie de TVA de l'article", "BT-151"),
+    (_l3_empty("cbc:TaxExemptionReasonCode", "cac:TaxCategory", "cac:TaxSubtotal", raw=" ",
+               path=ROOT_PATH + "cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cbc:TaxExemptionReasonCode"),
+     "Le code de motif d'exonération d'une ventilation de TVA ne contient que des espaces ou des retours à la ligne.",
+     "Code de motif d'exonération de TVA", "BT-121"),
     (_l3_empty("cbc:StreetName", "cac:PostalAddress", "cac:Party", raw="\t"),
      "L'élément « StreetName », placé dans « PostalAddress », ne contient que des espaces ou des retours à la ligne.",
      "Élément vide", ""),
@@ -1681,7 +2291,8 @@ def test_r008_label_table_is_covered_and_agrees_in_gender_and_number():
     # Chaque libellé métier du module est exercé par la table ci-dessus.
     exercised = {(e.element, e.parent, e.grandparent) for e, _m, _f, _b in EMPTY_DESIGNATIONS} | {
         (e.element, e.parent, None) for e, _m, _f, _b in EMPTY_DESIGNATIONS}
-    assert set(peppol._EMPTY_LABELS) <= exercised and len(peppol._EMPTY_LABELS) == 23
+    # R16-b, lot 5 — attendu actualisé (avant : 23 libellés) : six libellés d'éléments de code s'ajoutent.
+    assert set(peppol._EMPTY_LABELS) <= exercised and len(peppol._EMPTY_LABELS) == 29
     # Accord : « présent », « présente », « présents », « présentes » ; le nom du champ commence par une majuscule.
     assert peppol._EMPTY_STATE == {
         "m": "est présent mais vide", "f": "est présente mais vide", "mp": "sont présents mais vides",
@@ -1718,8 +2329,12 @@ def test_r008_and_an_en16931_rule_say_two_different_things_about_the_same_empty_
     report = _run("pep_r16_r005_devises_vides.xml", tmp_path).report
     by_tag = [(e["regle"], e["message"]) for e in report["erreurs"]
               if e["balise_xml"] == "/ubl:Invoice/cbc:DocumentCurrencyCode"]
+    # R16-b, lot 5 — attendu actualisé (avant : les deux premières phrases seulement) : BR-CL-04 signale en outre que la valeur
+    # vide n'est pas un code de la liste — troisième assertion, troisième phrase.
     assert by_tag == [("BR-05", "La devise de la facture n'est pas renseignée."),
-                      (R008, "La devise de la facture est présente mais vide.")]
+                      (R008, "La devise de la facture est présente mais vide."),
+                      (CL04, "Le code de devise sans valeur de la facture ne figure pas dans la liste des codes de devise "
+                             "admis (ISO 4217).")]
 
 
 # ---- R002
@@ -2023,7 +2638,7 @@ def test_lot4_templates_are_closed_and_their_placeholders_are_exact():
     assert LOT4_TEMPLATE_IDS == (
         T + CL001, T + CL001 + ".ecriture", T + CL002, T + CL002 + ".ecriture", T + CL003, T + CL003 + ".ecriture",
         T + CL006, T + CL006 + ".ecriture", T + P0112)
-    assert len(LOT4_TEMPLATE_IDS) == 9 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9
+    assert len(LOT4_TEMPLATE_IDS) == 9 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9 + 18      # lot 5 — avant : 16 + 9 + 13 + 9
     placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
                     for template_id in LOT4_TEMPLATE_IDS}
     assert placeholders == {
@@ -2054,7 +2669,11 @@ def test_lot4_templates_are_closed_and_their_placeholders_are_exact():
     # voulue : la recommandation de CL006 donne les trois codes admis, tous et eux seuls, avec leur sens (la liste
     # est courte : le lecteur corrige sans chercher ailleurs). Celle de CL001 nomme les six formats en clair, sans
     # écrire aucun type MIME.
-    codes = set().union(*peppol.CODE_LISTS.values())
+    # R16-b, lot 5 — attendu actualisé (avant : « set().union(*peppol.CODE_LISTS.values()) », le module n'exécutant alors que
+    # ces quatre listes) : les quatre listes du lot 4, les seules que ces gabarits concernent.
+    lot4_lists = [peppol.CODE_LIST_BR_CL_19, peppol.CODE_LIST_BR_CL_20, peppol.CODE_LIST_BR_CL_06, peppol.CODE_LIST_BR_CL_24]
+    assert lot4_lists == list(peppol.CODE_LISTS.values())[:4]
+    codes = set().union(*lot4_lists)
     assert len(codes) == 19 + 178 + 3 + 6
     for template_id in LOT4_TEMPLATE_IDS:
         template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
@@ -2313,4 +2932,450 @@ def test_lot4_messages_quote_the_code_read_and_never_enumerate_the_list(tmp_path
                 assert len(quoted_codes) == 1 and entry["valeur_recue"].lower() == quoted_codes.pop().lower(), name
             else:
                 assert "ne figure pas dans la liste" in entry["message"], (name, entry["message"])
-    assert seen == 30
+    # R16-b, lot 5 — attendu actualisé (avant : 30) : la fixture « code de motif vide » du lot 5 ajoute une violation de CL002.
+    assert seen == 31
+
+
+# ====================================================================================================
+# LOT 5 — listes de codes du noyau CEN : BR-CL-01, 03, 04, 14, 16, 17, 18, 22, 23
+# ====================================================================================================
+# Textes écrits à la main puis confrontés au vrai pipeline (table RULE_MESSAGES) ; formulations que les fixtures
+# n'atteignent pas : modèles construits à la main.
+
+from models.ubl_invoice import UblCodeOccurrence, UblInvoiceTypeCodeOccurrence  # noqa: E402
+
+L5_ADVICE = {
+    CL01: "Indiquez le code de la liste UNCL 1001 qui correspond à la nature de ce document, puis relancez la validation.",
+    CL03: ("Indiquez pour ce montant le code à trois lettres de sa devise, tel qu'il figure dans la liste ISO 4217, puis "
+           "relancez la validation."),
+    CL04: ("Indiquez le code à trois lettres de cette devise, tel qu'il figure dans la liste ISO 4217, puis relancez la "
+           "validation."),
+    CL14: ("Indiquez le code à deux caractères de ce pays, tel qu'il figure dans la liste ISO 3166-1, puis relancez la "
+           "validation."),
+    CL16: ("Indiquez le code de la liste UNCL 4461 qui correspond au moyen de paiement utilisé, puis relancez la "
+           "validation."),
+    CL17: ("Indiquez l'un des dix codes admis : S (taux normal), Z (taux zéro), E (exonéré), AE (autoliquidation), "
+           "K (livraison intracommunautaire), G (exportation hors UE), O (non soumis à la TVA), L (IGIC), M (IPSI) ou "
+           "B (paiement scindé), puis relancez la validation."),
+    CL22: ("Indiquez un code de la liste VATEX des motifs d'exonération de TVA ou, si aucun ne convient, retirez ce code "
+           "et indiquez le motif d'exonération en toutes lettres, puis relancez la validation."),
+    CL23: ("Indiquez le code de cette unité de mesure tel qu'il figure dans les Recommandations 20 et 21 de l'UN/ECE, "
+           "puis relancez la validation."),
+}
+L5_ADVICE[CL18] = L5_ADVICE[CL17]
+L5_NOT_LISTED = {
+    CL01: " ne figure pas dans la liste des codes de type de facture admis (UNCL 1001).",
+    CL03: " ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+    CL04: " ne figure pas dans la liste des codes de devise admis (ISO 4217).",
+    CL14: " ne figure pas dans la liste des codes de pays admis (ISO 3166-1).",
+    CL16: " ne figure pas dans la liste des codes de moyen de paiement admis (UNCL 4461).",
+    CL17: " ne figure pas dans la liste des codes de catégorie de TVA admis (UNCL 5305).",
+    CL18: " ne figure pas dans la liste des codes de catégorie de TVA admis (UNCL 5305).",
+    CL22: " ne figure pas dans la liste des codes de motif d'exonération admis (VATEX).",
+    CL23: " ne figure pas dans la liste des codes d'unité de mesure admis (UN/ECE, Recommandations 20 et 21).",
+}
+L5_LIST_NAMES = {CL01: "UNCL 1001", CL03: "ISO 4217", CL04: "ISO 4217", CL14: "ISO 3166-1", CL16: "UNCL 4461",
+                 CL17: "UNCL 5305", CL18: "UNCL 5305", CL22: "VATEX", CL23: "UN/ECE"}
+L5_OWN_LISTS = {
+    CL01: peppol.CODE_LIST_BR_CL_01, CL03: peppol.CODE_LIST_BR_CL_03, CL04: peppol.CODE_LIST_BR_CL_04,
+    CL14: peppol.CODE_LIST_BR_CL_14, CL16: peppol.CODE_LIST_BR_CL_16, CL17: peppol.CODE_LIST_BR_CL_17,
+    CL18: peppol.CODE_LIST_BR_CL_18, CL22: peppol.CODE_LIST_BR_CL_22, CL23: peppol.CODE_LIST_BR_CL_23}
+L5_SUPPLIER = "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode"
+L5_BREAKDOWN = "/ubl:Invoice/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory"
+L5_NESTED_NOTE = " (dans un document placé à l'intérieur de la facture)"
+L5_FIELDS = {
+    CL04: "document_currency_code_occurrences", CL14: "country_code_occurrences", CL16: "payment_means_code_occurrences",
+    CL17: "tax_category_id_occurrences", CL18: "classified_tax_category_id_occurrences",
+    CL22: "tax_exemption_reason_code_occurrences", CL23: "unit_code_occurrences"}
+
+
+def _l5_code(value, element, ancestors, path):
+    return UblCodeOccurrence(element=element, value=value, ancestors=list(ancestors),
+                             location=XmlLocation(path=path, line=20))
+
+
+def _l5_one(rule_id, occurrence, model=None):
+    """Seule violation de la règle pour un modèle dont le contexte ne porte que `occurrence`."""
+    model = model or _reference()
+    setattr(model, L5_FIELDS[rule_id], [occurrence])
+    (error,) = CHECKS[rule_id](model)
+    assert_reads_like_plain_french(error.message)
+    assert_reads_like_plain_french(error.recommendation)
+    assert _PEPPOL_ARTEFACT.search(error.message + error.recommendation + error.field_name) is None
+    return error
+
+
+def _l5_nested():
+    return parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+
+
+def test_lot5_templates_are_closed_and_their_placeholders_are_exact():
+    assert LOT5_TEMPLATE_IDS == tuple(
+        T + rule_id + suffix for rule_id in LOT5_RULE_IDS for suffix in ("", ".ecriture"))
+    assert len(LOT5_TEMPLATE_IDS) == 18 and len(TEMPLATE_IDS) == 16 + 9 + 13 + 9 + 18
+    placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
+                    for template_id in LOT5_TEMPLATE_IDS}
+    holders = {CL01: {"porteur"}, CL03: {"montant", "valeur"}, CL04: {"porteur"}, CL14: {"porteur"}, CL16: {"moyen"},
+               CL17: {"porteur"}, CL18: {"porteur"}, CL22: {"porteur"}, CL23: {"porteur"}}
+    assert placeholders == {
+        **{T + rule_id: {"code"} | holder for rule_id, holder in holders.items()},
+        **{T + rule_id + ".ecriture": {"code", "ecart", "proche"} | holder for rule_id, holder in holders.items()}}
+    write_code = ADVICE_WRITE_CODE.replace("{code}", "{proche}")
+    for rule_id in LOT5_RULE_IDS:
+        template = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + rule_id)
+        written = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + rule_id + ".ecriture")
+        assert template.recommendation_pattern == L5_ADVICE[rule_id], rule_id
+        assert written.recommendation_pattern == write_code, rule_id
+        assert template.message_pattern.endswith(L5_NOT_LISTED[rule_id]), rule_id
+        assert "{ecart}." == written.message_pattern[-8:] and "comme dans la liste" in written.message_pattern, rule_id
+        # La liste est nommée en clair dans les deux formulations ; aucune balise, aucun attribut, aucun identifiant.
+        for text in (template.message_pattern, written.message_pattern):
+            assert L5_LIST_NAMES[rule_id] in text, rule_id
+        both = (template.message_pattern + template.recommendation_pattern + written.message_pattern
+                + written.recommendation_pattern)
+        assert _PEPPOL_ARTEFACT.search(both) is None and "cbc" not in both and "cac" not in both, rule_id
+        assert not re.search(r"TaxCategory|PaymentMeansCode|IdentificationCode|InvoiceTypeCode|normalize|\$", both), rule_id
+        assert len(template.recommendation_pattern) <= 260
+    # BR-CL-17 et BR-CL-18 : mêmes textes (même assertion, même liste), deux gabarits.
+    for suffix in ("", ".ecriture"):
+        first = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + CL17 + suffix)
+        second = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + CL18 + suffix)
+        assert (first.message_pattern, first.recommendation_pattern) == (second.message_pattern, second.recommendation_pattern)
+
+
+def test_lot5_recommendations_name_the_long_lists_and_give_the_ten_vat_categories_in_full():
+    """Les listes longues (types de facture, devises, pays, moyens de paiement, motifs d'exonération, unités de mesure)
+    sont nommées, jamais énumérées : aucun gabarit n'en cite un code. La liste des dix catégories de TVA, courte, est
+    donnée en entier, chaque code avec son sens — celui que le fichier CEN établit (tests des règles)."""
+    for rule_id in LOT5_RULE_IDS:
+        for suffix in ("", ".ecriture"):
+            template = mt.PEPPOL_INVOICE_REGISTRY.get_template(T + rule_id + suffix)
+            in_message = {word for word in re.findall(r"[A-Za-z0-9-]+", template.message_pattern)
+                          if word in L5_OWN_LISTS[rule_id]}
+            in_advice = {word for word in re.findall(r"[A-Za-z0-9-]+", template.recommendation_pattern)
+                         if word in L5_OWN_LISTS[rule_id]}
+            if rule_id == CL23 and not suffix:
+                # « Recommandations 20 et 21 » : le nom de la liste, dont les deux numéros sont aussi des codes d'unité.
+                assert in_message == in_advice == {"20", "21"}
+            elif rule_id in (CL17, CL18) and not suffix:
+                assert in_message == set() and in_advice == set(peppol.CODE_LIST_BR_CL_17), rule_id
+            else:
+                assert in_message == set() == in_advice, (rule_id, suffix)
+    for rule_id in LOT5_RULE_IDS:
+        if rule_id not in (CL17, CL18):
+            assert "(" not in L5_ADVICE[rule_id] and "«" not in L5_ADVICE[rule_id], rule_id
+    advice = L5_ADVICE[CL17]
+    given = re.findall(r"\b([A-Z]{1,2}) \(([^)]+)\)", advice)
+    assert given == [("S", "taux normal"), ("Z", "taux zéro"), ("E", "exonéré"), ("AE", "autoliquidation"),
+                     ("K", "livraison intracommunautaire"), ("G", "exportation hors UE"), ("O", "non soumis à la TVA"),
+                     ("L", "IGIC"), ("M", "IPSI"), ("B", "paiement scindé")]
+    assert {code for code, _meaning in given} == set(peppol.CODE_LIST_BR_CL_17) == set(peppol.CODE_LIST_BR_CL_18)
+    assert advice.startswith("Indiquez l'un des dix codes admis : ") and len(advice) <= 260
+
+
+def test_lot5_messages_quote_the_code_read_and_never_propose_a_code_of_a_long_list(tmp_path):
+    """Par le vrai pipeline, sur toutes les fixtures : le message cite le code du document ; ni lui ni la recommandation
+    ne citent entre guillemets un code de la liste — sauf, pour un code mal écrit, le code même que le document a
+    voulu écrire."""
+    seen = 0
+    for name in sorted(p.name for p in FIX.glob("pep_r16_*.xml")):
+        report = _run(name, tmp_path / name).report
+        for entry in (e for e in report["erreurs"] if e["regle"] in LOT5_RULE_IDS):
+            seen += 1
+            received = entry.get("valeur_recue")
+            if received is not None:
+                assert f"« {received} »" in entry["message"], (name, entry["message"])
+            else:
+                assert " sans valeur " in entry["message"], (name, entry["message"])
+            words = set(re.findall(r"« ([^»]*) »", entry["message"] + " " + entry["recommandation"]))
+            quoted_codes = {word for word in words if word in L5_OWN_LISTS[entry["regle"]]}
+            if quoted_codes:
+                assert "comme dans la liste" in entry["message"], (name, entry["message"])
+                assert len(quoted_codes) == 1 and received.upper() == quoted_codes.pop().upper(), name
+            else:
+                assert "ne figure pas dans la liste" in entry["message"], (name, entry["message"])
+            assert entry["recommandation"] in (
+                L5_ADVICE[entry["regle"]], ADVICE_WRITE_CODE.format(code=(received or "").upper())), name
+    # Décompte fait à la main, par règle, sur les fixtures du lot : BR-CL-01 six violations, BR-CL-03 six, les fixtures
+    # BR-CL-04 vingt-trois (deux fois neuf montants et la devise, puis trois), BR-CL-14 huit, BR-CL-16 sept, les fixtures
+    # BR-CL-17 huit, BR-CL-18 huit, BR-CL-22 six, BR-CL-23 sept ; dix-sept pour la fixture multi-erreurs ; cinq pour les
+    # fixtures des lots précédents.
+    assert seen == 6 + 6 + 23 + 8 + 7 + 8 + 8 + 6 + 7 + 17 + 5 == 101
+
+
+@pytest.mark.parametrize("value, variant, shown, near, gap", [
+    ("EURO", None, "« EURO »", None, None), ("", None, "sans valeur", None, None), ("  ", None, "sans valeur", None, None),
+    ("eur", "ecriture", "« eur »", "EUR", CASE), ("EUR ", "ecriture", "« EUR »", "EUR", SPACING),
+    (" EUR", "ecriture", "« EUR »", "EUR", SPACING), ("EU R", None, "« EU R »", None, None),
+    ("eur ", None, "« eur  »", None, None),       # deux écarts à la fois : aucun code proche n'est proposé
+])
+def test_lot5_writing_variant_is_chosen_like_in_lot4(value, variant, shown, near, gap):
+    got_variant, values, _received = peppol._code_variant(value, peppol.CODE_LIST_BR_CL_03)
+    assert got_variant == variant and values["code"] == shown
+    assert (values.get("proche"), values.get("ecart")) == (near, gap)
+
+
+def test_br_cl_22_writing_variant_never_blames_the_case():
+    """BR-CL-22 compare le code mis en majuscules : la casse n'est jamais un écart ; seul un caractère d'espacement
+    accolé au code l'est, et le code proposé est celui de la liste."""
+    codes = peppol.CODE_LIST_BR_CL_22
+    assert peppol._code_variant("vatex-eu-132 ", codes, fold=True) == (
+        "ecriture", {"code": "« vatex-eu-132 »", "proche": "VATEX-EU-132", "ecart": SPACING}, "vatex-eu-132")
+    assert peppol._code_variant("VATEX-XX-1", codes, fold=True) == (None, {"code": "« VATEX-XX-1 »"}, "VATEX-XX-1")
+    assert peppol._near_code("vatex-eu-132", codes, True) is None and peppol._near_code("vatex-eu-132", codes) == (
+        "VATEX-EU-132", False)
+    error = _l5_one(CL22, _l5_code("vatex-eu-132 ", "cbc:TaxExemptionReasonCode",
+                                   ["cac:TaxCategory", "cac:TaxSubtotal", "cac:TaxTotal", "ubl:Invoice"],
+                                   L5_BREAKDOWN + "/cbc:TaxExemptionReasonCode"))
+    assert error.message == (
+        "Le code de motif d'exonération de TVA « vatex-eu-132 » de la ventilation de TVA n° 1 n'est pas écrit comme dans "
+        "la liste VATEX des codes de motif d'exonération : " + SPACING + ".")
+    assert error.recommendation == ADVICE_WRITE_CODE.format(code="VATEX-EU-132")
+    assert (error.bt, error.field_name, error.received_value) == ("BT-121", "Code de motif d'exonération de TVA", "vatex-eu-132")
+
+
+def test_br_cl_01_and_04_name_the_document_that_carries_the_code():
+    nested = _l5_nested()
+    nested.invoice_type_code_occurrences = [UblInvoiceTypeCodeOccurrence(
+        raw_text="999", parent="ubl:Invoice", location=XmlLocation(path=NESTED + "/cbc:InvoiceTypeCode", line=20))]
+    (error,) = CHECKS[CL01](nested)
+    assert error.message == "Le code de type « 999 » d'un document placé à l'intérieur de la facture" + L5_NOT_LISTED[CL01]
+    assert (error.bt, error.field_name, error.recommendation) == ("", "Code de type de la facture", L5_ADVICE[CL01])
+    model = _reference()
+    model.invoice_type_code_occurrences = [UblInvoiceTypeCodeOccurrence(raw_text="999", parent=None, location=None)]
+    (error,) = CHECKS[CL01](model)
+    assert error.message == "Le code de type « 999 » du document" + L5_NOT_LISTED[CL01]
+    assert (error.xml_tag, error.line) == ("/ubl:Invoice/cbc:InvoiceTypeCode", None)
+    error = _l5_one(CL04, _l5_code("XXZ", "cbc:DocumentCurrencyCode", ["ubl:Invoice", "ExtensionContent"],
+                                   NESTED + "/cbc:DocumentCurrencyCode"), _l5_nested())
+    assert error.message == "Le code de devise « XXZ » d'un document placé à l'intérieur de la facture" + L5_NOT_LISTED[CL04]
+    assert (error.bt, error.field_name) == ("", "Code de devise")
+    error = _l5_one(CL04, _l5_code("eur", "cbc:DocumentCurrencyCode", ["ubl:Invoice"], "/ubl:Invoice/cbc:DocumentCurrencyCode"))
+    assert error.message == ("Le code de devise « eur » de la facture n'est pas écrit comme dans la liste ISO 4217 des codes "
+                             "de devise : " + CASE + ".")
+    assert (error.bt, error.field_name, error.recommendation) == (
+        "BT-5", "Devise de la facture", ADVICE_WRITE_CODE.format(code="EUR"))
+
+
+@pytest.mark.parametrize("element, parent, currency, text, sentence, field_name, bt", [
+    ("cbc:TaxableAmount", "cac:TaxSubtotal", "EUX", "200.00",
+     "Le code de devise « EUX » indiqué pour la base imposable d'une ventilation de TVA (200.00)",
+     "Base imposable d'une ventilation de TVA", "BT-116"),
+    ("cbc:PayableRoundingAmount", "cac:LegalMonetaryTotal", "EUX", "0.01",
+     "Le code de devise « EUX » indiqué pour l'arrondi du montant à payer (0.01)", "Arrondi du montant à payer", "BT-114"),
+    ("cbc:Amount", "cac:AllowanceCharge", "EUX", "20.00",
+     "Le code de devise « EUX » indiqué pour le montant de la remise ou de la charge (20.00)",
+     "Montant de la remise ou de la charge", "BT-92/BT-99"),
+    ("cbc:PriceAmount", "cac:Price", "EUX", "100.00",
+     "Le code de devise « EUX » indiqué pour le prix unitaire (100.00)", "Prix unitaire", "BT-146"),
+    ("cbc:TaxAmount", "cac:TaxTotal", "EUX", "",
+     "Le code de devise « EUX » indiqué pour le montant total de TVA (sans valeur)", "Montant total de TVA", "BT-111"),
+    # Attribut absent (refusé par le schéma) : lu comme une valeur vide.
+    ("cbc:PayableAmount", "cac:LegalMonetaryTotal", None, "240.00",
+     "Le code de devise sans valeur indiqué pour le montant à payer (240.00)", "Montant à payer", "BT-115"),
+])
+def test_br_cl_03_names_each_amount_like_the_currency_rule(element, parent, currency, text, sentence, field_name, bt):
+    model = _reference()
+    model.amount_occurrences = [UblAmountOccurrence(
+        element=element, parent=parent, raw_text=text, currency_id=currency,
+        location=XmlLocation(path="/ubl:Invoice/" + parent + "/" + element, line=20))]
+    (error,) = CHECKS[CL03](model)
+    assert error.message == sentence + L5_NOT_LISTED[CL03] and error.recommendation == L5_ADVICE[CL03]
+    assert (error.field_name, error.bt, error.received_value) == (field_name, bt, currency)
+    assert error.xml_tag == "/ubl:Invoice/" + parent + "/" + element + "/@currencyID"
+    assert_reads_like_plain_french(error.message)
+
+
+@pytest.mark.parametrize("ancestors, path, model, holder, field_name, bt", [
+    (["cac:Country", "cac:PostalAddress", "cac:Party", "cac:AccountingCustomerParty", "ubl:Invoice"],
+     L5_SUPPLIER.replace("Supplier", "Customer"), None, "de l'adresse de l'acheteur",
+     "Code de pays de l'adresse de l'acheteur", "BT-55"),
+    (["cac:Country", "cac:PostalAddress", "cac:TaxRepresentativeParty", "ubl:Invoice"],
+     "/ubl:Invoice/cac:TaxRepresentativeParty/cac:PostalAddress/cac:Country/cbc:IdentificationCode", None,
+     "de l'adresse du représentant fiscal du vendeur", "Code de pays de l'adresse du représentant fiscal du vendeur",
+     "BT-69"),
+    (["cac:Country", "cac:Address", "cac:DeliveryLocation", "cac:Delivery", "ubl:Invoice"],
+     "/ubl:Invoice/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode", None,
+     "de l'adresse de livraison", "Code de pays de l'adresse de livraison", "BT-80"),
+    # Vendeur d'un document placé dans la facture : désigné, situé, sans terme métier.
+    (["cac:Country", "cac:PostalAddress", "cac:Party", "cac:AccountingSupplierParty", "ubl:Invoice", "ExtensionContent",
+      "UBLExtension", "UBLExtensions", "ubl:Invoice"],
+     NESTED + "/cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode", "nested",
+     "de l'adresse du vendeur" + L5_NESTED_NOTE, "Code de pays de l'adresse du vendeur", ""),
+    # Partie placée seule dans une extension : désignée, sans terme métier.
+    (["cac:Country", "cac:PostalAddress", "cac:Party", "cac:AccountingSupplierParty", "ExtensionContent", "UBLExtension",
+      "UBLExtensions", "ubl:Invoice"],
+     "/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/cac:AccountingSupplierParty/cac:Party/cac:PostalAddress"
+     "/cac:Country/cbc:IdentificationCode", None, "de l'adresse du vendeur", "Code de pays de l'adresse du vendeur", ""),
+    # Adresse ou élément que le projet ne nomme pas : nom de la balise, entre guillemets.
+    (["cac:Country", "cac:PayeeFinancialAccount", "cac:PaymentMeans", "ubl:Invoice"],
+     "/ubl:Invoice/cac:PaymentMeans/cac:PayeeFinancialAccount/cac:Country/cbc:IdentificationCode", None,
+     "placé dans « PayeeFinancialAccount »", "Code de pays", ""),
+    (["cac:Country"], "/cac:Country/cbc:IdentificationCode", None, "du document", "Code de pays", ""),
+])
+def test_br_cl_14_names_the_address_that_carries_the_country(ancestors, path, model, holder, field_name, bt):
+    error = _l5_one(CL14, _l5_code("XX", "cbc:IdentificationCode", ancestors, path), _l5_nested() if model else None)
+    assert error.message == "Le code de pays « XX » " + holder + L5_NOT_LISTED[CL14]
+    assert (error.field_name, error.bt, error.recommendation, error.xml_tag) == (field_name, bt, L5_ADVICE[CL14], path)
+
+
+@pytest.mark.parametrize("ancestors, path, model, means, bt", [
+    (["cac:PaymentMeans", "ubl:Invoice"], "/ubl:Invoice/cac:PaymentMeans/cbc:PaymentMeansCode", None,
+     "moyen de paiement", "BT-81"),
+    (["cac:PaymentMeans", "ubl:Invoice"], "/ubl:Invoice/cac:PaymentMeans[3]/cbc:PaymentMeansCode", None,
+     "moyen de paiement n° 3", "BT-81"),
+    (["cac:PaymentMeans", "ubl:Invoice", "ExtensionContent"], NESTED + "/cac:PaymentMeans[2]/cbc:PaymentMeansCode", "nested",
+     "moyen de paiement n° 2 d'un document placé à l'intérieur de la facture", ""),
+    (["cac:PaymentMeans", "cac:AllowanceCharge", "ubl:Invoice"],
+     "/ubl:Invoice/cac:AllowanceCharge/cac:PaymentMeans/cbc:PaymentMeansCode", None,
+     "moyen de paiement d'une remise ou d'une charge", ""),
+    (["cac:PaymentMeans", "cac:StatementLine"], "/ubl:Invoice/cac:StatementLine/cac:PaymentMeans/cbc:PaymentMeansCode", None,
+     "moyen de paiement placé dans « StatementLine »", ""),
+    (["cac:PaymentMeans"], "/cac:PaymentMeans/cbc:PaymentMeansCode", None, "moyen de paiement", ""),
+])
+def test_br_cl_16_names_the_payment_means(ancestors, path, model, means, bt):
+    error = _l5_one(CL16, _l5_code("99", "cbc:PaymentMeansCode", ancestors, path), _l5_nested() if model else None)
+    assert error.message == "Le code « 99 » du " + means + L5_NOT_LISTED[CL16]
+    assert (error.field_name, error.bt, error.recommendation) == ("Code de moyen de paiement", bt, L5_ADVICE[CL16])
+    written = _l5_one(CL16, _l5_code("zzz", "cbc:PaymentMeansCode", ancestors, path), _l5_nested() if model else None)
+    assert written.message == ("Le code « zzz » du " + means + " n'est pas écrit comme dans la liste UNCL 4461 des codes de "
+                               "moyen de paiement : " + CASE + ".")
+    assert written.recommendation == ADVICE_WRITE_CODE.format(code="ZZZ")
+
+
+def test_br_cl_17_18_and_22_name_the_holder_of_the_vat_category(tmp_path):
+    # Ventilation connue des règles EN 16931 : même désignation (« ventilation de TVA n° 1 »).
+    error = _l5_one(CL17, _l5_code("X", "cbc:ID", ["cac:TaxCategory", "cac:TaxSubtotal", "cac:TaxTotal", "ubl:Invoice"],
+                                   L5_BREAKDOWN + "/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » de la ventilation de TVA n° 1" + L5_NOT_LISTED[CL17]
+    assert (error.bt, error.field_name) == ("BT-118", "Code de catégorie de TVA de la ventilation")
+    # Ventilation que le modèle ne situe pas : désignée sans rang.
+    error = _l5_one(CL17, _l5_code("X", "cbc:ID", ["cac:TaxCategory", "cac:TaxSubtotal", "cac:TaxTotal"],
+                                   "/ubl:Invoice/cac:Autre/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » d'une ventilation de TVA" + L5_NOT_LISTED[CL17]
+    # Charge de niveau document : désignation du lot 2, terme métier de la charge.
+    model = parse_ubl_invoice(str(FIX / "pep_r16_cl003_code_valide.xml"))
+    (occurrence,) = [o for o in model.tax_category_id_occurrences if o.ancestors[1] == "cac:AllowanceCharge"]
+    occurrence.value = "X"
+    (error,) = CHECKS[CL17](model)
+    assert error.message == ("Le code de catégorie de TVA « X » de la charge appliquée à l'ensemble de la facture "
+                             "(15.00 EUR)" + L5_NOT_LISTED[CL17])
+    assert (error.bt, error.field_name) == ("BT-102", "Code de catégorie de TVA de la charge")
+    # Remise ou charge que le lot 2 ne désigne pas (remise d'un prix) : située par sa ligne, sans terme métier.
+    price = ["cac:TaxCategory", "cac:AllowanceCharge", "cac:Price", "cac:InvoiceLine", "ubl:Invoice"]
+    error = _l5_one(CL17, _l5_code("X", "cbc:ID", price, LINE_1 + "/cac:Price/cac:AllowanceCharge/cac:TaxCategory/cbc:ID"))
+    assert error.message == ("Le code de catégorie de TVA « X » d'une remise ou d'une charge de la ligne de facture n° 1"
+                             + L5_NOT_LISTED[CL17])
+    assert (error.bt, error.field_name) == ("", "Code de catégorie de TVA")
+    error = _l5_one(CL17, _l5_code("X", "cbc:ID", ["cac:TaxCategory", "cac:AllowanceCharge", "cac:DeliveryTerms"],
+                                   "/ubl:Invoice/cac:DeliveryTerms/cac:AllowanceCharge/cac:TaxCategory/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » d'une remise ou d'une charge" + L5_NOT_LISTED[CL17]
+    # Autre porteur : nom de la balise, entre guillemets.
+    error = _l5_one(CL17, _l5_code("X", "cbc:ID", ["cac:TaxCategory", "cac:Duty"], "/ubl:Invoice/cac:Duty/cac:TaxCategory/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » placé dans « Duty »" + L5_NOT_LISTED[CL17]
+    # BR-CL-18 : article d'une ligne connue ; article que le modèle ne rattache à aucune ligne ; autre porteur.
+    item = ["cac:ClassifiedTaxCategory", "cac:Item", "cac:InvoiceLine", "ubl:Invoice"]
+    error = _l5_one(CL18, _l5_code("s", "cbc:ID", item, LINE_1 + "/cac:Item/cac:ClassifiedTaxCategory/cbc:ID"))
+    assert error.message == ("Le code de catégorie de TVA « s » de l'article de la ligne de facture n° 1 n'est pas écrit "
+                             "comme dans la liste UNCL 5305 des codes de catégorie de TVA : " + CASE + ".")
+    assert (error.bt, error.recommendation) == ("BT-151", ADVICE_WRITE_CODE.format(code="S"))
+    sub = ["cac:ClassifiedTaxCategory", "cac:Item", "cac:SubInvoiceLine", "cac:InvoiceLine", "ubl:Invoice"]
+    error = _l5_one(CL18, _l5_code("X", "cbc:ID", sub, LINE_1 + "/cac:SubInvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » d'un article" + L5_NOT_LISTED[CL18] and error.bt == ""
+    error = _l5_one(CL18, _l5_code("X", "cbc:ID", ["cac:ClassifiedTaxCategory", "cac:LineItem"],
+                                   "/ubl:Invoice/cac:LineItem/cac:ClassifiedTaxCategory/cbc:ID"))
+    assert error.message == "Le code de catégorie de TVA « X » placé dans « LineItem »" + L5_NOT_LISTED[CL18]
+    assert error.recommendation == L5_ADVICE[CL18] == L5_ADVICE[CL17]
+    # BR-CL-22 : code placé hors d'une catégorie de TVA ; code sans aucun porteur.
+    error = _l5_one(CL22, _l5_code("ZZ", "cbc:TaxExemptionReasonCode", ["ExtensionContent", "UBLExtension"],
+                                   "/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/cbc:TaxExemptionReasonCode"))
+    assert error.message == "Le code de motif d'exonération de TVA « ZZ » placé dans « ExtensionContent »" + L5_NOT_LISTED[CL22]
+    assert (error.bt, error.recommendation) == ("", L5_ADVICE[CL22])
+    error = _l5_one(CL22, _l5_code("ZZ", "cbc:TaxExemptionReasonCode", [], "/cbc:TaxExemptionReasonCode"))
+    assert error.message == "Le code de motif d'exonération de TVA « ZZ » du document" + L5_NOT_LISTED[CL22]
+
+
+@pytest.mark.parametrize("element, ancestors, path, holder, field_name, bt", [
+    ("cbc:InvoicedQuantity", ["cac:InvoiceLine", "ubl:Invoice"], LINE_1 + "/cbc:InvoicedQuantity",
+     "de la quantité facturée de la ligne de facture n° 1", "Unité de mesure de la quantité facturée", "BT-130"),
+    ("cbc:BaseQuantity", ["cac:Price", "cac:InvoiceLine", "ubl:Invoice"], LINE_1 + "/cac:Price/cbc:BaseQuantity",
+     "de la quantité de base du prix unitaire de la ligne de facture n° 1",
+     "Unité de mesure de la quantité de base du prix unitaire", "BT-150"),
+    # Quantité d'un élément que le projet ne désigne pas comme une ligne : nom de la balise, entre guillemets.
+    ("cbc:InvoicedQuantity", ["cac:SubInvoiceLine", "cac:InvoiceLine", "ubl:Invoice"],
+     LINE_1 + "/cac:SubInvoiceLine/cbc:InvoicedQuantity", "de la quantité facturée placée dans « SubInvoiceLine »",
+     "Unité de mesure de la quantité facturée", ""),
+    ("cbc:BaseQuantity", ["cac:Price", "cac:SubInvoiceLine", "cac:InvoiceLine", "ubl:Invoice"],
+     LINE_1 + "/cac:SubInvoiceLine/cac:Price/cbc:BaseQuantity",
+     "de la quantité de base du prix unitaire placée dans « SubInvoiceLine »",
+     "Unité de mesure de la quantité de base du prix unitaire", ""),
+    ("cbc:BaseQuantity", ["cac:Item", "cac:InvoiceLine", "ubl:Invoice"], LINE_1 + "/cac:Item/cbc:BaseQuantity",
+     "de la quantité de base du prix unitaire placée dans « Item »",
+     "Unité de mesure de la quantité de base du prix unitaire", ""),
+    ("cbc:CreditedQuantity", [], "/cbc:CreditedQuantity", "de la quantité créditée",
+     "Unité de mesure de la quantité créditée", ""),
+])
+def test_br_cl_23_names_the_quantity_that_carries_the_unit(element, ancestors, path, holder, field_name, bt):
+    error = _l5_one(CL23, _l5_code("ZZZZ", element, ancestors, path))
+    assert error.message == "L'unité de mesure « ZZZZ » " + holder + L5_NOT_LISTED[CL23]
+    assert (error.field_name, error.bt, error.recommendation, error.xml_tag) == (
+        field_name, bt, L5_ADVICE[CL23], path + "/@unitCode")
+    written = _l5_one(CL23, _l5_code("c62", element, ancestors, path))
+    assert written.message == ("L'unité de mesure « c62 » " + holder + " n'est pas écrite comme dans la liste UN/ECE des "
+                               "codes d'unité de mesure : " + CASE + ".")
+    assert written.recommendation == ADVICE_WRITE_CODE.format(code="C62")
+
+
+def test_r008_names_the_empty_code_elements_of_lots_4_and_5_and_keeps_every_earlier_text(tmp_path):
+    """Incohérence relevée au lot 4 : R008 désignait un code de motif vide par le nom de ses balises, que le critère de
+    lisibilité des fixtures refuse. Les éléments de code que le projet sait nommer sans ambiguïté ont désormais leur
+    libellé métier ; la décision de R008 ne change pas, ni aucun texte figé pour une fixture antérieure."""
+    report = _run("pep_r16_lot5_code_de_motif_vide.xml", tmp_path / "motif").report
+    assert [(e["regle"], e["message"], e["balise_xml"], e["champ_bt"]) for e in report["erreurs"]] == [
+        (R008, "Le code de motif d'une remise ou d'une charge appliquée à l'ensemble de la facture est présent mais vide.",
+         "/ubl:Invoice/cac:AllowanceCharge/cbc:AllowanceChargeReasonCode", "BT-98/BT-105"),
+        (CL002, "Le code de motif sans valeur de la remise appliquée à l'ensemble de la facture (20.00 EUR) ne figure pas "
+                "dans la liste des codes de motif de remise admis (UNCL 5189).",
+         "/ubl:Invoice/cac:AllowanceCharge/cbc:AllowanceChargeReasonCode", "BT-98")]
+    assert [e["recommandation"] for e in report["erreurs"]] == [L3_ADVICE_EMPTY, L4_ADVICE_ALLOWANCE]
+    # Le code de description d'une période de facturation garde le texte figé au lot 4.
+    report = _run("pep_r16_cl006_code_vide.xml", tmp_path / "periode").report
+    assert report["erreurs"][0]["message"] == (
+        "L'élément « DescriptionCode », placé dans « InvoicePeriod », est présent mais vide.")
+    # Ce que le projet ne sait pas nommer sans ambiguïté à cette profondeur reste désigné par ses balises.
+    model = _reference()
+    model.empty_elements = [
+        _l3_empty("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", "cac:Price",
+                  path=LINE_1 + "/cac:Price/cac:AllowanceCharge/cbc:AllowanceChargeReasonCode"),
+        _l3_empty("cbc:IdentificationCode", "cac:Country", "cac:PostalAddress", path=L5_SUPPLIER),
+        _l3_empty("cbc:ID", "cac:TaxCategory", "cac:AllowanceCharge",
+                  path="/ubl:Invoice/cac:AllowanceCharge/cac:TaxCategory/cbc:ID"),
+    ]
+    assert [error.message for error in CHECKS[R008](model)] == [
+        "L'élément « AllowanceChargeReasonCode », placé dans « AllowanceCharge » (ligne de facture n° 1), est présent mais "
+        "vide.",
+        "L'élément « IdentificationCode », placé dans « Country », est présent mais vide.",
+        "L'élément « ID », placé dans « TaxCategory », est présent mais vide."]
+
+
+def test_br_cl_23_publishes_a_business_term_for_a_quantity_of_an_invoice_line_only():
+    """Les termes métier de la quantité facturée (BT-130) et de la quantité de base du prix (BT-150) sont ceux d'une
+    ligne de facture : pour une quantité portée par une ligne d'avoir placée dans la facture — désignée, elle aussi,
+    par sa ligne —, aucun terme métier n'est publié."""
+    model = parse_ubl_invoice(str(FIX / "pep_r16_brcl23_ligne_d_avoir_dans_extension.xml"))
+    line = "/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/cac:CreditNoteLine"
+    credit_line = ["cac:CreditNoteLine", "ExtensionContent", "UBLExtension", "UBLExtensions", "ubl:Invoice"]
+    label = "de la ligne d'avoir placée à l'intérieur de la facture (identifiant « C1 »)"
+    for element, ancestors, path, noun in (
+            ("cbc:InvoicedQuantity", credit_line, line + "/cbc:InvoicedQuantity", "quantité facturée"),
+            ("cbc:BaseQuantity", ["cac:Price"] + credit_line, line + "/cac:Price/cbc:BaseQuantity",
+             "quantité de base du prix unitaire"),
+            ("cbc:CreditedQuantity", credit_line, line + "/cbc:CreditedQuantity", "quantité créditée")):
+        error = _l5_one(CL23, _l5_code("ZZZZ", element, ancestors, path), model)
+        assert error.message == "L'unité de mesure « ZZZZ » de la " + noun + " " + label + L5_NOT_LISTED[CL23]
+        assert (error.bt, error.field_name) == ("", "Unité de mesure de la " + noun)
+    # Même quantité, dans une ligne de facture : le terme métier est publié.
+    error = _l5_one(CL23, _l5_code("ZZZZ", "cbc:InvoicedQuantity", ["cac:InvoiceLine", "ubl:Invoice"],
+                                   LINE_1 + "/cbc:InvoicedQuantity"), model)
+    assert (error.bt, error.message) == (
+        "BT-130", "L'unité de mesure « ZZZZ » de la quantité facturée de la ligne de facture n° 1" + L5_NOT_LISTED[CL23])

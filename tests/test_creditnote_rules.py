@@ -1565,9 +1565,16 @@ def test_code_lists_are_the_values_of_the_official_assertions():
     # listes de l'avoir gardent leur place ; les quatre listes CEN des règles Peppol de listes de codes de la facture
     # les suivent.
     assert dispatcher.available_code_list_ids()[3:5] == tuple(cn_rules.CODE_LISTS)
+    # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à « …BR_CL_24_MIME ») : les sept listes nouvelles des
+    # règles de listes de codes du noyau CEN de la facture Peppol suivent ; les deux listes de l'avoir, que ces règles
+    # lisent aussi, ne sont exposées qu'une fois, à leur place.
     assert dispatcher.available_code_list_ids()[5:] == (
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
-        "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",)
+        "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+        "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+        "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+        "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+        "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",)
 
 
 @pytest.mark.parametrize("code, valid", [

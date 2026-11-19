@@ -49,9 +49,16 @@ CREDITNOTE_CODE_LISTS = ("EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_
 # R16-b, lot 4 — attendu actualisé (avant : ALL_CODE_LISTS = BASELINE_CODE_LISTS + CREDITNOTE_CODE_LISTS) : listes de codes
 # du ruleset PEPPOL_BIS_INVOICE (assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24) ; sans elles, ce ruleset
 # n'est pas exécutable (gate R8).
+# R16-b, lot 5 — attendu actualisé (avant : les quatre premières listes seulement) : s'y ajoutent les listes des assertions
+# CEN BR-CL-01, 03, 04, 14, 17, 22 et 23, lues par les règles du lot 5 ; les deux autres listes que ce ruleset déclare
+# (BR-CL-16, BR-CL-18) sont celles de l'avoir, déjà dans CREDITNOTE_CODE_LISTS.
 PEPPOL_INVOICE_CODE_LISTS = (
     "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
     "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+    "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+    "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+    "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+    "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",
 )
 ALL_CODE_LISTS = BASELINE_CODE_LISTS + CREDITNOTE_CODE_LISTS + PEPPOL_INVOICE_CODE_LISTS
 FOUR_FIELDS = ("declared_rulesets", "executable_rulesets", "supported", "reason")

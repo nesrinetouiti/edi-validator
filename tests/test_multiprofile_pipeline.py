@@ -324,7 +324,8 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # R16-b, lot 2 — attendu actualisé (avant : dix liaisons Peppol, 19 + 30 + 38 + 10 en tout).
     # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout).
     # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout).
-    assert len(PEPPOL_INVOICE_RULE_IDS) == 31 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 31
+    # R16-b, lot 5 — attendu actualisé (avant : 31 liaisons Peppol, 19 + 30 + 38 + 31 en tout).
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40
     for rule_id in BASELINE_RULE_IDS:
         function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__
@@ -345,13 +346,25 @@ def test_available_code_lists_are_the_executed_constants_only():
     # quatre suivantes sont celles du ruleset PEPPOL_BIS_INVOICE (assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et
     # BR-CL-24).
     assert available_code_list_ids()[3:5] == tuple(get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs)
-    assert available_code_list_ids()[5:] == tuple(get_ruleset("PEPPOL_BIS_INVOICE").code_list_refs) == (
+    # R16-b, lot 5 — attendu actualisé (avant : « [5:] » était toute la liste du ruleset PEPPOL_BIS_INVOICE, quatre listes) :
+    # ce ruleset déclare en outre les neuf listes du lot 5, dont deux sont celles de l'avoir (BR-CL-16, BR-CL-18) ; le
+    # dispatcher expose chaque liste une fois — les sept listes nouvelles suivent celles du lot 4.
+    peppol_refs = tuple(get_ruleset("PEPPOL_BIS_INVOICE").code_list_refs)
+    assert available_code_list_ids()[5:9] == peppol_refs[:4] == (
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
         "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",)
+    assert available_code_list_ids()[9:] == tuple(
+        name for name in peppol_refs[4:] if name not in get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs) == (
+        "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+        "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+        "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+        "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",)
+    assert set(peppol_refs) <= set(available_code_list_ids()) and len(peppol_refs) == 13
+    assert len(set(available_code_list_ids())) == len(available_code_list_ids())
     assert AVAILABLE_CODE_LISTS["ALLOWED_INVOICE_TYPES"] is business_rules.ALLOWED_INVOICE_TYPES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_RATES"] is business_rules.ALLOWED_TAX_RATES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_CATEGORIES"] is business_rules.ALLOWED_TAX_CATEGORIES
-    assert len(AVAILABLE_CODE_LISTS) == 9                                      # lot 4 — avant : 5
+    assert len(AVAILABLE_CODE_LISTS) == 16                                     # lot 5 — avant : 9 (lot 4 : 5)
     with pytest.raises(TypeError):
         AVAILABLE_CODE_LISTS["NEW_LIST"] = set()  # type: ignore[index]
 

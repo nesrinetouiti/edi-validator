@@ -138,8 +138,13 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "PEPPOL-INV.PEPPOL-EN16931-CL002", "PEPPOL-INV.PEPPOL-EN16931-CL003",
                 "PEPPOL-INV.PEPPOL-EN16931-CL006", "PEPPOL-INV.PEPPOL-EN16931-P0112",
                 "PEPPOL-INV.PEPPOL-EN16931-CL001",
+                # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à CL001, trente et une
+                # implémentations) : les neuf règles de listes de codes du noyau CEN suivent.
+                "PEPPOL-INV.BR-CL-01", "PEPPOL-INV.BR-CL-03", "PEPPOL-INV.BR-CL-04", "PEPPOL-INV.BR-CL-14",
+                "PEPPOL-INV.BR-CL-16", "PEPPOL-INV.BR-CL-17", "PEPPOL-INV.BR-CL-18", "PEPPOL-INV.BR-CL-22",
+                "PEPPOL-INV.BR-CL-23",
             )
-            assert len(ruleset.implementation_ids) == 31                       # lot 4 — avant : 26 (lot 3 : 17)
+            assert len(ruleset.implementation_ids) == 40                       # lot 5 — avant : 31 (lot 4 : 26)
             assert ruleset.syntaxes == (models.SyntaxType.UBL,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_INVOICE",)
@@ -148,9 +153,17 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             # R16-b, lot 4 — attendu actualisé (avant : « ruleset.code_list_refs == () ») : les quatre listes des
             # assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24, exécutées par les règles de listes de
             # codes (aucune liste ne vient de l'artefact Peppol).
+            # R16-b, lot 5 — attendu actualisé (avant : les quatre premières listes seulement) : les listes des neuf
+            # assertions CEN du lot 5 suivent, dans l'ordre des règles (celles de BR-CL-16 et de BR-CL-18 sont les
+            # listes de l'avoir, sous le même identifiant).
             assert ruleset.code_list_refs == (
                 "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
-                "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME")
+                "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+                "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
+                "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
+                "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_17_UNCL5305",
+                "EN16931_1_3_16_BR_CL_18_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
+                "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21")
             # R16-b, lot 3 — attendu actualisé (avant : la seule source Peppol) : s'y ajoute la source CEN des
             # quatre règles « UBL-… ».
             assert ruleset.normative_source_refs == (
@@ -162,7 +175,7 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
     assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_INVOICE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 31      # R16-b, lot 4 — avant : 19 + 38 + 30 + 26
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40      # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():
