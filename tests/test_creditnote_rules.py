@@ -1116,7 +1116,11 @@ def test_automatic_detection_only_resolves_activated_profiles():
     # lui est attribué par la détection automatique (boucle ci-dessous inchangée).
     # R15-b : la facture Peppol BIS est activée à son tour (parsing seulement) ;
     # même constat pour les avoirs (boucle inchangée).
-    assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID, "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
+    # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
+    # CII_D22B_INVOICE) : la facture CII D16B est activée (parsing seulement, cible explicite obligatoire) ;
+    # la détection ne la reconnaît jamais, et aucun avoir ne lui est attribué (boucle inchangée).
+    assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID, "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE",
+                         "CII_D16B_INVOICE"}
     for path in sorted(FIX.glob("cn_*.xml")):
         if path.name == "cn_xml_malforme.xml":
             continue

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Callable, Mapping
 
+from parsers.cii_parser import parse_cii_invoice
 from parsers.ubl_creditnote_parser import parse_ubl_creditnote
 from parsers.ubl_invoice_parser import parse_ubl_invoice
 from parsers.ubl_parser import parse_ubl
@@ -39,12 +40,16 @@ PARSER_ID_UBL_INVOICE_EN16931 = "ubl_invoice_en16931"
 
 # Table de compatibilité explicite : un tuple non listé n'a aucun parser.
 # Aucune version UNKNOWN n'y figure : l'inconnu n'est jamais assimilé à UBL 2.1
-# ou CII D22B. Aucun fallback pratique (jamais Invoice pour CreditNote, jamais
-# UBL pour CII).
+# ni à une version CII. Aucun fallback pratique (jamais Invoice pour CreditNote,
+# jamais UBL pour CII).
+# R17 : le parser CII lit le schéma D16B ; le tuple couvert est donc
+# (CII, CII_D16B, INVOICE). Avant R17 : (CII, CII_D22B, INVOICE), sans
+# implémentation. La version D22B n'a plus aucun parser : le parser D16B n'est
+# jamais résolu pour une autre version.
 PARSER_COMPATIBILITY: Mapping[tuple[SyntaxType, SyntaxVersion, DocumentType], str] = {
     (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.INVOICE): PARSER_ID_UBL_INVOICE,
     (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.CREDIT_NOTE): PARSER_ID_UBL_CREDITNOTE,
-    (SyntaxType.CII, SyntaxVersion.CII_D22B, DocumentType.INVOICE): PARSER_ID_CII_INVOICE,
+    (SyntaxType.CII, SyntaxVersion.CII_D16B, DocumentType.INVOICE): PARSER_ID_CII_INVOICE,
 }
 
 # Binding interne explicite : identifiant stable -> callable réellement existant
@@ -54,10 +59,12 @@ PARSER_COMPATIBILITY: Mapping[tuple[SyntaxType, SyntaxVersion, DocumentType], st
 # et, depuis R13, UBL CreditNote
 # (`parsers/ubl_creditnote_parser.py::parse_ubl_creditnote`, modèle CreditNote
 # distinct, jamais un Invoice déguisé).
+# R17 : facture CII D16B (`parsers/cii_parser.py::parse_cii_invoice`, modèle
+# CiiInvoice propre à la syntaxe CII ; avant R17 : aucune implémentation).
 PARSER_BINDINGS: dict[str, Callable[[str], object] | None] = {
     PARSER_ID_UBL_INVOICE: parse_ubl,
     PARSER_ID_UBL_CREDITNOTE: parse_ubl_creditnote,
-    PARSER_ID_CII_INVOICE: None,
+    PARSER_ID_CII_INVOICE: parse_cii_invoice,
     PARSER_ID_UBL_INVOICE_EN16931: parse_ubl_invoice,
 }
 

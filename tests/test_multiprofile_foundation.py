@@ -40,7 +40,7 @@ from profiles.models import (
     XsdStatus,
 )
 from profiles.registry import UNKNOWN_OUTCOME_CODES, get_profile, list_profiles, load_resource_inventory
-from profiles.resolution_context import ValidationTargetContext
+from profiles.resolution_context import EXPLICIT_TARGET_REQUIRED_PROFILE_IDS, ValidationTargetContext
 from rules.dispatcher import available_code_list_ids
 from rules.ruleset_registry import list_rulesets
 from rules.ruleset_resolver import resolve_rulesets
@@ -85,9 +85,19 @@ class Expected:
 PLANNED_UBL = Expected("UNSUPPORTED_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
                        "UNSUPPORTED_PROFILE", "UNSUPPORTED", ["UNSUPPORTED_PROFILE"])
 # Document CII sous cible explicite : gate legacy de format (service UBL seulement),
-# avant toute résolution de schéma.
+# avant toute résolution de schéma. R17 : ne concerne plus que FACTURX_CII (profil
+# reporté) ; la cible CII_D16B_INVOICE ne passe pas par les gates legacy.
 CII_LEGACY_GATE = Expected("UNKNOWN_PROFILE", "NOT_EVALUATED", "DETECTION_ONLY", "NOT_RUN", [],
                            "IRR_TYPE", "INCONNU", ["IRR_TYPE"])
+# R17 — CII D16B livré techniquement (PARTIALLY_SUPPORTED, plafond PARSED, schéma D16B
+# inventorié et activé, cible explicite obligatoire). Document de la ligne :
+# tests/fixtures/valid_cii.xml — spécification exacte et unique, structure invalide au
+# schéma D16B. Sous cible explicite, la cible est confirmée par le document, le schéma
+# D16B est exécuté et échoue : arrêt au contrôle de structure, aucun parser, aucune règle.
+CII_D16B_STRUCTURE_FAILURE = Expected("COMPLETED", "NON_COMPLIANT", "XSD_ONLY", "FAILED", [],
+                                      "IRR_SYNTAX", "CII_D16B_INVOICE", ["IRR_SYNTAX"])
+CII_D16B_XSD_PATH = "schemas/cii_d16b_scrdm_uncoupled/uncefact/data/standard/CrossIndustryInvoice_100pD16B.xsd"
+AIFE_XSD_PATH = "schemas/F1BASE_UBL-invoice-2.1.xsd"
 # Seul profil activé (PARTIALLY_SUPPORTED) : pipeline complet.
 AIFE_FULL = Expected("COMPLETED", "COMPLIANT", "FULL_PIPELINE", "PASSED", [BASELINE], "", "BASE", [])
 
@@ -161,10 +171,16 @@ PROFILE_ROWS = {
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
         ResolutionReason.UNSUPPORTED_PROFILE, PLANNED_UBL),
     "OASIS_UBL_CREDITNOTE": _ubl_creditnote_planned(ceiling=ValidationLevel.XSD_ONLY),
-    "CII_D22B_INVOICE": ProfileRow(
-        DOC_CII, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
-        None, ResolutionReason.PARSER_NOT_AVAILABLE, ResolutionReason.UNSUPPORTED_PROFILE,
-        ResolutionReason.UNSUPPORTED_PROFILE, CII_LEGACY_GATE),
+    # R17 — attendu actualisé. Avant : ligne "CII_D22B_INVOICE", profil PLANNED, plafond FULL_PIPELINE,
+    # ressource « absent », aucun parser (PARSER_NOT_AVAILABLE), refus R6 et R8 UNSUPPORTED_PROFILE, route
+    # CII_LEGACY_GATE (IRR_TYPE, « INCONNU »). Après : CII_D16B_INVOICE remplace ce profil en place — support
+    # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma D16B activé, parser `cii_invoice` lié) ; R6
+    # sélectionne le schéma D16B sous cible explicite ; R8 : aucun ruleset exécutable (R18) ; route : structure
+    # contrôlée, en échec pour ce document.
+    "CII_D16B_INVOICE": ProfileRow(
+        DOC_CII, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        "cii_invoice", ResolutionReason.OK, ResolutionReason.OK,
+        ResolutionReason.RULESET_NOT_IMPLEMENTED, CII_D16B_STRUCTURE_FAILURE),
     "FACTURX_CII": ProfileRow(
         DOC_CII, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
         None, ResolutionReason.SYNTAX_VERSION_UNKNOWN, ResolutionReason.UNSUPPORTED_PROFILE,
@@ -232,7 +248,9 @@ def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
     # R15 : trois profils activés (AIFE BASE Invoice, EN16931 CreditNote, EN16931 Invoice) ;
     # après R13 : 2 et 12 ; avant R13 : 1 et 13.
     # R15-b : quatre profils activés (+ Peppol BIS Invoice) et dix PLANNED ; après R15-a : 3 et 11.
-    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 4 and statuses.count(ProfileStatus.PLANNED) == 10
+    # R17 — attendu actualisé (avant : 4 et 10) : cinq profils activés (+ CII D16B Invoice) et neuf PLANNED.
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 5 and statuses.count(ProfileStatus.PLANNED) == 9
+    assert "CII_D16B_INVOICE" in registry_ids and "CII_D22B_INVOICE" not in registry_ids
     assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
     assert len({r.ruleset_id for r in list_rulesets()}) == 14
 
@@ -257,7 +275,7 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
                          else "enabled" if descriptor.enabled else "declared_disabled")
     assert observed_resource == row.resource, profile_id
     # R7 sur les capacités déclarées du profil : `ubl_invoice` et, depuis R13,
-    # `ubl_creditnote` sont liés.
+    # `ubl_creditnote` sont liés ; depuis R17, `cii_invoice` pour (CII, D16B, INVOICE).
     parser = resolve_parser(syntax=profile.syntax, syntax_version=profile.syntax_version,
                             document_type=profile.document_type)
     assert parser.parser_id == row.parser_id and parser.reason is row.parser_reason, profile_id
@@ -284,7 +302,12 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
     registry = {p.profile_id: p for p in list_profiles()}
     schema = resolve_schema(detection, registry, inventory, resolution_context=context)
     assert schema.reason is row.r6_reason and schema.supported is (row.r6_reason is ResolutionReason.OK), profile_id
-    assert (schema.xsd_path == "schemas/F1BASE_UBL-invoice-2.1.xsd") is schema.supported
+    # R17 — attendu actualisé (avant : le seul schéma sélectionnable était celui du service AIFE,
+    # `(schema.xsd_path == "schemas/F1BASE_UBL-invoice-2.1.xsd") is schema.supported`) : le schéma D16B est
+    # sélectionné pour la cible CII_D16B_INVOICE ; chaque sélection porte le schéma de son profil.
+    expected_xsd = {"AIFE_BASE_UBL_INVOICE": AIFE_XSD_PATH, "CII_D16B_INVOICE": CII_D16B_XSD_PATH}.get(profile_id)
+    assert schema.supported is (expected_xsd is not None), profile_id
+    assert schema.xsd_path == expected_xsd, profile_id
     rulesets = resolve_rulesets(
         profile=profile, detection=detection, parser_resolution=parser,
         ruleset_registry={r.ruleset_id: r for r in list_rulesets()},
@@ -312,8 +335,11 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
     # La cible explicite n'est attribuée qu'après les gates legacy : un document
     # CII est refusé par la gate de format avant toute attribution de profil.
     # R13 : une cible à marqueurs requis n'est pas étiquetée « service legacy ».
+    # R17 : une cible « à cible explicite obligatoire » (CII D16B) non plus.
+    structure_checked = row.e2e is CII_D16B_STRUCTURE_FAILURE
     expected_source = (validator.PROFILE_SOURCE_NONE if row.e2e is CII_LEGACY_GATE
-                       else validator.PROFILE_SOURCE_EXPLICIT_TARGET if profile.required_marker_ids
+                       else validator.PROFILE_SOURCE_EXPLICIT_TARGET
+                       if profile.required_marker_ids or profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS
                        else validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT)
     assert trace.profile_source == expected_source and trace.service_context.profile_id == profile_id
     assert trace.detection.resolved_profile_id is None
@@ -326,6 +352,17 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
         # Gate legacy de format : aucune résolution R6 n'a eu lieu.
         assert trace.schema_resolution is None and trace.profile is None
         assert spies.count("resolve_schema") == 0
+    elif structure_checked:
+        # R17 — attendu actualisé (avant : ligne CII refusée par la gate legacy de format, aucune résolution
+        # R6). Le schéma D16B est sélectionné et réellement exécuté ; il échoue pour ce document : niveau
+        # XSD_ONLY (plafond PARSED non atteint), version publiée = celle du schéma sélectionné.
+        assert profile_id == "CII_D16B_INVOICE"
+        assert trace.schema_resolution.supported is True and trace.schema_resolution.xsd_path == CII_D16B_XSD_PATH
+        assert trace.selected_profile_id == profile_id and trace.requested_target == profile_id
+        assert trace.xsd_status is XsdStatus.FAILED and trace.xsd_used == "CrossIndustryInvoice_100pD16B.xsd"
+        assert report["syntax_version"] == "CII_D16B" and report["profile_status"] == row.status.value
+        assert report["max_validation_level"] == "PARSED" and report["format_detecte"] == "CII D16B"
+        assert spies.count("resolve_schema") == 1 and spies.count("resolve_parser") == 0
     elif not activated:
         assert trace.schema_resolution is not None and trace.schema_resolution.supported is False
         assert trace.schema_resolution.reason is row.r6_reason and trace.schema_resolution.xsd_path is None
@@ -339,8 +376,13 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
     assert spies.count("dispatch_rules") == (1 if activated else 0)
     assert spies.rule_counts() == expected_rule_counts(1 if activated else 0)
     assert trace.ruleset_used == ((BASELINE,) if activated else ())
-    assert report["xsd_used"] == ("F1BASE_UBL-invoice-2.1.xsd" if activated else None)
-    assert report["sources_validation"] == ({} if not activated else report["sources_validation"])
+    # R17 — attendu actualisé (avant : aucun schéma exécuté hors AIFE) : le schéma D16B de la ligne CII.
+    expected_xsd_used = ("F1BASE_UBL-invoice-2.1.xsd" if activated
+                         else "CrossIndustryInvoice_100pD16B.xsd" if structure_checked else None)
+    assert report["xsd_used"] == expected_xsd_used
+    assert report["sources_validation"] == (
+        report["sources_validation"] if activated
+        else {"xsd": "CrossIndustryInvoice_100pD16B.xsd"} if structure_checked else {})
     assert trace.parser_resolution is None or activated
     assert trace.technical_failure is None
 
@@ -403,7 +445,9 @@ def test_no_forbidden_routing_across_the_whole_matrix(monkeypatch, tmp_path):
     assert all(used == () for key, used in executed.items() if key != "AIFE_BASE_UBL_INVOICE")
     assert spies.count("validate_xsd") == 1 and spies.count("parse_ubl") == 1
     assert spies.count("dispatch_rules") == 1 and spies.rule_counts() == expected_rule_counts(1)
-    assert spies.count("resolve_schema") == 12 + len(OUTCOME_ROWS)  # 14 profils − 2 documents CII (gate legacy)
+    # R17 — attendu actualisé (avant : 12 + …, « 14 profils − 2 documents CII (gate legacy) ») : la cible
+    # CII_D16B_INVOICE ne passe plus par la gate legacy ; seule la ligne FACTURX_CII y est arrêtée.
+    assert spies.count("resolve_schema") == 13 + len(OUTCOME_ROWS)  # 14 profils − 1 document CII (gate legacy)
 
 
 # ============================================================

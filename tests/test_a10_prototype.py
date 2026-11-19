@@ -216,7 +216,14 @@ def test_a10_prototype_contains_no_business_rule_and_a_single_engine():
     assert not any(m.startswith(("rules", "parsers", "models", "messages")) for m in imported)
     assert {"pipeline.validator", "profiles.detector", "profiles.models"} <= imported
     assert source.count("validate_invoice(") == 1 and source.count("validate_document(") == 1
-    assert "service_context" not in source and "ValidationTargetContext" not in source
+    # R17 — attendu actualisé. Avant : `"service_context" not in source and "ValidationTargetContext" not in
+    # source` (le prototype ne transmettait aucune demande de profil au moteur). Après : une seule demande,
+    # fermée, peut être transmise — la facture CII D16B, sur confirmation explicite de l'écran pour un fichier
+    # CII (la version d'un document CII ne peut pas être lue dans le fichier). Aucune valeur libre, aucun
+    # autre profil, toujours aucune liste de choix.
+    assert source.count("service_context") == 1 and source.count("ValidationTargetContext(") == 1
+    assert source.count("ValidationTargetContext(profile_id=CII_D16B_PROFILE_ID) if cii_d16b else None") == 1
+    assert source.count('CII_D16B_PROFILE_ID = "CII_D16B_INVOICE"') == 1
     assert "st.selectbox" not in source and "st.radio" not in source
 
 
@@ -730,8 +737,19 @@ def test_a10_prototype_automatic_detection_is_one_explicit_option_unchecked_by_d
     tree = ast.parse(source)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and isinstance(n.func, ast.Attribute) and n.func.attr in ("checkbox", "toggle")]
-    assert len(calls) == 1 and calls[0].func.attr == "checkbox"
-    assert "value" not in {keyword.arg for keyword in calls[0].keywords} and len(calls[0].args) == 1
+    # R17 — attendu actualisé (avant : une seule case à l'écran, `len(calls) == 1`). L'option générale reste
+    # unique, inchangée et décochée par défaut ; une seconde case, de confirmation, n'est créée que pour un
+    # fichier CII (sous `if is_cii_upload(...)`), décochée par défaut elle aussi.
+    calls.sort(key=lambda call: call.lineno)
+    assert [call.func.attr for call in calls] == ["checkbox", "checkbox"]
+    assert [call.args[0].id for call in calls] == ["AUTO_DETECTION_LABEL", "CII_CONFIRMATION_LABEL"]
+    for call in calls:
+        assert "value" not in {keyword.arg for keyword in call.keywords} and len(call.args) == 1
+    conditions = [n for n in ast.walk(tree) if isinstance(n, ast.If) and isinstance(n.test, ast.Call)
+                  and getattr(n.test.func, "id", None) == "is_cii_upload"]
+    assert len(conditions) == 1
+    guarded = [n for n in ast.walk(conditions[0]) if n in calls]
+    assert guarded == [calls[1]]                                   # seule la confirmation CII est conditionnelle
     # Aucun choix de profil à l'écran : ni liste, ni bouton radio, ni cible imposée au moteur.
     assert "st.selectbox" not in source and "st.radio" not in source and "target" not in source
     constants = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
@@ -1213,7 +1231,10 @@ def test_a10_prototype_option_label_help_and_single_checkbox_are_unchanged_by_th
     tree = ast.parse(source)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and isinstance(n.func, ast.Attribute) and n.func.attr in ("checkbox", "toggle", "selectbox", "radio")]
-    assert [call.func.attr for call in calls] == ["checkbox"]                  # aucune nouvelle commande à l'écran
+    # R17 — attendu actualisé (avant : `["checkbox"]`, « aucune nouvelle commande à l'écran ») : la route
+    # Peppol n'a toujours ajouté aucune commande ; la seconde case est la confirmation CII de R17, affichée
+    # seulement pour un fichier CII (voir les tests « R17 » en fin de fichier). Ni liste ni bouton radio.
+    assert [call.func.attr for call in calls] == ["checkbox", "checkbox"]
     # Présentation d'un rapport AIFE : identique, que l'état « détection automatique » soit absent ou faux.
     report = validate_invoice(str(_INVOICE_VALID), output_dir=tempfile.mkdtemp())
     assert _render(report) == _render(report, auto_invoice=False)
@@ -1289,3 +1310,300 @@ def test_a10_prototype_peppol_scope_lists_a_rule_that_could_not_be_evaluated():
     # R16-b, lot 4 — attendu actualisé (avant : 52 évaluées, 12 non évaluées).
     # R16-b, lot 5 — attendu actualisé (avant : 53 évaluées, 16 non évaluées).
     assert "évaluées : <b>60</b>" in page and "non évaluées : <b>18</b>" in page
+
+
+# ============================================================
+# R17 — facture CII : confirmation explicite, pour un fichier CII seulement
+# ============================================================
+# Le moteur ne reconnaît jamais seul une facture CII D16B (la version du format
+# ne peut pas être lue dans le fichier). Pour un fichier CII — et lui seul —
+# l'écran propose une confirmation, décochée par défaut. Non confirmée : le
+# document suit le parcours d'avant, à l'identique. Confirmée : le document est
+# confié au moteur multiprofil avec la demande « facture CII D16B ». Routage et
+# présentation seulement : le prototype ne contrôle rien lui-même.
+
+_CII = _ROOT / "tests" / "fixtures" / "invoice_cii_d16b"
+_CII_VALID = _CII / "synthetique" / "cii_valide_reference.xml"
+_CII_PROFILE = "CII_D16B_INVOICE"
+_CII_NAMES = ("CII_D16B_PROFILE_ID", "CII_CONFIRMATION_LABEL", "CII_CONFIRMATION_HELP", "is_cii_document",
+              "is_cii_upload", "is_ubl_credit_note", "run_validation")
+
+
+def _cii_functions(**overrides):
+    """Fonctions et constantes du prototype pour la facture CII, extraites telles
+    quelles, liées aux mêmes objets du moteur que le prototype."""
+    import os as _os
+    from profiles.models import SyntaxType
+    from profiles.resolution_context import ValidationTargetContext
+
+    tree = ast.parse(_PROTOTYPE.read_text(encoding="utf-8"))
+    nodes = [n for n in tree.body
+             if (isinstance(n, ast.FunctionDef) and n.name in _CII_NAMES)
+             or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in _CII_NAMES)]
+    assert len(nodes) == len(_CII_NAMES)
+    namespace = {"Path": Path, "DocumentType": DocumentType, "SyntaxType": SyntaxType, "os": _os,
+                 "tempfile": tempfile, "detect_document": detect_document, "validate_document": validate_document,
+                 "validate_invoice": validate_invoice, "ValidationTargetContext": ValidationTargetContext}
+    namespace.update(overrides)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(_PROTOTYPE), "exec"), namespace)
+    return namespace
+
+
+def test_a10_prototype_cii_confirmation_texts_are_plain_french():
+    namespace = _cii_functions()
+    assert namespace["CII_D16B_PROFILE_ID"] == "CII_D16B_INVOICE"
+    assert namespace["CII_CONFIRMATION_LABEL"] == "Contrôler ce document comme une facture CII D16B (EN 16931)"
+    assert namespace["CII_CONFIRMATION_HELP"] == (
+        "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
+        "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
+        "Option décochée : le document n'est pas contrôlé. "
+        "Option cochée : la structure du document est contrôlée selon le format CII D16B ; "
+        "ses règles métier ne sont pas encore contrôlées.")
+    for text in (namespace["CII_CONFIRMATION_LABEL"], namespace["CII_CONFIRMATION_HELP"]):
+        for jargon in ("CII_D16B", "profile", "XSD", "namespace", "PARSED", "ruleset", "cible"):
+            assert jargon not in text, jargon
+    # L'option générale et son aide sont inchangées (elles ne parlent pas de CII).
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    assert 'AUTO_DETECTION_LABEL = "Identifier automatiquement le profil de la facture"' in source
+    assert "CII" not in source.split("AUTO_DETECTION_HELP = (")[1].split(")")[0]
+
+
+def test_a10_prototype_confirmation_is_offered_for_cii_files_only():
+    namespace = _cii_functions()
+    is_cii, is_cii_upload = namespace["is_cii_document"], namespace["is_cii_upload"]
+    cii_files = sorted((_CII / "officiel_cen").glob("*.xml")) + sorted((_CII / "mutations_referentiel").glob("*.xml")) + [
+        _CII_VALID, _CII / "synthetique" / "cii_marqueur_absent.xml", _CII / "synthetique" / "cii_structure_ordre_incorrect.xml",
+        _CII / "synthetique" / "cii_bordure_d22b_valide_aussi_d16b.xml", _ROOT / "tests" / "fixtures" / "valid_cii.xml"]
+    assert len(cii_files) == 16 + 7 + 5
+    for path in cii_files:
+        assert is_cii(str(path)) is True and is_cii_upload(path.read_bytes()) is True, path.name
+    others = [_INVOICE_VALID, _INVOICE_MULTI, _INV_VALID, _PEP_VALID, _CN / "cn_en16931_valide.xml",
+              _ROOT / "tests" / "fixtures" / "unknown_format.xml",
+              _CII / "synthetique" / "cii_racine_autre_espace_de_noms.xml",          # pas un document CII
+              _CII / "synthetique" / "cii_entree_xml_illisible.xml",                 # illisible
+              _CII / "synthetique" / "cii_entree_doctype_entite_externe.xml",        # refusé à l'entrée
+              _ROOT / "data" / "invalid" / "ubl_invalid_00_empty.xml"]
+    for path in others:
+        assert is_cii(str(path)) is False and is_cii_upload(path.read_bytes()) is False, path.name
+    for folder in ("valid", "invalid", "external"):
+        for name in sorted(os.listdir(_ROOT / "data" / "a10_tests" / folder)):
+            assert is_cii(str(_ROOT / "data" / "a10_tests" / folder / name)) is False, name
+    assert is_cii(str(_ROOT / "fichier_inexistant.xml")) is False and is_cii_upload(b"") is False
+    # Incident de la détection : False, jamais d'exception ; le fichier temporaire est toujours supprimé.
+    def failing(*_args, **_kwargs):
+        raise RuntimeError("incident de détection")
+    broken = _cii_functions(detect_document=failing)
+    assert broken["is_cii_document"](str(_CII_VALID)) is False and broken["is_cii_upload"](_CII_VALID.read_bytes()) is False
+    created = []
+    real_named = tempfile.NamedTemporaryFile
+
+    class _Recorder:
+        @staticmethod
+        def NamedTemporaryFile(*args, **kwargs):
+            handle = real_named(*args, **kwargs)
+            created.append(handle.name)
+            return handle
+    assert _cii_functions(tempfile=_Recorder)["is_cii_upload"](_CII_VALID.read_bytes()) is True
+    assert len(created) == 1 and created[0].endswith(".xml") and not os.path.exists(created[0])
+
+
+def test_a10_prototype_cii_file_without_confirmation_keeps_its_previous_route(monkeypatch):
+    contexts = []
+    real_document = _validator.validate_document
+
+    def spy(*args, **kwargs):
+        contexts.append(kwargs.get("service_context"))
+        return real_document(*args, **kwargs)
+
+    # L'espion voit les deux points d'appel : le service historique (dans le moteur) et l'appel direct du
+    # moteur multiprofil par la fonction de routage.
+    monkeypatch.setattr(_validator, "validate_document", spy)
+    run = _cii_functions(validate_document=spy)["run_validation"]
+    for path in (_CII_VALID, _ROOT / "tests" / "fixtures" / "valid_cii.xml", _CII / "officiel_cen" / "CII_example5.xml"):
+        # Option générale décochée : parcours historique, à l'identique.
+        default = run(str(path), tempfile.mkdtemp())
+        assert _neutral(default) == _neutral(validate_invoice(str(path), output_dir=tempfile.mkdtemp())), path.name
+        assert [e["code"] for e in default["erreurs"]] == ["IRR_TYPE"] and default["format_detecte"] == "CII D22B"
+        assert default["erreurs"][0]["message"] == (
+            "Format 'CII D22B' détecté. Seul UBL 2.1 est supporté en Phase 1. CII D22B et Factur-X seront "
+            "ajoutés en Phase 2.")
+        # Option générale cochée : le moteur ne reconnaît pas le profil, rien n'est contrôlé.
+        auto = run(str(path), tempfile.mkdtemp(), auto_detection=True)
+        assert _neutral(auto) == _neutral(validate_document(str(path), output_dir=tempfile.mkdtemp()).report)
+        assert auto["profile_id"] is None and auto["xsd_used"] is None and auto["format_detecte"] == "CII D22B"
+        explicit_false = run(str(path), tempfile.mkdtemp(), cii_d16b=False)             # même parcours
+        assert _neutral(explicit_false) == _neutral(default)
+    # Sans confirmation, aucune demande de profil n'est transmise au moteur, hors le service historique.
+    # Par fichier : trois appels du service historique (routage par défaut, appel direct de comparaison,
+    # routage avec la confirmation explicitement à faux) et un appel du moteur sans demande (option générale).
+    assert len(contexts) == 3 * 4
+    assert all(context is None or context is _validator.LEGACY_AIFE_BASE_INVOICE_SERVICE for context in contexts)
+    assert sum(1 for context in contexts if context is None) == 3
+
+
+def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_closed_request(monkeypatch):
+    from profiles.resolution_context import ValidationTargetContext
+
+    contexts = []
+    real_document = _validator.validate_document
+
+    def spy(*args, **kwargs):
+        contexts.append(kwargs.get("service_context"))
+        return real_document(*args, **kwargs)
+
+    run = _cii_functions(validate_document=spy)["run_validation"]
+    counts = {key: 0 for key in _dispatcher.IMPLEMENTATION_BINDINGS}
+    bindings = {}
+    for key, function in _dispatcher.IMPLEMENTATION_BINDINGS.items():
+        def make(fn, k):
+            def rule_spy(model):
+                counts[k] += 1
+                return fn(model)
+            return rule_spy
+        bindings[key] = make(function, key)
+    monkeypatch.setattr(_dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
+    request = ValidationTargetContext(profile_id=_CII_PROFILE)
+    expected = {
+        _CII_VALID: ("COMPLETED", "PARSED", "PASSED", "NOT_EVALUATED", "CII D16B"),
+        _CII / "synthetique" / "cii_structure_ordre_incorrect.xml": (
+            "COMPLETED", "XSD_ONLY", "FAILED", "NON_COMPLIANT", "CII D16B"),
+        _CII / "synthetique" / "cii_marqueur_autre_specification.xml": (
+            "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "NOT_EVALUATED", "CII"),
+        _CII / "officiel_cen" / "CII_example5.xml": ("COMPLETED", "PARSED", "PASSED", "NOT_EVALUATED", "CII D16B"),
+    }
+    for path, (processing, level, structure, compliance, label) in expected.items():
+        report = run(str(path), tempfile.mkdtemp(), cii_d16b=True)
+        direct = validate_document(str(path), output_dir=tempfile.mkdtemp(), service_context=request).report
+        assert _neutral(report) == _neutral(direct), path.name
+        assert (report["processing_status"], report["validation_level"], report["xsd_status"],
+                report["compliance_status"], report["format_detecte"]) == (processing, level, structure, compliance, label)
+        assert report["profile_id"] == _CII_PROFILE and report["ruleset_used"] == []
+        written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
+        assert written["erreurs"] == report["erreurs"]
+    assert len(contexts) == len(expected) and all(context == request for context in contexts)   # la seule demande
+    assert not any(counts.values())                                           # aucune règle, d'aucun profil
+    # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
+    refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
+    assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
+    assert refused["ruleset_used"] == [] and not any(counts.values())
+    assert refused["format_detecte"] == "UBL 2.1" and refused["profil"] == "UNSUPPORTED"
+
+
+def test_a10_prototype_script_only_requests_cii_for_a_confirmed_cii_file():
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    # La confirmation n'est lue que pour un fichier CII, et ne vaut que pour le fichier CII réellement validé.
+    assert source.count("if is_cii_upload(uploaded_file.getvalue()):") == 1
+    assert source.count("st.session_state.cible_cii = bool(cii_confirme) and is_cii_document(tmp_path)") == 1
+    assert source.count("cii_confirme = False") == 1
+    assert source.index("cii_confirme = False") < source.index("if is_cii_upload(uploaded_file.getvalue()):")
+    # Placée sous l'option générale, avant les boutons.
+    option, confirmation = source.index("detection_auto = st.checkbox("), source.index("cii_confirme = st.checkbox(")
+    assert option < confirmation < source.index("with col_btn:")
+    # L'expression qui décide du parcours des autres factures est inchangée (voir le test de la route Peppol).
+    assert source.count("bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)") == 1
+    assert source.count("cii_d16b=True") == 2                 # écran -> progression -> moteur, une fois chacun
+    assert "st.session_state.cible_cii = False" in source     # remise à zéro par « Réinitialiser »
+
+
+@pytest.mark.parametrize("name, banner, center, profile, line", [
+    ("synthetique/cii_valide_reference.xml", "NON ÉVALUÉ",
+     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("officiel_cen/CII_example5.xml", "NON ÉVALUÉ",
+     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_structure_erreurs_multiples.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_marqueur_autre_specification.xml", "NON ÉVALUÉ",
+     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Non appliqué",
+     "Profil demandé : Facture CII D16B (identifiant technique : CII_D16B_INVOICE) — ce profil n'a pas été "
+     "appliqué : voir le message ci-dessous."),
+    ("officiel_cen/CII_business_example_02.xml", "NON ÉVALUÉ",
+     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Non appliqué",
+     "Profil demandé : Facture CII D16B (identifiant technique : CII_D16B_INVOICE) — ce profil n'a pas été "
+     "appliqué : voir le message ci-dessous."),
+])
+def test_a10_prototype_rendering_of_a_confirmed_cii_invoice(name, banner, center, profile, line):
+    from profiles.resolution_context import ValidationTargetContext
+
+    report = validate_document(str(_CII / name), output_dir=tempfile.mkdtemp(),
+                               service_context=ValidationTargetContext(profile_id=_CII_PROFILE)).report
+    page = _visible(_render_state(dict(report), cible_cii=True))
+    assert f'<div class="status-value">{banner}</div>' in page and center in page
+    # Le profil est présenté comme demandé — jamais comme détecté ni comme indiqué par le document.
+    assert f'<div class="kpi-val" title="{_html.escape(line, quote=True)}">{profile}</div>' in page
+    assert f">{_html.escape(line)}</div>" in page
+    assert "Profil indiqué par le document" not in page and "Profil appliqué :" not in page
+    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    assert "Avoir" not in page and "l'avoir" not in page and "AIFE BASE" not in page and "contrôles AIFE" not in page
+    assert ">INCONNU</div>" not in page and ">UNSUPPORTED</div>" not in page
+    body = page.split('<div class="app-header">')[1]
+    assert "CII D22B" not in body and "D22B" not in _re.sub(r"<[^>]*>", "", body)
+    titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
+    assert len(titles) == report["nb_erreurs"]
+    if report["xsd_status"] == "PASSED":
+        assert '<div class="kpi-val">CII D16B</div>' in page
+        assert titles == ["Structure contrôlée — règles métier non contrôlées"]
+        assert '<div class="kpi-label">Nb messages</div>' in page and "✕\u00a0Non évalué" in page
+    elif report["xsd_status"] == "FAILED":
+        assert '<div class="kpi-val">CII D16B</div>' in page
+        assert titles == ["Structure du document"] * report["nb_erreurs"] and report["nb_erreurs"] == 4
+        assert '<div class="kpi-label">Nb erreurs</div>' in page
+    else:
+        assert '<div class="kpi-val">CII</div>' in page
+        assert titles == ["Profil de facturation non reconnu"]
+        assert _html.escape(report["erreurs"][0]["message"], quote=False) in page
+    visible_text = _re.sub(r"\s+", " ", _html.unescape(_re.sub(r"<[^>]*>", " ", body)))
+    for entry in report["erreurs"]:
+        # Le message publié par le moteur est affiché en entier (une carte de structure le met en forme).
+        assert _re.sub(r"\s+", " ", entry["message"]) in visible_text, entry["message"]
+        assert _re.sub(r"\s+", " ", entry["recommandation"]) in visible_text
+        if entry["niveau"] != "SYNTAXIQUE XSD":
+            assert f'<div class="desc-block">{_html.escape(entry["message"], quote=False)}</div>' in page
+    for artefact in ("Traceback", "None", "MAX_VALIDATION_LEVEL_REACHED —"):
+        assert artefact not in _re.sub(r"<[^>]*>", "", body.split("Rapport JSON")[0]), (name, artefact)
+
+
+def test_a10_prototype_cii_file_without_confirmation_is_rendered_as_before():
+    path = _ROOT / "tests" / "fixtures" / "valid_cii.xml"
+    report = validate_invoice(str(path), output_dir=tempfile.mkdtemp())
+    assert _render(report) == _render_raw_state(report, cible_cii=False)
+    page = _visible(_render(report))
+    assert "Facture CII D16B" not in page and "Profil demandé" not in page
+    # Factures AIFE : rendu identique, que l'état de la confirmation CII soit absent ou faux.
+    for other in (_INVOICE_VALID, _INVOICE_MULTI):
+        report = validate_invoice(str(other), output_dir=tempfile.mkdtemp())
+        assert _render(report) == _render_raw_state(report, cible_cii=False)
+
+
+def _render_raw_state(report, **state):
+    """Même rendu que `_render` (rapport neutralisé), avec un état d'écran donné."""
+    from streamlit.testing.v1 import AppTest
+
+    report = dict(report)
+    report["date_validation"] = "2026-01-01T00:00:00"
+    report["_filepath"] = "reports/json/a10_tests/rapport_neutralise.json"
+    app = AppTest.from_file(str(_PROTOTYPE), default_timeout=60)
+    app.session_state["uploader_key"] = 0
+    app.session_state["rapport"] = report
+    for key, value in state.items():
+        app.session_state[key] = value
+    app.run()
+    assert not app.exception
+    return "\n".join(m.value for m in app.markdown)
+
+
+def test_a10_prototype_incident_on_a_confirmed_cii_invoice_is_contained_and_names_the_invoice():
+    page = _render_state(None, cible_cii=True, incident=True)
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page
+    assert "Contrôle interrompu — la conformité de la facture n'a pas été évaluée" in page
+    assert "l'avoir" not in page and "Règles métier (19)" not in page
+    contained = _display_functions()["run_validation_contained"]
+
+    def failing(_path, _folder):
+        raise OSError("incident")
+    assert contained("x", "y", True, failing) == (None, True)                 # confirmation CII : incident contenu
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    assert ("st.session_state.avoir or st.session_state.detection_auto or st.session_state.cible_cii, runner)"
+            in source)

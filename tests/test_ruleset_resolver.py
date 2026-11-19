@@ -533,9 +533,11 @@ def test_en16931_ubl_not_applied_to_cii():
     )
     result = _resolve(_profile(declared_rulesets=("EN16931_CORE_CII_INVOICE",)), registry=registry)
     _assert_empty(result, ResolutionReason.RULESET_INCOMPATIBLE, ("EN16931_CORE_CII_INVOICE",))
-    # Registry réel : CII D22B ne reçoit rien (rulesets désactivés) et jamais un ruleset UBL.
-    real = _resolve(get_profile("CII_D22B_INVOICE"), parser=_parser("cii_invoice"), code_lists=BASELINE_CODE_LISTS)
+    # Registry réel : le profil CII ne reçoit rien (rulesets désactivés) et jamais un ruleset UBL.
+    # R17 — attendu actualisé (avant : get_profile("CII_D22B_INVOICE")) : le profil est CII_D16B_INVOICE.
+    real = _resolve(get_profile("CII_D16B_INVOICE"), parser=_parser("cii_invoice"), code_lists=BASELINE_CODE_LISTS)
     assert real.executable_rulesets == () and BASELINE not in real.declared_rulesets
+    assert real.declared_rulesets == ("EN16931_CORE_CII_INVOICE", "CII_D16B_INVOICE")
 
 
 def test_generic_ubl_does_not_receive_en16931_automatically():

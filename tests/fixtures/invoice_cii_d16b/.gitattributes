@@ -1,0 +1,4 @@
+# Corpus de la facture CII D16B : exemples officiels CEN et mutations du referentiel controles par
+# SHA-256 (catalogue), licence EUPL 1.2 jointe ; aucune conversion de fins de ligne.
+*.xml -text
+LICENSE.txt -text

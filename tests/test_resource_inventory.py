@@ -25,6 +25,7 @@ def test_load_resource_inventory_from_default_csv():
     # schéma principal (activé) et ses 13 imports (hachés, jamais sélectionnables).
     # Avant R13 : seules les deux lignes AIFE.
     oasis_imports = {rid for rid in inventory.resources if rid.startswith("OASIS_UBL_2_1_IMPORT_")}
+    cii_closure = {rid for rid in inventory.resources if rid.startswith("CEN_CII_D16B_")}
     assert set(inventory.resources) == {
         "AIFE_BASE_INVOICE_SCHEMA",
         "AIFE_BASE_CREDITNOTE_SCHEMA",
@@ -36,8 +37,30 @@ def test_load_resource_inventory_from_default_csv():
         # profil PEPPOL_BIS_UBL_INVOICE, pointant sur le même fichier que la
         # facture EN 16931 (aucun schéma ajouté ni modifié).
         "PEPPOL_BIS_INVOICE_SCHEMA",
-    } | oasis_imports
+        # R17 — attendu actualisé (avant : aucune ligne CII) : schéma principal CII D16B (activé) et ses trois
+        # imports (hachés, jamais sélectionnables). Correction après revue (première écriture de R17 : 1 + 53
+        # lignes, tout le dossier distribué) : les cinquante fichiers que la variante non couplée n'importe pas
+        # sont sortis de l'inventaire runtime — chaque ligne est hachée à chaque chargement, pour tous les
+        # profils. Ils restent copiés ; leurs empreintes sont tenues par le manifeste du dossier
+        # (schemas/cii_d16b_scrdm_uncoupled/MANIFEST_SHA256.csv, vérifié dans tests/test_cii_invoice_d16b.py).
+        "CII_D16B_INVOICE_SCHEMA",
+    } | oasis_imports | cii_closure
     assert len(oasis_imports) == 13
+    assert len(cii_closure) == 3
+    assert len(inventory.resources) == 22          # 18 lignes d'avant R17 + 4 lignes CII
+    cii_main = inventory.resources["CII_D16B_INVOICE_SCHEMA"]
+    assert cii_main.enabled is True and cii_main.logical_ref == "CII_D16B_INVOICE_SCHEMA"
+    assert cii_main.relative_path == (
+        "schemas/cii_d16b_scrdm_uncoupled/uncefact/data/standard/CrossIndustryInvoice_100pD16B.xsd")
+    assert cii_main.sha256 == "b9798aafcba039d0630f0015ffae5092a1758bf924d19d97b6bf0bf9d95f22a0"
+    assert cii_main.validate(PROJECT_ROOT).is_file()
+    for rid in cii_closure:
+        descriptor = inventory.resources[rid]
+        assert descriptor.enabled is False
+        assert descriptor.relative_path.startswith("schemas/cii_d16b_scrdm_uncoupled/uncefact/data/standard/")
+        assert descriptor.logical_ref == "CII_D16B_INVOICE_SCHEMA_IMPORT_CLOSURE"
+        assert descriptor.validate(PROJECT_ROOT).is_file()
+    assert not any("DISTRIBUTED_SET" in d.logical_ref for d in inventory.resources.values())
     peppol_main = inventory.resources["PEPPOL_BIS_INVOICE_SCHEMA"]
     assert peppol_main.enabled is True and peppol_main.logical_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
     assert peppol_main.relative_path == inventory.resources["EN16931_UBL_INVOICE_SCHEMA"].relative_path

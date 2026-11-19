@@ -209,8 +209,10 @@ def test_cross_type_rejected():
     cii = resolve_schema(_detection(syntax=SyntaxType.CII, syntax_version=SyntaxVersion.CII_D22B),
                          registry, inventory)
     _assert_refused(cii, ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
-    ubl_for_cii = resolve_schema(_detection(resolved_profile_id="CII_D22B_INVOICE"), registry, inventory)
-    _assert_refused(ubl_for_cii, ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="CII_D22B_INVOICE_SCHEMA")
+    # R17 — attendu actualisé (avant : profil "CII_D22B_INVOICE", schema_ref "CII_D22B_INVOICE_SCHEMA") : même
+    # refus pour le profil CII_D16B_INVOICE, qui le remplace.
+    ubl_for_cii = resolve_schema(_detection(resolved_profile_id="CII_D16B_INVOICE"), registry, inventory)
+    _assert_refused(ubl_for_cii, ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="CII_D16B_INVOICE_SCHEMA")
     # Conteneur PDF pour un profil XML : refusé.
     pdf = resolve_schema(_detection(container_format=ContainerFormat.PDF_GENERIC), registry, inventory)
     _assert_refused(pdf, ResolutionReason.UNSUPPORTED_PROFILE, schema_ref="AIFE_BASE_INVOICE_SCHEMA")
@@ -294,7 +296,12 @@ def test_fourteen_profiles_matrix():
         "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
-        "CII_D22B_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
+        # R17 — attendu actualisé (avant : "CII_D22B_INVOICE": UNSUPPORTED_PROFILE, profil PLANNED) :
+        # CII_D16B_INVOICE est PARTIALLY_SUPPORTED, schéma D16B inventorié et activé. Cette matrice interroge
+        # R6 seul, avec une détection fabriquée qui porte déjà le profil et sa version ; dans le moteur, la
+        # détection réelle ne résout jamais ce profil et une cible explicite est exigée
+        # (tests/test_cii_invoice_d16b.py).
+        "CII_D16B_INVOICE": ResolutionReason.OK,
         "FACTURX_CII": ResolutionReason.SYNTAX_VERSION_UNKNOWN,           # version déclarée UNKNOWN
         "UBL_GENERIC_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "UBL_GENERIC_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
@@ -304,6 +311,8 @@ def test_fourteen_profiles_matrix():
         "EN16931_CORE_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
         "EN16931_CORE_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
         "PEPPOL_BIS_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
+        "CII_D16B_INVOICE": (
+            "schemas/cii_d16b_scrdm_uncoupled/uncefact/data/standard/CrossIndustryInvoice_100pD16B.xsd"),
     }
     assert set(expected) == set(registry) and len(registry) == 14
     for profile_id, reason in expected.items():
@@ -318,7 +327,8 @@ def test_fourteen_profiles_matrix():
             assert result.xsd_path is None, profile_id
     # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice) ; après R13 :
     # deux ; R15 : trois (EN16931 Invoice) ; R15-b : quatre (Peppol BIS Invoice).
-    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 4
+    # R17 — attendu actualisé (avant : 4) : cinq (CII D16B Invoice).
+    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 5
 
 
 def test_real_r5_detection_composition_selects_no_business_schema():

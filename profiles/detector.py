@@ -45,7 +45,7 @@ from profiles.models import (
     SyntaxType,
     SyntaxVersion,
 )
-from profiles.resolution_context import UblVersionDeclaration
+from profiles.resolution_context import CiiSpecificationDeclaration, UblVersionDeclaration
 from profiles.registry import (
     UNKNOWN_OUTCOME_CODES,
     ResourceInventory,
@@ -67,7 +67,8 @@ CII_NAMESPACE = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
 
 # La racine fixe uniquement la syntaxe et le type documentaire ; jamais un profil
 # métier (AIFE/Peppol/EN16931/OASIS) ni une version de syntaxe. Le namespace UBL
-# est commun à plusieurs versions et le namespace CII ":100" ne prouve pas D22B :
+# est commun à plusieurs versions et le namespace CII ":100" ne prouve ni D16B
+# ni D22B (il leur est commun) :
 # aucune preuve document-level de version n'est autorisée en R5, la version
 # typée reste donc SyntaxVersion.UNKNOWN.
 _ROOT_IDENTITIES: Mapping[str, tuple[SyntaxType, DocumentType]] = {
@@ -84,6 +85,20 @@ _UBL_PROFILE_ID_TAG = f"{{{UBL_CBC_NAMESPACE}}}ProfileID"
 # occurrences, texte brut) dans une structure parallèle ; elle n'est jamais
 # convertie en version observée (syntax_version reste UNKNOWN).
 _UBL_VERSION_ID_TAG = f"{{{UBL_CBC_NAMESPACE}}}UBLVersionID"
+
+# R17 : déclaration de la spécification d'un document CII (BT-24), lue telle
+# quelle dans une structure parallèle. Elle n'est jamais un marqueur de
+# détection : la détection d'un document CII reste « profil non résolu, version
+# UNKNOWN » ; la déclaration ne sert qu'à confirmer une cible explicite
+# (profiles/resolution_context.py, politique « cible explicite obligatoire »).
+CII_RAM_NAMESPACE = (
+    "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
+)
+_CII_CONTEXT_TAG = f"{{{CII_NAMESPACE}}}ExchangedDocumentContext"
+_CII_SPECIFICATION_PARAMETER_TAG = (
+    f"{{{CII_RAM_NAMESPACE}}}GuidelineSpecifiedDocumentContextParameter"
+)
+_CII_SPECIFICATION_ID_TAG = f"{{{CII_RAM_NAMESPACE}}}ID"
 
 # En-tête PDF attendu en tête de fichier : une extension .pdf seule ne prouve
 # pas le conteneur.
@@ -140,6 +155,9 @@ class DocumentObservation:
     profile_id_conflict: bool = False
     # Déclaration brute de cbc:UBLVersionID (None hors XML/UBL : non extraite).
     ubl_version_declaration: UblVersionDeclaration | None = None
+    # R17 : déclaration brute de la spécification CII (None hors XML/CII : non
+    # extraite). Champ optionnel : il n'entre dans aucune DetectionResult.
+    cii_specification_declaration: CiiSpecificationDeclaration | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.container_format, ContainerFormat):
@@ -158,6 +176,10 @@ class DocumentObservation:
             self.ubl_version_declaration, UblVersionDeclaration
         ):
             raise ValueError("OBSERVATION_UBL_VERSION_DECLARATION_INVALID")
+        if self.cii_specification_declaration is not None and not isinstance(
+            self.cii_specification_declaration, CiiSpecificationDeclaration
+        ):
+            raise ValueError("OBSERVATION_CII_SPECIFICATION_DECLARATION_INVALID")
 
     @property
     def ubl_markers_extracted(self) -> bool:
@@ -265,6 +287,20 @@ def inspect_document(path: Path) -> DocumentObservation:
         ubl_version_declaration = UblVersionDeclaration(
             raw_values=tuple(child.text or "" for child in root.findall(_UBL_VERSION_ID_TAG))
         )
+    cii_specification_declaration: CiiSpecificationDeclaration | None = None
+    if syntax is SyntaxType.CII:
+        # R17 : toutes les occurrences, valeur textuelle entière de chaque
+        # identifiant, sans normalisation ni choix premier/dernier.
+        cii_specification_declaration = CiiSpecificationDeclaration(
+            parameter_ids=tuple(
+                tuple(
+                    str(identifier.xpath("string()"))
+                    for identifier in parameter.findall(_CII_SPECIFICATION_ID_TAG)
+                )
+                for context in root.findall(_CII_CONTEXT_TAG)
+                for parameter in context.findall(_CII_SPECIFICATION_PARAMETER_TAG)
+            )
+        )
 
     return DocumentObservation(
         container_format=ContainerFormat.XML,
@@ -276,6 +312,7 @@ def inspect_document(path: Path) -> DocumentObservation:
         customization_id_conflict=customization_conflict,
         profile_id_conflict=profile_conflict,
         ubl_version_declaration=ubl_version_declaration,
+        cii_specification_declaration=cii_specification_declaration,
     )
 
 

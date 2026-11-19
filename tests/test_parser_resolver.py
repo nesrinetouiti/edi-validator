@@ -14,6 +14,7 @@ import pytest
 
 import pipeline.parser_resolver as parser_resolver
 import pipeline.xsd_validator as xsd_validator
+from parsers.cii_parser import parse_cii_invoice
 from parsers.ubl_creditnote_parser import parse_ubl_creditnote
 from parsers.ubl_invoice_parser import parse_ubl_invoice
 from parsers.ubl_parser import parse_ubl
@@ -89,15 +90,32 @@ def test_creditnote_without_binding_is_refused_and_never_falls_back_to_invoice(m
 
 
 def test_cii_no_ubl_parser():
+    # R17 — attendu actualisé. Avant : aucun parser pour CII, quelle que soit la version (les trois versions
+    # refusées PARSER_NOT_AVAILABLE) ; la table portait le tuple (CII, CII_D22B, INVOICE) -> `cii_invoice` et le
+    # binding valait None. Après : le parser CII D16B est livré ; seul le tuple (CII, CII_D16B, INVOICE) est
+    # couvert. Toujours vrai : un document CII n'obtient jamais un parser UBL ; D22B, une version UBL ou un
+    # avoir n'obtiennent aucun parser — le parser D16B n'est jamais résolu pour une autre version.
     for version in (SyntaxVersion.CII_D22B, SyntaxVersion.CII_D16B, SyntaxVersion.UBL_2_1):
         for document_type in (DocumentType.INVOICE, DocumentType.CREDIT_NOTE):
             result = _resolve(syntax=SyntaxType.CII, version=version, document_type=document_type)
+            assert result.parser_id not in (PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE,
+                                            PARSER_ID_UBL_INVOICE_EN16931)
+            if version is SyntaxVersion.CII_D16B and document_type is DocumentType.INVOICE:
+                assert result == ParserResolution(parser_id=PARSER_ID_CII_INVOICE, supported=True,
+                                                  reason=ResolutionReason.OK)
+                continue
             assert result.supported is False
             assert result.parser_id is None
-            assert result.parser_id != PARSER_ID_UBL_INVOICE
             assert result.reason is ResolutionReason.PARSER_NOT_AVAILABLE
-    assert PARSER_COMPATIBILITY[(SyntaxType.CII, SyntaxVersion.CII_D22B, DocumentType.INVOICE)] == PARSER_ID_CII_INVOICE
-    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is None
+    assert PARSER_COMPATIBILITY[(SyntaxType.CII, SyntaxVersion.CII_D16B, DocumentType.INVOICE)] == PARSER_ID_CII_INVOICE
+    assert (SyntaxType.CII, SyntaxVersion.CII_D22B, DocumentType.INVOICE) not in PARSER_COMPATIBILITY
+    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is parse_cii_invoice
+    # Un profil de facture UBL ne change jamais le parser d'un document CII, et inversement.
+    for profile_id in ("EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "AIFE_BASE_UBL_INVOICE", "CII_D16B_INVOICE"):
+        assert resolve_parser(syntax=SyntaxType.CII, syntax_version=SyntaxVersion.CII_D16B,
+                              document_type=DocumentType.INVOICE, profile_id=profile_id).parser_id == PARSER_ID_CII_INVOICE
+    assert resolve_parser(syntax=SyntaxType.UBL, syntax_version=SyntaxVersion.UBL_2_1,
+                          document_type=DocumentType.INVOICE, profile_id="CII_D16B_INVOICE").parser_id == PARSER_ID_UBL_INVOICE
 
 
 def test_unknown_parser_reason():
@@ -174,9 +192,12 @@ def test_compatibility_matrix_only_ubl_invoice_supported():
             supported.append((syntax, version, document_type, result.parser_id))
     # R13 : UBL 2.1 CreditNote est désormais lié à son propre parser ; aucun
     # autre tuple (CII, versions UNKNOWN) n'est supporté.
+    # R17 — attendu actualisé (avant : les deux tuples UBL seulement) : (CII, CII_D16B, INVOICE) est lié au
+    # parser CII D16B. Aucun autre tuple CII (D22B, UNKNOWN, avoir) n'est supporté.
     assert supported == [
         (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.INVOICE, PARSER_ID_UBL_INVOICE),
         (SyntaxType.UBL, SyntaxVersion.UBL_2_1, DocumentType.CREDIT_NOTE, PARSER_ID_UBL_CREDITNOTE),
+        (SyntaxType.CII, SyntaxVersion.CII_D16B, DocumentType.INVOICE, PARSER_ID_CII_INVOICE),
     ]
     # Aucune version UNKNOWN dans la table de compatibilité.
     assert all(version is not SyntaxVersion.UNKNOWN for (_, version, _) in PARSER_COMPATIBILITY)
@@ -202,13 +223,16 @@ def test_parser_ids_unique_and_bound():
     declared = {pid for ruleset in list_rulesets() for pid in ruleset.required_parser_ids}
     assert {PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_CII_INVOICE} <= declared
     # Bindings réellement disponibles : ubl_invoice, depuis R13 ubl_creditnote et,
-    # depuis R15, ubl_invoice_en16931 (le parser CII reste absent).
+    # depuis R15, ubl_invoice_en16931.
+    # R17 — attendu actualisé (avant : « le parser CII reste absent », binding None, trois bindings
+    # disponibles) : le parser CII D16B est lié ; quatre bindings disponibles, dans l'ordre de la table.
     assert [pid for pid, binding in PARSER_BINDINGS.items() if callable(binding)] == [
-        PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_UBL_INVOICE_EN16931,
+        PARSER_ID_UBL_INVOICE, PARSER_ID_UBL_CREDITNOTE, PARSER_ID_CII_INVOICE, PARSER_ID_UBL_INVOICE_EN16931,
     ]
     assert PARSER_BINDINGS[PARSER_ID_UBL_INVOICE_EN16931] is parse_ubl_invoice
     assert PARSER_BINDINGS[PARSER_ID_UBL_INVOICE_EN16931] is not PARSER_BINDINGS[PARSER_ID_UBL_INVOICE]
-    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is None
+    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] is parse_cii_invoice
+    assert PARSER_BINDINGS[PARSER_ID_CII_INVOICE] not in (parse_ubl, parse_ubl_invoice, parse_ubl_creditnote)
     # R15 : sans profil, ou pour un profil absent de la table fermée, le parser
     # reste celui du tuple ; seul le profil EN 16931 Invoice obtient le sien.
     assert _resolve().parser_id == PARSER_ID_UBL_INVOICE
@@ -247,6 +271,7 @@ def test_resolution_never_calls_parser(monkeypatch):
 
 
 def test_three_fields_and_serialization_without_callable():
+    # R17 : le tuple sans implémentation est (CII, CII_D22B) — attendu inchangé (refus), commentaire actualisé.
     refused_cii = _resolve(syntax=SyntaxType.CII, version=SyntaxVersion.CII_D22B)
     for result in (_resolve(), _resolve(document_type=DocumentType.CREDIT_NOTE), refused_cii):
         payload = _to_serializable(result)
@@ -298,9 +323,11 @@ def test_resolver_has_no_document_access_and_static_bindings():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
+    # R17 — attendu actualisé (avant : sans "parsers.cii_parser") : le parser CII D16B est importé
+    # statiquement, comme les autres ; toujours aucun import dynamique.
     assert imported == {
         "__future__", "typing", "parsers.ubl_parser", "parsers.ubl_creditnote_parser",
-        "parsers.ubl_invoice_parser", "profiles.models",
+        "parsers.ubl_invoice_parser", "parsers.cii_parser", "profiles.models",
     }
     forbidden_calls = {"open", "eval", "exec", "__import__", "import_module"}
     called = {node.func.id for node in ast.walk(tree)

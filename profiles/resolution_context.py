@@ -203,3 +203,108 @@ def evaluate_ubl_version_policy(declaration: UblVersionDeclaration) -> UblVersio
             return outcome(UBL_VERSION_HIGHER_THAN_2_1, False, False, ResolutionReason.UNSUPPORTED_PROFILE)
         return outcome(UBL_VERSION_OUT_OF_POLICY, False, False, ResolutionReason.SYNTAX_VERSION_UNKNOWN)
     return outcome(UBL_VERSION_MALFORMED, False, False, ResolutionReason.SYNTAX_VERSION_UNKNOWN)
+
+
+# ============================================================
+# R17 — profils « à cible explicite obligatoire » et déclaration de la
+# spécification d'un document CII (structure parallèle, comme R13 : aucun champ
+# n'est ajouté à DetectionResult et aucune valeur à une énumération fermée)
+# ============================================================
+
+# Profils qui ne sont JAMAIS reconnus par la détection et ne s'appliquent que
+# sur cible explicite de l'appelant. Liste fermée : `CII_D16B_INVOICE` seul.
+# Le namespace CII « :100 » est commun à D16B et D22B et la structure seule ne
+# prouve pas la version (un document D22B peut être valide au schéma D16B) :
+# la version n'est donc jamais déduite du document, jamais supposée D16B. La
+# cible explicite est nécessaire, elle n'est pas suffisante : le document doit
+# en plus déclarer la spécification attendue, exactement et une seule fois
+# (politique ci-dessous), puis être valide au schéma D16B. Ces profils ne
+# figurent pas dans INTERNAL_TARGET_CONTEXT_PROFILE_IDS : aucun contexte de
+# cible n'est jamais créé pour eux sans demande de l'appelant.
+EXPLICIT_TARGET_REQUIRED_PROFILE_IDS: frozenset[str] = frozenset({"CII_D16B_INVOICE"})
+
+# Valeur exacte de la spécification attendue (BT-24) pour chaque profil de la
+# liste : rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContext
+# Parameter/ram:ID. Source : binding CEN de EN 16931 pour CII (validation
+# 1.3.16, exemples officiels) ; contrat MARQUEURS_ET_IDENTIFICATION du profil.
+# Une CIUS, une extension, un profil Factur-X/FERD ou une valeur suffixée
+# (« #compliant#… ») ne sont jamais assimilés à cette valeur.
+CII_SPECIFICATION_IDS: dict[str, str] = {"CII_D16B_INVOICE": "urn:cen.eu:en16931:2017"}
+
+# Provenance de la sélection (libellé de trace, pas une valeur d'énumération).
+TARGET_PROVENANCE_EXPLICIT_REQUIRED = "EXPLICIT_TARGET_REQUIRED_CONFIRMED_BY_SPECIFICATION"
+
+# Classes de la déclaration de spécification CII (libellés de trace).
+CII_SPECIFICATION_CONFIRMED = "CONFIRMED"
+CII_SPECIFICATION_ABSENT = "ABSENT"
+CII_SPECIFICATION_MULTIPLE = "MULTIPLE"
+CII_SPECIFICATION_DIFFERENT = "DIFFERENT"
+
+
+@dataclass(frozen=True)
+class CiiSpecificationDeclaration:
+    """Déclaration de spécification d'un document CII, telle qu'elle est écrite.
+
+    `parameter_ids` : une entrée par élément
+    ram:GuidelineSpecifiedDocumentContextParameter porté par un
+    rsm:ExchangedDocumentContext enfant direct de la racine, dans l'ordre du
+    document ; chaque entrée est le tuple des valeurs textuelles de ses
+    éléments ram:ID enfants directs, sans aucune normalisation (un élément vide
+    donne la chaîne vide ; un paramètre sans identifiant donne un tuple vide).
+    Structure parallèle à DetectionResult : la détection d'un document CII
+    reste inchangée (profil non résolu, version UNKNOWN)."""
+
+    parameter_ids: tuple[tuple[str, ...], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.parameter_ids, tuple) or not all(
+            isinstance(ids, tuple) and all(isinstance(value, str) for value in ids)
+            for ids in self.parameter_ids
+        ):
+            raise ValueError("CII_SPECIFICATION_DECLARATION_INVALID")
+
+    @property
+    def identifiers(self) -> tuple[str, ...]:
+        """Toutes les valeurs d'identifiant, dans l'ordre du document."""
+        return tuple(value for ids in self.parameter_ids for value in ids)
+
+
+@dataclass(frozen=True)
+class CiiSpecificationPolicyOutcome:
+    """Décision de la politique : classe de la déclaration et confirmation (ou
+    non) de la cible explicite par le document."""
+
+    declaration: CiiSpecificationDeclaration
+    classification: str
+    target_confirmed: bool
+
+
+def evaluate_cii_specification_policy(
+    declaration: CiiSpecificationDeclaration, expected_specification_id: str
+) -> CiiSpecificationPolicyOutcome:
+    """Politique de sélection R17 (contrat du profil, points 2 et 3).
+
+    La cible explicite n'est confirmée que si le document porte exactement un
+    paramètre de spécification, que ce paramètre porte exactement un
+    identifiant, et que cet identifiant est exactement la valeur attendue
+    (comparaison de la valeur telle qu'elle est écrite : ni retrait d'espaces,
+    ni changement de casse, ni préfixe). Aucun paramètre ou aucun identifiant →
+    ABSENT ; plusieurs paramètres ou plusieurs identifiants → MULTIPLE (aucun
+    choix premier/dernier) ; valeur unique différente → DIFFERENT. Fonction
+    pure : elle ne lit aucun document et ne modifie aucune détection."""
+    if not isinstance(declaration, CiiSpecificationDeclaration):
+        raise ValueError("CII_SPECIFICATION_DECLARATION_REQUIRED")
+    if not isinstance(expected_specification_id, str) or not expected_specification_id:
+        raise ValueError("CII_SPECIFICATION_ID_REQUIRED")
+    identifiers = declaration.identifiers
+    if len(declaration.parameter_ids) > 1 or len(identifiers) > 1:
+        classification = CII_SPECIFICATION_MULTIPLE
+    elif not identifiers:
+        classification = CII_SPECIFICATION_ABSENT
+    elif identifiers[0] == expected_specification_id:
+        classification = CII_SPECIFICATION_CONFIRMED
+    else:
+        classification = CII_SPECIFICATION_DIFFERENT
+    return CiiSpecificationPolicyOutcome(
+        declaration, classification, classification == CII_SPECIFICATION_CONFIRMED
+    )

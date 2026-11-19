@@ -151,7 +151,10 @@ def test_the_other_planned_profiles_are_not_activated():
                  if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
     # R15-b — attendu actualisé (avant : trois profils activés, PEPPOL_BIS_UBL_INVOICE PLANNED) : la facture
     # Peppol BIS est activée à son tour (support technique, plafond PARSED) ; les autres restent PLANNED.
-    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"}
+    # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
+    # CII_D22B_INVOICE) : la facture CII D16B est activée à son tour (support technique, plafond PARSED, cible
+    # explicite obligatoire) ; les autres restent PLANNED.
+    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE", "CII_D16B_INVOICE"}
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : sa composition de règles s'exécute.

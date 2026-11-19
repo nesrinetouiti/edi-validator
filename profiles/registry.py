@@ -32,6 +32,7 @@ from profiles.models import (
     SyntaxVersion,
     ValidationLevel,
 )
+from profiles.resolution_context import EXPLICIT_TARGET_REQUIRED_PROFILE_IDS
 from rules.ruleset_registry import list_rulesets
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -242,6 +243,11 @@ def load_resource_inventory(csv_path: Path | None = None) -> ResourceInventory:
 # test (tests/test_ubl_invoice_peppol.py, comparaison systématique avec
 # l'assertion officielle appliquée mot pour mot). `PEPPOL_BIS_UBL_CREDITNOTE`
 # n'est pas concerné : il reste PLANNED, sans marqueur.
+#
+# Note du 19/11/2026 (R17) — le point (2) ci-dessus (artefact UN/CEFACT CII D22B)
+# reste l'historique de R4. La référence V1.2.5 retient `CII_D16B_INVOICE` comme
+# sixième profil V1 : il remplace `CII_D22B_INVOICE` dans ce registre (D22B est
+# archivé, jamais activé comme profil supplémentaire). Voir le bloc « R17 ».
 
 _NO_MARKERS: dict = {
     "marker_combination_policy": MarkerCombinationPolicy.ALL_REQUIRED,
@@ -263,10 +269,31 @@ AIFE_BASE_CREDITNOTE_XSD_SOURCE_REF = (
     "AIFE_FE_V3.1_DGFIP_F1_BASE_UBL_2.1/F1BASE_UBL-CreditNote-2.1.xsd"
     "_sha256_match_project_schema"
 )
-CII_D22B_ARTIFACT_SOURCE_REF = (
-    "UNECE_UNCEFACT_CII_D22B_CII_D22B.zip_sha256_99b9f150cbe126c8e5fc074b4ed9065"
-    "cba48e0607f10630346107c85911703ea_CrossIndustryInvoice_100pD22B.xsd"
-    "_xsd_schema_version_100.D22B"
+# R17 (19/11/2026) — UN/CEFACT Cross Industry Invoice D16B, sous-ensemble SCRDM
+# distribué par CEN/TC 434 (validation EN 16931 1.3.16), variante NON couplée.
+# XSD : dossier distribué entier (54 fichiers) copié à l'octet sous
+# schemas/cii_d16b_scrdm_uncoupled/, licence EUPL 1.2 jointe. Inventaire
+# runtime (resources/resources_inventory.csv) : le schéma principal (activé) et
+# ses trois imports — les seuls fichiers réellement chargés, hachés à chaque
+# chargement de l'inventaire. Les 50 autres fichiers du dossier (listes de codes
+# que la variante non couplée n'importe pas) sont seulement copiés : leurs
+# empreintes sont tenues par schemas/cii_d16b_scrdm_uncoupled/MANIFEST_SHA256.csv
+# (54 lignes), que seuls les tests lisent. Le schéma principal déclare
+# `xsd:schema/@version="100.D16B"`. Cette référence remplace celle de
+# l'artefact UNECE D22B (R4), archivée avec le profil D22B.
+#
+# Sélection : le namespace CII « :100 » est commun à D16B et D22B et la
+# structure seule ne prouve pas la version. Le profil ne déclare donc AUCUN
+# marqueur de détection : la détection d'un document CII ne le reconnaît jamais
+# (jamais de D16B par défaut, jamais de version déduite du namespace). Il n'est
+# appliqué que sur cible explicite, après contrôle de la déclaration de
+# spécification du document (profiles/resolution_context.py, politique
+# « cible explicite obligatoire » ; pipeline/validator.py).
+CII_D16B_XSD_SOURCE_REF = (
+    "CEN_TC434_EN16931_VALIDATION_1.3.16/cii/schema/D16B SCRDM (Subset)/uncoupled clm/CII/"
+    "uncefact/data/standard/CrossIndustryInvoice_100pD16B.xsd"
+    "_sha256_b9798aafcba039d0630f0015ffae5092a1758bf924d19d97b6bf0bf9d95f22a0"
+    "_xsd_schema_version_100.D16B"
 )
 PEPPOL_PROFILEID_SOURCE_REF = (
     "PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL.sch_R001_R007_profile_variable"
@@ -634,17 +661,24 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         max_validation_level=ValidationLevel.XSD_ONLY,
     ),
     _profile(
-        profile_id="CII_D22B_INVOICE",
-        label="UN/CEFACT CII D22B — Facture",
+        # R17 : remplace en place `CII_D22B_INVOICE` (archivé). Avant R17 :
+        # profil D22B, PLANNED, plafond FULL_PIPELINE, sans schéma inventorié.
+        profile_id="CII_D16B_INVOICE",
+        label="UN/CEFACT CII D16B — Facture",
         container_format=ContainerFormat.XML,
         syntax=SyntaxType.CII,
-        syntax_version=SyntaxVersion.CII_D22B,
+        syntax_version=SyntaxVersion.CII_D16B,
         document_type=DocumentType.INVOICE,
-        schema_ref="CII_D22B_INVOICE_SCHEMA",
-        declared_rulesets=("EN16931_CORE_CII_INVOICE", "CII_D22B_INVOICE"),
-        profile_status=ProfileStatus.PLANNED,
-        max_validation_level=ValidationLevel.FULL_PIPELINE,
-        normative_source_refs=(CII_D22B_ARTIFACT_SOURCE_REF,),
+        schema_ref="CII_D16B_INVOICE_SCHEMA",
+        declared_rulesets=("EN16931_CORE_CII_INVOICE", "CII_D16B_INVOICE"),
+        # R17 : support technique livré jusqu'au parsing (cible explicite
+        # obligatoire, schéma D16B non couplé, lecture du document). Aucune
+        # règle métier n'est exécutée à cette étape : plafond PARSED,
+        # conformité non évaluée. Support partiel : jamais SUPPORTED. Aucun
+        # marqueur de détection (voir le bloc « R17 » plus haut).
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.PARSED,
+        normative_source_refs=(CII_D16B_XSD_SOURCE_REF,),
     ),
     _profile(
         profile_id="FACTURX_CII",
@@ -931,6 +965,19 @@ def _validate_profile_set(profiles: tuple[ProfileDefinition, ...]) -> None:
                 or profile.composite_marker_expression is not None
             ):
                 raise ValueError("PLANNED_PROFILE_WITHOUT_SOURCE_MUST_HAVE_EMPTY_MARKERS")
+
+        # R17 : un profil « à cible explicite obligatoire » ne déclare aucun
+        # marqueur — la détection ne doit jamais pouvoir le reconnaître seule
+        # (jamais de version CII déduite du document).
+        if profile.profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS and (
+            profile.detection_markers
+            or profile.forbidden_markers
+            or profile.required_marker_ids
+            or profile.optional_marker_ids
+            or profile.forbidden_marker_ids
+            or profile.composite_marker_expression is not None
+        ):
+            raise ValueError("EXPLICIT_TARGET_PROFILE_MUST_NOT_DECLARE_MARKERS")
 
         check_supported_profile_requirements(profile, inventory, ruleset_lookup)
 

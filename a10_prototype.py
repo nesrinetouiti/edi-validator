@@ -12,8 +12,9 @@ import streamlit as st
 from pathlib import Path
 from pipeline.validator import validate_document, validate_invoice
 from profiles.detector import detect_document
-from profiles.models import DocumentType, ProfileStatus
+from profiles.models import DocumentType, ProfileStatus, SyntaxType
 from profiles.registry import get_profile
+from profiles.resolution_context import ValidationTargetContext
 
 # ------------------------------------------------------------------ #
 #  Session state
@@ -1344,12 +1345,67 @@ def is_invoice_of_another_recognised_profile(path: str) -> bool:
         return False
 
 
-def run_validation(tmp_path: str, output_dir: str, auto_detection: bool = False) -> dict:
+# R17 — facture CII. Le format CII existe en plusieurs versions (D16B, D22B) que
+# rien, dans le fichier, ne permet de départager : le moteur ne reconnaît donc
+# jamais seul une facture CII D16B. Lorsqu'un fichier CII est choisi — et dans ce
+# seul cas — l'écran propose de confirmer que le document doit être contrôlé
+# comme une facture CII D16B. Non confirmé (défaut) : rien ne change, le document
+# suit le parcours d'avant. Confirmé : le document est confié au moteur
+# multiprofil avec cette seule demande, fermée (aucune valeur libre, aucun autre
+# profil). Le prototype ne décide rien : le moteur vérifie que le document
+# indique bien la spécification attendue, puis contrôle sa structure.
+CII_D16B_PROFILE_ID = "CII_D16B_INVOICE"
+CII_CONFIRMATION_LABEL = "Contrôler ce document comme une facture CII D16B (EN 16931)"
+CII_CONFIRMATION_HELP = (
+    "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
+    "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
+    "Option décochée : le document n'est pas contrôlé. "
+    "Option cochée : la structure du document est contrôlée selon le format CII D16B ; "
+    "ses règles métier ne sont pas encore contrôlées."
+)
+
+
+def is_cii_document(path: str) -> bool:
+    """True si la détection du moteur (lecture seule) reconnaît un document CII
+    (racine CrossIndustryInvoice). Document illisible, autre format, incident :
+    False — l'écran ne propose alors aucune confirmation."""
+    try:
+        return detect_document(Path(path)).syntax is SyntaxType.CII
+    except Exception:
+        return False
+
+
+def is_cii_upload(data: bytes) -> bool:
+    """Même question pour le fichier choisi à l'écran, avant la validation : ses
+    octets sont écrits dans un fichier temporaire, soumis à la détection, puis
+    le fichier est supprimé. En cas d'incident : False."""
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".xml", mode="wb") as tmp:
+            tmp.write(data)
+            path = tmp.name
+        return is_cii_document(path)
+    except Exception:
+        return False
+    finally:
+        if path is not None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def run_validation(tmp_path: str, output_dir: str, auto_detection: bool = False,
+                   cii_d16b: bool = False) -> dict:
     """Rapport JSON canonique du moteur unique pour le fichier transmis.
     `auto_detection` : option explicite de l'écran — le document est confié au
-    moteur multiprofil, qui identifie lui-même son profil."""
-    if auto_detection or is_ubl_credit_note(tmp_path):
-        return validate_document(tmp_path, output_dir=output_dir).report
+    moteur multiprofil, qui identifie lui-même son profil.
+    `cii_d16b` : confirmation explicite de l'écran pour un fichier CII — le
+    document est confié au moteur multiprofil, qui le contrôle comme une facture
+    CII D16B si le document l'indique ; sans elle, aucune demande n'est faite."""
+    if cii_d16b or auto_detection or is_ubl_credit_note(tmp_path):
+        demande = ValidationTargetContext(profile_id=CII_D16B_PROFILE_ID) if cii_d16b else None
+        return validate_document(tmp_path, output_dir=output_dir, service_context=demande).report
     return validate_invoice(tmp_path, output_dir=output_dir)
 
 
@@ -1413,6 +1469,7 @@ CREDIT_NOTE_PROFILE_LABELS = {
     "EN16931_CORE_UBL_CREDITNOTE": "Avoir EN 16931",
     "EN16931_CORE_UBL_INVOICE": "Facture EN 16931",
     "PEPPOL_BIS_UBL_INVOICE": "Facture Peppol BIS",
+    "CII_D16B_INVOICE": "Facture CII D16B",
 }
 AUTO_DETECTION_LABEL = "Identifier automatiquement le profil de la facture"
 AUTO_DETECTION_HELP = (
@@ -1428,6 +1485,9 @@ CREDIT_NOTE_ENGINE_TITLES = {
     "UNSUPPORTED_PROFILE": "Profil ou version non pris en charge",
     "RULESET_INCOMPATIBLE": "Règles métier non contrôlées",
     "TECHNICAL_FAILURE": "Contrôle interrompu",
+    # R17 : document dont la structure a été contrôlée et qui a été lu, pour un
+    # profil dont les règles métier ne sont pas encore livrées (facture CII D16B).
+    "MAX_VALIDATION_LEVEL_REACHED": "Structure contrôlée — règles métier non contrôlées",
     # Refus du contrôle d'entrée (facture confiée au moteur en détection automatique).
     "IRR_EMPTY_FILE": "Fichier vide",
     "IRR_TYPE": "Fichier non accepté",
@@ -1459,11 +1519,15 @@ def credit_note_error_title(err: dict) -> tuple[str, str]:
     return CREDIT_NOTE_ENGINE_TITLES.get(code, f"{code} — {regle}"), technical
 
 
-def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invoice: bool = False):
+def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invoice: bool = False,
+                             requested_profile: bool = False):
     """Éléments d'affichage propres aux avoirs — et aux factures contrôlées en
     détection automatique (`auto_invoice`) ; None pour une facture du parcours
     historique (rendu inchangé). Aucun statut n'est calculé ici : seuls les
-    libellés des valeurs publiées par le rapport sont traduits."""
+    libellés des valeurs publiées par le rapport sont traduits.
+    `requested_profile` (R17) : le profil a été demandé à l'écran (facture CII
+    D16B confirmée) — il est présenté comme « demandé », jamais comme détecté
+    ni comme indiqué par le document."""
     if not credit_note and not auto_invoice and rapport.get("document_type") != "CreditNote":
         return None
     profil, profile_id = rapport.get("profil", "—"), rapport.get("profile_id")
@@ -1471,6 +1535,12 @@ def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invo
     if profile_id is not None and profil == profile_id:
         label = name
         line = f"Profil appliqué : {name} — identifiant technique : {profile_id}"
+        if requested_profile:
+            line = f"Profil demandé et appliqué : {name} — identifiant technique : {profile_id}"
+    elif profile_id is not None and requested_profile:
+        label = "Non appliqué"
+        line = (f"Profil demandé : {name} (identifiant technique : {profile_id}) — "
+                "ce profil n'a pas été appliqué : voir le message ci-dessous.")
     elif profile_id is not None:
         label = "Non pris en charge"
         line = (f"Profil indiqué par le document : {name} (identifiant technique : {profile_id}) — "
@@ -1503,7 +1573,8 @@ def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invo
     }
 
 
-def run_validation_with_progress(tmp_path: str, output_dir: str, auto_detection: bool = False) -> dict:
+def run_validation_with_progress(tmp_path: str, output_dir: str, auto_detection: bool = False,
+                                 cii_d16b: bool = False) -> dict:
     placeholder = st.empty()
     steps = [
         "Analyse du fichier XML...",
@@ -1518,7 +1589,9 @@ def run_validation_with_progress(tmp_path: str, output_dir: str, auto_detection:
         )
         time.sleep(0.30)
     try:
-        if auto_detection:
+        if cii_d16b:
+            rapport = run_validation(tmp_path, output_dir, cii_d16b=True)
+        elif auto_detection:
             rapport = run_validation(tmp_path, output_dir, auto_detection=True)
         else:
             rapport = run_validation(tmp_path, output_dir)
@@ -1607,7 +1680,7 @@ st.markdown('<div class="section-block">', unsafe_allow_html=True)
 st.markdown('<div class="section-label">Sélection du fichier</div>',
             unsafe_allow_html=True)
 uploaded_file = st.file_uploader(
-    label="Fichier XML UBL 2.1",
+    label="Fichier XML (UBL 2.1 ou CII)",
     type=["xml"],
     key=f"uploader_{st.session_state.uploader_key}",
     help="data/a10_tests/valid/ | data/a10_tests/invalid/ | data/a10_tests/external/"
@@ -1630,6 +1703,15 @@ if uploaded_file is not None:
             key=f"detection_auto_option_{st.session_state.uploader_key}",
             help=AUTO_DETECTION_HELP,
         )
+        # R17 : confirmation proposée uniquement pour un fichier CII, décochée
+        # par défaut. Pour tout autre fichier, elle n'est pas affichée.
+        cii_confirme = False
+        if is_cii_upload(uploaded_file.getvalue()):
+            cii_confirme = st.checkbox(
+                CII_CONFIRMATION_LABEL,
+                key=f"cii_d16b_option_{st.session_state.uploader_key}",
+                help=CII_CONFIRMATION_HELP,
+            )
     with col_btn:
         lancer = st.button("Lancer la validation", type="primary",
                            use_container_width=True)
@@ -1639,6 +1721,7 @@ if uploaded_file is not None:
             st.session_state.rapport = None
             st.session_state.avoir = False
             st.session_state.detection_auto = False
+            st.session_state.cible_cii = False
             st.session_state.incident = False
             st.rerun()
 
@@ -1657,12 +1740,18 @@ if uploaded_file is not None:
         st.session_state.detection_auto = (
             bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)
         ) and not st.session_state.avoir
+        # R17 : la confirmation ne vaut que pour le fichier CII réellement validé.
+        st.session_state.cible_cii = bool(cii_confirme) and is_cii_document(tmp_path)
         runner = None
-        if st.session_state.detection_auto:
+        if st.session_state.cible_cii:
+            def runner(path, folder):
+                return run_validation_with_progress(path, folder, cii_d16b=True)
+        elif st.session_state.detection_auto:
             def runner(path, folder):
                 return run_validation_with_progress(path, folder, auto_detection=True)
         rapport, st.session_state.incident = run_validation_contained(
-            tmp_path, output_dir, st.session_state.avoir or st.session_state.detection_auto, runner)
+            tmp_path, output_dir,
+            st.session_state.avoir or st.session_state.detection_auto or st.session_state.cible_cii, runner)
         os.unlink(tmp_path)
         st.session_state.rapport = rapport
 
@@ -1674,9 +1763,13 @@ if st.session_state.rapport is not None:
     code    = rapport["code_statut"]
     statut  = rapport["statut"]
     nb_err  = rapport["nb_erreurs"]
-    auto_invoice = st.session_state.get("detection_auto", False)
+    # R17 : une facture CII confirmée à l'écran est présentée comme une facture
+    # confiée au moteur multiprofil, avec son profil « demandé ».
+    cible_cii = bool(st.session_state.get("cible_cii", False))
+    auto_invoice = st.session_state.get("detection_auto", False) or cible_cii
     labels  = result_labels(rapport, st.session_state.get("avoir", False), auto_invoice)
-    avoir_view = credit_note_presentation(rapport, st.session_state.get("avoir", False), auto_invoice)
+    avoir_view = credit_note_presentation(rapport, st.session_state.get("avoir", False), auto_invoice,
+                                          requested_profile=cible_cii)
     errors_text = f"{nb_err} erreur(s) détectée(s)"
     if avoir_view is not None and avoir_view["count_text"]:
         errors_text = avoir_view["count_text"]
@@ -1936,7 +2029,10 @@ elif st.session_state.get("incident"):
     header_slot.markdown(
         HEADER_HTML.replace(PIPELINE_RULES_STEP, CREDIT_NOTE_RULES_NOT_RUN),
         unsafe_allow_html=True)
-    incident_document = "de la facture" if st.session_state.get("detection_auto") else "de l'avoir"
+    incident_document = (
+        "de la facture"
+        if st.session_state.get("detection_auto") or st.session_state.get("cible_cii")
+        else "de l'avoir")
     st.markdown(f"""
     <div class="status-banner ko">
       <div class="status-left">

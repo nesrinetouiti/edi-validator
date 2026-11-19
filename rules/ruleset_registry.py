@@ -172,7 +172,8 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         kind="COMMON",
         syntaxes=(SyntaxType.CII,),
         document_types=(DocumentType.INVOICE,),
-        compatible_profile_ids=("CII_D22B_INVOICE", "FACTURX_CII"),
+        # R17 : `CII_D16B_INVOICE` remplace `CII_D22B_INVOICE` (profil archivé).
+        compatible_profile_ids=("CII_D16B_INVOICE", "FACTURX_CII"),
         required_parser_ids=("cii_invoice",),
         required_model_types=("Invoice",),
         implementation_ids=(),
@@ -205,7 +206,7 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         kind="STRUCTURAL",
         syntaxes=(SyntaxType.CII,),
         document_types=(DocumentType.INVOICE,),
-        compatible_profile_ids=("CII_D22B_INVOICE",),
+        compatible_profile_ids=("CII_D16B_INVOICE",),
         required_parser_ids=("cii_invoice",),
         required_model_types=("Invoice",),
         implementation_ids=(),
@@ -328,11 +329,13 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         enabled=False,
     ),
     RulesetDefinition(
-        ruleset_id="CII_D22B_INVOICE",
+        # R17 : ruleset spécifique du profil CII D16B (avant : `CII_D22B_INVOICE`).
+        # Vide et désactivé : aucune règle n'est exécutable à cette étape (R18).
+        ruleset_id="CII_D16B_INVOICE",
         kind="SPECIFIC",
         syntaxes=(SyntaxType.CII,),
         document_types=(DocumentType.INVOICE,),
-        compatible_profile_ids=("CII_D22B_INVOICE",),
+        compatible_profile_ids=("CII_D16B_INVOICE",),
         required_parser_ids=("cii_invoice",),
         required_model_types=("Invoice",),
         implementation_ids=(),

@@ -63,19 +63,27 @@ from profiles.models import (
 )
 from profiles.registry import ResourceInventory, list_profiles, load_resource_inventory
 from profiles.resolution_context import (
+    CII_SPECIFICATION_ABSENT,
+    CII_SPECIFICATION_IDS,
+    CII_SPECIFICATION_MULTIPLE,
+    EXPLICIT_TARGET_REQUIRED_PROFILE_IDS,
     INTERNAL_CONTEXT_LABEL,
     INTERNAL_TARGET_CONTEXT_PROFILE_IDS,
     TARGET_PROVENANCE_DETECTION,
     TARGET_PROVENANCE_EXPLICIT_CONFIRMED,
+    TARGET_PROVENANCE_EXPLICIT_REQUIRED,
     UBL_VERSION_DECLARED_2_0,
     UBL_VERSION_EDGE_WHITESPACE,
     UBL_VERSION_EMPTY,
     UBL_VERSION_HIGHER_THAN_2_1,
     UBL_VERSION_MULTIPLE,
     UBL_VERSION_POLICY_PROFILE_IDS,
+    CiiSpecificationDeclaration,
+    CiiSpecificationPolicyOutcome,
     UblVersionDeclaration,
     UblVersionPolicyOutcome,
     ValidationTargetContext,
+    evaluate_cii_specification_policy,
     evaluate_ubl_version_policy,
 )
 from rules.dispatcher import (
@@ -197,6 +205,11 @@ class ExecutionTrace:
     # politique de version (schéma sélectionnable / ruleset exécutable).
     ubl_version_declaration: UblVersionDeclaration | None = None
     ubl_version_policy: UblVersionPolicyOutcome | None = None
+    # R17 — déclaration brute de la spécification d'un document CII et décision
+    # de la politique « cible explicite obligatoire » (None si elle n'a pas été
+    # évaluée : aucune cible de ce type, ou document d'une autre syntaxe).
+    cii_specification_declaration: CiiSpecificationDeclaration | None = None
+    cii_specification_policy: CiiSpecificationPolicyOutcome | None = None
 
     def step(self, name: str) -> None:
         self.executed_steps.append(name)
@@ -411,6 +424,96 @@ def _oasis_invoice_wording(text: Optional[str]) -> Optional[str]:
     return text
 
 
+# R17 : profils validés contre le schéma UN/CEFACT CII D16B (sous-ensemble
+# SCRDM distribué par CEN/TC 434, variante non couplée). Le validateur XSD
+# historique refuse toute racine qui n'est pas une facture UBL, avant même de
+# lire le schéma fourni : comme pour l'avoir (R13), le schéma sélectionné est
+# exécuté ici avec les mêmes composants, et ses libellés — rédigés pour le
+# service « facture AIFE BASE » — sont reformulés par cette table fermée
+# (aucune information ajoutée ni retirée). Un message ne doit jamais attribuer
+# une facture CII au profil AIFE BASE ni au schéma F1 BASE.
+CII_D16B_SCHEMA_PROFILE_IDS: frozenset[str] = frozenset({"CII_D16B_INVOICE"})
+_CII_D16B_WORDING: tuple[tuple[str, str], ...] = (
+    ("selon le schéma F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "selon le schéma CII D16B (UN/CEFACT)"),
+    ("F1BASE_UBL-invoice-2.1.xsd (AIFE v3.1)", "CrossIndustryInvoice_100pD16B.xsd (UN/CEFACT CII D16B)"),
+    ("du profil AIFE BASE", "du schéma CII D16B"),
+    ("le profil AIFE BASE", "le schéma CII D16B"),
+    ("la structure Invoice", "la structure CrossIndustryInvoice"),
+)
+
+# R17 (décision D-3) — libellé public `format_detecte` d'un document CII traité
+# sous la cible explicite d'un profil de CII_D16B_SCHEMA_PROFILE_IDS. Le libellé
+# historique « CII D22B » (pipeline/format_detector.py, figé par l'oracle V3)
+# reste celui du service historique et de tout parcours sans cette cible ; il
+# n'est jamais publié à côté de `CII_D16B_INVOICE` :
+#   - profil sélectionné (spécification confirmée, schéma D16B retenu) : la
+#     version est celle de la cible demandée et du schéma exécuté ;
+#   - cible demandée mais refusée avant toute sélection : seule la syntaxe est
+#     établie, aucune version n'est affirmée.
+CII_D16B_FORMAT_LABEL = "CII D16B"
+CII_FORMAT_LABEL_VERSION_NOT_ESTABLISHED = "CII"
+
+_CII_NAMESPACES = {
+    "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+    "ram": "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+}
+
+
+def _cii_d16b_wording(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return text
+    for source, replacement in _CII_D16B_WORDING:
+        text = text.replace(source, replacement)
+    return text
+
+
+def _extract_cii_id_light(filepath: str) -> Optional[str]:
+    """Extraction légère du numéro de facture d'un document CII
+    (rsm:ExchangedDocument/ram:ID), après un échec de structure, pour
+    identifier le document dans le rapport. Même contrat que
+    _extract_id_light : ni parser métier, ni règle ; None silencieusement à la
+    moindre erreur. Le numéro n'est retenu que s'il est unique et non vide :
+    aucun choix entre plusieurs occurrences."""
+    try:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        root = etree.parse(filepath, parser).getroot()
+        found = root.xpath("rsm:ExchangedDocument/ram:ID", namespaces=_CII_NAMESPACES)
+        if len(found) == 1:
+            value = str(found[0].xpath("string()")).strip(" \t\r\n")
+            return value or None
+    except Exception:
+        pass
+    return None
+
+
+def _cii_specification_refusal_message(outcome: CiiSpecificationPolicyOutcome) -> str:
+    """Message destiné à l'utilisateur lorsqu'une cible « à cible explicite
+    obligatoire » n'est pas confirmée par le document. Ce n'est pas une erreur
+    de structure : aucun schéma n'a été exécuté. Ni identifiant de profil ni
+    nom d'élément XML (le code de refus et le profil demandé sont publiés dans
+    les champs du rapport)."""
+    values = outcome.declaration.identifiers
+    if outcome.classification == CII_SPECIFICATION_ABSENT:
+        detail = "le document n'indique pas la spécification qu'il applique"
+    elif outcome.classification == CII_SPECIFICATION_MULTIPLE:
+        detail = "le document indique plusieurs fois la spécification qu'il applique"
+    elif values and not values[0].strip(" \t\r\n"):
+        detail = "la spécification indiquée dans le document est vide"
+    else:
+        detail = "le document indique une autre spécification que celle de ce profil"
+    read = ""
+    shown = [value for value in values if value.strip(" \t\r\n")]
+    if shown:
+        label = "valeur lue" if len(shown) == 1 else "valeurs lues"
+        read = f" ({label} : " + " ; ".join(f"« {value} »" for value in shown) + ")"
+    return (
+        f"Le profil de facturation demandé ne peut pas être appliqué à ce document : "
+        f"{detail}{read}. Un profil demandé n'est jamais imposé à un document qui ne "
+        f"l'indique pas exactement. Le document n'a donc pas été contrôlé : ni sa structure "
+        f"ni ses règles métier n'ont été vérifiées."
+    )
+
+
 def _validate_selected_xsd(
     accepted: str, xsd_file: Path, document_type: DocumentType, profile_id: Optional[str] = None,
 ) -> XsdValidationResult:
@@ -424,8 +527,13 @@ def _validate_selected_xsd(
     validateur XSD). Un schéma impossible à charger (fichier ou import absent)
     est une défaillance technique : l'exception est propagée à l'appelant, elle
     n'est jamais présentée comme une non-conformité du document.
+
+    Factures CII D16B (R17) : même exécution que l'avoir — validate_xsd() refuse
+    toute racine qui n'est pas une facture UBL avant de lire le schéma fourni ;
+    libellés reformulés par la table fermée _CII_D16B_WORDING.
     """
-    if document_type is not DocumentType.CREDIT_NOTE:
+    cii_d16b = profile_id in CII_D16B_SCHEMA_PROFILE_IDS
+    if document_type is not DocumentType.CREDIT_NOTE and not cii_d16b:
         result = validate_xsd(accepted, xsd_path=str(xsd_file))
         if profile_id in OASIS_INVOICE_SCHEMA_PROFILE_IDS:
             # R15 : même validateur, libellés du schéma réellement exécuté.
@@ -434,8 +542,9 @@ def _validate_selected_xsd(
                 error.recommendation = _oasis_invoice_wording(error.recommendation)
                 error.zone_metier = _oasis_invoice_wording(error.zone_metier)
         return result
+    wording = _cii_d16b_wording if cii_d16b else _creditnote_wording
     result = XsdValidationResult()
-    result.document_type = "CreditNote"
+    result.document_type = "Invoice" if cii_d16b else "CreditNote"
     result.xsd_used = xsd_file.name
     schema = _xsd_engine._load_schema(str(xsd_file))
     raw_errors = list(schema.iter_errors(accepted))
@@ -450,9 +559,9 @@ def _validate_selected_xsd(
         lxml_root = None
     result.errors = _xsd_engine._deduplicate_errors(raw_errors, lxml_root)
     for error in result.errors:
-        error.message = _creditnote_wording(error.message)
-        error.recommendation = _creditnote_wording(error.recommendation)
-        error.zone_metier = _creditnote_wording(error.zone_metier)
+        error.message = wording(error.message)
+        error.recommendation = wording(error.recommendation)
+        error.zone_metier = wording(error.zone_metier)
     return result
 
 
@@ -622,6 +731,7 @@ def validate_document(
     trace.detection = detection
     trace.legacy_format = legacy_format
     trace.ubl_version_declaration = observation.ubl_version_declaration
+    trace.cii_specification_declaration = observation.cii_specification_declaration
     trace.detected_profile_id = detection.resolved_profile_id
     trace.requested_target = service_context.profile_id if service_context is not None else None
 
@@ -664,8 +774,25 @@ def validate_document(
         # raison typée (type documentaire, profil non reconnu, autre profil).
         marker_qualified_target = bool(service_profile.required_marker_ids)
 
+        # R17 : cible d'un profil « à cible explicite obligatoire » (liste
+        # fermée : CII_D16B_INVOICE). Ce n'est pas non plus le service
+        # historique : elle ne passe pas par les gates legacy. Le résolveur R6
+        # la confronte à la détection réelle (syntaxe, type, conteneur) et la
+        # politique de spécification (étape 4) la confronte au document ; elle
+        # ne force jamais le profil.
+        explicit_only_target = service_profile.profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS
+        if (
+            explicit_only_target
+            and detection.syntax is SyntaxType.CII
+            and service_profile.profile_id in CII_D16B_SCHEMA_PROFILE_IDS
+        ):
+            # Décision D-3 : jamais « CII D22B » à côté de cette cible. Tant que
+            # le profil n'est pas sélectionné, aucune version n'est affirmée.
+            legacy_format = CII_FORMAT_LABEL_VERSION_NOT_ESTABLISHED
+            trace.legacy_format = legacy_format
+
         # Gate legacy 1 : le service historique ne traite que le format UBL.
-        if not marker_qualified_target and legacy_format != FORMAT_UBL:
+        if not marker_qualified_target and not explicit_only_target and legacy_format != FORMAT_UBL:
             trace.step(STEP_LEGACY_FORMAT_GATE)
             err = InputError(
                 code="IRR_TYPE",
@@ -686,6 +813,7 @@ def validate_document(
 
         if (
             not marker_qualified_target
+            and not explicit_only_target
             and detection.document_type is not service_profile.document_type
             and (
                 detection.resolved_profile_id is None
@@ -720,7 +848,7 @@ def validate_document(
         # détection reste inchangée et est transmise telle quelle ; la cible
         # est passée séparément à R6, autorité du refus. Aucun fallback AUTO.
         trace.profile_source = (
-            PROFILE_SOURCE_EXPLICIT_TARGET if marker_qualified_target
+            PROFILE_SOURCE_EXPLICIT_TARGET if marker_qualified_target or explicit_only_target
             else PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
         )
         if marker_qualified_target and detection.resolved_profile_id == service_profile.profile_id:
@@ -803,6 +931,45 @@ def validate_document(
                 input_error=err,
             )
 
+    # R17 : politique « cible explicite obligatoire » (contrat du profil,
+    # points 2 à 4), appliquée avant la résolution du schéma à un document CII
+    # visé par une telle cible. La cible n'est confirmée que si le document
+    # déclare exactement une fois, et exactement, la spécification attendue.
+    # Sinon : refus contrôlé (précédent R13 / INC-1 : profil demandé non
+    # confirmé par le document) — aucun schéma choisi, aucun XSD exécuté,
+    # jamais le profil. Un document d'une autre syntaxe n'a pas de déclaration
+    # CII : il est refusé par le résolveur R6 (syntaxe différente).
+    if (
+        profile is not None
+        and trace.profile_source == PROFILE_SOURCE_EXPLICIT_TARGET
+        and profile.profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS
+        and observation.cii_specification_declaration is not None
+    ):
+        specification_policy = evaluate_cii_specification_policy(
+            observation.cii_specification_declaration, CII_SPECIFICATION_IDS[profile.profile_id]
+        )
+        trace.cii_specification_policy = specification_policy
+        if not specification_policy.target_confirmed:
+            trace.schema_resolution = SchemaResolution(
+                schema_ref=profile.schema_ref or None,
+                xsd_path=None,
+                syntax_version=detection.syntax_version,
+                supported=False,
+                reason=ResolutionReason.UNKNOWN_PROFILE,
+            )
+            err = _refusal_error(
+                ResolutionReason.UNKNOWN_PROFILE.value,
+                _cii_specification_refusal_message(specification_policy),
+            )
+            return _finish(
+                trace, output_dir=output_dir,
+                processing_status=ProcessingStatus.UNSUPPORTED_PROFILE,
+                compliance_status=ComplianceStatus.NOT_EVALUATED,
+                validation_level=_detection_level(detection),
+                stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+                input_error=err,
+            )
+
     try:
         schema_resolution = resolve_schema(
             detection, profiles_by_id, resource_inventory,
@@ -835,6 +1002,14 @@ def validate_document(
         elif (
             trace.profile_source == PROFILE_SOURCE_EXPLICIT_TARGET
             and detection.resolved_profile_id != trace.profile.profile_id
+            # R17 : une cible « à cible explicite obligatoire » que le document
+            # a confirmée n'est jamais reconnue par la détection ; son refus
+            # vient alors de la ressource (schéma absent, empreinte), pas du
+            # document : message du cas suivant.
+            and not (
+                trace.cii_specification_policy is not None
+                and trace.cii_specification_policy.target_confirmed
+            )
         ):
             # R13 / INC-1 : la cible demandée n'est pas confirmée par le
             # document ; elle ne force jamais le profil.
@@ -871,6 +1046,21 @@ def validate_document(
     if profile is None:
         raise ValueError("SCHEMA_RESOLVED_WITHOUT_PROFILE")
     trace.selected_profile_id = profile.profile_id
+    if profile.profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS:
+        # R17 : un tel profil n'est sélectionné que sur cible explicite ET
+        # spécification confirmée par le document ; garde technique sinon.
+        if (
+            trace.profile_source != PROFILE_SOURCE_EXPLICIT_TARGET
+            or trace.cii_specification_policy is None
+            or not trace.cii_specification_policy.target_confirmed
+        ):
+            raise ValueError("EXPLICIT_TARGET_PROFILE_SELECTED_WITHOUT_CONFIRMATION")
+        trace.target_provenance = TARGET_PROVENANCE_EXPLICIT_REQUIRED
+        if profile.profile_id in CII_D16B_SCHEMA_PROFILE_IDS:
+            # Décision D-3 : le profil est sélectionné, le schéma D16B va être
+            # exécuté — libellé de la version demandée et retenue.
+            legacy_format = CII_D16B_FORMAT_LABEL
+            trace.legacy_format = legacy_format
 
     # ---- 5. Validation XSD réelle, chemin explicite ancré sur la racine ----
     trace.step(STEP_XSD)
@@ -908,7 +1098,11 @@ def validate_document(
                 else _detection_level(detection)
             ),
             stop_reason="IRR_SYNTAX" if trace.xsd_status is XsdStatus.FAILED else "UNSUPPORTED_DOCUMENT_TYPE",
-            invoice_id=_extract_id_light(accepted), format_detected=legacy_format,
+            invoice_id=(
+                _extract_cii_id_light(accepted) if profile.profile_id in CII_D16B_SCHEMA_PROFILE_IDS
+                else _extract_id_light(accepted)
+            ),
+            format_detected=legacy_format,
             input_error=None, xsd_result=xsd_result,
             document_type=document_type, xsd_used=xsd_result.xsd_used,
         )

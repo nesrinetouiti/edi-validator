@@ -846,11 +846,19 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     # R15-b — attendu actualisé (avant : trois profils activés, 11 PLANNED) :
     # PEPPOL_BIS_UBL_INVOICE est livré techniquement jusqu'au parsing (plafond
     # PARSED, avant : PLANNED, plafond FULL_PIPELINE) ; 10 PLANNED ; jamais SUPPORTED.
+    # R17 — attendu actualisé (avant : quatre profils activés, 10 PLANNED, le profil CII enregistré sous
+    # l'identifiant CII_D22B_INVOICE, PLANNED, plafond FULL_PIPELINE) : CII_D16B_INVOICE le remplace en place et
+    # est livré techniquement jusqu'au parsing (plafond PARSED) ; 9 PLANNED ; jamais SUPPORTED.
     assert partially_supported == [
         "AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE",
-        "PEPPOL_BIS_UBL_INVOICE",
+        "PEPPOL_BIS_UBL_INVOICE", "CII_D16B_INVOICE",
     ]
-    assert len(planned) == 10
+    assert len(planned) == 9
+    assert "CII_D22B_INVOICE" not in {p.profile_id for p in profiles}
+    cii = get_profile("CII_D16B_INVOICE")
+    assert cii.max_validation_level is ValidationLevel.PARSED and cii.schema_ref == "CII_D16B_INVOICE_SCHEMA"
+    assert cii.declared_rulesets == ("EN16931_CORE_CII_INVOICE", "CII_D16B_INVOICE")
+    assert cii.required_marker_ids == () and cii.detection_markers == ()
     peppol = get_profile("PEPPOL_BIS_UBL_INVOICE")
     # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES (les règles de
     # EN16931_CORE_INVOICE puis un premier lot de règles Peppol) ; statut inchangé, jamais SUPPORTED.

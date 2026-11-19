@@ -1,0 +1,6 @@
+# Dossier XSD UN/CEFACT CII D16B (sous-ensemble SCRDM, variante non couplee) distribue par
+# CEN/TC 434 (validation EN 16931 1.3.16) et sa licence EUPL 1.2 : octets controles par
+# SHA-256 (MANIFEST_SHA256.csv pour les 54 fichiers ; resources/resources_inventory.csv pour le
+# schema principal et ses trois imports), aucune conversion de fins de ligne.
+*.xsd -text
+LICENSE.txt -text

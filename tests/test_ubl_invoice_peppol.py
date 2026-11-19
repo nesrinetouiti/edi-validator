@@ -276,7 +276,10 @@ def test_schema_line_points_to_the_oasis_invoice_schema_already_inventoried():
 def test_only_the_four_delivered_profiles_are_activated():
     activated = {p.profile_id for p in list_profiles()
                  if p.profile_status in (ProfileStatus.PARTIALLY_SUPPORTED, ProfileStatus.SUPPORTED)}
-    assert activated == {AIFE_PROFILE_ID, EN_PROFILE_ID, "EN16931_CORE_UBL_CREDITNOTE", PROFILE_ID}
+    # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
+    # CII_D22B_INVOICE) : la facture CII D16B est activée (support technique, plafond PARSED, cible explicite
+    # obligatoire). Le nom du test date de R15-b ; il vérifie désormais les cinq profils livrés.
+    assert activated == {AIFE_PROFILE_ID, EN_PROFILE_ID, "EN16931_CORE_UBL_CREDITNOTE", PROFILE_ID, "CII_D16B_INVOICE"}
     credit_note = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")                     # hors périmètre : inchangé
     assert credit_note.profile_status is ProfileStatus.PLANNED and credit_note.detection_markers == ()
     assert credit_note.composite_marker_expression is None and credit_note.required_marker_ids == ()
