@@ -151,9 +151,10 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_invoice.IMPLEMENTATIONS
     },
-    # R16-b, lots 1 et 2 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
+    # R16-b, lots 1 à 3 — PEPPOL_BIS_INVOICE (rules/profiles/peppol_bis_invoice.py).
     # Identifiants propres aux règles Peppol de la facture (dix au lot 1, sept
-    # au lot 2 — remises, charges et lignes —, à la suite). Pour une facture
+    # au lot 2 — remises, charges et lignes —, neuf compléments syntaxiques au
+    # lot 3, à la suite). Pour une facture
     # Peppol, les 38 implémentations de EN16931_CORE_INVOICE ci-dessus
     # s'exécutent d'abord, une seule fois (mêmes fonctions, mêmes
     # identifiants) ; celles-ci s'y ajoutent. Le ruleset exige le modèle

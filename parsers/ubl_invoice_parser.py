@@ -33,12 +33,16 @@ from models.ubl_invoice import (
     UblAllowanceCharge,
     UblAllowanceChargeValues,
     UblAmountOccurrence,
+    UblDateOccurrence,
     UblDocumentContext,
+    UblEmptyElement,
     UblInvoice,
     UblInvoiceLine,
     UblLineContext,
+    UblLineDocumentReference,
     UblPartyOccurrence,
     UblPartyTaxScheme,
+    UblPartyTaxSchemeValues,
     UblPriceBaseQuantity,
     UblQuantityOccurrence,
     UblTaxCurrencyCodeOccurrence,
@@ -301,6 +305,8 @@ def _document_context(node, root) -> UblDocumentContext:
             for total in node.xpath("cac:TaxTotal", namespaces=NS)
         ],
         location=_location(node, root),
+        # R16-b, lot 3 : chaque cbc:Note enfant direct (PEPPOL-EN16931-R002).
+        note_locations=[_location(note, root) for note in node.xpath("cbc:Note", namespaces=NS)],
     )
 
 
@@ -402,6 +408,19 @@ def _line_context(node, root) -> UblLineContext:
             _allowance_charge_values(item, root, line=node)
             for item in node.xpath("cac:AllowanceCharge", namespaces=NS)],
         location=_location(node, root),
+        # R16-b, lot 3 : références de document et catégories de TVA de la ligne
+        # (PEPPOL-EN16931-R100, R101 ; UBL-SR-48).
+        document_references=[
+            UblLineDocumentReference(
+                type_codes=[
+                    _string_value(code) for code in reference.xpath("cbc:DocumentTypeCode", namespaces=NS)],
+                location=_location(reference, root),
+            )
+            for reference in node.xpath("cac:DocumentReference", namespaces=NS)],
+        classified_tax_category_locations=[
+            _location(category, root)
+            for category in node.xpath("cac:Item/cac:ClassifiedTaxCategory", namespaces=NS)],
+        item_locations=[_location(item, root) for item in node.xpath("cac:Item", namespaces=NS)],
     )
 
 
@@ -422,6 +441,107 @@ def _price_base_quantity(node, root) -> UblPriceBaseQuantity:
             if holder is not None else []),
         credited_quantity_count=(
             len(holder.xpath("cbc:CreditedQuantity", namespaces=NS)) if holder is not None else 0),
+        location=_location(node, root),
+    )
+
+
+# ============================================================
+# R16-b, lot 3 — données lues par les compléments syntaxiques (ajout)
+# ============================================================
+# Même principe que les lots 1 et 2 : lecture seulement, là où l'assertion
+# officielle vise l'élément ; valeurs du modèle de données XPath. Aucune de ces
+# fonctions ne modifie ce que le parser lisait déjà.
+
+# Contexte de l'assertion PEPPOL-EN16931-F001 : six noms d'éléments de date.
+_DATE_ELEMENT_NAMES = ("IssueDate", "DueDate", "TaxPointDate", "StartDate", "EndDate", "ActualDeliveryDate")
+_DATE_TAGS = tuple("{%s}%s" % (NS["cbc"], name) for name in _DATE_ELEMENT_NAMES)
+_PRICE_TAG = "{%s}Price" % NS["cac"]
+_XML_SPACES = " \t\r\n"
+
+
+def _is_element(node) -> bool:
+    """Un élément (ni commentaire, ni instruction de traitement)."""
+    return isinstance(node.tag, str)
+
+
+def _parent_names(node) -> tuple:
+    """(nom de l'élément parent, nom de l'élément grand-parent) ; None s'il n'y en a pas."""
+    parent = node.getparent()
+    grandparent = parent.getparent() if parent is not None else None
+    return (_occurrence_name(parent) if parent is not None else None,
+            _occurrence_name(grandparent) if grandparent is not None else None)
+
+
+def _date_occurrence(node, root) -> UblDateOccurrence:
+    parent, grandparent = _parent_names(node)
+    return UblDateOccurrence(
+        element=_occurrence_name(node), parent=parent, grandparent=grandparent,
+        text_nodes=_text_nodes([node]), raw_text=_string_value(node), location=_location(node, root))
+
+
+def _empty_elements(root) -> list:
+    """Chaque élément du fichier visé par le contexte de PEPPOL-EN16931-R008,
+    « //*[not(*) and not(normalize-space())] », dans l'ordre du document : aucun
+    enfant élément, et une valeur textuelle vide ou faite des seuls espaces XML
+    (un commentaire n'est ni un enfant élément ni du texte ; une espace
+    insécable n'est pas un espace XML). Tout espace de noms, attributs ignorés."""
+    found = []
+    for node in root.iter():
+        if not _is_element(node) or any(_is_element(child) for child in node):
+            continue
+        value = _string_value(node)
+        if value.strip(_XML_SPACES):
+            continue
+        parent = node.getparent()
+        parent_name, grandparent_name = _parent_names(node)
+        found.append(UblEmptyElement(
+            element=_occurrence_name(node),
+            local_name=etree.QName(node).localname,
+            parent=parent_name,
+            parent_local_name=etree.QName(parent).localname if parent is not None else None,
+            grandparent=grandparent_name,
+            has_attributes=bool(node.attrib),
+            raw_text=value,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _lexical_name(node) -> str:
+    """Nom de l'élément tel qu'il est écrit dans le fichier (fonction XPath
+    name()) : préfixe du document, deux-points, nom local."""
+    local = etree.QName(node).localname
+    return f"{node.prefix}:{local}" if node.prefix else local
+
+
+def _amount_named_elements(root) -> list:
+    """Chaque élément visé par le contexte de UBL-DT-01, dans l'ordre du
+    document :
+      //*[ends-with(name(), 'Amount') and not(ends-with(name(),'PriceAmount'))
+          and not(ancestor::cac:Price/cac:AllowanceCharge)]
+    Le nom est celui du fichier ; « ancestor::cac:Price/cac:AllowanceCharge »
+    désigne les cac:AllowanceCharge enfants d'un cac:Price ancêtre : l'élément
+    est écarté dès qu'un de ses ancêtres cac:Price en porte un."""
+    found = []
+    for node in root.iter():
+        if not _is_element(node):
+            continue
+        name = _lexical_name(node)
+        if not name.endswith("Amount") or name.endswith("PriceAmount"):
+            continue
+        if any(ancestor.tag == _PRICE_TAG and ancestor.find(_ALLOWANCE_CHARGE_TAG) is not None
+               for ancestor in node.iterancestors()):
+            continue
+        found.append(_amount_occurrence(node, root))
+    return found
+
+
+def _party_tax_scheme_values(node, root) -> UblPartyTaxSchemeValues:
+    return UblPartyTaxSchemeValues(
+        company_ids=[_string_value(company) for company in node.xpath("cbc:CompanyID", namespaces=NS)],
+        tax_scheme_ids=[
+            [_string_value(identifier) for identifier in scheme.xpath("cbc:ID", namespaces=NS)]
+            for scheme in node.xpath("cac:TaxScheme", namespaces=NS)],
         location=_location(node, root),
     )
 
@@ -596,4 +716,24 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
         _price_base_quantity(node, root)
         for node in root.xpath(".//cac:Price/cbc:BaseQuantity[@unitCode]", namespaces=NS)
     ]
+
+    # --- R16-b, lot 3 : données lues par les compléments syntaxiques (ajout) ---
+    # Dates, éléments vides et éléments de montant : où qu'ils soient (contextes
+    # relatifs ou « //* »). Pays et enregistrements fiscaux des parties : depuis
+    # la racine du fichier (« /*/… », contexte « /ubl:Invoice »).
+    invoice.date_occurrences = [_date_occurrence(node, root) for node in root.iter(*_DATE_TAGS)]
+    invoice.empty_elements = _empty_elements(root)
+    invoice.amount_named_elements = _amount_named_elements(root)
+    country = "cac:%s/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode"
+    invoice.supplier_country_codes = [
+        _string_value(node) for node in root.xpath(country % "AccountingSupplierParty", namespaces=NS)]
+    invoice.customer_country_codes = [
+        _string_value(node) for node in root.xpath(country % "AccountingCustomerParty", namespaces=NS)]
+    tax_scheme = "cac:%s/cac:Party/cac:PartyTaxScheme"
+    invoice.root_supplier_tax_schemes = [
+        _party_tax_scheme_values(node, root)
+        for node in root.xpath(tax_scheme % "AccountingSupplierParty", namespaces=NS)]
+    invoice.root_customer_tax_schemes = [
+        _party_tax_scheme_values(node, root)
+        for node in root.xpath(tax_scheme % "AccountingCustomerParty", namespaces=NS)]
     return invoice

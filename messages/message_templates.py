@@ -891,6 +891,28 @@ EN16931_INVOICE_REGISTRY: TemplateRegistry = build_en16931_invoice_registry()
 #   - PEPPOL-EN16931-R130 : unité de la quantité de base du prix différente de
 #     celle de la quantité facturée (unités différentes ou absentes ; mêmes
 #     codes écrits différemment).
+#
+# Lot 3 — compléments syntaxiques. Un complément reste un message lisible par
+# un non-informaticien : la donnée est désignée par son libellé métier (`date`,
+# `element`, `montant`, `ligne`) ; le nom d'une balise n'apparaît, entre
+# guillemets et sans préfixe, que pour un élément que le projet ne sait pas
+# nommer. Les identifiants « UBL-… » sont ceux du noyau CEN appliqué par Peppol.
+#   - PEPPOL-EN16931-F001 : date qui n'est pas écrite AAAA-MM-JJ (`lecture` : la
+#     valeur lue) ; variante « espaces » pour une date correcte entourée
+#     d'espaces ou de retours à la ligne ;
+#   - PEPPOL-EN16931-R008 : élément présent mais vide (`constat` accordé avec la
+#     désignation ; « ne contient que des espaces… » lorsque c'est le cas) ;
+#   - PEPPOL-EN16931-R002 : plusieurs notes de niveau document (`pays` : les
+#     pays du vendeur et de l'acheteur, dont dépend l'exception de la règle) ;
+#   - PEPPOL-EN16931-R100, R101 : références de document d'une ligne (plusieurs
+#     références ; code de type absent ou différent de celui de l'objet
+#     facturé ; variante « ecriture » pour ce code entouré d'espaces) ;
+#   - UBL-DT-01 : montant écrit avec plus de deux décimales ; variante
+#     « espaces » lorsque ce sont des espaces placés après la valeur qui sont
+#     comptés ;
+#   - UBL-SR-12, UBL-SR-18 : plusieurs identifiants de TVA du vendeur, de
+#     l'acheteur (`identifiants` : les valeurs déclarées) ;
+#   - UBL-SR-48 : article d'une ligne sans catégorie de TVA, ou avec plusieurs.
 
 # (règle, variante ou None, message, recommandation)
 _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
@@ -1003,6 +1025,52 @@ _PEPPOL_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "{lieu}, l'unité de la quantité de base du prix unitaire et celle de la quantité facturée (« {unit} ») ne sont "
      "pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
      "Écrivez les codes d'unité de mesure sans espace, " + _RELANCER),
+    # ---- Lot 3 — compléments syntaxiques
+    ("PEPPOL-EN16931-F001", None,
+     "{date} n'est pas au format AAAA-MM-JJ ({lecture}).",
+     "Écrivez cette date sous la forme AAAA-MM-JJ (année, mois, jour), sans heure ni fuseau horaire, " + _RELANCER),
+    ("PEPPOL-EN16931-F001", "espaces",
+     "{date} (« {observed} ») est entourée d'espaces ou de retours à la ligne, alors qu'elle doit être écrite "
+     "sous la forme AAAA-MM-JJ, sans aucun autre caractère.",
+     "Écrivez cette date sans espace ni retour à la ligne, " + _RELANCER),
+    ("PEPPOL-EN16931-R008", None,
+     "{element} {constat}.",
+     "Renseignez cet élément ou retirez-le du document, " + _RELANCER),
+    ("PEPPOL-EN16931-R002", None,
+     "{sujet} comporte {count} notes, alors qu'une seule est admise, sauf lorsque le vendeur et l'acheteur sont tous "
+     "deux établis en Allemagne ({pays}).",
+     "Regroupez ces notes en une seule, " + _RELANCER),
+    ("PEPPOL-EN16931-R100", None,
+     "La {ligne} comporte {count} références de document, alors qu'une seule est admise.",
+     "Conservez une seule référence de document sur cette ligne, celle de l'objet facturé, " + _RELANCER),
+    ("PEPPOL-EN16931-R101", None,
+     "{reference} de la {ligne} {constat}, alors que seul le code 130, qui désigne l'objet facturé, est admis sur "
+     "une ligne.",
+     "Indiquez le code 130 pour la référence qui désigne l'objet facturé, et retirez de la ligne toute autre "
+     "référence de document, " + _RELANCER),
+    ("PEPPOL-EN16931-R101", "ecriture",
+     "Le code de type de la référence de document de la {ligne} n'est pas écrit exactement « 130 » : il comporte "
+     "des espaces ou des retours à la ligne.",
+     "Écrivez ce code sans espace ni retour à la ligne, " + _RELANCER),
+    ("UBL-DT-01", None,
+     "{montant} ({observed}) comporte {count} décimales, alors que deux au plus sont admises.",
+     "Écrivez ce montant avec deux décimales au plus, " + _RELANCER),
+    ("UBL-DT-01", "espaces",
+     "{montant} ({observed}) {constat} d'espaces ou de retours à la ligne, qui sont comptés comme des décimales : "
+     "deux caractères au plus sont admis après le point.",
+     "Écrivez ce montant sans espace ni retour à la ligne après ses décimales, " + _RELANCER),
+    ("UBL-SR-12", None,
+     "Le vendeur déclare {count} identifiants de TVA ({identifiants}), alors qu'un seul est admis.",
+     "Conservez un seul identifiant de TVA pour le vendeur, " + _RELANCER),
+    ("UBL-SR-18", None,
+     "L'acheteur déclare {count} identifiants de TVA ({identifiants}), alors qu'un seul est admis.",
+     "Conservez un seul identifiant de TVA pour l'acheteur, " + _RELANCER),
+    ("UBL-SR-48", "aucune",
+     "L'article de la {ligne} n'indique aucune catégorie de TVA, alors qu'il en faut exactement une.",
+     "Indiquez la catégorie de TVA de l'article de cette ligne, " + _RELANCER),
+    ("UBL-SR-48", "plusieurs",
+     "L'article de la {ligne} indique {count} catégories de TVA, alors qu'il n'en faut qu'une seule.",
+     "Conservez une seule catégorie de TVA pour l'article de cette ligne, " + _RELANCER),
 )
 
 

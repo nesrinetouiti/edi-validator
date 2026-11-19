@@ -6,15 +6,15 @@ Profil : `PEPPOL_BIS_UBL_INVOICE` (Peppol BIS Billing 3.0.21, facture UBL 2.1). 
 `CATALOGUE_FIXTURES_INVOICE_PEPPOL.csv` (mêmes colonnes que le catalogue de la facture EN 16931).
 
 Depuis R16-b, un document reconnu, de structure correcte et de version acceptée reçoit la composition du
-profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis dix-sept règles Peppol
-(`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2). Le résultat ne porte que sur ces règles : la couverture est
-partielle, et le rapport le dit (`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau
+profil : les 38 règles EN 16931 de la facture (`EN16931_CORE_INVOICE`), puis vingt-six règles Peppol
+(`PEPPOL_BIS_INVOICE` : dix au lot 1, sept au lot 2, neuf compléments syntaxiques au lot 3). Le résultat ne porte
+que sur ces règles : la couverture est partielle, et le rapport le dit (`portee_validation`). À R15-b, aucune règle n'était exécutée (arrêt au niveau
 `PARSED`).
 
 Les 28 fichiers de R15-b sont dérivés de `tests/fixtures/invoice_en16931/inv_en16931_valide.xml` (et, pour le
 cas multi-taux, de `inv_en16931_multi_taux_remises_devises.xml`) : la ligne `cbc:CustomizationID` est remplacée
-par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 71
-fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2) sont dérivés de la facture de référence
+par les deux éléments d'identification voulus, puis une seule modification est apportée selon le cas. Les 115
+fichiers `pep_r16_*.xml` (règles : 34 au lot 1, 37 au lot 2, 44 au lot 3) sont dérivés de la facture de référence
 `pep_valide_processus_01.xml`.
 
 ## Reconnaissance du profil
@@ -33,7 +33,7 @@ interdit du registre : la négation exacte de la même assertion) ; le résultat
 
 | Famille | Fichiers | Ce qu'on y vérifie |
 |---|---|---|
-| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 17 règles s'exécutent, aucune violation |
+| Documents reconnus | `pep_valide_processus_*.xml`, `pep_donnees_multi_taux_remise_charge.xml` | les quatre identifiants de processus ; structure correcte, document lu ; depuis R16-b : les 38 + 26 règles s'exécutent, aucune violation |
 | Marqueur admis par la règle officielle | `pep_marqueur_suffixe_extension.xml`, `pep_marqueur_espaces_xml.xml` | un suffixe après la valeur Peppol et des espaces XML autour des deux marqueurs n'empêchent pas la reconnaissance ; la valeur observée est conservée telle quelle |
 | Identifiant de spécification présent et refusé par R004 | `pep_marqueur_double_deux_points.xml`, `pep_marqueur_prefixe_tronque.xml`, `pep_marqueur_casse_differente.xml`, `pep_marqueur_conformant.xml`, `pep_marqueur_espace_insecable.xml` | R004 est une assertion fatale : le document est positivement exclu du profil, même avec un identifiant de processus Peppol ; profil inconnu (`UNKNOWN_PROFILE`), aucune preuve partielle, aucun contrôle |
 | Identifiant de spécification absent de la racine ou en double | `pep_marqueur_customization_absent.xml`, `pep_marqueur_customization_non_enfant_direct.xml`, `pep_marqueur_customization_duplique.xml` | profil non sélectionné ; l'identifiant de processus Peppol étant présent, la preuve est partielle (`PROFILE_MARKERS_INSUFFICIENT`) ; aucun contrôle |
@@ -65,9 +65,11 @@ document exigent ; elle reste sans violation maintenant que les règles s'exécu
 
 Ces exigences sont relevées par lecture de la source officielle. Depuis R16-b (lot 1), le moteur contrôle
 PEPPOL-EN16931-R007, R004, R003, R010, R020, R051, R053, R054, ainsi que R055 et R005 (devise de
-comptabilisation) ; depuis le lot 2, R040, R041, R042 et R043 (remises et charges), R120, R121 et R130 (lignes).
+comptabilisation) ; depuis le lot 2, R040, R041, R042 et R043 (remises et charges), R120, R121 et R130 (lignes) ;
+depuis le lot 3, F001 (dates), R008 (éléments vides), R002 (notes), R100 et R101 (références de document d'une
+ligne), ainsi que quatre règles du noyau CEN que Peppol applique (UBL-DT-01, UBL-SR-12, UBL-SR-18, UBL-SR-48).
 R001 est arrêtée en amont par la reconnaissance du profil : un document reconnu a toujours un
-`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL008, R002, P0100, F001, R008…). Les autres
+`cbc:ProfileID`. **Les autres ne sont pas contrôlées** (CL008, P0100…). Les autres
 fixtures de R15-b ne prétendent pas les satisfaire.
 
 R007 et R004 sont livrées comme règles parce que la reconnaissance du profil lit un identifiant jusqu'au premier
@@ -89,8 +91,8 @@ confrontés au vrai pipeline par les tests ; ils ne sont jamais régénérés.
 |---|---|---|---|
 | PEPPOL-EN16931-R007 | la valeur entière de l'identifiant de processus est un identifiant approuvé | `pep_r16_r007_texte_apres_commentaire.xml` | `…_commentaire_en_fin.xml` (commentaire sans texte après : valeur inchangée) |
 | PEPPOL-EN16931-R004 | identifiant de spécification Peppol, sans `::` | aucune (la règle n'émet jamais de violation) | `pep_r16_r004_commentaire_puis_deux_points.xml`, `…_commentaire_au_milieu.xml` (deux nœuds texte : règle non évaluable) |
-| PEPPOL-EN16931-R003 | référence de l'acheteur ou référence de commande présente | `pep_r16_r003_reference_absente.xml` | `…_commande_seule.xml` (référence de commande seule), `…_reference_vide.xml` (un élément vide existe) |
-| PEPPOL-EN16931-R010 | adresse électronique de l'acheteur présente | `pep_r16_r010_acheteur_sans_adresse.xml` | `…_adresse_vide.xml` (un élément vide existe), `…_acheteur_sans_partie.xml` (contexte absent : règle non applicable) |
+| PEPPOL-EN16931-R003 | référence de l'acheteur ou référence de commande présente | `pep_r16_r003_reference_absente.xml` | `…_commande_seule.xml` (référence de commande seule), `…_reference_vide.xml` (un élément vide existe : R003 satisfaite ; depuis le lot 3, cet élément vide viole R008) |
+| PEPPOL-EN16931-R010 | adresse électronique de l'acheteur présente | `pep_r16_r010_acheteur_sans_adresse.xml` | `…_adresse_vide.xml` (un élément vide existe : R010 satisfaite ; depuis le lot 3, cet élément vide viole R008), `…_acheteur_sans_partie.xml` (contexte absent : règle non applicable) |
 | PEPPOL-EN16931-R020 | adresse électronique du vendeur présente | `pep_r16_r020_vendeur_sans_adresse.xml` | — |
 | PEPPOL-EN16931-R051 | devise de chaque montant = devise de la facture, au caractère près | `…_devise_total_differente.xml`, `…_devise_imbriquee_differente.xml`, `…_base_imposable_devise_differente.xml`, `…_code_devise_espace.xml`, `…_devise_montant_vide.xml`, `…_devise_document_absente.xml` (neuf montants) | `…_total_comptabilisation_non_vise.xml` (le total de TVA en devise de comptabilisation n'est pas visé) |
 | PEPPOL-EN16931-R053 | un seul total de TVA portant des ventilations | `pep_r16_r053_aucun_total_ventile.xml`, `…_deux_totaux_ventiles.xml` | — |
@@ -119,7 +121,7 @@ règle visée est violée, sauf mention.
 | PEPPOL-EN16931-R041 | pourcentage sans montant de base | `pep_r16_r041_pourcentage_sans_base.xml`, `…_remise_ligne_pourcentage_sans_base.xml` | — |
 | PEPPOL-EN16931-R042 | montant de base sans pourcentage | `pep_r16_r042_base_sans_pourcentage.xml`, `…_capte_indicateur_non_controle.xml` | — |
 | PEPPOL-EN16931-R043 | indicateur de remise ou de charge écrit `true` ou `false` | `pep_r16_r043_indicateur_1.xml`, `…_indicateur_0.xml` (valeurs admises par le schéma, pas par Peppol) | `…_indicateur_commentaire.xml` (deux nœuds texte : règle non évaluable) |
-| PEPPOL-EN16931-R120 | montant net de ligne = quantité × (prix ÷ quantité de base) + charges − remises, à 0.02 près | `pep_r16_r120_montant_net_incoherent.xml`, `…_ecart_juste_au_dela.xml`, `…_quantite_absente.xml` (quantité comptée pour 1), `…_indicateur_1_non_compte.xml` (charge écrite `1`, non comptée) | `…_ecart_limite_admis.xml`, `…_prix_absent.xml` (prix compté pour 0), `…_quantite_de_base.xml`, `…_remise_et_charge_de_ligne.xml`, `…_arrondi_demi_centime.xml` (somme des remises arrondie au centime, demi vers le haut), `…_division_sans_ecriture_finie.xml`, `…_precision_de_division.xml` (règle non évaluable) |
+| PEPPOL-EN16931-R120 | montant net de ligne = quantité × (prix ÷ quantité de base) + charges − remises, à 0.02 près | `pep_r16_r120_montant_net_incoherent.xml`, `…_ecart_juste_au_dela.xml`, `…_quantite_absente.xml` (quantité comptée pour 1), `…_indicateur_1_non_compte.xml` (charge écrite `1`, non comptée) | `…_ecart_limite_admis.xml`, `…_prix_absent.xml` (prix compté pour 0), `…_quantite_de_base.xml`, `…_remise_et_charge_de_ligne.xml`, `…_arrondi_demi_centime.xml` (somme des remises arrondie au centime, demi vers le haut : R120 satisfaite ; depuis le lot 3, ses deux remises à trois décimales violent UBL-DT-01), `…_division_sans_ecriture_finie.xml`, `…_precision_de_division.xml` (règle non évaluable) |
 | PEPPOL-EN16931-R121 | quantité de base du prix supérieure à zéro | `pep_r16_r121_quantite_de_base_nulle.xml`, `…_quantite_de_base_negative.xml` | `pep_r16_r120_quantite_de_base.xml` |
 | PEPPOL-EN16931-R130 | unité de la quantité de base du prix = unité de la quantité facturée, au caractère près | `pep_r16_r130_unite_differente.xml`, `…_quantite_sans_unite.xml`, `…_unite_avec_espace.xml` | `…_base_sans_unite.xml` (sans attribut d'unité : hors du contexte de la règle) |
 
@@ -141,6 +143,49 @@ dépend du processeur XPath. La règle R120 ne conclut que si la réponse est la
 limite exacte de la marge (`pep_r16_r120_precision_de_division.xml`), elle est publiée non évaluable.
 
 Plusieurs erreurs du lot : `pep_r16_lot2_multi_erreurs.xml` (les sept règles, dans l'ordre de la composition).
+
+## Fixtures des règles (R16-b, lot 3) : compléments syntaxiques
+
+Neuf compléments syntaxiques, comptés à part des couvertures métier : cinq règles du fichier de validation Peppol
+(F001, R008, R002, R100, R101) et quatre règles du noyau CEN que Peppol applique (UBL-DT-01, UBL-SR-12, UBL-SR-18,
+UBL-SR-48 ; source : `EN16931-UBL-validation-preprocessed.sch`, artefacts CEN 1.3.16, lue et jamais exécutée). Un
+complément n'est livré que s'il contrôle ce que le schéma UBL 2.1 ne garantit pas : chaque fixture en violation
+passe le contrôle de structure. Aucune des neuf règles n'est interceptée par le schéma.
+
+| Règle | Assertion officielle (résumé) | Fixtures en violation | Cas valides ou limites |
+|---|---|---|---|
+| PEPPOL-EN16931-F001 | une date est écrite en dix caractères, AAAA-MM-JJ | `pep_r16_f001_date_fuseau_z.xml`, `…_date_fuseau_decalage.xml` (fuseau horaire admis par le schéma), `…_date_espaces.xml`, `…_date_espace_insecable.xml` (les espaces comptent), `…_annee_negative.xml`, `…_annee_cinq_chiffres.xml`, `…_periodes_et_livraison.xml` (quatre dates, où qu'elles soient), `…_date_hors_libelle.xml` | `…_dates_valides_partout.xml`, `…_commentaire_en_fin.xml` (un seul nœud texte de dix caractères), `…_commentaire_dans_date.xml` (deux nœuds texte : règle non évaluable) |
+| PEPPOL-EN16931-R008 | aucun élément sans enfant élément et sans contenu | `pep_r16_r008_note_vide.xml`, `…_element_vide_avec_attribut.xml` (les attributs ne sont pas lus), `…_element_espaces.xml` (espaces et retours à la ligne seulement), `…_commentaire_seul.xml`, `…_agregats_vides.xml`, `…_elements_de_ligne_vides.xml`, `…_element_dans_extension.xml` (tout espace de noms) | `…_espace_insecable.xml` (une espace insécable n'est pas un espace XML : l'élément a un contenu) |
+| PEPPOL-EN16931-R002 | une seule note de niveau document, sauf si le vendeur et l'acheteur sont tous deux établis en Allemagne | `pep_r16_r002_deux_notes.xml`, `…_vendeur_seul_allemand.xml` | `…_deux_notes_parties_allemandes.xml`, `…_pays_ecrit_en_minuscules.xml` (casse et espaces du code de pays indifférents), `…_aucune_note.xml` (les notes d'une ligne ne sont pas visées) |
+| PEPPOL-EN16931-R100 | au plus une référence de document par ligne | `pep_r16_r100_deux_references.xml`, `pep_r16_r101_deux_references_autres_types.xml` | `pep_r16_r100_reference_objet_facture.xml` |
+| PEPPOL-EN16931-R101 | la référence de document d'une ligne désigne l'objet facturé (code de type `130`, au caractère près) | `pep_r16_r101_reference_autre_type.xml`, `…_reference_sans_type.xml`, `…_type_avec_espace.xml`, `…_deux_references_autres_types.xml` | `pep_r16_r100_reference_objet_facture.xml`, `pep_r16_r100_deux_references.xml` (une référence de type 130 suffit) |
+| UBL-DT-01 | au plus deux caractères après le point, dans la valeur d'un montant telle qu'écrite | `pep_r16_dt01_trois_decimales.xml`, `…_espace_apres_montant.xml` (une espace après la valeur compte), `…_commentaire_dans_montant.xml` (la valeur entière est lue), `…_montant_hors_liste.xml` (tout élément dont le nom se termine par `Amount`) | `…_zero_decimale.xml`, `…_prix_et_remise_de_prix_non_vises.xml` (prix unitaire et remise de prix : hors du contexte) |
+| UBL-SR-12 | au plus un identifiant de TVA du vendeur | `pep_r16_sr12_deux_identifiants_tva_vendeur.xml` | `…_second_regime_non_tva.xml`, `…_regime_avec_espace.xml` (régime `VAT` précédé d'une espace : non compté) |
+| UBL-SR-18 | au plus un identifiant de TVA de l'acheteur | `pep_r16_sr18_deux_identifiants_tva_acheteur.xml` | `pep_r16_sr12_deux_identifiants_tva_vendeur.xml` (l'acheteur n'en a qu'un) |
+| UBL-SR-48 | une catégorie de TVA, et une seule, pour l'article de chaque ligne | `pep_r16_sr48_ligne_sans_categorie.xml`, `…_ligne_deux_categories.xml`, `…_seule_ligne_sans_categorie.xml` (la ventilation de TVA reste en outre sans origine : BR-S-01 et BR-S-08) | toute autre fixture |
+
+Ce que le schéma arrête avant ces règles n'est pas une fixture du lot (toutes sont conformes au schéma) : une date
+impossible (30 février), une date dans un autre format ou avec une heure, un montant vide ou en notation
+scientifique. Ces cas sont vérifiés par les tests sur des variantes temporaires de la facture de référence.
+
+Plusieurs erreurs du lot : `pep_r16_lot3_multi_erreurs.xml` (les neuf règles, dans l'ordre de la composition).
+
+### Fixtures des lots 1 et 2 dont le rapport change au lot 3
+
+Sept fixtures des lots 1 et 2 portaient déjà, volontairement, un élément vide ou un montant à trois décimales. Leur
+contenu XML n'est pas modifié ; elles reçoivent en plus, à la fin de leur rapport, la violation de la règle du lot 3
+qui vise ce contenu. Trois d'entre elles étaient des cas limites sans violation : elles restent le cas limite de
+leur règle (toujours satisfaite), mais ne sont plus « sans violation ».
+
+| Fixture | Règles violées avant le lot 3 | Règles violées depuis le lot 3 |
+|---|---|---|
+| `pep_r16_r003_reference_vide.xml` | aucune | R008 |
+| `pep_r16_r010_adresse_vide.xml` | aucune | R008 |
+| `pep_r16_r120_arrondi_demi_centime.xml` | aucune | UBL-DT-01 (deux fois) |
+| `pep_r16_r003_document_dans_extension.xml` | R003, R053 | R003, R053, R008 (deux fois) |
+| `pep_r16_r010_acheteur_sans_partie.xml` | BR-07, BR-10 | BR-07, BR-10, R008 |
+| `pep_r16_r005_devises_vides.xml` | BR-05, BR-CO-15, R051 (neuf fois), R054, R055, R005 | les mêmes, puis R008 (deux fois) |
+| `pep_r16_r040_document_dans_extension.xml` | R041, R042 | R041, R042, R008 (deux fois) |
 
 Les exemples officiels suivis sous `data/real_cases/peppol/` (octets protégés, jamais copiés ici) servent
 d'échantillons réels dans les mêmes tests.

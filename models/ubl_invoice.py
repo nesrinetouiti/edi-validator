@@ -125,7 +125,10 @@ class UblDocumentContext:
     `customization_id_text_nodes` (PEPPOL-EN16931-R004) : pour chaque
     cbc:CustomizationID enfant direct, la liste de ses nœuds texte, un par un
     (un commentaire placé dans l'élément en sépare deux ; [] pour un élément
-    vide)."""
+    vide).
+    `note_locations` (R16-b, lot 3 — PEPPOL-EN16931-R002) : emplacement de
+    CHAQUE cbc:Note enfant direct, dans l'ordre du document (un élément vide
+    existe et compte)."""
 
     is_root: bool = False
     profile_ids: List[str] = field(default_factory=list)                # cbc:ProfileID
@@ -136,6 +139,7 @@ class UblDocumentContext:
     tax_currency_codes: List[str] = field(default_factory=list)        # cbc:TaxCurrencyCode
     tax_totals: List[UblTaxTotalOccurrence] = field(default_factory=list)   # cac:TaxTotal
     location: Optional[XmlLocation] = None
+    note_locations: List[XmlLocation] = field(default_factory=list)    # cbc:Note
 
 
 @dataclass
@@ -223,7 +227,13 @@ class UblLineContext:
     valeur textuelle de chaque cbc:ID. `price_amounts`, `base_quantities` :
     chaque cac:Price/cbc:PriceAmount et chaque cac:Price/cbc:BaseQuantity.
     `allowance_charges` : chaque cac:AllowanceCharge enfant direct de la
-    ligne."""
+    ligne.
+
+    R16-b, lot 3 (PEPPOL-EN16931-R100, R101, UBL-SR-48) :
+    `document_references` : chaque cac:DocumentReference enfant direct de la
+    ligne ; `classified_tax_category_locations` : emplacement de chaque
+    cac:Item/cac:ClassifiedTaxCategory de la ligne ; `item_locations` :
+    emplacement de chaque cac:Item enfant direct (le schéma en impose un)."""
 
     element: str = "cac:InvoiceLine"
     line_ids: List[str] = field(default_factory=list)
@@ -233,6 +243,9 @@ class UblLineContext:
     base_quantities: List[UblQuantityOccurrence] = field(default_factory=list)
     allowance_charges: List[UblAllowanceChargeValues] = field(default_factory=list)
     location: Optional[XmlLocation] = None
+    document_references: List["UblLineDocumentReference"] = field(default_factory=list)
+    classified_tax_category_locations: List[XmlLocation] = field(default_factory=list)
+    item_locations: List[XmlLocation] = field(default_factory=list)
 
 
 @dataclass
@@ -255,6 +268,78 @@ class UblPriceBaseQuantity:
     holder_ids: List[str] = field(default_factory=list)
     invoiced_quantities: List[UblQuantityOccurrence] = field(default_factory=list)
     credited_quantity_count: int = 0
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblLineDocumentReference:
+    """Un cac:DocumentReference enfant direct d'une ligne (R16-b, lot 3 —
+    PEPPOL-EN16931-R100, R101). `type_codes` : valeur textuelle entière de
+    CHAQUE cbc:DocumentTypeCode enfant direct, telle quelle (le schéma en admet
+    au plus un) ; [] si l'élément est absent."""
+
+    type_codes: List[str] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblDateOccurrence:
+    """Un élément de date visé par l'assertion PEPPOL-EN16931-F001, où qu'il
+    soit dans le fichier (R16-b, lot 3) : cbc:IssueDate, cbc:DueDate,
+    cbc:TaxPointDate, cbc:StartDate, cbc:EndDate ou cbc:ActualDeliveryDate.
+
+    `element` : nom de l'élément (« cbc:IssueDate ») ; `parent` : nom de
+    l'élément qui le contient (« ubl:Invoice », « cac:InvoicePeriod ») ;
+    `grandparent` : nom de l'élément qui contient ce dernier (None s'il n'y en a
+    pas). `text_nodes` : ses nœuds texte enfants, un par un, dans l'ordre (un
+    commentaire placé dans l'élément en sépare deux ; [] pour un élément vide).
+    `raw_text` : sa valeur textuelle entière, telle quelle."""
+
+    element: str
+    parent: Optional[str] = None
+    grandparent: Optional[str] = None
+    text_nodes: List[str] = field(default_factory=list)
+    raw_text: str = ""
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblEmptyElement:
+    """Un élément sans enfant élément et sans contenu, où qu'il soit dans le
+    fichier et quel que soit son espace de noms (R16-b, lot 3 —
+    PEPPOL-EN16931-R008) : sa valeur textuelle est vide ou ne contient que des
+    espaces XML. Ses attributs n'entrent pas en compte.
+
+    `element` : nom de l'élément, avec le préfixe du projet pour les espaces de
+    noms UBL connus (« cbc:Note ») ; `local_name` : son nom sans préfixe
+    (« Note ») ; `parent`, `grandparent` : noms de l'élément qui le contient et
+    de celui qui contient ce dernier (None s'il n'y en a pas) ; `parent_local_name` :
+    nom sans préfixe de l'élément qui le contient. `has_attributes` : l'élément
+    porte au moins un attribut. `raw_text` : sa valeur textuelle, telle quelle
+    ('' ou des espaces XML)."""
+
+    element: str
+    local_name: str = ""
+    parent: Optional[str] = None
+    parent_local_name: Optional[str] = None
+    grandparent: Optional[str] = None
+    has_attributes: bool = False
+    raw_text: str = ""
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class UblPartyTaxSchemeValues:
+    """Un cac:PartyTaxScheme d'une partie de la RACINE du fichier, avec la
+    valeur textuelle de ce que lisent les assertions UBL-SR-12 et UBL-SR-18
+    (R16-b, lot 3). `company_ids` : valeur textuelle entière de CHAQUE
+    cbc:CompanyID enfant direct ('' pour un élément présent et vide ; [] s'il
+    n'y en a aucun). `tax_scheme_ids` : pour CHAQUE cac:TaxScheme enfant direct,
+    la valeur textuelle entière de chacun de ses cbc:ID, telle quelle (le schéma
+    impose un cac:TaxScheme et y admet au plus un cbc:ID)."""
+
+    company_ids: List[str] = field(default_factory=list)
+    tax_scheme_ids: List[List[str]] = field(default_factory=list)
     location: Optional[XmlLocation] = None
 
 
@@ -401,6 +486,39 @@ class UblInvoice:
     allowance_charge_contexts: Optional[List[UblAllowanceChargeValues]] = None
     line_contexts: Optional[List[UblLineContext]] = None
     price_base_quantities: Optional[List[UblPriceBaseQuantity]] = None
+
+    # --- R16-b, lot 3 — données lues par les compléments syntaxiques du profil
+    # Peppol. Ajout : aucune donnée existante n'est modifiée ni relue autrement.
+    # None = non déterminé (modèle non rempli par le parser), [] = aucune
+    # occurrence.
+    #   date_occurrences : chaque élément de date visé par PEPPOL-EN16931-F001
+    #     (six noms), où qu'il soit, dans l'ordre du document ;
+    #   empty_elements : chaque élément sans enfant élément et sans contenu, où
+    #     qu'il soit et quel que soit son espace de noms (PEPPOL-EN16931-R008) ;
+    #   supplier_country_codes / customer_country_codes : valeur textuelle
+    #     entière de chaque cbc:IdentificationCode du pays de l'adresse postale
+    #     du vendeur, de l'acheteur, lus depuis la RACINE du fichier (variables
+    #     globales de PEPPOL-EN16931-R002) ;
+    #   amount_named_elements : chaque élément du contexte de UBL-DT-01 — tout
+    #     élément dont le nom se termine par « Amount », sauf « PriceAmount » et
+    #     sauf ceux qu'un cac:Price porteur d'un cac:AllowanceCharge contient —,
+    #     où qu'il soit et quel que soit son espace de noms ;
+    #   root_supplier_tax_schemes / root_customer_tax_schemes : chaque
+    #     cac:PartyTaxScheme de cac:AccountingSupplierParty/cac:Party et de
+    #     cac:AccountingCustomerParty/cac:Party enfants directs de la RACINE
+    #     (UBL-SR-12, UBL-SR-18).
+    # S'y ajoutent, dans les contextes existants : les notes de chaque élément
+    # de document (`UblDocumentContext.note_locations`, R002), les références de
+    # document et les catégories de TVA de chaque ligne
+    # (`UblLineContext.document_references`, R100 et R101 ;
+    # `UblLineContext.classified_tax_category_locations`, UBL-SR-48).
+    date_occurrences: Optional[List[UblDateOccurrence]] = None
+    empty_elements: Optional[List[UblEmptyElement]] = None
+    supplier_country_codes: Optional[List[str]] = None
+    customer_country_codes: Optional[List[str]] = None
+    amount_named_elements: Optional[List[UblAmountOccurrence]] = None
+    root_supplier_tax_schemes: Optional[List[UblPartyTaxSchemeValues]] = None
+    root_customer_tax_schemes: Optional[List[UblPartyTaxSchemeValues]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

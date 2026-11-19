@@ -126,15 +126,25 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "PEPPOL-INV.PEPPOL-EN16931-R042", "PEPPOL-INV.PEPPOL-EN16931-R043",
                 "PEPPOL-INV.PEPPOL-EN16931-R120", "PEPPOL-INV.PEPPOL-EN16931-R121",
                 "PEPPOL-INV.PEPPOL-EN16931-R130",
+                # R16-b, lot 3 — attendu actualisé (avant : la liste s'arrêtait à R130, dix-sept
+                # implémentations) : les neuf compléments syntaxiques suivent — cinq règles Peppol, puis
+                # quatre règles du noyau CEN que Peppol applique.
+                "PEPPOL-INV.PEPPOL-EN16931-F001", "PEPPOL-INV.PEPPOL-EN16931-R008",
+                "PEPPOL-INV.PEPPOL-EN16931-R002", "PEPPOL-INV.PEPPOL-EN16931-R100",
+                "PEPPOL-INV.PEPPOL-EN16931-R101", "PEPPOL-INV.UBL-DT-01", "PEPPOL-INV.UBL-SR-12",
+                "PEPPOL-INV.UBL-SR-18", "PEPPOL-INV.UBL-SR-48",
             )
-            assert len(ruleset.implementation_ids) == 17
+            assert len(ruleset.implementation_ids) == 26                       # lot 3 — avant : 17
             assert ruleset.syntaxes == (models.SyntaxType.UBL,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_INVOICE",)
             assert ruleset.required_parser_ids == ("ubl_invoice_en16931",)
             assert ruleset.required_model_types == ("UblInvoice",)
             assert ruleset.code_list_refs == ()
-            assert ruleset.normative_source_refs == ("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",)
+            # R16-b, lot 3 — attendu actualisé (avant : la seule source Peppol) : s'y ajoute la source CEN des
+            # quatre règles « UBL-… ».
+            assert ruleset.normative_source_refs == (
+                "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH", "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED")
             continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()
@@ -142,7 +152,7 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
     assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_INVOICE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 17      # R16-b, lot 2 — avant : 19 + 38 + 30 + 10
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 26      # R16-b, lot 3 — avant : 19 + 38 + 30 + 17
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

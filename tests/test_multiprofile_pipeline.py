@@ -322,7 +322,8 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     assert tuple(IMPLEMENTATION_BINDINGS)[invoice_start:peppol_start] == EN16931_INVOICE_RULE_IDS
     assert tuple(IMPLEMENTATION_BINDINGS)[peppol_start:] == PEPPOL_INVOICE_RULE_IDS
     # R16-b, lot 2 — attendu actualisé (avant : dix liaisons Peppol, 19 + 30 + 38 + 10 en tout).
-    assert len(PEPPOL_INVOICE_RULE_IDS) == 17 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 17
+    # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout).
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 26 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 26
     for rule_id in BASELINE_RULE_IDS:
         function = IMPLEMENTATION_BINDINGS[rule_id]
         assert function.__module__ == business_rules.__name__

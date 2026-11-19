@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""R16-b, lots 1 et 2 — messages et recommandations des règles Peppol de la facture.
+"""R16-b, lots 1 à 3 — messages et recommandations des règles Peppol de la facture.
 
 Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le
 rapport pour les règles Peppol livrées (ruleset PEPPOL_BIS_INVOICE : dix règles
@@ -13,6 +13,13 @@ La table RULE_MESSAGES a été écrite à la main, d'après les textes convenus 
 ces règles, puis confrontée au vrai pipeline et relue ligne à ligne ; elle
 n'est jamais régénérée pour faire passer un test. Chaque formulation du
 registre Peppol y figure au moins une fois.
+
+R16-b, lot 3 — neuf compléments syntaxiques s'ajoutent (treize gabarits). Un complément
+reste un message lisible par un non-informaticien : la donnée est désignée par son
+libellé métier ; le nom d'une balise n'apparaît, entre guillemets et sans préfixe, que
+pour un élément que le projet ne sait pas nommer. Les attendus qui photographiaient le
+lot 2 (17 règles, 16 avec message, 25 gabarits) valent désormais 26, 25 et 38 ; chaque
+ligne modifiée porte la mention « lot 3 ».
 """
 from __future__ import annotations
 
@@ -27,8 +34,12 @@ from models.credit_note import XmlLocation
 from models.ubl_invoice import (
     UblAllowanceChargeValues,
     UblAmountOccurrence,
+    UblDateOccurrence,
     UblDocumentContext,
+    UblEmptyElement,
     UblLineContext,
+    UblLineDocumentReference,
+    UblPartyTaxSchemeValues,
     UblPriceBaseQuantity,
     UblQuantityOccurrence,
     UblTaxTotalOccurrence,
@@ -52,7 +63,12 @@ R040, R041, R042, R043 = ("PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041", "PEPPOL-
 R120, R121, R130 = "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130"
 # R16-b, lot 2 — attendu actualisé (avant : les dix règles du lot 1) : les sept règles du lot 2 suivent.
 LOT2_RULE_IDS = (R040, R041, R042, R043, R120, R121, R130)
-LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS
+# R16-b, lot 3 — attendu actualisé (avant : les dix-sept règles des lots 1 et 2) : les neuf compléments syntaxiques suivent.
+F001, R008, R002 = "PEPPOL-EN16931-F001", "PEPPOL-EN16931-R008", "PEPPOL-EN16931-R002"
+R100, R101 = "PEPPOL-EN16931-R100", "PEPPOL-EN16931-R101"
+DT01, SR12, SR18, SR48 = "UBL-DT-01", "UBL-SR-12", "UBL-SR-18", "UBL-SR-48"
+LOT3_RULE_IDS = (F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48)
+LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005) + LOT2_RULE_IDS + LOT3_RULE_IDS
 # R004 n'émet jamais de violation (elle peut seulement être non évaluable) : elle n'a ni message ni gabarit.
 RULES_WITH_MESSAGES = tuple(rule for rule in LOT_RULE_IDS if rule != R004)
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in peppol.IMPLEMENTATIONS}
@@ -134,6 +150,20 @@ NO_ACCOUNTING_TOTAL = (
 SAME_CURRENCY = "La devise de comptabilisation de la TVA (EUR) est identique à la devise de la facture."
 
 T = "peppol."
+# ---- Lot 3 : phrases et recommandations communes à plusieurs lignes de la table (écrites une fois).
+DATE_SENTENCE = "La date {date} n'est pas au format AAAA-MM-JJ (valeur lue : « {value} »)."
+DATE_SPACES = ("La date d'émission (« 2026-03-15 ») est entourée d'espaces ou de retours à la ligne, alors qu'elle doit "
+               "être écrite sous la forme AAAA-MM-JJ, sans aucun autre caractère.")
+L3_ADVICE_DATE = ("Écrivez cette date sous la forme AAAA-MM-JJ (année, mois, jour), sans heure ni fuseau horaire, puis "
+                  "relancez la validation.")
+L3_ADVICE_DATE_SPACES = "Écrivez cette date sans espace ni retour à la ligne, puis relancez la validation."
+L3_ADVICE_EMPTY = "Renseignez cet élément ou retirez-le du document, puis relancez la validation."
+L3_ADVICE_NOTES = "Regroupez ces notes en une seule, puis relancez la validation."
+L3_ADVICE_ONE_REFERENCE = ("Conservez une seule référence de document sur cette ligne, celle de l'objet facturé, puis "
+                           "relancez la validation.")
+L3_ADVICE_REFERENCE_TYPE = ("Indiquez le code 130 pour la référence qui désigne l'objet facturé, et retirez de la ligne "
+                            "toute autre référence de document, puis relancez la validation.")
+L3_ADVICE_DECIMALS = "Écrivez ce montant avec deux décimales au plus, puis relancez la validation."
 # (fixture, règle, identifiant du template, message exact, recommandation exacte)
 RULE_MESSAGES = [
     # ---- R007
@@ -336,20 +366,159 @@ RULE_MESSAGES = [
      "Sur la ligne de facture n° 1, l'unité de la quantité de base du prix unitaire et celle de la quantité facturée "
      "(« C62 ») ne sont pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
      ADVICE_UNIT_WRITING),
+    # ================= LOT 3 =================
+    # ---- F001
+    ("pep_r16_f001_date_fuseau_z.xml", F001, T + F001, DATE_SENTENCE.format(date="d'émission", value="2026-03-15Z"),
+     L3_ADVICE_DATE),
+    ("pep_r16_lot3_multi_erreurs.xml", F001, T + F001, DATE_SENTENCE.format(date="d'émission", value="2026-03-15Z"),
+     L3_ADVICE_DATE),
+    ("pep_r16_f001_date_fuseau_decalage.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="d'échéance", value="2026-04-14+01:00"), L3_ADVICE_DATE),
+    ("pep_r16_f001_annee_negative.xml", F001, T + F001, DATE_SENTENCE.format(date="d'émission", value="-2026-03-15"),
+     L3_ADVICE_DATE),
+    ("pep_r16_f001_annee_cinq_chiffres.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="d'échéance", value="12026-04-14"), L3_ADVICE_DATE),
+    ("pep_r16_f001_date_espaces.xml", F001, T + F001 + ".espaces", DATE_SPACES, L3_ADVICE_DATE_SPACES),
+    ("pep_r16_f001_date_espace_insecable.xml", F001, T + F001 + ".espaces", DATE_SPACES, L3_ADVICE_DATE_SPACES),
+    ("pep_r16_f001_periodes_et_livraison.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="d'exigibilité de la TVA", value="2026-03-15Z"), L3_ADVICE_DATE),
+    ("pep_r16_f001_periodes_et_livraison.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="de début de la période de facturation", value="2026-03-01Z"), L3_ADVICE_DATE),
+    ("pep_r16_f001_periodes_et_livraison.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="de livraison", value="2026-03-10+02:00"), L3_ADVICE_DATE),
+    ("pep_r16_f001_periodes_et_livraison.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="de fin de la période de facturation de la ligne de facture n° 1", value="2026-03-31Z"),
+     L3_ADVICE_DATE),
+    ("pep_r16_f001_date_hors_libelle.xml", F001, T + F001,
+     DATE_SENTENCE.format(date="d'émission de la facture antérieure", value="2026-01-31Z"), L3_ADVICE_DATE),
+    ("pep_r16_f001_date_hors_libelle.xml", F001, T + F001,
+     "La date « IssueDate » placée dans « ContractDocumentReference » n'est pas au format AAAA-MM-JJ (valeur lue : "
+     "« 2025-12-01Z »).", L3_ADVICE_DATE),
+    # ---- R008
+    ("pep_r16_r008_note_vide.xml", R008, T + R008, "Une note de la facture est présente mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r008_element_vide_avec_attribut.xml", R008, T + R008, "Une note de la facture est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_commentaire_seul.xml", R008, T + R008, "Une note de la facture est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_element_espaces.xml", R008, T + R008,
+     "La référence comptable de l'acheteur ne contient que des espaces ou des retours à la ligne.", L3_ADVICE_EMPTY),
+    ("pep_r16_lot3_multi_erreurs.xml", R008, T + R008, "La référence comptable de l'acheteur est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_agregats_vides.xml", R008, T + R008,
+     "L'élément « AdditionalStreetName », placé dans « PostalAddress », est présent mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r008_agregats_vides.xml", R008, T + R008, "Le bloc d'informations de livraison est présent mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_agregats_vides.xml", R008, T + R008, "Le bloc des conditions de paiement est présent mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_elements_de_ligne_vides.xml", R008, T + R008,
+     "La note de la ligne de facture n° 1 est présente mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r008_elements_de_ligne_vides.xml", R008, T + R008,
+     "L'élément « AccountingCost », placé dans « InvoiceLine » (ligne de facture n° 1), est présent mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_elements_de_ligne_vides.xml", R008, T + R008,
+     "La description de l'article de la ligne de facture n° 1 ne contient que des espaces ou des retours à la ligne.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r008_element_dans_extension.xml", R008, T + R008,
+     "L'élément « Marqueur », placé dans « ExtensionContent », est présent mais vide.", L3_ADVICE_EMPTY),
+    # R008 sur les fixtures des lots 1 et 2 qui portent un élément vide (contenu inchangé).
+    ("pep_r16_r003_reference_vide.xml", R008, T + R008, "La référence de l'acheteur est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r010_adresse_vide.xml", R008, T + R008, "L'adresse électronique de l'acheteur est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r010_acheteur_sans_partie.xml", R008, T + R008,
+     "Le bloc d'informations sur l'acheteur est présent mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r005_devises_vides.xml", R008, T + R008, "La devise de la facture est présente mais vide.",
+     L3_ADVICE_EMPTY),
+    ("pep_r16_r005_devises_vides.xml", R008, T + R008,
+     "La devise de comptabilisation de la TVA est présente mais vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r003_document_dans_extension.xml", R008, T + R008,
+     "Le bloc d'informations sur le vendeur (dans un document placé à l'intérieur de la facture) est présent mais "
+     "vide.", L3_ADVICE_EMPTY),
+    ("pep_r16_r040_document_dans_extension.xml", R008, T + R008,
+     "Le bloc d'informations sur l'acheteur (dans un document placé à l'intérieur de la facture) est présent mais "
+     "vide.", L3_ADVICE_EMPTY),
+    # ---- R002
+    ("pep_r16_r002_deux_notes.xml", R002, T + R002,
+     "La facture comporte 2 notes, alors qu'une seule est admise, sauf lorsque le vendeur et l'acheteur sont tous "
+     "deux établis en Allemagne (pays du vendeur : FR, pays de l'acheteur : FR).", L3_ADVICE_NOTES),
+    ("pep_r16_r002_vendeur_seul_allemand.xml", R002, T + R002,
+     "La facture comporte 3 notes, alors qu'une seule est admise, sauf lorsque le vendeur et l'acheteur sont tous "
+     "deux établis en Allemagne (pays du vendeur : DE, pays de l'acheteur : FR).", L3_ADVICE_NOTES),
+    # ---- R100
+    ("pep_r16_r100_deux_references.xml", R100, T + R100,
+     "La ligne de facture n° 1 comporte 2 références de document, alors qu'une seule est admise.", L3_ADVICE_ONE_REFERENCE),
+    ("pep_r16_r101_deux_references_autres_types.xml", R100, T + R100,
+     "La ligne de facture n° 1 comporte 2 références de document, alors qu'une seule est admise.", L3_ADVICE_ONE_REFERENCE),
+    # ---- R101
+    ("pep_r16_r101_reference_autre_type.xml", R101, T + R101,
+     "La référence de document de la ligne de facture n° 1 indique le code de type « 50 », alors que seul le code "
+     "130, qui désigne l'objet facturé, est admis sur une ligne.", L3_ADVICE_REFERENCE_TYPE),
+    ("pep_r16_r101_reference_sans_type.xml", R101, T + R101,
+     "La référence de document de la ligne de facture n° 1 n'indique aucun code de type, alors que seul le code 130, "
+     "qui désigne l'objet facturé, est admis sur une ligne.", L3_ADVICE_REFERENCE_TYPE),
+    ("pep_r16_r101_deux_references_autres_types.xml", R101, T + R101,
+     "Les 2 références de document de la ligne de facture n° 1 indiquent les codes de type « 50 » et « 916 », alors "
+     "que seul le code 130, qui désigne l'objet facturé, est admis sur une ligne.", L3_ADVICE_REFERENCE_TYPE),
+    ("pep_r16_r101_type_avec_espace.xml", R101, T + R101 + ".ecriture",
+     "Le code de type de la référence de document de la ligne de facture n° 1 n'est pas écrit exactement « 130 » : il "
+     "comporte des espaces ou des retours à la ligne.",
+     "Écrivez ce code sans espace ni retour à la ligne, puis relancez la validation."),
+    # ---- UBL-DT-01
+    ("pep_r16_dt01_trois_decimales.xml", DT01, T + DT01,
+     "Le montant à payer (240.000 EUR) comporte 3 décimales, alors que deux au plus sont admises.", L3_ADVICE_DECIMALS),
+    ("pep_r16_dt01_commentaire_dans_montant.xml", DT01, T + DT01,
+     "Le montant total TTC (240.000 EUR) comporte 3 décimales, alors que deux au plus sont admises.", L3_ADVICE_DECIMALS),
+    ("pep_r16_dt01_montant_hors_liste.xml", DT01, T + DT01,
+     "Le montant « PerUnitAmount » (0.125 EUR) comporte 3 décimales, alors que deux au plus sont admises.",
+     L3_ADVICE_DECIMALS),
+    ("pep_r16_r120_arrondi_demi_centime.xml", DT01, T + DT01,
+     "Le montant de la remise ou de la charge de la ligne de facture n° 1 (10.002 EUR) comporte 3 décimales, alors "
+     "que deux au plus sont admises.", L3_ADVICE_DECIMALS),
+    ("pep_r16_r120_arrondi_demi_centime.xml", DT01, T + DT01,
+     "Le montant de la remise ou de la charge de la ligne de facture n° 1 (10.003 EUR) comporte 3 décimales, alors "
+     "que deux au plus sont admises.", L3_ADVICE_DECIMALS),
+    ("pep_r16_dt01_espace_apres_montant.xml", DT01, T + DT01 + ".espaces",
+     "La base imposable d'une ventilation de TVA (200.00 EUR) est suivie d'espaces ou de retours à la ligne, qui "
+     "sont comptés comme des décimales : deux caractères au plus sont admis après le point.",
+     "Écrivez ce montant sans espace ni retour à la ligne après ses décimales, puis relancez la validation."),
+    # ---- UBL-SR-12 / UBL-SR-18
+    ("pep_r16_sr12_deux_identifiants_tva_vendeur.xml", SR12, T + SR12,
+     "Le vendeur déclare 2 identifiants de TVA (« FR12345678901 » et « FR00000000000 »), alors qu'un seul est admis.",
+     "Conservez un seul identifiant de TVA pour le vendeur, puis relancez la validation."),
+    ("pep_r16_sr18_deux_identifiants_tva_acheteur.xml", SR18, T + SR18,
+     "L'acheteur déclare 2 identifiants de TVA (« FR98765432109 » et « FR11111111111 »), alors qu'un seul est admis.",
+     "Conservez un seul identifiant de TVA pour l'acheteur, puis relancez la validation."),
+    # ---- UBL-SR-48
+    ("pep_r16_sr48_ligne_sans_categorie.xml", SR48, T + SR48 + ".aucune",
+     "L'article de la ligne de facture n° 2 n'indique aucune catégorie de TVA, alors qu'il en faut exactement une.",
+     "Indiquez la catégorie de TVA de l'article de cette ligne, puis relancez la validation."),
+    ("pep_r16_sr48_seule_ligne_sans_categorie.xml", SR48, T + SR48 + ".aucune",
+     "L'article de la ligne de facture n° 1 n'indique aucune catégorie de TVA, alors qu'il en faut exactement une.",
+     "Indiquez la catégorie de TVA de l'article de cette ligne, puis relancez la validation."),
+    ("pep_r16_sr48_ligne_deux_categories.xml", SR48, T + SR48 + ".plusieurs",
+     "L'article de la ligne de facture n° 1 indique 2 catégories de TVA, alors qu'il n'en faut qu'une seule.",
+     "Conservez une seule catégorie de TVA pour l'article de cette ligne, puis relancez la validation."),
 ]
 
 # Identifiants du registre Peppol (liste fermée, écrite à la main).
 # R16-b, lot 2 — attendu actualisé (avant : 16 gabarits, ceux du lot 1) : neuf gabarits du lot 2 s'ajoutent.
+# R16-b, lot 3 — attendu actualisé (avant : les 25 gabarits des lots 1 et 2, de « peppol.PEPPOL-EN16931-R003 » à
+# « peppol.PEPPOL-EN16931-R130.ecriture ») : treize gabarits du lot 3 s'ajoutent, à leur place dans l'ordre
+# alphabétique du registre — ceux des règles « UBL-… » viennent après ceux des règles « PEPPOL-… ».
 TEMPLATE_IDS = (
-    T + R003, T + R005, T + R005 + ".vide", T + R007, T + R010, T + R020,
+    T + F001, T + F001 + ".espaces", T + R002,
+    T + R003, T + R005, T + R005 + ".vide", T + R007, T + R008, T + R010, T + R020,
     T + R040, T + R041, T + R042, T + R043,
     T + R051, T + R051 + ".devise_absente", T + R051 + ".ecriture",
     T + R053 + ".aucun", T + R053 + ".plusieurs",
     T + R054 + ".absent", T + R054 + ".plusieurs", T + R054 + ".sans_devise",
     T + R055 + ".operande", T + R055 + ".signe",
+    T + R100, T + R101, T + R101 + ".ecriture",
     T + R120, T + R120 + ".indicateur", T + R121, T + R130, T + R130 + ".ecriture",
+    T + DT01, T + DT01 + ".espaces", T + SR12, T + SR18, T + SR48 + ".aucune", T + SR48 + ".plusieurs",
 )
 LOT2_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT2_RULE_IDS)
+LOT3_TEMPLATE_IDS = tuple(template_id for template_id in TEMPLATE_IDS if template_id.split(".")[1] in LOT3_RULE_IDS)
 
 # Titre de la carte (nom du champ) par règle ; pour R051, le nom du montant concerné.
 FIELD_NAMES = {
@@ -372,6 +541,22 @@ FIELD_NAMES = {
     R120: {"Montant net de ligne"},
     R121: {"Quantité de base du prix unitaire"},
     R130: {"Unité de mesure de la quantité de base du prix unitaire"},
+    # Lot 3 (ajout) : pour F001, R008 et UBL-DT-01, le nom de la donnée concernée.
+    F001: {"Date d'émission", "Date d'échéance", "Date d'exigibilité de la TVA", "Date de livraison",
+           "Date de début de la période de facturation", "Date de fin de la période de facturation de la ligne",
+           "Date d'émission de la facture antérieure", "Date"},
+    R008: {"Note de la facture", "Référence comptable de l'acheteur", "Référence de l'acheteur",
+           "Adresse électronique de l'acheteur", "Informations sur le vendeur", "Informations sur l'acheteur",
+           "Informations de livraison", "Conditions de paiement", "Devise de la facture",
+           "Devise de comptabilisation de la TVA", "Note de la ligne", "Description de l'article", "Élément vide"},
+    R002: {"Note de la facture"},
+    R100: {"Référence de document de la ligne"},
+    R101: {"Type de la référence de document de la ligne"},
+    DT01: {"Montant à payer", "Montant total TTC", "Base imposable d'une ventilation de TVA",
+           "Montant de la remise ou de la charge", "Montant"},
+    SR12: {"Identifiant de TVA du vendeur"},
+    SR18: {"Identifiant de TVA de l'acheteur"},
+    SR48: {"Catégorie de TVA de l'article"},
 }
 
 # Lot 2 : s'y ajoutent les noms d'éléments et d'attributs des remises, des charges et des lignes.
@@ -398,7 +583,7 @@ def _reference():
 
 def test_the_table_covers_every_delivered_rule_and_every_template():
     assert {rule for _f, rule, _t, _m, _r in RULE_MESSAGES} == set(RULES_WITH_MESSAGES)
-    assert len(LOT_RULE_IDS) == 17 and len(RULES_WITH_MESSAGES) == 16     # lot 2 — avant : 10 et 9
+    assert len(LOT_RULE_IDS) == 26 and len(RULES_WITH_MESSAGES) == 25     # lot 3 — avant : 17 et 16 (lot 2 : 10 et 9)
     assert {template for _f, _rule, template, _m, _r in RULE_MESSAGES} == set(TEMPLATE_IDS)
     assert all(template.startswith("peppol." + rule) for _f, rule, template, _m, _r in RULE_MESSAGES)
 
@@ -650,7 +835,7 @@ def test_r054_and_r005_wording_for_a_document_placed_inside_the_invoice():
 # ============================================================
 
 def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_untouched():
-    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 25   # lot 2 — avant : 16
+    assert mt.PEPPOL_INVOICE_REGISTRY.template_ids() == TEMPLATE_IDS and len(TEMPLATE_IDS) == 38   # lot 3 — avant : 25
     assert tuple(sorted(t.template_id for t in mt.PEPPOL_INVOICE_TEMPLATES)) == TEMPLATE_IDS
     assert {template_id.split(".")[1] for template_id in TEMPLATE_IDS} == set(RULES_WITH_MESSAGES)
     assert all(t.message_type == "BUSINESS" and t.optional_placeholders == frozenset() for t in mt.PEPPOL_INVOICE_TEMPLATES)
@@ -665,7 +850,12 @@ def test_peppol_templates_are_a_closed_registry_and_the_other_registries_are_unt
     for registry in (mt.PILOT_REGISTRY, mt.EN16931_REGISTRY, mt.EN16931_INVOICE_REGISTRY):
         assert not any(template_id.startswith("peppol.") for template_id in registry.template_ids())
         assert not set(registry.template_ids()) & set(TEMPLATE_IDS)
-    assert all(template_id.startswith("peppol.PEPPOL-EN16931-R") for template_id in TEMPLATE_IDS)
+    # R16-b, lot 3 — attendu actualisé (avant : tous les identifiants commençaient par « peppol.PEPPOL-EN16931-R ») : s'y
+    # ajoutent la règle de format F001 et les quatre règles « UBL-… » du noyau CEN que Peppol applique.
+    assert all(template_id.startswith(("peppol.PEPPOL-EN16931-R", "peppol.PEPPOL-EN16931-F001", "peppol.UBL-"))
+               for template_id in TEMPLATE_IDS)
+    assert sorted(t for t in TEMPLATE_IDS if not t.startswith("peppol.PEPPOL-EN16931-R")) == sorted(
+        t for t in LOT3_TEMPLATE_IDS if t.split(".")[1] in (F001, DT01, SR12, SR18, SR48))
     # La règle interceptée en amont (R001) et la règle qui n'émet jamais de violation (R004) n'ont aucun texte.
     for without_text in ("PEPPOL-EN16931-R001", "PEPPOL-EN16931-R004"):
         assert not any(without_text in template_id for template_id in TEMPLATE_IDS)
@@ -1072,3 +1262,545 @@ def test_computed_result_is_shown_as_it_is(value, shown):
     arrondi au centime lorsqu'il n'a pas d'écriture décimale finie."""
     from fractions import Fraction
     assert peppol._computed(Fraction(value)) == shown
+
+
+# ====================================================================================================
+# LOT 3 — formulations composées par les compléments syntaxiques
+# ====================================================================================================
+# Hors fixture : modèle de la facture de référence, complété à la main. Textes écrits à la main.
+
+NESTED = "/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/ubl:Invoice"
+NESTED_LINE = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+ADVICE_DATE = ("Écrivez cette date sous la forme AAAA-MM-JJ (année, mois, jour), sans heure ni fuseau horaire, puis "
+               "relancez la validation.")
+ADVICE_DATE_SPACES = "Écrivez cette date sans espace ni retour à la ligne, puis relancez la validation."
+ADVICE_EMPTY = "Renseignez cet élément ou retirez-le du document, puis relancez la validation."
+ADVICE_NOTES = "Regroupez ces notes en une seule, puis relancez la validation."
+ADVICE_ONE_REFERENCE = ("Conservez une seule référence de document sur cette ligne, celle de l'objet facturé, puis "
+                        "relancez la validation.")
+ADVICE_REFERENCE_TYPE = ("Indiquez le code 130 pour la référence qui désigne l'objet facturé, et retirez de la ligne "
+                         "toute autre référence de document, puis relancez la validation.")
+ADVICE_TYPE_WRITING = "Écrivez ce code sans espace ni retour à la ligne, puis relancez la validation."
+ADVICE_DECIMALS = "Écrivez ce montant avec deux décimales au plus, puis relancez la validation."
+ADVICE_AMOUNT_SPACES = ("Écrivez ce montant sans espace ni retour à la ligne après ses décimales, puis relancez la "
+                        "validation.")
+
+
+def test_lot3_templates_are_closed_and_their_placeholders_are_exact():
+    assert LOT3_TEMPLATE_IDS == (
+        T + F001, T + F001 + ".espaces", T + R002, T + R008, T + R100, T + R101, T + R101 + ".ecriture",
+        T + DT01, T + DT01 + ".espaces", T + SR12, T + SR18, T + SR48 + ".aucune", T + SR48 + ".plusieurs")
+    assert len(LOT3_TEMPLATE_IDS) == 13 and len(TEMPLATE_IDS) == 16 + 9 + 13
+    placeholders = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).required_placeholders
+                    for template_id in LOT3_TEMPLATE_IDS}
+    assert placeholders == {
+        T + F001: {"date", "lecture"},
+        T + F001 + ".espaces": {"date", "observed"},
+        T + R002: {"sujet", "count", "pays"},
+        T + R008: {"element", "constat"},
+        T + R100: {"ligne", "count"},
+        T + R101: {"reference", "ligne", "constat"},
+        T + R101 + ".ecriture": {"ligne"},
+        T + DT01: {"montant", "observed", "count"},
+        T + DT01 + ".espaces": {"montant", "observed", "constat"},
+        T + SR12: {"count", "identifiants"},
+        T + SR18: {"count", "identifiants"},
+        T + SR48 + ".aucune": {"ligne"},
+        T + SR48 + ".plusieurs": {"ligne", "count"},
+    }
+    recommendations = {template_id: mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id).recommendation_pattern
+                       for template_id in LOT3_TEMPLATE_IDS}
+    assert recommendations == {
+        T + F001: ADVICE_DATE, T + F001 + ".espaces": ADVICE_DATE_SPACES, T + R002: ADVICE_NOTES, T + R008: ADVICE_EMPTY,
+        T + R100: ADVICE_ONE_REFERENCE, T + R101: ADVICE_REFERENCE_TYPE, T + R101 + ".ecriture": ADVICE_TYPE_WRITING,
+        T + DT01: ADVICE_DECIMALS, T + DT01 + ".espaces": ADVICE_AMOUNT_SPACES,
+        T + SR12: "Conservez un seul identifiant de TVA pour le vendeur, puis relancez la validation.",
+        T + SR18: "Conservez un seul identifiant de TVA pour l'acheteur, puis relancez la validation.",
+        T + SR48 + ".aucune": "Indiquez la catégorie de TVA de l'article de cette ligne, puis relancez la validation.",
+        T + SR48 + ".plusieurs": ("Conservez une seule catégorie de TVA pour l'article de cette ligne, puis relancez la "
+                                  "validation."),
+    }
+    # Aucun gabarit du lot ne nomme une balise, un attribut ni un identifiant de règle ; le seul code cité est
+    # « 130 », valeur littérale de l'assertion officielle, et le seul format « AAAA-MM-JJ ».
+    for template_id in LOT3_TEMPLATE_IDS:
+        template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
+        both = template.message_pattern + template.recommendation_pattern
+        assert _PEPPOL_ARTEFACT.search(both) is None and "UBL" not in both and "cbc" not in both, template_id
+        assert not re.search(r"Note\b|Amount|Date\b|DocumentReference|CompanyID|normalize|castable", both), template_id
+    # Les quatre règles du noyau CEN ont leurs gabarits dans le registre Peppol, pas dans ceux de la facture
+    # EN 16931 (dont la composition publiée ne les contient pas).
+    for registry in (mt.EN16931_REGISTRY, mt.EN16931_INVOICE_REGISTRY):
+        assert not any(rule in template_id for template_id in registry.template_ids() for rule in (DT01, SR12, SR18, SR48))
+
+
+# ---- F001
+
+def _l3_date(text, *, element="cbc:IssueDate", parent="ubl:Invoice", grandparent=None, path="/ubl:Invoice/cbc:IssueDate",
+             document_level=True):
+    nodes = _texts(text)
+    return UblDateOccurrence(element=element, parent=parent, grandparent=grandparent, text_nodes=nodes,
+                             raw_text="".join(nodes),
+                             location=XmlLocation(path=path, line=9, document_level=document_level))
+
+
+def _l3_dates_model(*dates):
+    model = _reference()
+    model.date_occurrences = list(dates)
+    return model
+
+
+@pytest.mark.parametrize("occurrence, message, advice, field_name, bt", [
+    (_l3_date("2026-03-15Z"),
+     "La date d'émission n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-15Z »).", ADVICE_DATE,
+     "Date d'émission", "BT-2"),
+    (_l3_date("2026-03-15T10:00:00", element="cbc:DueDate", path="/ubl:Invoice/cbc:DueDate"),
+     "La date d'échéance n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-15T10:00:00 »).", ADVICE_DATE,
+     "Date d'échéance", "BT-9"),
+    # Élément vide (refusé par le schéma) : rien n'est cité entre guillemets.
+    (_l3_date(None, element="cbc:TaxPointDate", path="/ubl:Invoice/cbc:TaxPointDate"),
+     "La date d'exigibilité de la TVA n'est pas au format AAAA-MM-JJ (aucune valeur lue).", ADVICE_DATE,
+     "Date d'exigibilité de la TVA", "BT-7"),
+    # Date correcte entourée d'espaces XML, ou d'une espace insécable : la phrase le dit.
+    (_l3_date("\n    2026-03-15\n  "),
+     "La date d'émission (« 2026-03-15 ») est entourée d'espaces ou de retours à la ligne, alors qu'elle doit être "
+     "écrite sous la forme AAAA-MM-JJ, sans aucun autre caractère.", ADVICE_DATE_SPACES, "Date d'émission", "BT-2"),
+    (_l3_date(" 2026-03-15"),
+     "La date d'émission (« 2026-03-15 ») est entourée d'espaces ou de retours à la ligne, alors qu'elle doit être "
+     "écrite sous la forme AAAA-MM-JJ, sans aucun autre caractère.", ADVICE_DATE_SPACES, "Date d'émission", "BT-2"),
+    # Date entourée d'espaces qui n'est pas une date de dix caractères : formulation générale, valeur normalisée.
+    (_l3_date(" 2026-03-15Z "),
+     "La date d'émission n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-15Z »).", ADVICE_DATE,
+     "Date d'émission", "BT-2"),
+    # Période de facturation du document, période d'une ligne de niveau document, d'une ligne imbriquée.
+    (_l3_date("2026-03-31Z", element="cbc:EndDate", parent="cac:InvoicePeriod", grandparent="ubl:Invoice",
+              path="/ubl:Invoice/cac:InvoicePeriod/cbc:EndDate", document_level=False),
+     "La date de fin de la période de facturation n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-31Z »).",
+     ADVICE_DATE, "Date de fin de la période de facturation", "BT-74"),
+    (_l3_date("2026-03-01Z", element="cbc:StartDate", parent="cac:InvoicePeriod", grandparent="cac:InvoiceLine",
+              path=LINE_1 + "/cac:InvoicePeriod/cbc:StartDate", document_level=False),
+     "La date de début de la période de facturation de la ligne de facture n° 1 n'est pas au format AAAA-MM-JJ "
+     "(valeur lue : « 2026-03-01Z »).", ADVICE_DATE, "Date de début de la période de facturation de la ligne", "BT-134"),
+    (_l3_date("2026-03-01Z", element="cbc:EndDate", parent="cac:InvoicePeriod", grandparent="cac:InvoiceLine",
+              path=NESTED_LINE + "/cac:InvoicePeriod/cbc:EndDate", document_level=False),
+     "La date de fin de la période de facturation de la ligne de facture placée à l'intérieur d'un autre élément "
+     "n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-01Z »).", ADVICE_DATE,
+     "Date de fin de la période de facturation de la ligne", "BT-135"),
+    (_l3_date("2026-03-10Z", element="cbc:ActualDeliveryDate", parent="cac:Delivery", grandparent="ubl:Invoice",
+              path="/ubl:Invoice/cac:Delivery/cbc:ActualDeliveryDate", document_level=False),
+     "La date de livraison n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-10Z »).", ADVICE_DATE,
+     "Date de livraison", "BT-72"),
+    (_l3_date("2026-01-31Z", parent="cac:InvoiceDocumentReference", grandparent="cac:BillingReference",
+              path="/ubl:Invoice/cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate", document_level=False),
+     "La date d'émission de la facture antérieure n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-01-31Z »).",
+     ADVICE_DATE, "Date d'émission de la facture antérieure", "BT-26"),
+    # Date que le projet ne sait pas nommer : nom de la balise et de l'élément qui la contient, sans préfixe.
+    (_l3_date("2026-03-10Z", element="cbc:StartDate", parent="cac:ValidityPeriod", grandparent="cac:Contract",
+              path="/ubl:Invoice/cac:Contract/cac:ValidityPeriod/cbc:StartDate", document_level=False),
+     "La date « StartDate » placée dans « ValidityPeriod » n'est pas au format AAAA-MM-JJ (valeur lue : "
+     "« 2026-03-10Z »).", ADVICE_DATE, "Date", ""),
+    # Une période de livraison (cac:Delivery/cac:InvoicePeriod n'existe pas : période d'un autre élément).
+    (_l3_date("2026-03-10Z", element="cbc:EndDate", parent="cac:InvoicePeriod", grandparent="cac:PaymentTerms",
+              path="/ubl:Invoice/cac:PaymentTerms/cac:InvoicePeriod/cbc:EndDate", document_level=False),
+     "La date « EndDate » placée dans « InvoicePeriod » n'est pas au format AAAA-MM-JJ (valeur lue : « 2026-03-10Z »).",
+     ADVICE_DATE, "Date", ""),
+])
+def test_f001_formulations(occurrence, message, advice, field_name, bt):
+    error = _one(F001, _l3_dates_model(occurrence))
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.expected_value) == (field_name, bt, "AAAA-MM-JJ")
+    assert error.xml_tag == occurrence.location.path and error.line == 9
+
+
+def test_f001_wording_for_a_document_placed_inside_the_invoice(tmp_path):
+    source = (FIX / "pep_r16_r003_document_dans_extension.xml").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+    old = "          <cbc:IssueDate>2026-03-15</cbc:IssueDate>\n          <cac:AccountingSupplierParty/>"
+    assert source.count(old) == 1
+    path = tmp_path / "document_dans_extension.xml"
+    path.write_bytes(source.replace(old, old.replace("2026-03-15<", "2026-03-15Z<")).encode("utf-8"))
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    (entry,) = [e for e in report["erreurs"] if e["regle"] == F001]
+    assert entry["message"] == (
+        "La date d'émission d'un document placé à l'intérieur de la facture n'est pas au format AAAA-MM-JJ "
+        "(valeur lue : « 2026-03-15Z »).")
+    assert entry["balise_xml"] == NESTED + "/cbc:IssueDate" and entry["ligne"] == 12
+    assert_reads_like_plain_french(entry["message"])
+
+
+# ---- R008
+
+def _l3_empty(element, parent, grandparent=None, *, raw="", path=None, document_level=False, attributes=False):
+    return UblEmptyElement(
+        element=element, local_name=element.rsplit(":", 1)[-1], parent=parent,
+        parent_local_name=parent.rsplit(":", 1)[-1] if parent else None, grandparent=grandparent,
+        has_attributes=attributes, raw_text=raw,
+        location=XmlLocation(path=path or f"/ubl:Invoice/{parent}/{element}", line=20, document_level=document_level))
+
+
+ROOT_PATH = "/ubl:Invoice/"
+# (élément vide, message, nom du champ, terme métier) : chaque libellé métier du module, puis les désignations par
+# le nom de la balise.
+EMPTY_DESIGNATIONS = [
+    (_l3_empty("cbc:ID", "ubl:Invoice", path=ROOT_PATH + "cbc:ID", document_level=True),
+     "Le numéro de la facture est présent mais vide.", "Numéro de la facture", "BT-1"),
+    (_l3_empty("cbc:InvoiceTypeCode", "ubl:Invoice", path=ROOT_PATH + "cbc:InvoiceTypeCode", document_level=True),
+     "Le code de type de la facture est présent mais vide.", "Code de type de la facture", "BT-3"),
+    (_l3_empty("cbc:DocumentCurrencyCode", "ubl:Invoice", path=ROOT_PATH + "cbc:DocumentCurrencyCode", document_level=True),
+     "La devise de la facture est présente mais vide.", "Devise de la facture", "BT-5"),
+    (_l3_empty("cbc:TaxCurrencyCode", "ubl:Invoice", path=ROOT_PATH + "cbc:TaxCurrencyCode", document_level=True),
+     "La devise de comptabilisation de la TVA est présente mais vide.", "Devise de comptabilisation de la TVA", "BT-6"),
+    (_l3_empty("cbc:BuyerReference", "ubl:Invoice", path=ROOT_PATH + "cbc:BuyerReference", document_level=True, attributes=True),
+     "La référence de l'acheteur est présente mais vide.", "Référence de l'acheteur", "BT-10"),
+    (_l3_empty("cbc:AccountingCost", "ubl:Invoice", raw=" \n ", path=ROOT_PATH + "cbc:AccountingCost", document_level=True),
+     "La référence comptable de l'acheteur ne contient que des espaces ou des retours à la ligne.",
+     "Référence comptable de l'acheteur", "BT-19"),
+    (_l3_empty("cbc:Note", "ubl:Invoice", path=ROOT_PATH + "cbc:Note[2]", document_level=True),
+     "Une note de la facture est présente mais vide.", "Note de la facture", "BT-22"),
+    (_l3_empty("cbc:ID", "cac:OrderReference", "ubl:Invoice"),
+     "La référence du bon de commande est présente mais vide.", "Référence du bon de commande", "BT-13"),
+    (_l3_empty("cac:AccountingSupplierParty", "ubl:Invoice", path=ROOT_PATH + "cac:AccountingSupplierParty", document_level=True),
+     "Le bloc d'informations sur le vendeur est présent mais vide.", "Informations sur le vendeur", "BG-4"),
+    (_l3_empty("cac:Party", "cac:AccountingSupplierParty", "ubl:Invoice"),
+     "Le bloc d'informations sur le vendeur est présent mais vide.", "Informations sur le vendeur", "BG-4"),
+    (_l3_empty("cac:AccountingCustomerParty", "ubl:Invoice", path=ROOT_PATH + "cac:AccountingCustomerParty", document_level=True),
+     "Le bloc d'informations sur l'acheteur est présent mais vide.", "Informations sur l'acheteur", "BG-7"),
+    (_l3_empty("cac:Party", "cac:AccountingCustomerParty", "ubl:Invoice"),
+     "Le bloc d'informations sur l'acheteur est présent mais vide.", "Informations sur l'acheteur", "BG-7"),
+    (_l3_empty("cbc:EndpointID", "cac:Party", "cac:AccountingSupplierParty",
+               path=ROOT_PATH + "cac:AccountingSupplierParty/cac:Party/cbc:EndpointID"),
+     "L'adresse électronique du vendeur est présente mais vide.", "Adresse électronique du vendeur", "BT-34"),
+    (_l3_empty("cbc:EndpointID", "cac:Party", "cac:AccountingCustomerParty",
+               path=ROOT_PATH + "cac:AccountingCustomerParty/cac:Party/cbc:EndpointID"),
+     "L'adresse électronique de l'acheteur est présente mais vide.", "Adresse électronique de l'acheteur", "BT-49"),
+    (_l3_empty("cac:Delivery", "ubl:Invoice", path=ROOT_PATH + "cac:Delivery", document_level=True),
+     "Le bloc d'informations de livraison est présent mais vide.", "Informations de livraison", "BG-13"),
+    (_l3_empty("cac:InvoicePeriod", "ubl:Invoice", raw="\n  ", path=ROOT_PATH + "cac:InvoicePeriod", document_level=True),
+     "La période de facturation ne contient que des espaces ou des retours à la ligne.", "Période de facturation",
+     "BG-14"),
+    (_l3_empty("cac:PaymentTerms", "ubl:Invoice", path=ROOT_PATH + "cac:PaymentTerms", document_level=True),
+     "Le bloc des conditions de paiement est présent mais vide.", "Conditions de paiement", "BT-20"),
+    # Accord au pluriel.
+    (_l3_empty("cbc:Note", "cac:PaymentTerms", "ubl:Invoice"),
+     "Les conditions de paiement sont présentes mais vides.", "Conditions de paiement", "BT-20"),
+    (_l3_empty("cbc:Note", "cac:PaymentTerms", "ubl:Invoice", raw="  "),
+     "Les conditions de paiement ne contiennent que des espaces ou des retours à la ligne.", "Conditions de paiement",
+     "BT-20"),
+    (_l3_empty("cbc:PaymentID", "cac:PaymentMeans", "ubl:Invoice"),
+     "La référence de paiement est présente mais vide.", "Référence de paiement", "BT-83"),
+    # Éléments d'une ligne : la ligne est désignée comme dans les règles EN 16931 de la facture.
+    (_l3_empty("cbc:ID", "cac:InvoiceLine", "ubl:Invoice", path=LINE_1 + "/cbc:ID"),
+     "L'identifiant de la ligne de facture n° 1 est présent mais vide.", "Identifiant de ligne", "BT-126"),
+    (_l3_empty("cbc:Note", "cac:InvoiceLine", "ubl:Invoice", path=LINE_1 + "/cbc:Note"),
+     "La note de la ligne de facture n° 1 est présente mais vide.", "Note de la ligne", "BT-127"),
+    (_l3_empty("cbc:Name", "cac:Item", "cac:InvoiceLine", path=LINE_1 + "/cac:Item/cbc:Name"),
+     "Le nom de l'article de la ligne de facture n° 1 est présent mais vide.", "Nom de l'article", "BT-153"),
+    (_l3_empty("cbc:Description", "cac:Item", "cac:InvoiceLine", path=LINE_1 + "/cac:Item/cbc:Description"),
+     "La description de l'article de la ligne de facture n° 1 est présente mais vide.", "Description de l'article",
+     "BT-154"),
+    # Article placé hors de toute ligne connue : aucune ligne n'est citée.
+    (_l3_empty("cbc:Name", "cac:Item", "cac:GoodsItem", path="/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:Item/cbc:Name"),
+     "Le nom de l'article est présent mais vide.", "Nom de l'article", "BT-153"),
+    # Sans libellé métier : nom de la balise, entre guillemets et sans préfixe, et élément qui la contient.
+    (_l3_empty("cac:PayeeParty", "ubl:Invoice", path=ROOT_PATH + "cac:PayeeParty", document_level=True),
+     "L'élément « PayeeParty » de la facture est présent mais vide.", "Élément vide", ""),
+    (_l3_empty("cbc:StreetName", "cac:PostalAddress", "cac:Party", raw="\t"),
+     "L'élément « StreetName », placé dans « PostalAddress », ne contient que des espaces ou des retours à la ligne.",
+     "Élément vide", ""),
+    (_l3_empty("cbc:LineID", "cac:OrderLineReference", "cac:InvoiceLine", path=LINE_1 + "/cac:OrderLineReference/cbc:LineID"),
+     "L'élément « LineID », placé dans « OrderLineReference » (ligne de facture n° 1), est présent mais vide.",
+     "Élément vide", ""),
+    (_l3_empty("Marqueur", "ExtensionContent", "UBLExtension", path="/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/Marqueur"),
+     "L'élément « Marqueur », placé dans « ExtensionContent », est présent mais vide.", "Élément vide", ""),
+    # Même élément, parent différent : le libellé ne s'applique qu'à l'emplacement où il a ce sens.
+    (_l3_empty("cbc:ID", "cac:ContractDocumentReference", "ubl:Invoice"),
+     "L'élément « ID », placé dans « ContractDocumentReference », est présent mais vide.", "Élément vide", ""),
+    (_l3_empty("cbc:EndpointID", "cac:Party", "cac:PayeeParty"),
+     "L'élément « EndpointID », placé dans « Party », est présent mais vide.", "Élément vide", ""),
+]
+
+
+@pytest.mark.parametrize("element, message, field_name, bt", EMPTY_DESIGNATIONS,
+                         ids=[f"{index}:{case[0].element}" for index, case in enumerate(EMPTY_DESIGNATIONS)])
+def test_r008_names_each_empty_element_in_plain_words(element, message, field_name, bt):
+    model = _reference()
+    model.empty_elements = [element]
+    (error,) = CHECKS[R008](model)
+    assert error.message == message and error.recommendation == ADVICE_EMPTY
+    assert (error.field_name, error.bt, error.xml_tag, error.line) == (field_name, bt, element.location.path, 20)
+    assert_reads_like_plain_french(error.recommendation)
+    assert error.message[0].isupper() and error.message.endswith(".") and "  " not in error.message
+
+
+def test_r008_label_table_is_covered_and_agrees_in_gender_and_number():
+    # Chaque libellé métier du module est exercé par la table ci-dessus.
+    exercised = {(e.element, e.parent, e.grandparent) for e, _m, _f, _b in EMPTY_DESIGNATIONS} | {
+        (e.element, e.parent, None) for e, _m, _f, _b in EMPTY_DESIGNATIONS}
+    assert set(peppol._EMPTY_LABELS) <= exercised and len(peppol._EMPTY_LABELS) == 23
+    # Accord : « présent », « présente », « présents », « présentes » ; le nom du champ commence par une majuscule.
+    assert peppol._EMPTY_STATE == {
+        "m": "est présent mais vide", "f": "est présente mais vide", "mp": "sont présents mais vides",
+        "fp": "sont présentes mais vides"}
+    for (element, parent, _grandparent), (noun, agreement, term, field_name) in peppol._EMPTY_LABELS.items():
+        assert agreement in peppol._EMPTY_STATE and field_name[0].isupper() and term.startswith(("BT-", "BG-"))
+        article = noun.split(" ", 1)[0].split("'")[0]
+        assert (article in ("la", "une")) is (agreement == "f") or article in ("l", "les"), (element, parent)
+        assert (article == "les") is agreement.endswith("p"), (element, parent)
+
+
+def test_r008_wording_for_a_document_placed_inside_the_invoice():
+    model = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    model.empty_elements = [
+        # Libellé qui nomme le document, libellé qui ne le nomme pas, élément sans libellé.
+        _l3_empty("cbc:ID", "ubl:Invoice", "ExtensionContent", path=NESTED + "/cbc:ID"),
+        _l3_empty("cbc:BuyerReference", "ubl:Invoice", "ExtensionContent", path=NESTED + "/cbc:BuyerReference"),
+        _l3_empty("cac:PayeeParty", "ubl:Invoice", "ExtensionContent", path=NESTED + "/cac:PayeeParty"),
+        _l3_empty("cbc:Name", "cac:Item", "cac:InvoiceLine", path=NESTED + "/cac:InvoiceLine/cac:Item/cbc:Name"),
+    ]
+    assert [error.message for error in CHECKS[R008](model)] == [
+        "Le numéro d'un document placé à l'intérieur de la facture est présent mais vide.",
+        "La référence de l'acheteur (dans un document placé à l'intérieur de la facture) est présente mais vide.",
+        "L'élément « PayeeParty » d'un document placé à l'intérieur de la facture est présent mais vide.",
+        # La désignation de la ligne situe déjà l'élément : aucune seconde parenthèse.
+        "Le nom de l'article de la ligne de facture placée à l'intérieur d'un autre élément (identifiant « A1 ») est "
+        "présent mais vide."]
+
+
+def test_r008_and_an_en16931_rule_say_two_different_things_about_the_same_empty_element(tmp_path):
+    """Un élément vide qu'une règle EN 16931 exige non vide donne deux messages, de deux assertions officielles
+    distinctes : la règle EN 16931 dit que la donnée n'est pas renseignée ; R008 dit que l'élément est présent
+    mais vide. Les deux phrases ne se répètent pas."""
+    report = _run("pep_r16_r005_devises_vides.xml", tmp_path).report
+    by_tag = [(e["regle"], e["message"]) for e in report["erreurs"]
+              if e["balise_xml"] == "/ubl:Invoice/cbc:DocumentCurrencyCode"]
+    assert by_tag == [("BR-05", "La devise de la facture n'est pas renseignée."),
+                      (R008, "La devise de la facture est présente mais vide.")]
+
+
+# ---- R002
+
+def _l3_notes_model(count, supplier=("FR",), customer=("FR",), *, root=True, path="/ubl:Invoice"):
+    model = _reference()
+    model.document_contexts = [UblDocumentContext(
+        is_root=root, buyer_references=["REF"], document_currency_codes=["EUR"],
+        location=XmlLocation(path=path, line=3),
+        note_locations=[XmlLocation(path=f"{path}/cbc:Note[{position}]", line=11 + position) for position in range(1, count + 1)])]
+    model.supplier_country_codes, model.customer_country_codes = list(supplier), list(customer)
+    return model
+
+
+NOTES_SENTENCE = ("{sujet} comporte {count} notes, alors qu'une seule est admise, sauf lorsque le vendeur et l'acheteur "
+                  "sont tous deux établis en Allemagne (pays du vendeur : {supplier}, pays de l'acheteur : {customer}).")
+
+
+@pytest.mark.parametrize("model, sujet, count, supplier, customer", [
+    (_l3_notes_model(2), "La facture", 2, "FR", "FR"),
+    (_l3_notes_model(12, ("DE",), (" it\n",)), "La facture", 12, "DE", "it"),       # code cité tel qu'écrit, espaces normalisés
+    (_l3_notes_model(3, (), ("DE",)), "La facture", 3, "non indiqué", "DE"),
+    (_l3_notes_model(2, ("",), ()), "La facture", 2, "non indiqué", "non indiqué"),
+    (_l3_notes_model(2, root=False, path=NESTED), "Un document placé à l'intérieur de la facture", 2, "FR", "FR"),
+])
+def test_r002_formulations(model, sujet, count, supplier, customer):
+    error = _one(R002, model)
+    assert error.message == NOTES_SENTENCE.format(sujet=sujet, count=count, supplier=supplier, customer=customer)
+    assert error.recommendation == ADVICE_NOTES
+    assert (error.field_name, error.bt, error.received_value, error.expected_value) == (
+        "Note de la facture", "BT-22", str(count), "1")
+
+
+# ---- R100 / R101
+
+def _l3_line(references=(), categories=1, *, element="cac:InvoiceLine", path=LINE_1, identifier="1"):
+    line = _line(element=element, path=path, identifier=identifier)
+    line.document_references = [
+        UblLineDocumentReference(type_codes=list(codes),
+                                 location=XmlLocation(path=f"{path}/cac:DocumentReference[{position}]", line=90 + position))
+        for position, codes in enumerate(references, 1)]
+    line.classified_tax_category_locations = [
+        XmlLocation(path=f"{path}/cac:Item/cac:ClassifiedTaxCategory[{position}]", line=95 + position)
+        for position in range(1, categories + 1)]
+    line.item_locations = [XmlLocation(path=path + "/cac:Item", line=94)]
+    return line
+
+
+ONLY_130 = ", alors que seul le code 130, qui désigne l'objet facturé, est admis sur une ligne."
+
+
+@pytest.mark.parametrize("references, message, advice, received", [
+    ([["50"]], "La référence de document de la ligne de facture n° 1 indique le code de type « 50 »" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, "50"),
+    ([[]], "La référence de document de la ligne de facture n° 1 n'indique aucun code de type" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, None),
+    ([[""]], "La référence de document de la ligne de facture n° 1 indique un code de type sans valeur" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, None),
+    ([["50"], ["916"]],
+     "Les 2 références de document de la ligne de facture n° 1 indiquent les codes de type « 50 » et « 916 »" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, "50"),
+    ([["50"], ["50"], []],
+     "Les 3 références de document de la ligne de facture n° 1 indiquent le code de type « 50 »" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, "50"),
+    ([[], []], "Les 2 références de document de la ligne de facture n° 1 n'indiquent aucun code de type" + ONLY_130,
+     ADVICE_REFERENCE_TYPE, None),
+    ([["50"], ["916"], ["1"]],
+     "Les 3 références de document de la ligne de facture n° 1 indiquent les codes de type « 50 », « 916 » et « 1 »"
+     + ONLY_130, ADVICE_REFERENCE_TYPE, "50"),
+    # Code 130 entouré d'espaces : la comparaison officielle porte sur le texte exact.
+    ([["130\n"]], "Le code de type de la référence de document de la ligne de facture n° 1 n'est pas écrit exactement "
+     "« 130 » : il comporte des espaces ou des retours à la ligne.", ADVICE_TYPE_WRITING, "130\n"),
+    ([["50"], [" 130"]], "Le code de type de la référence de document de la ligne de facture n° 1 n'est pas écrit "
+     "exactement « 130 » : il comporte des espaces ou des retours à la ligne.", ADVICE_TYPE_WRITING, " 130"),
+])
+def test_r101_formulations(references, message, advice, received):
+    error = _one(R101, _lines_model(_l3_line(references)))
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.received_value, error.expected_value) == (
+        "Type de la référence de document de la ligne", "BT-128", received, "130")
+
+
+def test_r100_formulations_and_line_designations():
+    error = _one(R100, _lines_model(_l3_line([["130"], ["130"], ["50"]])))
+    assert error.message == "La ligne de facture n° 1 comporte 3 références de document, alors qu'une seule est admise."
+    assert error.recommendation == ADVICE_ONE_REFERENCE
+    assert (error.field_name, error.bt) == ("Référence de document de la ligne", "BT-128")
+    # Ligne imbriquée, ligne d'avoir placée dans une extension : désignées comme au lot 2.
+    nested = _l3_line([["50"], ["50"]], path=NESTED_LINE, identifier="N1")
+    credit = _l3_line([[]], categories=0, element="cac:CreditNoteLine",
+                      path="/ubl:Invoice/UBLExtensions/UBLExtension/ExtensionContent/cac:CreditNoteLine", identifier="C1")
+    model = _lines_model(nested)
+    assert [e.message for e in CHECKS[R100](model)] == [
+        "La ligne de facture placée à l'intérieur d'un autre élément (identifiant « N1 ») comporte 2 références de "
+        "document, alors qu'une seule est admise."]
+    assert [e.message for e in CHECKS[R101](model)] == [
+        "Les 2 références de document de la ligne de facture placée à l'intérieur d'un autre élément (identifiant "
+        "« N1 ») indiquent le code de type « 50 »" + ONLY_130]
+    model = _lines_model(credit)
+    assert [e.message for e in CHECKS[R101](model)] == [
+        "La référence de document de la ligne d'avoir placée à l'intérieur de la facture (identifiant « C1 ») "
+        "n'indique aucun code de type" + ONLY_130]
+    assert [e.message for e in CHECKS[SR48](model)] == [
+        "L'article de la ligne d'avoir placée à l'intérieur de la facture (identifiant « C1 ») n'indique aucune "
+        "catégorie de TVA, alors qu'il en faut exactement une."]
+    # Plusieurs lignes placées ailleurs : chacune est précédée de son rang, comme au lot 2.
+    model = _lines_model(nested, credit)
+    assert [e.message for e in CHECKS[R100](model)] == [
+        "La 1re ligne de facture placée à l'intérieur d'un autre élément (identifiant « N1 ») comporte 2 références "
+        "de document, alors qu'une seule est admise."]
+    for error in CHECKS[R100](model) + CHECKS[R101](model) + CHECKS[SR48](model):
+        assert_reads_like_plain_french(error.message)
+
+
+# ---- UBL-DT-01
+
+def _l3_amount(text, element, parent, *, currency="EUR", path=None, line_position=None):
+    return UblAmountOccurrence(
+        element=element, parent=parent, raw_text=text, currency_id=currency,
+        parent_has_tax_subtotal=True if parent == "cac:TaxTotal" else None,
+        location=XmlLocation(path=path or f"/ubl:Invoice/{parent}/{element}", line=30, credit_note_line=line_position))
+
+
+@pytest.mark.parametrize("amount, message, advice, field_name, bt", [
+    (_l3_amount("240.000", "cbc:PayableAmount", "cac:LegalMonetaryTotal"),
+     "Le montant à payer (240.000 EUR) comporte 3 décimales, alors que deux au plus sont admises.", ADVICE_DECIMALS,
+     "Montant à payer", "BT-115"),
+    (_l3_amount("200.12345", "cbc:TaxableAmount", "cac:TaxSubtotal", currency="USD"),
+     "La base imposable d'une ventilation de TVA (200.12345 USD) comporte 5 décimales, alors que deux au plus sont "
+     "admises.", ADVICE_DECIMALS, "Base imposable d'une ventilation de TVA", "BT-116"),
+    # Sans devise déclarée : aucune devise n'est supposée.
+    (_l3_amount("40.005", "cbc:TaxAmount", "cac:TaxTotal", currency=None),
+     "Le montant total de TVA (40.005) comporte 3 décimales, alors que deux au plus sont admises.", ADVICE_DECIMALS,
+     "Montant total de TVA", "BT-110"),
+    # Montant d'une ligne de niveau document : la ligne est citée.
+    (_l3_amount("200.000", "cbc:LineExtensionAmount", "cac:InvoiceLine", path=LINE_1 + "/cbc:LineExtensionAmount",
+                line_position=2),
+     "Le montant net de la ligne de facture n° 2 (200.000 EUR) comporte 3 décimales, alors que deux au plus sont "
+     "admises.", ADVICE_DECIMALS, "Montant net", "BT-131"),
+    (_l3_amount("10.002", "cbc:Amount", "cac:AllowanceCharge", path="/ubl:Invoice/cac:AllowanceCharge/cbc:Amount"),
+     "Le montant de la remise ou de la charge (10.002 EUR) comporte 3 décimales, alors que deux au plus sont admises.",
+     ADVICE_DECIMALS, "Montant de la remise ou de la charge", "BT-92/BT-99"),
+    (_l3_amount("100.125", "cbc:BaseAmount", "cac:AllowanceCharge", path=LINE_1 + "/cac:AllowanceCharge/cbc:BaseAmount",
+                line_position=1),
+     "Le montant de base de la remise ou de la charge de la ligne de facture n° 1 (100.125 EUR) comporte 3 décimales, "
+     "alors que deux au plus sont admises.", ADVICE_DECIMALS, "Montant de base de la remise ou de la charge",
+     "BT-137/BT-142"),
+    # Montant que le projet ne sait pas nommer : nom de la balise, sans préfixe.
+    (_l3_amount("0.125", "cbc:PerUnitAmount", "cac:TaxSubtotal"),
+     "Le montant « PerUnitAmount » (0.125 EUR) comporte 3 décimales, alors que deux au plus sont admises.",
+     ADVICE_DECIMALS, "Montant", ""),
+    (_l3_amount("1.234", "TotalAmount", "Bloc", currency=None),
+     "Le montant « TotalAmount » (1.234) comporte 3 décimales, alors que deux au plus sont admises.", ADVICE_DECIMALS,
+     "Montant", ""),
+    # Deux décimales suivies d'espaces : accord avec le nom du montant.
+    (_l3_amount("240.00 ", "cbc:PayableAmount", "cac:LegalMonetaryTotal"),
+     "Le montant à payer (240.00 EUR) est suivi d'espaces ou de retours à la ligne, qui sont comptés comme des "
+     "décimales : deux caractères au plus sont admis après le point.", ADVICE_AMOUNT_SPACES, "Montant à payer", "BT-115"),
+    (_l3_amount("200.5\n      ", "cbc:TaxableAmount", "cac:TaxSubtotal"),
+     "La base imposable d'une ventilation de TVA (200.5 EUR) est suivie d'espaces ou de retours à la ligne, qui sont "
+     "comptés comme des décimales : deux caractères au plus sont admis après le point.", ADVICE_AMOUNT_SPACES,
+     "Base imposable d'une ventilation de TVA", "BT-116"),
+    # Trois décimales ET des espaces : le nombre de décimales est celui de la valeur, espaces de fin retirés.
+    (_l3_amount("240.000\n", "cbc:PayableAmount", "cac:LegalMonetaryTotal"),
+     "Le montant à payer (240.000 EUR) comporte 3 décimales, alors que deux au plus sont admises.", ADVICE_DECIMALS,
+     "Montant à payer", "BT-115"),
+])
+def test_ubl_dt_01_formulations(amount, message, advice, field_name, bt):
+    model = _reference()
+    model.amount_named_elements = [amount]
+    error = _one(DT01, model)
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.expected_value) == (field_name, bt, None)
+    # Valeur reçue : la valeur normalisée ; telle qu'écrite lorsque ce sont les espaces qui comptent.
+    assert error.received_value == (amount.raw_text if advice == ADVICE_AMOUNT_SPACES else amount.raw_text.strip())
+
+
+def test_ubl_dt_01_names_every_amount_of_the_currency_rule_with_the_same_words():
+    """Les montants que la règle des devises (R051) sait nommer gardent ici la même désignation."""
+    for (element, parent), (article, noun, _feminine) in peppol._AMOUNT_LABELS.items():
+        amount = _l3_amount("1.234", element, parent or "cac:Autre")
+        model = _reference()
+        model.amount_named_elements = [amount]
+        (error,) = CHECKS[DT01](model)
+        expected, field_name, _f = peppol._amount_label(amount)
+        assert error.message.startswith(expected + " (1.234 EUR) comporte 3 décimales") and error.field_name == field_name
+        assert expected == (article + noun)[:1].upper() + (article + noun)[1:]
+
+
+# ---- UBL-SR-12 / UBL-SR-18 / UBL-SR-48
+
+def _l3_schemes(*pairs):
+    return [UblPartyTaxSchemeValues(
+        company_ids=_texts(company), tax_scheme_ids=[["VAT"]],
+        location=XmlLocation(path=f"/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme[{position}]",
+                             line=28 + position))
+        for position, company in enumerate(pairs, 1)]
+
+
+@pytest.mark.parametrize("companies, count, shown", [
+    (("FR1", "FR2"), 2, "« FR1 » et « FR2 »"),
+    (("FR1", "FR2", "FR3"), 3, "« FR1 », « FR2 » et « FR3 »"),
+    ((" FR1\n", "FR2"), 2, "« FR1 » et « FR2 »"),                    # valeur citée, espaces XML normalisés
+    (("FR1", ""), 2, "« FR1 » et un identifiant sans valeur"),       # un élément vide existe et compte
+    ((["FR1", "FR1"],), 2, "« FR1 » et « FR1 »"),                    # deux identifiants dans un même enregistrement
+])
+def test_ubl_sr_12_and_18_formulations(companies, count, shown):
+    for rule_id, attribute, party, pour, field_name, bt in (
+            (SR12, "root_supplier_tax_schemes", "Le vendeur", "le vendeur", "Identifiant de TVA du vendeur", "BT-31"),
+            (SR18, "root_customer_tax_schemes", "L'acheteur", "l'acheteur", "Identifiant de TVA de l'acheteur", "BT-48")):
+        model = _reference()
+        setattr(model, attribute, _l3_schemes(*companies))
+        error = _one(rule_id, model)
+        assert error.message == f"{party} déclare {count} identifiants de TVA ({shown}), alors qu'un seul est admis."
+        assert error.recommendation == f"Conservez un seul identifiant de TVA pour {pour}, puis relancez la validation."
+        assert (error.field_name, error.bt, error.received_value, error.expected_value) == (field_name, bt, str(count), "1")
+
+
+@pytest.mark.parametrize("categories, message, advice", [
+    (0, "L'article de la ligne de facture n° 1 n'indique aucune catégorie de TVA, alors qu'il en faut exactement une.",
+     "Indiquez la catégorie de TVA de l'article de cette ligne, puis relancez la validation."),
+    (2, "L'article de la ligne de facture n° 1 indique 2 catégories de TVA, alors qu'il n'en faut qu'une seule.",
+     "Conservez une seule catégorie de TVA pour l'article de cette ligne, puis relancez la validation."),
+    (4, "L'article de la ligne de facture n° 1 indique 4 catégories de TVA, alors qu'il n'en faut qu'une seule.",
+     "Conservez une seule catégorie de TVA pour l'article de cette ligne, puis relancez la validation."),
+])
+def test_ubl_sr_48_formulations(categories, message, advice):
+    error = _one(SR48, _lines_model(_l3_line(categories=categories)))
+    assert error.message == message and error.recommendation == advice
+    assert (error.field_name, error.bt, error.received_value, error.expected_value) == (
+        "Catégorie de TVA de l'article", "BT-151", str(categories), "1")

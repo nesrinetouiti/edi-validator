@@ -78,6 +78,12 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-INV.PEPPOL-EN16931-R040", "PEPPOL-INV.PEPPOL-EN16931-R041", "PEPPOL-INV.PEPPOL-EN16931-R042",
     "PEPPOL-INV.PEPPOL-EN16931-R043", "PEPPOL-INV.PEPPOL-EN16931-R120", "PEPPOL-INV.PEPPOL-EN16931-R121",
     "PEPPOL-INV.PEPPOL-EN16931-R130",
+    # R16-b, lot 3 — compléments syntaxiques (à la suite) : cinq règles du
+    # fichier de validation Peppol, puis quatre règles du noyau CEN que Peppol
+    # applique (identifiant officiel « UBL-… », source CEN).
+    "PEPPOL-INV.PEPPOL-EN16931-F001", "PEPPOL-INV.PEPPOL-EN16931-R008", "PEPPOL-INV.PEPPOL-EN16931-R002",
+    "PEPPOL-INV.PEPPOL-EN16931-R100", "PEPPOL-INV.PEPPOL-EN16931-R101",
+    "PEPPOL-INV.UBL-DT-01", "PEPPOL-INV.UBL-SR-12", "PEPPOL-INV.UBL-SR-18", "PEPPOL-INV.UBL-SR-48",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -257,13 +263,18 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # profils EN 16931 (modèle UblInvoice), après EN16931_CORE_INVOICE dans
         # la composition du profil ; jamais pour le modèle du service historique
         # AIFE. Composition partielle et déclarée comme telle (lots livrés
-        # ci-dessus : lot 1, puis lot 2 — remises, charges et lignes) : ce n'est
-        # pas une couverture exhaustive de Peppol BIS Billing 3.0.
+        # ci-dessus : lot 1, puis lot 2 — remises, charges et lignes —, puis
+        # lot 3 — compléments syntaxiques) : ce n'est pas une couverture
+        # exhaustive de Peppol BIS Billing 3.0. Seconde source (lot 3) : le
+        # fichier de validation CEN, pour les quatre règles « UBL-… ».
         required_parser_ids=("ubl_invoice_en16931",),
         required_model_types=("UblInvoice",),
         implementation_ids=_PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",),
+        normative_source_refs=(
+            "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",
+            "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",
+        ),
         order=20,
         enabled=True,
     ),

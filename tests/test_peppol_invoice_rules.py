@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""R16-b, lots 1 et 2 — règles Peppol BIS Billing 3.0 de la facture UBL.
+"""R16-b, lots 1 à 3 — règles Peppol BIS Billing 3.0 de la facture UBL.
 
 Le profil PEPPOL_BIS_UBL_INVOICE exécute sa composition déclarée : les 38 règles
 de EN16931_CORE_INVOICE (inchangées, exécutées une seule fois), puis les
@@ -13,6 +13,16 @@ photographiait la composition du lot 1 (10 règles Peppol, 48 règles appelées,
 évaluées pour la facture de référence, 6 non évaluées), il vaut désormais 17, 55,
 44 et 11 ; chaque ligne modifiée porte la mention « lot 2 ». Les attendus des
 fixtures du lot 1 (règles violées, textes, champs techniques) ne changent pas.
+
+R16-b, lot 3 — neuf compléments syntaxiques s'ajoutent, à la suite : PEPPOL-EN16931-F001,
+R008, R002, R100, R101, puis UBL-DT-01, UBL-SR-12, UBL-SR-18 et UBL-SR-48 (noyau CEN
+que Peppol applique ; source : EN16931-UBL-validation-preprocessed.sch, 1.3.16).
+Attendus actualisés dans ce fichier : les compteurs du lot 2 (17 règles Peppol, 55
+règles appelées, 44 évaluées et 11 non évaluées pour la facture de référence) valent
+désormais 26, 64, 52 et 12 ; chaque ligne modifiée porte la mention « lot 3 » et sa
+valeur d'avant. Sept fixtures des lots 1 et 2 portent un élément vide ou un montant
+à trois décimales : elles reçoivent en plus une violation de R008 ou de UBL-DT-01
+(liste complète, avant → après, dans la section du lot 3, à la fin du fichier).
 
 Source des assertions : PEPPOL-EN16931-UBL.sch, release 3.0.21 (lue, jamais
 exécutée). Les attendus de ce fichier sont écrits à la main d'après le texte des
@@ -41,9 +51,13 @@ from models.credit_note import XmlLocation
 from models.ubl_invoice import (
     UblAllowanceChargeValues,
     UblAmountOccurrence,
+    UblDateOccurrence,
     UblDocumentContext,
+    UblEmptyElement,
     UblLineContext,
+    UblLineDocumentReference,
     UblPartyOccurrence,
+    UblPartyTaxSchemeValues,
     UblPriceBaseQuantity,
     UblQuantityOccurrence,
     UblTaxCurrencyCodeOccurrence,
@@ -86,12 +100,19 @@ R007, R004 = "PEPPOL-EN16931-R007", "PEPPOL-EN16931-R004"
 R040, R041, R042, R043 = ("PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041", "PEPPOL-EN16931-R042",
                           "PEPPOL-EN16931-R043")
 R120, R121, R130 = "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130"
+# Lot 3 (ajout) : compléments syntaxiques.
+F001, R008, R002 = "PEPPOL-EN16931-F001", "PEPPOL-EN16931-R008", "PEPPOL-EN16931-R002"
+R100, R101 = "PEPPOL-EN16931-R100", "PEPPOL-EN16931-R101"
+DT01, SR12, SR18, SR48 = "UBL-DT-01", "UBL-SR-12", "UBL-SR-18", "UBL-SR-48"
 
 # Liste fermée des règles livrées, dans l'ordre d'exécution (écrite à la main).
 # R16-b, lot 2 — attendu actualisé (avant : les dix règles du lot 1) : les sept règles du lot 2 suivent.
 LOT1_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005)
 LOT2_RULE_IDS = (R040, R041, R042, R043, R120, R121, R130)
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
+# R16-b, lot 3 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS, dix-sept règles) : les neuf
+# compléments syntaxiques du lot 3 suivent.
+LOT3_RULE_IDS = (F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48)
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS
 LOT_IMPLEMENTATION_IDS = tuple("PEPPOL-INV." + rule_id for rule_id in LOT_RULE_IDS)
 LOT_COVERAGE = {
     R007: "COV-PEP-13", R004: "COV-PEP-14",
@@ -100,6 +121,9 @@ LOT_COVERAGE = {
     # Lot 2
     R040: "COV-PEP-19", R041: "COV-PEP-19", R042: "COV-PEP-19", R043: "COV-PEP-19",
     R120: "COV-PEP-20", R121: "COV-PEP-20", R130: "COV-PEP-20",
+    # Lot 3 (ajout) : identifiants des compléments syntaxiques du référentiel.
+    F001: "SYN-PEP-01", R008: "SYN-PEP-02", R002: "SYN-PEP-03", R100: "SYN-PEP-04", R101: "SYN-PEP-05",
+    DT01: "SYN-PEP-CORE-01", SR12: "SYN-PEP-CORE-02", SR18: "SYN-PEP-CORE-03", SR48: "SYN-PEP-CORE-04",
 }
 # Règle officielle arrêtée en amont par la reconnaissance du profil : jamais livrée, jamais évaluée.
 # (R007 et R004, d'abord déclarées interceptées, sont livrées : un identifiant coupé par un commentaire
@@ -134,12 +158,16 @@ FIXTURE_VIOLATIONS = {
     # ---- R003 : référence de l'acheteur ou du bon de commande
     "pep_r16_r003_reference_absente.xml": [R003],
     "pep_r16_r003_commande_seule.xml": [],                      # cac:OrderReference/cbc:ID seul : l'assertion est vraie
-    "pep_r16_r003_reference_vide.xml": [],                      # un élément vide existe
-    "pep_r16_r003_document_dans_extension.xml": [R003, R053],   # un second élément Invoice, dans une extension
+    # R16-b, lot 3 — attendu actualisé (avant : []) : R003 reste satisfaite (un élément vide existe) ; l'élément vide viole R008.
+    "pep_r16_r003_reference_vide.xml": [R008],
+    # R16-b, lot 3 — attendu actualisé (avant : [R003, R053]) : le second élément Invoice porte deux blocs de partie vides.
+    "pep_r16_r003_document_dans_extension.xml": [R003, R053, R008, R008],
     # ---- R010 / R020 : adresses électroniques
     "pep_r16_r010_acheteur_sans_adresse.xml": [R010],
-    "pep_r16_r010_adresse_vide.xml": [],                        # un élément vide existe
-    "pep_r16_r010_acheteur_sans_partie.xml": ["BR-07", "BR-10"],   # sans cac:Party : R010 non applicable
+    # R16-b, lot 3 — attendu actualisé (avant : []) : R010 reste satisfaite (un élément vide existe) ; l'élément vide viole R008.
+    "pep_r16_r010_adresse_vide.xml": [R008],
+    # R16-b, lot 3 — attendu actualisé (avant : ["BR-07", "BR-10"]) : sans cac:Party, R010 non applicable ; le bloc vide viole R008.
+    "pep_r16_r010_acheteur_sans_partie.xml": ["BR-07", "BR-10", R008],
     "pep_r16_r010_partie_dans_extension.xml": [R010],           # contexte relatif : où qu'il soit
     "pep_r16_r020_vendeur_sans_adresse.xml": [R020],
     # ---- R051 : devise des montants
@@ -166,7 +194,8 @@ FIXTURE_VIOLATIONS = {
     "pep_r16_r005_devise_identique.xml": [R054, R005],
     "pep_r16_r005_devise_espaces.xml": [R054, R005],            # identique après normalize-space
     "pep_r16_r005_commentaire_dans_code.xml": [],               # deux nœuds texte : R005 non évaluable
-    "pep_r16_r005_devises_vides.xml": ["BR-05", "BR-CO-15"] + [R051] * 9 + [R054, R055, R005],
+    # R16-b, lot 3 — attendu actualisé (avant : la même liste sans les deux R008) : les deux codes de devise vides violent R008.
+    "pep_r16_r005_devises_vides.xml": ["BR-05", "BR-CO-15"] + [R051] * 9 + [R054, R055, R005, R008, R008],
     # ---- plusieurs erreurs
     "pep_r16_multi_erreurs.xml": ["BR-10", R003, R010, R020, R051, R054, R005],
     # ================= LOT 2 (écrit à la main d'après le texte des assertions) =================
@@ -178,7 +207,8 @@ FIXTURE_VIOLATIONS = {
     "pep_r16_r040_charge_ligne_incoherente.xml": [R040],        # charge de ligne : 10 % de 200.00 pour 25.00
     "pep_r16_r040_ni_base_ni_pourcentage.xml": [],              # premier membre de l'assertion vrai
     "pep_r16_r040_remise_de_prix_non_visee.xml": [],            # remise d'un prix : hors des contextes
-    "pep_r16_r040_document_dans_extension.xml": [R041, R042],   # un second élément Invoice, dans une extension
+    # R16-b, lot 3 — attendu actualisé (avant : [R041, R042]) : le second élément Invoice porte deux blocs de partie vides.
+    "pep_r16_r040_document_dans_extension.xml": [R041, R042, R008, R008],
     # ---- R041 / R042 : pourcentage sans base, base sans pourcentage (éléments captés avant R040 et R043)
     "pep_r16_r041_pourcentage_sans_base.xml": [R041],
     "pep_r16_r041_remise_ligne_pourcentage_sans_base.xml": [R041],
@@ -197,7 +227,9 @@ FIXTURE_VIOLATIONS = {
     "pep_r16_r120_prix_absent.xml": ["BR-26"],                  # prix compté pour 0 : 0.00 pour 0.00
     "pep_r16_r120_quantite_de_base.xml": [],                    # 20 × (100.00 ÷ 10) = 200.00
     "pep_r16_r120_remise_et_charge_de_ligne.xml": [],           # 200.00 + 5.00 − 10.00 = 195.00
-    "pep_r16_r120_arrondi_demi_centime.xml": [],                # 20.005 arrondi à 20.01 : 179.99 pour 179.97
+    # R16-b, lot 3 — attendu actualisé (avant : []) : R120 reste satisfaite (20.005 arrondi à 20.01 : 179.99 pour 179.97) ; les deux
+    # remises de ligne, écrites avec trois décimales (10.002 et 10.003), violent UBL-DT-01.
+    "pep_r16_r120_arrondi_demi_centime.xml": [DT01, DT01],
     "pep_r16_r120_indicateur_1_non_compte.xml": [R043, R120],   # charge « 1 » non comptée : 200.00 pour 205.00
     "pep_r16_r120_division_sans_ecriture_finie.xml": [],        # 3 × (10.00 ÷ 3) pour 10.00
     "pep_r16_r120_precision_de_division.xml": [],               # … pour 10.02 : R120 non évaluable
@@ -214,17 +246,76 @@ FIXTURE_VIOLATIONS = {
     "pep_r16_r130_unite_avec_espace.xml": [R130],               # « C62 » suivi d'une espace : au caractère près
     # ---- plusieurs erreurs du lot 2
     "pep_r16_lot2_multi_erreurs.xml": [R040, R041, R042, R043, R120, R121, R130],
+    # ================= LOT 3 (écrit à la main d'après le texte des assertions) =================
+    # ---- F001 : date écrite en dix caractères, AAAA-MM-JJ
+    "pep_r16_f001_date_fuseau_z.xml": [F001],                   # « 2026-03-15Z » : onze caractères
+    "pep_r16_f001_date_fuseau_decalage.xml": [F001],            # « 2026-04-14+01:00 » : seize caractères
+    "pep_r16_f001_date_espaces.xml": [F001],                    # espace avant la date : onze caractères
+    "pep_r16_f001_date_espace_insecable.xml": [F001],           # espace insécable après la date : onze caractères
+    "pep_r16_f001_annee_negative.xml": [F001],                  # « -2026-03-15 »
+    "pep_r16_f001_annee_cinq_chiffres.xml": [F001],             # « 12026-04-14 »
+    "pep_r16_f001_commentaire_dans_date.xml": [],               # deux nœuds texte : F001 non évaluable
+    "pep_r16_f001_commentaire_en_fin.xml": [],                  # un seul nœud texte de dix caractères
+    "pep_r16_f001_periodes_et_livraison.xml": [F001] * 4,       # exigibilité, début de période, livraison, fin de période de ligne
+    "pep_r16_f001_dates_valides_partout.xml": [],               # sept dates de dix caractères
+    "pep_r16_f001_date_hors_libelle.xml": [F001, F001],         # facture antérieure, référence de contrat
+    # ---- R008 : aucun élément vide
+    "pep_r16_r008_note_vide.xml": [R008],
+    "pep_r16_r008_element_vide_avec_attribut.xml": [R008],      # les attributs ne sont pas lus
+    "pep_r16_r008_element_espaces.xml": [R008],                 # retours à la ligne et espaces seulement
+    "pep_r16_r008_espace_insecable.xml": [],                    # une espace insécable n'est pas un espace XML
+    "pep_r16_r008_commentaire_seul.xml": [R008],                # un commentaire n'est ni un élément ni du texte
+    "pep_r16_r008_agregats_vides.xml": [R008] * 3,              # élément d'adresse, livraison, conditions de paiement
+    "pep_r16_r008_elements_de_ligne_vides.xml": [R008] * 3,     # note de ligne, élément sans libellé, description
+    "pep_r16_r008_element_dans_extension.xml": [R008],          # autre espace de noms, dans une extension
+    # ---- R002 : une seule note de niveau document, sauf vendeur et acheteur allemands
+    "pep_r16_r002_deux_notes.xml": [R002],
+    "pep_r16_r002_deux_notes_parties_allemandes.xml": [],       # « DE » et « DE » : exception de l'assertion
+    "pep_r16_r002_pays_ecrit_en_minuscules.xml": [],            # « de » et « DE » entouré d'espaces : même exception
+    "pep_r16_r002_vendeur_seul_allemand.xml": [R002],           # « DE » et « FR »
+    "pep_r16_r002_aucune_note.xml": [],                         # les notes d'une ligne ne sont pas visées
+    # ---- R100 / R101 : référence de document d'une ligne
+    "pep_r16_r100_reference_objet_facture.xml": [],             # une référence de type 130
+    "pep_r16_r100_deux_references.xml": [R100],                 # dont une de type 130 : R101 satisfaite
+    "pep_r16_r101_reference_autre_type.xml": [R101],            # type 50
+    "pep_r16_r101_reference_sans_type.xml": [R101],
+    "pep_r16_r101_type_avec_espace.xml": [R101],                # « 130 » précédé d'une espace : au caractère près
+    "pep_r16_r101_deux_references_autres_types.xml": [R100, R101],
+    # ---- UBL-DT-01 : deux caractères au plus après le point
+    "pep_r16_dt01_trois_decimales.xml": [DT01],
+    "pep_r16_dt01_zero_decimale.xml": [],                       # « 240 », « 240.0 » et « 200. »
+    "pep_r16_dt01_espace_apres_montant.xml": [DT01],            # « 200.00 » suivi d'une espace
+    "pep_r16_dt01_prix_et_remise_de_prix_non_vises.xml": [],    # prix unitaire et remise de prix : hors du contexte
+    "pep_r16_dt01_commentaire_dans_montant.xml": [DT01],        # valeur entière « 240.000 »
+    "pep_r16_dt01_montant_hors_liste.xml": [DT01],              # cbc:PerUnitAmount : tout nom terminé par « Amount »
+    # ---- UBL-SR-12 / UBL-SR-18 : un seul identifiant de TVA
+    "pep_r16_sr12_deux_identifiants_tva_vendeur.xml": [SR12],   # régimes « VAT » et « vat »
+    "pep_r16_sr12_second_regime_non_tva.xml": [],               # second régime « FC »
+    "pep_r16_sr12_regime_avec_espace.xml": [],                  # « VAT » précédé d'une espace : non compté
+    "pep_r16_sr18_deux_identifiants_tva_acheteur.xml": [SR18],
+    # ---- UBL-SR-48 : une catégorie de TVA, et une seule, par ligne
+    "pep_r16_sr48_ligne_sans_categorie.xml": [SR48],            # seconde ligne, sans catégorie
+    "pep_r16_sr48_ligne_deux_categories.xml": [SR48],
+    "pep_r16_sr48_seule_ligne_sans_categorie.xml": ["BR-S-01", "BR-S-08", SR48],   # la ventilation reste sans origine
+    # ---- plusieurs erreurs du lot 3
+    "pep_r16_lot3_multi_erreurs.xml": [F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48],
 }
 R16_FIXTURES = sorted(FIXTURE_VIOLATIONS)
 LOT2_FIXTURES = sorted(name for name in FIXTURE_VIOLATIONS
                        if name.startswith(("pep_r16_r04", "pep_r16_r12", "pep_r16_r13", "pep_r16_lot2_")))
-EXPECTED_R16_FIXTURE_COUNT = 34 + 37        # R16-b, lot 2 — attendu actualisé (avant : 34) : 37 fixtures du lot 2
+# R16-b, lot 3 — attendu actualisé (avant : 34 + 37) : 44 fixtures du lot 3 s'ajoutent.
+EXPECTED_R16_FIXTURE_COUNT = 34 + 37 + 44
+LOT3_FIXTURES = sorted(name for name in FIXTURE_VIOLATIONS if name.startswith((
+    "pep_r16_f001_", "pep_r16_r008_", "pep_r16_r002_", "pep_r16_r100_", "pep_r16_r101_", "pep_r16_dt01_",
+    "pep_r16_sr12_", "pep_r16_sr18_", "pep_r16_sr48_", "pep_r16_lot3_")))
 
 # Règles non évaluées de la facture de référence (écrit à la main) : ni remise ni charge de niveau document,
 # aucun moyen de paiement, aucune devise de comptabilisation.
 # R16-b, lot 2 — attendu actualisé (avant : les six premières) : sans remise ni charge, R040 à R043 n'ont pas
 # de contexte ; sans quantité de base de prix, R130 non plus.
-REFERENCE_NOT_EVALUATED = ["BR-32", "BR-33", "BR-37", "BR-38", "BR-50", R005, R040, R041, R042, R043, R130]
+# R16-b, lot 3 — attendu actualisé (avant : la liste s'arrêtait à R130, onze règles) : sans aucun élément vide, R008 n'a pas de
+# contexte ; les huit autres compléments sont évalués.
+REFERENCE_NOT_EVALUATED = ["BR-32", "BR-33", "BR-37", "BR-38", "BR-50", R005, R040, R041, R042, R043, R130, R008]
 NO_CONTEXT = "l'élément concerné par la règle est absent du document"
 MULTIPLE = "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être évaluée sans ambiguïté"
 FRAGMENTED_LABEL = ("le texte de la donnée est coupé en plusieurs morceaux par un commentaire placé à l'intérieur : la règle "
@@ -358,6 +449,90 @@ VIOLATION_DETAILS.update({
     ("pep_r16_r130_unite_avec_espace.xml", R130): (BASE_QUANTITY + "/@unitCode", 103, "BT-150", BASE_UNIT, "C62 ", "C62"),
 })
 
+# ---- Lot 3 (ajout) : écrit à la main d'après le contenu de chaque fixture. Lorsqu'une fixture porte plusieurs
+# violations de la même règle, les champs figés sont ceux de la première.
+ISSUE, DUE, FORMAT = "Date d'émission", "Date d'échéance", "AAAA-MM-JJ"
+NOTE, EMPTY = "Note de la facture", "Élément vide"
+LINE_REFERENCE, REFERENCE_TYPE = "Référence de document de la ligne", "Type de la référence de document de la ligne"
+SUPPLIER, CUSTOMER = ROOT + "/cac:AccountingSupplierParty", ROOT + "/cac:AccountingCustomerParty"
+TOTALS, CATEGORY = ROOT + "/cac:LegalMonetaryTotal", "Catégorie de TVA de l'article"
+VIOLATION_DETAILS.update({
+    # F001
+    ("pep_r16_f001_date_fuseau_z.xml", F001): (ROOT + "/cbc:IssueDate", 9, "BT-2", ISSUE, "2026-03-15Z", FORMAT),
+    ("pep_r16_f001_date_fuseau_decalage.xml", F001): (ROOT + "/cbc:DueDate", 10, "BT-9", DUE, "2026-04-14+01:00", FORMAT),
+    ("pep_r16_f001_date_espaces.xml", F001): (ROOT + "/cbc:IssueDate", 9, "BT-2", ISSUE, "2026-03-15", FORMAT),
+    ("pep_r16_f001_date_espace_insecable.xml", F001): (ROOT + "/cbc:IssueDate", 9, "BT-2", ISSUE, "2026-03-15", FORMAT),
+    ("pep_r16_f001_annee_negative.xml", F001): (ROOT + "/cbc:IssueDate", 9, "BT-2", ISSUE, "-2026-03-15", FORMAT),
+    ("pep_r16_f001_annee_cinq_chiffres.xml", F001): (ROOT + "/cbc:DueDate", 10, "BT-9", DUE, "12026-04-14", FORMAT),
+    ("pep_r16_f001_periodes_et_livraison.xml", F001): (
+        ROOT + "/cbc:TaxPointDate", 13, "BT-7", "Date d'exigibilité de la TVA", "2026-03-15Z", FORMAT),
+    ("pep_r16_f001_date_hors_libelle.xml", F001): (
+        ROOT + "/cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate", 18, "BT-26",
+        "Date d'émission de la facture antérieure", "2026-01-31Z", FORMAT),
+    # R008
+    ("pep_r16_r008_note_vide.xml", R008): (ROOT + "/cbc:Note", 12, "BT-22", NOTE, None, None),
+    ("pep_r16_r008_element_vide_avec_attribut.xml", R008): (ROOT + "/cbc:Note", 12, "BT-22", NOTE, None, None),
+    ("pep_r16_r008_commentaire_seul.xml", R008): (ROOT + "/cbc:Note", 12, "BT-22", NOTE, None, None),
+    ("pep_r16_r008_element_espaces.xml", R008): (
+        ROOT + "/cbc:AccountingCost", 14, "BT-19", "Référence comptable de l'acheteur", None, None),
+    ("pep_r16_r008_agregats_vides.xml", R008): (
+        SUPPLIER + "/cac:Party/cac:PostalAddress/cbc:AdditionalStreetName", 23, "", EMPTY, None, None),
+    ("pep_r16_r008_elements_de_ligne_vides.xml", R008): (LINE + "/cbc:Note", 89, "BT-127", "Note de la ligne", None, None),
+    ("pep_r16_r008_element_dans_extension.xml", R008): (EXTENSION + "/Marqueur", 10, "", EMPTY, None, None),
+    # R008 et UBL-DT-01 sur les fixtures des lots 1 et 2 (contenu inchangé)
+    ("pep_r16_r003_reference_vide.xml", R008): (
+        ROOT + "/cbc:BuyerReference", 14, "BT-10", "Référence de l'acheteur", None, None),
+    ("pep_r16_r003_document_dans_extension.xml", R008): (
+        EXTENSION + "/ubl:Invoice/cac:AccountingSupplierParty", 13, "BG-4", "Informations sur le vendeur", None, None),
+    ("pep_r16_r010_adresse_vide.xml", R008): (
+        CUSTOMER + "/cac:Party/cbc:EndpointID", 43, "BT-49", "Adresse électronique de l'acheteur", None, None),
+    ("pep_r16_r010_acheteur_sans_partie.xml", R008): (CUSTOMER, 41, "BG-7", "Informations sur l'acheteur", None, None),
+    ("pep_r16_r040_document_dans_extension.xml", R008): (
+        EXTENSION + "/ubl:Invoice/cac:AccountingSupplierParty", 14, "BG-4", "Informations sur le vendeur", None, None),
+    ("pep_r16_r120_arrondi_demi_centime.xml", DT01): (
+        LINE_ITEM + "[1]/cbc:Amount", 94, "BT-136/BT-141", "Montant de la remise ou de la charge", "10.002", None),
+    # R002
+    ("pep_r16_r002_deux_notes.xml", R002): (ROOT + "/cbc:Note[2]", 13, "BT-22", NOTE, "2", "1"),
+    ("pep_r16_r002_vendeur_seul_allemand.xml", R002): (ROOT + "/cbc:Note[2]", 13, "BT-22", NOTE, "3", "1"),
+    # R100 / R101
+    ("pep_r16_r100_deux_references.xml", R100): (
+        LINE + "/cac:DocumentReference[2]", 95, "BT-128", LINE_REFERENCE, "2", "1"),
+    ("pep_r16_r101_deux_references_autres_types.xml", R100): (
+        LINE + "/cac:DocumentReference[2]", 95, "BT-128", LINE_REFERENCE, "2", "1"),
+    ("pep_r16_r101_deux_references_autres_types.xml", R101): (
+        LINE + "/cac:DocumentReference[1]/cbc:DocumentTypeCode", 91, "BT-128", REFERENCE_TYPE, "50", "130"),
+    ("pep_r16_r101_reference_autre_type.xml", R101): (
+        LINE + "/cac:DocumentReference/cbc:DocumentTypeCode", 91, "BT-128", REFERENCE_TYPE, "50", "130"),
+    ("pep_r16_r101_reference_sans_type.xml", R101): (
+        LINE + "/cac:DocumentReference/cbc:DocumentTypeCode", 91, "BT-128", REFERENCE_TYPE, None, "130"),
+    ("pep_r16_r101_type_avec_espace.xml", R101): (
+        LINE + "/cac:DocumentReference/cbc:DocumentTypeCode", 91, "BT-128", REFERENCE_TYPE, " 130", "130"),
+    # UBL-DT-01
+    ("pep_r16_dt01_trois_decimales.xml", DT01): (
+        TOTALS + "/cbc:PayableAmount", 85, "BT-115", "Montant à payer", "240.000", None),
+    ("pep_r16_dt01_espace_apres_montant.xml", DT01): (
+        ROOT + "/cac:TaxTotal/cac:TaxSubtotal/cbc:TaxableAmount", 70, "BT-116",
+        "Base imposable d'une ventilation de TVA", "200.00 ", None),
+    ("pep_r16_dt01_commentaire_dans_montant.xml", DT01): (
+        TOTALS + "/cbc:TaxInclusiveAmount", 84, "BT-112", "Montant total TTC", "240.000", None),
+    ("pep_r16_dt01_montant_hors_liste.xml", DT01): (
+        ROOT + "/cac:TaxTotal/cac:TaxSubtotal/cbc:PerUnitAmount", 72, "", "Montant", "0.125", None),
+    # UBL-SR-12 / UBL-SR-18
+    ("pep_r16_sr12_deux_identifiants_tva_vendeur.xml", SR12): (
+        SUPPLIER + "/cac:Party/cac:PartyTaxScheme[2]/cbc:CompanyID", 35, "BT-31", "Identifiant de TVA du vendeur",
+        "2", "1"),
+    ("pep_r16_sr18_deux_identifiants_tva_acheteur.xml", SR18): (
+        CUSTOMER + "/cac:Party/cac:PartyTaxScheme[2]/cbc:CompanyID", 61, "BT-48", "Identifiant de TVA de l'acheteur",
+        "2", "1"),
+    # UBL-SR-48
+    ("pep_r16_sr48_ligne_sans_categorie.xml", SR48): (
+        ROOT + "/cac:InvoiceLine[2]/cac:Item/cac:ClassifiedTaxCategory", 109, "BT-151", CATEGORY, "0", "1"),
+    ("pep_r16_sr48_ligne_deux_categories.xml", SR48): (
+        LINE + "/cac:Item/cac:ClassifiedTaxCategory[2]", 100, "BT-151", CATEGORY, "2", "1"),
+    ("pep_r16_sr48_seule_ligne_sans_categorie.xml", SR48): (
+        LINE + "/cac:Item/cac:ClassifiedTaxCategory", 91, "BT-151", CATEGORY, "0", "1"),
+})
+
 
 # ============================================================
 # Outils
@@ -435,7 +610,8 @@ class RuleSpies:
 def test_lot_composition_is_closed_ordered_and_traceable():
     assert peppol.RULESET_ID == RULESET
     # R16-b, lot 2 — attendus actualisés (avant : 10 implémentations, 19 + 30 + 38 + 10 liaisons).
-    assert peppol.IMPLEMENTATION_IDS == LOT_IMPLEMENTATION_IDS and len(LOT_IMPLEMENTATION_IDS) == 17
+    # R16-b, lot 3 — attendu actualisé (avant : 17 implémentations, 19 + 30 + 38 + 17 liaisons).
+    assert peppol.IMPLEMENTATION_IDS == LOT_IMPLEMENTATION_IDS and len(LOT_IMPLEMENTATION_IDS) == 26
     assert peppol.IMPLEMENTATION_IDS[:10] == tuple("PEPPOL-INV." + rule for rule in LOT1_RULE_IDS)   # ordre du lot 1 conservé
     assert [(impl, rule, coverage) for impl, rule, coverage, _function in peppol.IMPLEMENTATIONS] == [
         ("PEPPOL-INV." + rule, rule, LOT_COVERAGE[rule]) for rule in LOT_RULE_IDS]
@@ -447,7 +623,7 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     # Identifiants distincts de tous les autres rulesets (aucune règle AIFE, EN 16931 ou d'avoir).
     others = {i for ruleset in list_rulesets() if ruleset.ruleset_id != RULESET for i in ruleset.implementation_ids}
     assert not others & set(LOT_IMPLEMENTATION_IDS)
-    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 17
+    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 26
     official_ids = set(inv_rules.RULE_ID_BY_IMPLEMENTATION.values()) | set(cn_rules.RULE_ID_BY_IMPLEMENTATION.values())
     assert not official_ids & set(LOT_RULE_IDS)
     assert dispatcher._SCOPED_COMPOSITIONS == (cn_rules, inv_rules, peppol)
@@ -462,7 +638,10 @@ def test_ruleset_definition_is_partial_peppol_only_and_sourced():
     assert definition.compatible_profile_ids == (PROFILE_ID,)
     assert definition.required_parser_ids == ("ubl_invoice_en16931",)
     assert definition.required_model_types == ("UblInvoice",)
-    assert definition.code_list_refs == () and definition.normative_source_refs == (peppol.SOURCE_REF,)
+    # R16-b, lot 3 — attendu actualisé (avant : la seule source Peppol) : s'y ajoute la source CEN des quatre règles « UBL-… ».
+    assert definition.code_list_refs == () and definition.normative_source_refs == (
+        peppol.SOURCE_REF, peppol.CEN_SOURCE_REF) == (
+        "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH", "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED")
     # Le ruleset EN 16931 de la facture est celui de R16-a, sans changement : 38 implémentations.
     en = get_ruleset(EN_RULESET)
     assert en.implementation_ids == inv_rules.IMPLEMENTATION_IDS and len(en.implementation_ids) == 38
@@ -488,7 +667,7 @@ def test_shared_implementation_is_executed_once(monkeypatch, tmp_path):
     spies = RuleSpies(monkeypatch)
     result = _run(REFERENCE, tmp_path)
     assert spies.calls == list(inv_rules.IMPLEMENTATION_IDS) + list(LOT_IMPLEMENTATION_IDS)
-    assert len(spies.calls) == 38 + 17 == len(set(spies.calls))          # lot 2 — avant : 38 + 10
+    assert len(spies.calls) == 38 + 26 == len(set(spies.calls))          # lot 3 — avant : 38 + 17 (lot 2 : 38 + 10)
     assert all(spies.count(implementation_id) == 1 for implementation_id in inv_rules.IMPLEMENTATION_IDS)
     trace = result.trace
     assert trace.ruleset_resolution.declared_rulesets == (EN_RULESET, RULESET)
@@ -620,7 +799,7 @@ def test_a_document_violating_an_upstream_rule_is_not_recognised_and_receives_no
 def test_no_report_of_a_recognised_invoice_counts_an_upstream_rule(tmp_path):
     report = _run(REFERENCE, tmp_path).report
     scope = report["portee_validation"]
-    assert scope["regles_appelees"] == 55                               # lot 2 — avant : 48 ; 38 + 17 : jamais 56
+    assert scope["regles_appelees"] == 64                               # lot 3 — avant : 55 ; 38 + 26 : jamais 65
     text = json.dumps({k: v for k, v in report.items() if k != "_filepath"}, ensure_ascii=False)
     for rule_id in INTERCEPTED_UPSTREAM:
         assert rule_id not in text
@@ -669,7 +848,7 @@ def test_recognised_process_identifier_followed_by_a_comment_then_text_violates_
     assert (entry["balise_xml"], entry["ligne"], entry["valeur_recue"]) == ("/ubl:Invoice/cbc:ProfileID", 7, P01 + "x")
     scope = report["portee_validation"]
     assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_en_violation"], scope["violations"]) == (
-        55, 44, 1, 1)                                                       # lot 2 — avant : (48, 42, 1, 1)
+        64, 52, 1, 1)                                                       # lot 3 — avant : (55, 44, 1, 1)
     assert R007 in result.trace.rule_scope.evaluated and result.trace.rule_scope.violated == (R007,)
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
 
@@ -681,7 +860,7 @@ def test_process_identifier_followed_by_a_comment_only_is_accepted(tmp_path):
     assert CHECKS[R007](model) == [] and peppol.evaluation_scope(IMPLEMENTATION_OF[R007], model) == EVALUATED
     report = _run(name, tmp_path).report
     assert report["erreurs"] == [] and report["code_statut"] == 250
-    assert report["portee_validation"]["regles_evaluees"] == 44            # lot 2 — avant : 42
+    assert report["portee_validation"]["regles_evaluees"] == 52            # lot 3 — avant : 44 (lot 2 : 42)
 
 
 @pytest.mark.parametrize("values, violated", [
@@ -758,14 +937,15 @@ def test_specification_identifier_split_by_a_comment_makes_r004_not_evaluable(mo
     scope = report["portee_validation"]
     assert {"regle": R004, "statut": "NON_EVALUABLE", "motif": "TEXTE_FRAGMENTE", "explication": FRAGMENTED_LABEL} in (
         scope["detail_non_evaluees"])
-    # lot 2 — avant : (48, 42, 41), 7 règles non évaluées, « 41 règle(s) évaluée(s) ».
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (55, 44, 43)
-    assert scope["regles_non_evaluees"] == 12
+    # lot 3 — avant : (55, 44, 43), 12 règles non évaluées, « 43 règle(s) évaluée(s) » ; huit compléments
+    # évalués s'ajoutent, R008 est sans contexte.
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (64, 52, 51)
+    assert scope["regles_non_evaluees"] == 13
     summary = result.trace.rule_scope
     assert R004 in summary.called and R004 not in summary.evaluated and R004 not in summary.violated
     assert summary.not_evaluable == ((R004, "TEXTE_FRAGMENTE"),)
     assert scope["mention"] == (
-        "Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (43 règle(s) évaluée(s)). La "
+        "Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (51 règle(s) évaluée(s)). La "
         "conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
 
@@ -826,7 +1006,9 @@ def test_fixture_table_covers_every_fixture_of_the_lot():
         assert any(rule_id in rules for rules in FIXTURE_VIOLATIONS.values()), rule_id
         assert any(rule_id not in rules for rules in FIXTURE_VIOLATIONS.values()), rule_id
     # lot 2 — avant : 9 ; douze fixtures du lot 2 sont des cas valides ou des cas limites sans violation.
-    assert sum(1 for rules in FIXTURE_VIOLATIONS.values() if not rules) == 9 + 12   # cas valides et cas limites
+    # R16-b, lot 3 — attendu actualisé (avant : 9 + 12) : trois de ces cas sans violation en portent une désormais (élément vide,
+    # montants à trois décimales) ; douze fixtures du lot 3 sont des cas valides ou limites sans violation.
+    assert sum(1 for rules in FIXTURE_VIOLATIONS.values() if not rules) == 9 + 12 - 3 + 12
 
 
 @pytest.mark.parametrize("name", R16_FIXTURES)
@@ -842,18 +1024,20 @@ def test_fixture_violations_are_exact(tmp_path, name):
     assert report["compliance_status"] == ("NON_COMPLIANT" if expected else "COMPLIANT")
     assert (report["code_statut"], report["statut"]) == ((251, "REJETEE") if expected else (250, "ACCEPTEE"))
     scope = report["portee_validation"]
-    assert scope["regles_appelees"] == 55 and scope["violations"] == len(expected)      # lot 2 — avant : 48
+    assert scope["regles_appelees"] == 64 and scope["violations"] == len(expected)      # lot 3 — avant : 55
     assert scope["regles_en_violation"] == len(set(expected))
-    assert scope["regles_evaluees"] + scope["regles_non_evaluees"] == 55                # lot 2 — avant : 48
+    assert scope["regles_evaluees"] + scope["regles_non_evaluees"] == 64                # lot 3 — avant : 55
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
 
 
 def test_each_delivered_rule_is_violated_by_a_schema_valid_document(tmp_path):
-    """Aucune des dix-sept règles n'est interceptée par le XSD : pour chacune,
+    """Aucune des vingt-six règles n'est interceptée par le XSD : pour chacune,
     un document conforme au schéma OASIS UBL 2.1 Invoice la viole — ou, pour
     R004 (qui n'émet jamais de violation), la rend non évaluable.
     R16-b, lot 2 — attendu actualisé (avant : les neuf preuves du lot 1) : une
-    preuve par règle du lot 2 s'ajoute."""
+    preuve par règle du lot 2 s'ajoute.
+    R16-b, lot 3 — attendu actualisé (avant : « dix-sept règles », seize
+    preuves) : une preuve par complément syntaxique s'ajoute."""
     r004 = _run("pep_r16_r004_commentaire_puis_deux_points.xml", tmp_path / "r004")
     assert r004.report["xsd_status"] == "PASSED" and r004.trace.rule_scope.not_evaluable == (
         (R004, "TEXTE_FRAGMENTE"),)
@@ -865,7 +1049,13 @@ def test_each_delivered_rule_is_violated_by_a_schema_valid_document(tmp_path):
               R040: "pep_r16_r040_montant_incoherent.xml", R041: "pep_r16_r041_pourcentage_sans_base.xml",
               R042: "pep_r16_r042_base_sans_pourcentage.xml", R043: "pep_r16_r043_indicateur_1.xml",
               R120: "pep_r16_r120_montant_net_incoherent.xml", R121: "pep_r16_r121_quantite_de_base_nulle.xml",
-              R130: "pep_r16_r130_unite_differente.xml"}
+              R130: "pep_r16_r130_unite_differente.xml",
+              # Lot 3
+              F001: "pep_r16_f001_date_fuseau_z.xml", R008: "pep_r16_r008_note_vide.xml",
+              R002: "pep_r16_r002_deux_notes.xml", R100: "pep_r16_r100_deux_references.xml",
+              R101: "pep_r16_r101_reference_autre_type.xml", DT01: "pep_r16_dt01_trois_decimales.xml",
+              SR12: "pep_r16_sr12_deux_identifiants_tva_vendeur.xml",
+              SR18: "pep_r16_sr18_deux_identifiants_tva_acheteur.xml", SR48: "pep_r16_sr48_ligne_deux_categories.xml"}
     assert sorted(proofs) == sorted(rule for rule in LOT_RULE_IDS if rule != R004)
     for rule_id, name in proofs.items():
         report = _run(name, tmp_path / rule_id).report
@@ -895,7 +1085,7 @@ def test_every_violating_fixture_of_a_peppol_rule_has_its_technical_fields_froze
     frozen = {key for key in VIOLATION_DETAILS}
     for name, rules in FIXTURE_VIOLATIONS.items():
         if name in ("pep_r16_r051_devise_document_absente.xml", "pep_r16_multi_erreurs.xml",
-                    "pep_r16_lot2_multi_erreurs.xml"):
+                    "pep_r16_lot2_multi_erreurs.xml", "pep_r16_lot3_multi_erreurs.xml"):
             continue                                                    # mêmes règles, déjà figées une à une
         for rule_id in set(rules) & set(LOT_RULE_IDS):
             if name == "pep_r16_r005_devises_vides.xml" and rule_id != R005:
@@ -936,10 +1126,11 @@ def test_reference_invoice_runs_both_rulesets_without_any_violation(tmp_path):
     assert report["portee_validation"] == {
         "couverture": "PARTIELLE",
         "referentiel": "Peppol BIS Billing 3.0",
-        # lot 2 — avant : « 42 règle(s) évaluée(s) », 48 appelées, 42 applicables, 42 évaluées, 6 non évaluées.
-        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (44 règle(s) "
+        # lot 3 — avant : « 44 règle(s) évaluée(s) », 55 appelées, 44 applicables, 44 évaluées, 11 non évaluées
+        # (lot 2 — avant : 42, 48, 42, 42 et 6).
+        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (52 règle(s) "
                     "évaluée(s)). La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie."),
-        "regles_appelees": 55, "regles_applicables": 44, "regles_evaluees": 44, "regles_non_evaluees": 11,
+        "regles_appelees": 64, "regles_applicables": 52, "regles_evaluees": 52, "regles_non_evaluees": 12,
         "regles_en_violation": 0, "violations": 0,
         "detail_non_evaluees": [
             {"regle": rule_id, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": NO_CONTEXT}
@@ -948,8 +1139,11 @@ def test_reference_invoice_runs_both_rulesets_without_any_violation(tmp_path):
     scope = trace.rule_scope
     assert scope.called == tuple(inv_rules.RULE_ID_BY_IMPLEMENTATION.values()) + LOT_RULE_IDS
     # lot 2 — avant : les neuf premières ; R120 et R121 sont évaluées pour toute facture (une ligne au moins).
-    assert [rule for rule in scope.evaluated if rule.startswith("PEPPOL-")] == [
-        R007, R004, R003, R010, R020, R051, R053, R054, R055, R120, R121]
+    # lot 3 — avant : la liste s'arrêtait à R121 (et le filtre ne retenait que les identifiants « PEPPOL-… ») :
+    # huit compléments évalués s'ajoutent, dont les quatre règles « UBL-… » du noyau CEN ; R008 n'en est pas.
+    assert [rule for rule in scope.evaluated if rule in LOT_RULE_IDS] == [
+        R007, R004, R003, R010, R020, R051, R053, R054, R055, R120, R121,
+        F001, R002, R100, R101, DT01, SR12, SR18, SR48]
     # JSON écrit : identique au rapport en mémoire ; aucune attribution AIFE.
     written = _written(report)
     assert written == {k: v for k, v in report.items() if k != "_filepath"}
@@ -968,8 +1162,8 @@ def test_recognised_valid_fixtures_of_r15b_have_no_violation(tmp_path, name):
     report = _run(name, tmp_path).report
     assert report["profile_id"] == PROFILE_ID and report["ruleset_used"] == COMPOSITION
     assert report["erreurs"] == [] and report["compliance_status"] == "COMPLIANT" and report["code_statut"] == 250
-    # lot 2 — avant : 48 règles appelées.
-    assert report["portee_validation"]["regles_appelees"] == 55 and report["portee_validation"]["violations"] == 0
+    # lot 3 — avant : 55 règles appelées (lot 2 — avant : 48).
+    assert report["portee_validation"]["regles_appelees"] == 64 and report["portee_validation"]["violations"] == 0
 
 
 # exemple officiel -> (règles évaluées, règles non évaluées) : écrit à la main puis confronté au pipeline.
@@ -978,17 +1172,21 @@ def test_recognised_valid_fixtures_of_r15b_have_no_violation(tmp_path, name):
 # et R043 dès qu'une remise ou une charge atteint leur règle de contexte ; R130 pour le seul exemple qui porte
 # une quantité de base de prix ; aucun exemple ne porte un pourcentage sans base ni une base sans pourcentage
 # (R041 et R042 sans contexte).
+# R16-b, lot 3 — attendus actualisés. Avant (55 règles) : 53, 51, 49, 49, 41, 41, 41, 49 règles évaluées, et les
+# mêmes listes sans R008. Désormais (64 règles) : aucun exemple officiel ne porte d'élément vide — R008 est sans
+# contexte partout ; les huit autres compléments sont évalués partout (chaque exemple porte des dates, des
+# montants, des lignes ; les dénombrements se font sur la racine).
 _NO_ITEM = [R040, R041, R042, R043, R130]
-_E_O_Z = ["BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09", "BR-32", "BR-33", "BR-37", "BR-38", R005] + _NO_ITEM
+_E_O_Z = ["BR-S-01", "BR-S-02", "BR-S-08", "BR-S-09", "BR-32", "BR-33", "BR-37", "BR-38", R005] + _NO_ITEM + [R008]
 REAL_SCOPE = {
-    "valid/Allowance-example.xml": (53, [R041, R042]),
-    "valid/Vat-category-S.xml": (51, [R005, R041, R042, R130]),
-    "valid/base-example.xml": (49, ["BR-32", "BR-33", R005, R041, R042, R130]),
-    "valid/sales-order-example.xml": (49, ["BR-32", "BR-33", R005, R041, R042, R130]),
-    "valid/vat-category-E.xml": (41, _E_O_Z),
-    "valid/vat-category-O.xml": (41, _E_O_Z),
-    "valid/vat-category-Z.xml": (41, _E_O_Z),
-    "edge/base-negative-inv-correction.xml": (49, ["BR-32", "BR-33", R005, R041, R042, R130]),
+    "valid/Allowance-example.xml": (61, [R041, R042, R008]),
+    "valid/Vat-category-S.xml": (59, [R005, R041, R042, R130, R008]),
+    "valid/base-example.xml": (57, ["BR-32", "BR-33", R005, R041, R042, R130, R008]),
+    "valid/sales-order-example.xml": (57, ["BR-32", "BR-33", R005, R041, R042, R130, R008]),
+    "valid/vat-category-E.xml": (49, _E_O_Z),
+    "valid/vat-category-O.xml": (49, _E_O_Z),
+    "valid/vat-category-Z.xml": (49, _E_O_Z),
+    "edge/base-negative-inv-correction.xml": (57, ["BR-32", "BR-33", R005, R041, R042, R130, R008]),
 }
 
 
@@ -1001,7 +1199,8 @@ def test_real_sample_table_is_the_tracked_list():
 
 @pytest.mark.parametrize("name", REAL_INVOICES)
 def test_official_peppol_examples_pass_the_48_rules_without_any_violation(monkeypatch, tmp_path, name):
-    """R16-b, lot 2 — attendu actualisé (nom conservé) : 55 règles appelées (avant : 48)."""
+    """R16-b, lot 2 — attendu actualisé (nom conservé) : 55 règles appelées (avant : 48).
+    R16-b, lot 3 — attendu actualisé : 64 règles appelées (avant : 55)."""
     spies = RuleSpies(monkeypatch)
     report = validate_document(str(REAL / name), output_dir=str(tmp_path)).report
     assert report["profile_id"] == PROFILE_ID and report["xsd_status"] == "PASSED"
@@ -1010,7 +1209,7 @@ def test_official_peppol_examples_pass_the_48_rules_without_any_violation(monkey
     assert (report["statut"], report["code_statut"]) == ("ACCEPTEE", 250) and report["ruleset_used"] == COMPOSITION
     evaluated, not_evaluated = REAL_SCOPE[name]
     scope = report["portee_validation"]
-    assert scope["regles_appelees"] == 55 and scope["regles_evaluees"] == evaluated and scope["violations"] == 0
+    assert scope["regles_appelees"] == 64 and scope["regles_evaluees"] == evaluated and scope["violations"] == 0
     assert [d["regle"] for d in scope["detail_non_evaluees"]] == not_evaluated
     assert all(d["statut"] == "NON_APPLICABLE" for d in scope["detail_non_evaluees"])
     assert "extension_non_evaluee" not in scope
@@ -1027,7 +1226,10 @@ def test_evaluation_scope_of_the_reference_invoice():
         R055: EVALUATED, R005: NOT_APPLICABLE,
         # Lot 2 (ajout) : ni remise ni charge, pas de quantité de base de prix ; une ligne.
         R040: NOT_APPLICABLE, R041: NOT_APPLICABLE, R042: NOT_APPLICABLE, R043: NOT_APPLICABLE,
-        R120: EVALUATED, R121: EVALUATED, R130: NOT_APPLICABLE}
+        R120: EVALUATED, R121: EVALUATED, R130: NOT_APPLICABLE,
+        # Lot 3 (ajout) : aucun élément vide ; dates, notes, lignes, montants et parties présents.
+        F001: EVALUATED, R008: NOT_APPLICABLE, R002: EVALUATED, R100: EVALUATED, R101: EVALUATED,
+        DT01: EVALUATED, SR12: EVALUATED, SR18: EVALUATED, SR48: EVALUATED}
 
 
 @pytest.mark.parametrize("rule_id, attribute, code", [
@@ -1049,6 +1251,14 @@ def test_evaluation_scope_of_the_reference_invoice():
     (R120, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
     (R121, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
     (R130, "price_base_quantities", "PRICE_BASE_QUANTITIES_UNDETERMINED"),
+    # Lot 3 (ajout). UBL-SR-12 et UBL-SR-18 ont pour contexte la racine, toujours présente : voir leur test.
+    (F001, "date_occurrences", "DATE_OCCURRENCES_UNDETERMINED"),
+    (R008, "empty_elements", "EMPTY_ELEMENTS_UNDETERMINED"),
+    (R002, "document_contexts", "DOCUMENT_CONTEXTS_UNDETERMINED"),
+    (R100, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
+    (R101, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
+    (DT01, "amount_named_elements", "AMOUNT_NAMED_ELEMENTS_UNDETERMINED"),
+    (SR48, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
 ])
 def test_absent_context_is_not_applicable_and_an_unfilled_model_is_a_technical_failure(rule_id, attribute, code):
     model = _reference()
@@ -1087,9 +1297,9 @@ def test_r005_not_evaluable_is_reported_and_never_counted_as_evaluated_nor_viola
     scope = result.report["portee_validation"]
     assert {"regle": R005, "statut": "NON_EVALUABLE", "motif": "TEXTE_FRAGMENTE", "explication": FRAGMENTED_LABEL} in (
         scope["detail_non_evaluees"])
-    # lot 2 — avant : (48, 43, 42) et 6 règles non évaluées.
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (55, 45, 44)
-    assert scope["regles_non_evaluees"] == 11 and R005 not in result.trace.rule_scope.evaluated
+    # lot 3 — avant : (55, 45, 44) et 11 règles non évaluées (lot 2 — avant : (48, 43, 42) et 6).
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (64, 53, 52)
+    assert scope["regles_non_evaluees"] == 12 and R005 not in result.trace.rule_scope.evaluated
     assert result.trace.rule_scope.not_evaluable == ((R005, "TEXTE_FRAGMENTE"),)
     # Les autres règles lisent la valeur textuelle de l'élément (« USD ») : R054 et R055 sont satisfaites.
     assert result.report["erreurs"] == [] and R055 in result.trace.rule_scope.evaluated
@@ -1146,7 +1356,7 @@ def test_a_not_evaluated_rule_is_never_counted_as_satisfied(tmp_path):
         result = _run(name, tmp_path / name)
         scope, summary = result.report["portee_validation"], result.trace.rule_scope
         not_evaluated = [d["regle"] for d in scope["detail_non_evaluees"]]
-        assert scope["regles_evaluees"] == len(summary.evaluated) == 55 - len(not_evaluated), name   # lot 2 — avant : 48
+        assert scope["regles_evaluees"] == len(summary.evaluated) == 64 - len(not_evaluated), name   # lot 3 — avant : 55
         assert not set(not_evaluated) & set(summary.evaluated), name
         assert not set(not_evaluated) & set(_rules(result.report)), name
 
@@ -1470,7 +1680,10 @@ def test_tax_currency_code_is_read_wherever_it_is_with_its_own_parent():
 NEW_MODEL_FIELDS = ("document_contexts", "supplier_parties", "customer_parties", "tax_currency_code_occurrences",
                     "amount_occurrences",
                     # Lot 2 (ajout)
-                    "allowance_charge_contexts", "line_contexts", "price_base_quantities")
+                    "allowance_charge_contexts", "line_contexts", "price_base_quantities",
+                    # Lot 3 (ajout)
+                    "date_occurrences", "empty_elements", "supplier_country_codes", "customer_country_codes",
+                    "amount_named_elements", "root_supplier_tax_schemes", "root_customer_tax_schemes")
 
 
 def test_model_extension_is_additive_and_leaves_the_existing_data_untouched():
@@ -1511,8 +1724,8 @@ P = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
 SUFFIX = "#conformant#urn:exemple:extension:1.0"
 EXTENSION_SENTENCE = (" Le document déclare une extension de la spécification Peppol (« #conformant#urn:exemple:"
                       "extension:1.0 ») : ses règles ne sont pas contrôlées.")
-# R16-b, lot 2 — attendu actualisé (avant : « 42 règle(s) évaluée(s) »).
-SUCCESS_MENTION = ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (44 règle(s) "
+# R16-b, lot 3 — attendu actualisé (avant : « 44 règle(s) évaluée(s) » ; lot 2 — avant : 42).
+SUCCESS_MENTION = ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (52 règle(s) "
                    "évaluée(s)). La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
 SCOPE_KEYS = ["couverture", "referentiel", "mention", "regles_appelees", "regles_applicables", "regles_evaluees",
               "regles_non_evaluees", "regles_en_violation", "violations", "detail_non_evaluees"]
@@ -1537,7 +1750,7 @@ def test_declared_extension_is_carried_by_the_scope_block(tmp_path):
     assert scope["extension_non_evaluee"] == {"identifiant_declare": P + SUFFIX, "suffixe": SUFFIX}
     # Le résultat des règles exécutées n'est pas modifié ; la mention dit ce qui n'est pas contrôlé.
     assert report["erreurs"] == [] and report["ruleset_used"] == COMPOSITION
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["violations"]) == (55, 44, 0)   # lot 2 — avant : (48, 42, 0)
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["violations"]) == (64, 52, 0)   # lot 3 — avant : (55, 44, 0)
     assert _written(report)["portee_validation"] == scope
     # Sans suffixe : même bloc, sans la clé ni la phrase (aucun autre rapport n'est modifié).
     plain = _run(REFERENCE, tmp_path / "ref").report["portee_validation"]
@@ -1578,7 +1791,8 @@ def test_extension_sentence_is_added_to_each_form_of_the_scope_mention(tmp_path)
     report = validate_document(str(violating), output_dir=str(tmp_path / "a")).report
     assert _rules(report) == [R003] and report["code_statut"] == 251
     assert report["portee_validation"]["mention"] == (
-        "1 violation(s) détectée(s) sur les 44 règle(s) évaluée(s) du périmètre actuellement pris en charge. Ce "
+        # lot 3 — avant : « sur les 44 règle(s) évaluée(s) ».
+        "1 violation(s) détectée(s) sur les 52 règle(s) évaluée(s) du périmètre actuellement pris en charge. Ce "
         "périmètre est partiel : l'absence d'autre anomalie au regard de Peppol BIS Billing 3.0 n'est pas établie."
         + EXTENSION_SENTENCE)
     # Structure refusée : aucune règle, l'extension reste signalée.
@@ -1773,19 +1987,25 @@ def _variant(tmp_path, source, old, new, name="variante.xml"):
 # ============================================================
 
 def test_lot2_rules_follow_the_lot1_rules_in_the_declared_order(monkeypatch, tmp_path):
-    assert LOT2_RULE_IDS == (R040, R041, R042, R043, R120, R121, R130) and len(LOT_RULE_IDS) == 17
-    assert peppol.IMPLEMENTATION_IDS[10:] == tuple("PEPPOL-INV." + rule for rule in LOT2_RULE_IDS)
-    assert [coverage for _i, _r, coverage, _f in peppol.IMPLEMENTATIONS[10:]] == ["COV-PEP-19"] * 4 + ["COV-PEP-20"] * 3
-    assert get_ruleset(RULESET).implementation_ids[10:] == peppol.IMPLEMENTATION_IDS[10:]
+    # R16-b, lot 3 — attendus actualisés (avant : 17 règles en tout, tranches « [10:] », 55 appels) : les règles
+    # du lot 2 occupent les rangs 10 à 16 ; les neuf compléments du lot 3 les suivent.
+    assert LOT2_RULE_IDS == (R040, R041, R042, R043, R120, R121, R130) and len(LOT_RULE_IDS) == 26
+    assert peppol.IMPLEMENTATION_IDS[10:17] == tuple("PEPPOL-INV." + rule for rule in LOT2_RULE_IDS)
+    assert [coverage for _i, _r, coverage, _f in peppol.IMPLEMENTATIONS[10:17]] == ["COV-PEP-19"] * 4 + ["COV-PEP-20"] * 3
+    assert get_ruleset(RULESET).implementation_ids[10:17] == peppol.IMPLEMENTATION_IDS[10:17]
     assert len(LOT2_FIXTURES) == 37
     spies = RuleSpies(monkeypatch)
     report = _run("pep_r16_lot2_multi_erreurs.xml", tmp_path).report
-    assert spies.peppol_calls() == list(LOT_IMPLEMENTATION_IDS) and len(spies.calls) == 55
+    assert spies.peppol_calls() == list(LOT_IMPLEMENTATION_IDS) and len(spies.calls) == 64
     # Les sept règles du lot sortent dans l'ordre de la composition, après les règles du lot 1.
     assert _rules(report) == list(LOT2_RULE_IDS)
-    # Aucune règle complémentaire du lot 3 (R100, R101), aucune autre règle des mêmes contextes.
-    for outside in ("R100", "R101", "R044", "R046", "R061", "R110", "R111", "R002", "R008"):
+    # R16-b, lot 3 — attendu actualisé (avant : la liste comptait aussi « R100 », « R101 », « R002 » et « R008 »,
+    # alors non livrées) : ces quatre règles sont livrées au lot 3 ; les autres règles des mêmes contextes ne
+    # le sont toujours pas.
+    for outside in ("R044", "R046", "R061", "R110", "R111"):
         assert "PEPPOL-EN16931-" + outside not in peppol.RULE_ID_BY_IMPLEMENTATION.values()
+    for delivered in (R100, R101, R002, R008):
+        assert delivered in peppol.RULE_ID_BY_IMPLEMENTATION.values()
 
 
 def test_no_english_message_and_no_code_list_of_the_official_file_is_copied_into_the_module():
@@ -1905,7 +2125,9 @@ def test_an_invoice_element_placed_in_an_extension_is_a_context_like_in_lot_1(tm
     assert document.location.path == EXTENSION + "/ubl:Invoice/cac:AllowanceCharge"
     assert (line.document_is_root, line.line_location.path) == (False, EXTENSION + "/ubl:Invoice/cac:InvoiceLine")
     report = _run(name, tmp_path).report
-    assert _rules(report) == [R041, R042] and report["xsd_status"] == "PASSED"
+    # R16-b, lot 3 — attendu actualisé (avant : [R041, R042]) : les deux blocs de partie vides de cet élément
+    # violent R008.
+    assert _rules(report) == [R041, R042, R008, R008] and report["xsd_status"] == "PASSED"
     # Les règles du lot 1 contrôlent ce même élément (il porte ici sa référence et son total de TVA).
     assert R003 not in _rules(report) and R053 not in _rules(report)
     # Sa ligne est une ligne du fichier : R120 et R121 la contrôlent (1 × 0.00 pour 0.00).
@@ -2163,7 +2385,8 @@ def test_r043_not_evaluable_is_published_and_never_counted_as_evaluated(tmp_path
         scope["detail_non_evaluees"])
     assert R043 in summary.called and R043 not in summary.evaluated and (R043, "TEXTE_FRAGMENTE") in summary.not_evaluable
     assert R040 in summary.evaluated and R120 in summary.evaluated
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (55, 42, 13)
+    # lot 3 — avant : (55, 42, 13).
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (64, 50, 14)
 
 
 # ============================================================
@@ -2313,7 +2536,8 @@ def test_r120_division_precision_is_published_and_never_counted_as_evaluated(tmp
     assert R120 in summary.called and R120 not in summary.evaluated and R120 not in summary.violated
     # R121 et R130 ne lisent pas les variables de R120 : elles restent évaluées (et satisfaites).
     assert R121 in summary.evaluated and R130 in summary.evaluated
-    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (55, 45, 44)
+    # lot 3 — avant : (55, 45, 44).
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (64, 53, 52)
     assert report_generator._SCOPE_MOTIF_LABELS[peppol.MOTIF_DIVISION_PRECISION] == PRECISION_LABEL
     # Même ligne, loin de la limite : évaluée et satisfaite.
     near = _run("pep_r16_r120_division_sans_ecriture_finie.xml", tmp_path / "loin")
@@ -2456,3 +2680,913 @@ def test_en16931_rules_and_their_texts_are_the_same_with_or_without_the_lot2_dat
         report = _run(name, tmp_path / name).report
         assert [(e["regle"], e["message"]) for e in report["erreurs"] if not e["regle"].startswith("PEPPOL-")] == [
             (rule_id, message) for rule_id, message, _r, _x, _l in with_data], name
+
+
+# ====================================================================================================
+# LOT 3 — compléments syntaxiques : PEPPOL-EN16931-F001, R008, R002, R100, R101 ; UBL-DT-01, UBL-SR-12,
+# UBL-SR-18, UBL-SR-48 (noyau CEN que Peppol applique)
+# ====================================================================================================
+# Attendus écrits à la main d'après le texte des assertions — PEPPOL-EN16931-UBL.sch (lignes 240-241, 267, 357,
+# 358, 850-851 ; variables des lignes 50 et 51) et EN16931-UBL-validation-preprocessed.sch, artefacts CEN
+# 1.3.16 (lignes 369-370, 388, 1097, 1103, 1117 et 1122) —, puis confrontés au vrai pipeline.
+
+# ligne du fichier CEN -> expression de cette ligne (contexte de règle ou test d'assertion), recopiée à la main
+# depuis EN16931-UBL-validation-preprocessed.sch, artefacts CEN 1.3.16 (le fichier source n'est pas suivi par
+# le dépôt : la concordance ligne à ligne est contrôlée hors dépôt).
+CEN_EXPRESSIONS = {
+    369: "//*[ends-with(name(), 'Amount') and not(ends-with(name(),'PriceAmount')) and "
+         "not(ancestor::cac:Price/cac:AllowanceCharge)]",
+    370: "string-length(substring-after(.,'.'))<=2",
+    388: "/ubl:Invoice | /cn:CreditNote",
+    1097: "(count(cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme[cac:TaxScheme/upper-case(cbc:ID)='VAT']"
+          "/cbc:CompanyID) <= 1)",
+    1103: "(count(cac:AccountingCustomerParty/cac:Party/cac:PartyTaxScheme[cac:TaxScheme/upper-case(cbc:ID)='VAT']"
+          "/cbc:CompanyID) <= 1)",
+    1117: "cac:InvoiceLine | cac:CreditNoteLine",
+    1122: "count(cac:Item/cac:ClassifiedTaxCategory) = 1",
+}
+CEN_RULE_LINES = {DT01: 370, SR12: 1097, SR18: 1103, SR48: 1122}
+
+# Fixtures des lots 1 et 2 dont le rapport change au lot 3 : nom -> (règles violées avant, après). Leur contenu
+# XML n'est pas modifié ; elles portaient déjà, volontairement, un élément vide ou un montant à trois décimales.
+EXISTING_FIXTURES_CHANGED_BY_LOT3 = {
+    "pep_r16_r003_reference_vide.xml": ([], [R008]),
+    "pep_r16_r003_document_dans_extension.xml": ([R003, R053], [R003, R053, R008, R008]),
+    "pep_r16_r010_adresse_vide.xml": ([], [R008]),
+    "pep_r16_r010_acheteur_sans_partie.xml": (["BR-07", "BR-10"], ["BR-07", "BR-10", R008]),
+    "pep_r16_r005_devises_vides.xml": (
+        ["BR-05", "BR-CO-15"] + [R051] * 9 + [R054, R055, R005],
+        ["BR-05", "BR-CO-15"] + [R051] * 9 + [R054, R055, R005, R008, R008]),
+    "pep_r16_r040_document_dans_extension.xml": ([R041, R042], [R041, R042, R008, R008]),
+    "pep_r16_r120_arrondi_demi_centime.xml": ([], [DT01, DT01]),
+}
+
+
+def _location_at(path, line=5, **kwargs):
+    return XmlLocation(path=path, line=line, **kwargs)
+
+
+def _lot3_line(references=(), categories=1, *, element="cac:InvoiceLine", path=INVOICE_LINE_PATH, identifier="1"):
+    """Ligne construite à la main : `references` — une liste de codes de type par cac:DocumentReference ;
+    `categories` — nombre de cac:Item/cac:ClassifiedTaxCategory."""
+    line = _line_context(element=element, path=path, identifier=identifier)
+    line.document_references = [
+        UblLineDocumentReference(
+            type_codes=list(codes), location=_location_at(f"{path}/cac:DocumentReference[{position}]", 90 + position))
+        for position, codes in enumerate(references, 1)]
+    line.classified_tax_category_locations = [
+        _location_at(f"{path}/cac:Item/cac:ClassifiedTaxCategory[{position}]", 95 + position)
+        for position in range(1, categories + 1)]
+    line.item_locations = [_location_at(path + "/cac:Item", 94)]
+    return line
+
+
+def _schemes(*pairs):
+    """Enregistrements fiscaux construits à la main : (identifiants, [identifiants de régime par cac:TaxScheme])."""
+    return [UblPartyTaxSchemeValues(
+        company_ids=_many(company_ids), tax_scheme_ids=[_many(ids) for ids in tax_schemes],
+        location=_location_at(f"/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme[{position}]",
+                              28 + position))
+        for position, (company_ids, tax_schemes) in enumerate(pairs, 1)]
+
+
+# ============================================================
+# Composition du lot 3 : à la suite des lots 1 et 2 ; provenance
+# ============================================================
+
+def test_lot3_rules_follow_the_lot2_rules_in_the_declared_order(monkeypatch, tmp_path):
+    assert LOT3_RULE_IDS == (F001, R008, R002, R100, R101, DT01, SR12, SR18, SR48) and len(LOT_RULE_IDS) == 26
+    assert peppol.IMPLEMENTATION_IDS[17:] == (
+        "PEPPOL-INV.PEPPOL-EN16931-F001", "PEPPOL-INV.PEPPOL-EN16931-R008", "PEPPOL-INV.PEPPOL-EN16931-R002",
+        "PEPPOL-INV.PEPPOL-EN16931-R100", "PEPPOL-INV.PEPPOL-EN16931-R101", "PEPPOL-INV.UBL-DT-01",
+        "PEPPOL-INV.UBL-SR-12", "PEPPOL-INV.UBL-SR-18", "PEPPOL-INV.UBL-SR-48")
+    assert peppol.IMPLEMENTATION_IDS[:17] == tuple("PEPPOL-INV." + rule for rule in LOT1_RULE_IDS + LOT2_RULE_IDS)
+    # Compléments syntaxiques : identifiants « SYN-… » du référentiel, comptés à part des couvertures métier.
+    assert [coverage for _i, _r, coverage, _f in peppol.IMPLEMENTATIONS[17:]] == [
+        "SYN-PEP-01", "SYN-PEP-02", "SYN-PEP-03", "SYN-PEP-04", "SYN-PEP-05",
+        "SYN-PEP-CORE-01", "SYN-PEP-CORE-02", "SYN-PEP-CORE-03", "SYN-PEP-CORE-04"]
+    assert all(coverage.startswith("COV-PEP-") for _i, _r, coverage, _f in peppol.IMPLEMENTATIONS[:17])
+    assert len([c for _i, _r, c, _f in peppol.IMPLEMENTATIONS if c.startswith("SYN-")]) == 9   # plafond : 10
+    assert get_ruleset(RULESET).implementation_ids[17:] == peppol.IMPLEMENTATION_IDS[17:]
+    assert len(LOT3_FIXTURES) == 44 and len(LOT3_FIXTURES) + len(LOT2_FIXTURES) + 34 == len(R16_FIXTURES)
+    spies = RuleSpies(monkeypatch)
+    report = _run("pep_r16_lot3_multi_erreurs.xml", tmp_path).report
+    assert spies.calls == list(inv_rules.IMPLEMENTATION_IDS) + list(LOT_IMPLEMENTATION_IDS)
+    assert len(spies.calls) == 38 + 26 == len(set(spies.calls))
+    # Les neuf règles du lot sortent dans l'ordre de la composition.
+    assert _rules(report) == list(LOT3_RULE_IDS)
+    # Les règles « UBL-… » ne sont liées qu'au ruleset Peppol : la composition EN 16931 de la facture garde ses
+    # 38 règles, sans elles.
+    assert not {DT01, SR12, SR18, SR48} & set(inv_rules.RULE_ID_BY_IMPLEMENTATION.values())
+    assert len(inv_rules.IMPLEMENTATION_IDS) == 38 and get_ruleset(EN_RULESET).implementation_ids == inv_rules.IMPLEMENTATION_IDS
+    for rule_id in (DT01, SR12, SR18, SR48):
+        assert "EN16931-INV." + rule_id not in dispatcher.IMPLEMENTATION_BINDINGS
+
+
+def test_lot3_provenance_names_the_cen_source_for_the_four_core_rules():
+    assert peppol.CEN_SOURCE_REF == cn_rules.SOURCE_REF == inv_rules.SOURCE_REF == "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED"
+    assert peppol.SOURCE_REF == "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH"
+    assert list(peppol.SOURCE_REF_BY_IMPLEMENTATION) == list(peppol.IMPLEMENTATION_IDS)
+    assert {implementation_id: source for implementation_id, source in peppol.SOURCE_REF_BY_IMPLEMENTATION.items()
+            if source == peppol.CEN_SOURCE_REF} == {
+        "PEPPOL-INV.UBL-DT-01": peppol.CEN_SOURCE_REF, "PEPPOL-INV.UBL-SR-12": peppol.CEN_SOURCE_REF,
+        "PEPPOL-INV.UBL-SR-18": peppol.CEN_SOURCE_REF, "PEPPOL-INV.UBL-SR-48": peppol.CEN_SOURCE_REF}
+    assert all(source == peppol.SOURCE_REF for implementation_id, source in peppol.SOURCE_REF_BY_IMPLEMENTATION.items()
+               if "PEPPOL-EN16931-" in implementation_id)
+    assert get_ruleset(RULESET).normative_source_refs == (peppol.SOURCE_REF, peppol.CEN_SOURCE_REF)
+
+
+def test_cen_expressions_are_quoted_to_the_letter_in_the_module():
+    """Les contextes et les tests des quatre règles du noyau CEN sont cités mot pour mot dans le module (aux
+    espaces et aux retours à la ligne des commentaires près), avec leur numéro de ligne."""
+    import re as _re
+    source = Path(peppol.__file__).read_text(encoding="utf-8")
+    module = _re.sub(r"[\s#]", "", source)
+    for number, expression in CEN_EXPRESSIONS.items():
+        assert _re.sub(r"\s", "", expression) in module, number
+        assert f"ligne {number}" in source or f"lignes {number}" in source or f"l.{number}" in source, number
+    assert sorted(CEN_RULE_LINES) == [DT01, SR12, SR18, SR48] and set(CEN_RULE_LINES.values()) <= set(CEN_EXPRESSIONS)
+    for rule_id in CEN_RULE_LINES:
+        assert peppol.SOURCE_REF_BY_IMPLEMENTATION["PEPPOL-INV." + rule_id] == peppol.CEN_SOURCE_REF
+
+
+# ============================================================
+# Interception par le XSD : aucune des neuf règles ; valeurs que le schéma refuse
+# ============================================================
+
+DATE_LINE = "  <cbc:IssueDate>2026-03-15</cbc:IssueDate>\n"
+PAYABLE_LINE = '    <cbc:PayableAmount currencyID="EUR">240.00</cbc:PayableAmount>\n'
+
+
+@pytest.mark.parametrize("old, new", [
+    # Dates : une date impossible, un autre format, une heure, une date vide ne passent pas le schéma (xs:date).
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "2026-02-30")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "2026-02-29")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "2026-13-01")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "0000-03-15")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "15/03/2026")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "20260315")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "2026-03-15T00:00:00")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "2026-03-15+15:00")),
+    (DATE_LINE, DATE_LINE.replace("2026-03-15", "")),
+    # Montants : vide ou en notation scientifique (xs:decimal).
+    (PAYABLE_LINE, PAYABLE_LINE.replace("240.00", "")),
+    (PAYABLE_LINE, PAYABLE_LINE.replace("240.00", "2.4E2")),
+    # Quantité vide.
+    ('<cbc:InvoicedQuantity unitCode="C62">2</cbc:InvoicedQuantity>', '<cbc:InvoicedQuantity unitCode="C62"/>'),
+    # Deux codes de pays dans une adresse, deux identifiants de régime dans un cac:TaxScheme.
+    ("          <cbc:IdentificationCode>FR</cbc:IdentificationCode>\n        </cac:Country>\n      </cac:PostalAddress>\n"
+     "      <cac:PartyTaxScheme>\n        <cbc:CompanyID>FR12345678901",
+     "          <cbc:IdentificationCode>FR</cbc:IdentificationCode>\n          <cbc:IdentificationCode>DE"
+     "</cbc:IdentificationCode>\n        </cac:Country>\n      </cac:PostalAddress>\n"
+     "      <cac:PartyTaxScheme>\n        <cbc:CompanyID>FR12345678901"),
+    ("        <cbc:CompanyID>FR12345678901</cbc:CompanyID>\n        <cac:TaxScheme>\n          <cbc:ID>VAT</cbc:ID>\n",
+     "        <cbc:CompanyID>FR12345678901</cbc:CompanyID>\n        <cac:TaxScheme>\n          <cbc:ID>VAT</cbc:ID>\n"
+     "          <cbc:ID>VAT</cbc:ID>\n"),
+])
+def test_lot3_values_the_schema_refuses_never_reach_the_rules(monkeypatch, tmp_path, old, new):
+    """Ce que le schéma arrête avant les règles : le document n'est pas lu, aucune règle n'est appelée. Ces cas
+    ne sont pas des fixtures du lot (qui sont toutes conformes au schéma) ; ils bornent ce que les règles
+    peuvent rencontrer."""
+    path = _variant(tmp_path, REFERENCE, old, new)
+    spies = RuleSpies(monkeypatch)
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["xsd_status"] == "FAILED" and report["ruleset_used"] == [] and spies.calls == []
+    assert {e["code"] for e in report["erreurs"]} == {"IRR_SYNTAX"}
+    assert not [e for e in report["erreurs"] if e["regle"] in LOT_RULE_IDS]
+
+
+def test_each_lot3_rule_adds_a_check_the_schema_does_not_make(tmp_path):
+    """Valeur ajoutée de chaque complément : le document de preuve passe le contrôle de structure (schéma OASIS
+    UBL 2.1 Invoice) et n'est signalé que par la règle — aucune règle EN 16931 ni Peppol des lots 1 et 2 ne
+    dit la même chose."""
+    proofs = {
+        F001: "pep_r16_f001_date_fuseau_z.xml", R008: "pep_r16_r008_note_vide.xml", R002: "pep_r16_r002_deux_notes.xml",
+        R100: "pep_r16_r100_deux_references.xml", R101: "pep_r16_r101_reference_autre_type.xml",
+        DT01: "pep_r16_dt01_trois_decimales.xml", SR12: "pep_r16_sr12_deux_identifiants_tva_vendeur.xml",
+        SR18: "pep_r16_sr18_deux_identifiants_tva_acheteur.xml", SR48: "pep_r16_sr48_ligne_deux_categories.xml"}
+    assert tuple(proofs) == LOT3_RULE_IDS
+    for rule_id, name in proofs.items():
+        report = _run(name, tmp_path / rule_id).report
+        assert report["xsd_status"] == "PASSED" and report["xsd_used"] == "UBL-Invoice-2.1.xsd", name
+        assert _rules(report) == [rule_id], name
+    assert peppol.INTERCEPTED_UPSTREAM == ("PEPPOL-EN16931-R001",)        # aucune règle du lot n'est interceptée
+
+
+# ============================================================
+# Fixtures des lots 1 et 2 dont le rapport change (éléments vides, trois décimales)
+# ============================================================
+
+def test_existing_fixtures_changed_by_lot3_are_a_closed_list():
+    before_lot3 = set(R16_FIXTURES) - set(LOT3_FIXTURES)
+    assert len(before_lot3) == 34 + 37
+    lot3_rules = set(LOT3_RULE_IDS)
+    changed = {name for name in before_lot3 if lot3_rules & set(FIXTURE_VIOLATIONS[name])}
+    assert changed == set(EXISTING_FIXTURES_CHANGED_BY_LOT3) and len(changed) == 7
+    for name, (before, after) in EXISTING_FIXTURES_CHANGED_BY_LOT3.items():
+        assert FIXTURE_VIOLATIONS[name] == after, name
+        # Rien d'autre ne change : les règles d'avant, dans le même ordre, puis R008 ou UBL-DT-01 seulement.
+        assert [rule for rule in after if rule not in lot3_rules] == before, name
+        assert after[:len(before)] == before and set(after[len(before):]) <= {R008, DT01}, name
+    # Trois de ces fixtures étaient des cas limites sans violation : elles restent le cas limite de leur règle
+    # (toujours satisfaite), et portent désormais la violation de la règle du lot 3.
+    assert sorted(name for name, (before, _after) in EXISTING_FIXTURES_CHANGED_BY_LOT3.items() if not before) == [
+        "pep_r16_r003_reference_vide.xml", "pep_r16_r010_adresse_vide.xml", "pep_r16_r120_arrondi_demi_centime.xml"]
+
+
+@pytest.mark.parametrize("name, rule_id", [
+    ("pep_r16_r003_reference_vide.xml", R003), ("pep_r16_r010_adresse_vide.xml", R010),
+    ("pep_r16_r120_arrondi_demi_centime.xml", R120)])
+def test_limit_cases_of_lots_1_and_2_still_satisfy_their_own_rule(tmp_path, name, rule_id):
+    result = _run(name, tmp_path)
+    assert rule_id in result.trace.rule_scope.evaluated and rule_id not in _rules(result.report)
+    assert _rules(result.report) == EXISTING_FIXTURES_CHANGED_BY_LOT3[name][1]
+    assert result.report["compliance_status"] == "NON_COMPLIANT" and result.report["code_statut"] == 251
+
+
+# ============================================================
+# F001 — string-length(text()) = 10 and (string(.) castable as xs:date)
+# ============================================================
+
+def _date(nodes, *, element="cbc:IssueDate", parent="ubl:Invoice", grandparent=None, raw=None, path=None, line=9):
+    nodes = _many(nodes)
+    return UblDateOccurrence(
+        element=element, parent=parent, grandparent=grandparent, text_nodes=nodes,
+        raw_text="".join(nodes) if raw is None else raw,
+        location=_location_at(path or "/ubl:Invoice/" + element, line, document_level=parent == "ubl:Invoice"))
+
+
+def _with_dates(*dates):
+    model = _reference()
+    model.date_occurrences = list(dates)
+    return model
+
+
+@pytest.mark.parametrize("text, violated", [
+    ("2026-03-15", False), ("9999-12-31", False), ("2024-02-29", False),      # dix caractères, date du calendrier
+    ("2026-03-15Z", True), ("2026-03-15+01:00", True),                        # fuseau horaire : plus de dix caractères
+    (" 2026-03-15", True), ("2026-03-15\n", True), ("2026-03-15 ", True),   # les espaces comptent
+    ("-2026-03-15", True), ("12026-03-15", True),                             # année négative, cinq chiffres
+    ("2026-02-30", True), ("2023-02-29", True), ("2026-13-01", True),         # dix caractères, pas une date
+    ("0000-03-15", True), ("2026-3-015", True), ("15/03/2026", True), ("20260315", True), ("2026-03-1", True),
+    (None, True),                                                             # élément vide : string-length(()) = 0
+])
+def test_f001_requires_one_text_node_of_ten_characters_that_is_a_date(text, violated):
+    model = _with_dates(_date(text))
+    assert _scope_of(F001, model) == EVALUATED
+    assert bool(CHECKS[F001](model)) is violated
+
+
+@pytest.mark.parametrize("value, castable", [
+    ("2026-03-15", True), (" 2026-03-15\n", True), ("2026-03-15Z", True), ("2026-03-15+14:00", True),
+    ("2026-03-15-05:30", True), ("-2026-03-15", True), ("12026-03-15", True), ("2000-02-29", True),
+    ("2026-03-15+14:01", False), ("2026-03-15+15:00", False), ("2026-03-15+01:60", False), ("02026-03-15", False),
+    ("0000-03-15", False), ("1900-02-29", False), ("2026-02-29", False), ("2026-04-31", False), ("2026-13-01", False),
+    ("2026-00-10", False), ("2026-03-00", False), ("2026-03-15T00:00:00", False), ("15/03/2026", False),
+    ("2026-03-15 ", False), ("", False), (None, False),
+])
+def test_f001_castable_as_date(value, castable):
+    assert peppol._castable_as_xs_date(value) is castable
+
+
+def test_f001_both_members_are_required():
+    # Dix caractères dans le nœud texte, mais une valeur entière qui n'est pas une date (cas d'école : le schéma
+    # ne l'admet pas) : le second membre est faux.
+    assert len(CHECKS[F001](_with_dates(_date(["2026-03-15"], raw="2026-03-15x")))) == 1
+    # Valeur entière correcte, nœud texte de onze caractères : le premier membre est faux.
+    assert len(CHECKS[F001](_with_dates(_date(["2026-03-15 "], raw="2026-03-15")))) == 1
+
+
+def test_f001_is_not_evaluable_when_a_comment_splits_the_date():
+    fragmented = _date(["2026-03", "-15"])
+    model = _with_dates(fragmented)
+    assert _scope_of(F001, model) == FRAGMENTED and CHECKS[F001](model) == []
+    # Une règle non évaluée n'émet aucune violation, même pour une autre date qui serait en défaut.
+    model = _with_dates(_date("2026-03-15Z"), fragmented)
+    assert _scope_of(F001, model) == FRAGMENTED and CHECKS[F001](model) == []
+    # Un commentaire placé avant ou après la valeur laisse un seul nœud texte.
+    assert _scope_of(F001, _with_dates(_date(["2026-03-15"]))) == EVALUATED
+
+
+def test_f001_not_evaluable_is_published_and_never_counted_as_evaluated(tmp_path):
+    name = "pep_r16_f001_commentaire_dans_date.xml"
+    model = parse_ubl_invoice(str(FIX / name))
+    issue, due = model.date_occurrences
+    assert (issue.text_nodes, issue.raw_text) == (["2026-03", "-15"], "2026-03-15")
+    assert (due.text_nodes, due.raw_text) == (["2026-04-14"], "2026-04-14")
+    result = _run(name, tmp_path)
+    scope, summary = result.report["portee_validation"], result.trace.rule_scope
+    assert result.report["erreurs"] == [] and result.report["code_statut"] == 250
+    assert {"regle": F001, "statut": "NON_EVALUABLE", "motif": "TEXTE_FRAGMENTE", "explication": FRAGMENTED_LABEL} in (
+        scope["detail_non_evaluees"])
+    assert summary.not_evaluable == ((F001, "TEXTE_FRAGMENTE"),)
+    assert F001 in summary.called and F001 not in summary.evaluated and F001 not in summary.violated
+    assert (scope["regles_appelees"], scope["regles_applicables"], scope["regles_evaluees"]) == (64, 52, 51)
+    assert scope["regles_non_evaluees"] == 13
+    # Commentaire placé après la date : un seul nœud texte de dix caractères, règle évaluée et satisfaite.
+    after = _run("pep_r16_f001_commentaire_en_fin.xml", tmp_path / "fin")
+    assert after.report["erreurs"] == [] and F001 in after.trace.rule_scope.evaluated
+    (issue, _due) = parse_ubl_invoice(str(FIX / "pep_r16_f001_commentaire_en_fin.xml")).date_occurrences
+    assert issue.text_nodes == ["2026-03-15"]
+
+
+def test_f001_context_is_the_six_date_elements_wherever_they_are(tmp_path):
+    model = parse_ubl_invoice(str(FIX / "pep_r16_f001_periodes_et_livraison.xml"))
+    assert [(d.element, d.parent, d.grandparent, d.text_nodes, d.location.line) for d in model.date_occurrences] == [
+        ("cbc:IssueDate", "ubl:Invoice", None, ["2026-03-15"], 9),
+        ("cbc:DueDate", "ubl:Invoice", None, ["2026-04-14"], 10),
+        ("cbc:TaxPointDate", "ubl:Invoice", None, ["2026-03-15Z"], 13),
+        ("cbc:StartDate", "cac:InvoicePeriod", "ubl:Invoice", ["2026-03-01Z"], 17),
+        ("cbc:EndDate", "cac:InvoicePeriod", "ubl:Invoice", ["2026-03-31"], 18),
+        ("cbc:ActualDeliveryDate", "cac:Delivery", "ubl:Invoice", ["2026-03-10+02:00"], 73),
+        ("cbc:StartDate", "cac:InvoicePeriod", "cac:InvoiceLine", ["2026-03-01"], 100),
+        ("cbc:EndDate", "cac:InvoicePeriod", "cac:InvoiceLine", ["2026-03-31Z"], 101)]
+    # Une date d'un autre nom n'est pas visée : cbc:PaymentDueDate, même écrite avec un fuseau horaire.
+    path = _variant(tmp_path, REFERENCE, "  <cac:TaxTotal>\n    <cbc:TaxAmount",
+                    "  <cac:PaymentMeans>\n    <cbc:PaymentMeansCode>1</cbc:PaymentMeansCode>\n"
+                    "    <cbc:PaymentDueDate>2026-04-14Z</cbc:PaymentDueDate>\n  </cac:PaymentMeans>\n"
+                    "  <cac:TaxTotal>\n    <cbc:TaxAmount")
+    result = validate_document(str(path), output_dir=str(tmp_path / "out"))
+    assert result.report["xsd_status"] == "PASSED" and F001 not in _rules(result.report)
+    assert [d.element for d in parse_ubl_invoice(str(path)).date_occurrences] == ["cbc:IssueDate", "cbc:DueDate"]
+    # Une date d'un document placé dans une extension est visée (contexte relatif).
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    assert [(d.location.path, d.grandparent) for d in nested.date_occurrences] == [
+        (EXTENSION + "/ubl:Invoice/cbc:IssueDate", "ExtensionContent"),
+        ("/ubl:Invoice/cbc:IssueDate", None), ("/ubl:Invoice/cbc:DueDate", None)]
+
+
+# ============================================================
+# R008 — //*[not(*) and not(normalize-space())] : false()
+# ============================================================
+
+def test_r008_context_is_every_element_without_child_element_and_without_content():
+    def read(name):
+        return [(e.element, e.parent, e.has_attributes, e.raw_text, e.location.line)
+                for e in parse_ubl_invoice(str(FIX / name)).empty_elements]
+
+    assert read(REFERENCE) == []
+    assert read("pep_r16_r008_note_vide.xml") == [("cbc:Note", "ubl:Invoice", False, "", 12)]
+    # Les attributs ne sont pas lus par le test : un élément vide qui en porte est visé.
+    assert read("pep_r16_r008_element_vide_avec_attribut.xml") == [("cbc:Note", "ubl:Invoice", True, "", 12)]
+    assert read("pep_r16_r010_adresse_vide.xml") == [("cbc:EndpointID", "cac:Party", True, "", 43)]
+    # Espaces XML seulement (espaces et retours à la ligne) ; un commentaire seul : ni élément ni texte.
+    assert read("pep_r16_r008_element_espaces.xml") == [("cbc:AccountingCost", "ubl:Invoice", False, "\n\n  ", 14)]
+    assert read("pep_r16_r008_commentaire_seul.xml") == [("cbc:Note", "ubl:Invoice", False, "", 12)]
+    # Une espace insécable n'est pas un espace XML : l'élément a un contenu.
+    assert read("pep_r16_r008_espace_insecable.xml") == []
+    # Agrégats sans enfant, élément d'un autre espace de noms dans une extension, éléments d'une ligne.
+    assert read("pep_r16_r008_agregats_vides.xml") == [
+        ("cbc:AdditionalStreetName", "cac:PostalAddress", False, "", 23),
+        ("cac:Delivery", "ubl:Invoice", False, "", 68), ("cac:PaymentTerms", "ubl:Invoice", False, "", 69)]
+    assert read("pep_r16_r008_element_dans_extension.xml") == [("Marqueur", "ExtensionContent", False, "", 10)]
+    assert read("pep_r16_r008_elements_de_ligne_vides.xml") == [
+        ("cbc:Note", "cac:InvoiceLine", False, "", 89), ("cbc:AccountingCost", "cac:InvoiceLine", False, "", 92),
+        ("cbc:Description", "cac:Item", False, " ", 94)]
+    # Un élément qui a des enfants éléments n'est jamais visé, même sans texte propre ; la racine non plus.
+    nested = parse_ubl_invoice(str(FIX / "pep_r16_r003_document_dans_extension.xml"))
+    assert [(e.element, e.parent, e.grandparent, e.location.path) for e in nested.empty_elements] == [
+        ("cac:AccountingSupplierParty", "ubl:Invoice", "ExtensionContent",
+         EXTENSION + "/ubl:Invoice/cac:AccountingSupplierParty"),
+        ("cac:AccountingCustomerParty", "ubl:Invoice", "ExtensionContent",
+         EXTENSION + "/ubl:Invoice/cac:AccountingCustomerParty")]
+
+
+def test_r008_fails_once_for_each_element_of_its_context():
+    model = _reference()
+    model.empty_elements = [
+        UblEmptyElement(element="cbc:StreetName", local_name="StreetName", parent="cac:PostalAddress",
+                        parent_local_name="PostalAddress", grandparent="cac:Party",
+                        location=_location_at("/ubl:Invoice/cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:StreetName", 70)),
+        UblEmptyElement(element="cbc:BuyerReference", local_name="BuyerReference", parent="ubl:Invoice",
+                        parent_local_name="Invoice", has_attributes=True, raw_text=" \n",
+                        location=_location_at("/ubl:Invoice/cbc:BuyerReference", 14, document_level=True)),
+    ]
+    assert _scope_of(R008, model) == EVALUATED
+    first, second = CHECKS[R008](model)
+    assert (first.rule_id, first.code, first.xml_tag, first.line, first.bt, first.field_name) == (
+        R008, "REJ_SEMAN", "/ubl:Invoice/cac:Delivery/cac:DeliveryLocation/cac:Address/cbc:StreetName", 70, "",
+        "Élément vide")
+    assert (second.xml_tag, second.line, second.bt, second.field_name) == (
+        "/ubl:Invoice/cbc:BuyerReference", 14, "BT-10", "Référence de l'acheteur")
+    assert (first.received_value, first.expected_value) == (None, None)
+    # Sans élément vide : règle sans contexte, jamais comptée comme satisfaite.
+    model.empty_elements = []
+    assert _scope_of(R008, model) == NOT_APPLICABLE and CHECKS[R008](model) == []
+
+
+def test_r008_reports_every_empty_element_of_the_document_in_document_order(tmp_path):
+    report = _run("pep_r16_r008_agregats_vides.xml", tmp_path).report
+    assert [(e["regle"], e["ligne"], e["balise_xml"]) for e in report["erreurs"]] == [
+        (R008, 23, "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:AdditionalStreetName"),
+        (R008, 68, "/ubl:Invoice/cac:Delivery"), (R008, 69, "/ubl:Invoice/cac:PaymentTerms")]
+    scope = report["portee_validation"]
+    # Avec un élément vide, R008 a un contexte : 53 règles évaluées (52 pour la facture de référence).
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (64, 53, 11)
+    assert (scope["regles_en_violation"], scope["violations"]) == (1, 3)
+    assert R008 not in [d["regle"] for d in scope["detail_non_evaluees"]]
+
+
+# ============================================================
+# R002 — count(cbc:Note) <= 1 or ($supplierCountryIsDE and $customerCountryIsDE)
+# ============================================================
+
+def _notes_context(count, *, root=True, path="/ubl:Invoice"):
+    return UblDocumentContext(
+        is_root=root, buyer_references=["REF"], document_currency_codes=["EUR"],
+        location=_location_at(path, 3),
+        note_locations=[_location_at(f"{path}/cbc:Note[{position}]", 11 + position, document_level=root)
+                        for position in range(1, count + 1)])
+
+
+def _r002_model(contexts, supplier=("FR",), customer=("FR",)):
+    model = _with_contexts(*contexts)
+    model.supplier_country_codes, model.customer_country_codes = list(supplier), list(customer)
+    return model
+
+
+@pytest.mark.parametrize("count, supplier, customer, violated", [
+    (0, ("FR",), ("FR",), False), (1, ("FR",), ("FR",), False),             # au plus une note
+    (2, ("FR",), ("FR",), True), (3, ("FR",), ("DE",), True), (2, ("DE",), ("FR",), True),
+    (2, ("DE",), ("DE",), False), (5, ("DE",), ("DE",), False),             # vendeur ET acheteur allemands
+    (2, ("de",), (" DE\n",), False), (2, ("De ",), ("dE",), False),         # espaces XML normalisés, casse indifférente
+    (2, ("D E",), ("DE",), True), (2, ("DEU",), ("DE",), True), (2, ("DE ",), ("DE",), True),
+    (2, (), ("DE",), True), (2, ("DE",), (), True), (2, (), (), True),      # sans code de pays : '' n'est pas « DE »
+])
+def test_r002_allows_one_note_unless_both_parties_are_german(count, supplier, customer, violated):
+    model = _r002_model([_notes_context(count)], supplier, customer)
+    assert _scope_of(R002, model) == EVALUATED
+    errors = CHECKS[R002](model)
+    assert bool(errors) is violated
+    if violated:
+        (error,) = errors
+        assert (error.xml_tag, error.line, error.bt, error.field_name, error.received_value, error.expected_value) == (
+            "/ubl:Invoice/cbc:Note[2]", 13, "BT-22", "Note de la facture", str(count), "1")
+
+
+def test_r002_each_document_element_is_a_context_and_the_countries_are_those_of_the_root(tmp_path):
+    nested = EXTENSION + "/ubl:Invoice"
+    model = _r002_model([_notes_context(1), _notes_context(2, root=False, path=nested)])
+    (error,) = CHECKS[R002](model)
+    assert error.xml_tag == nested + "/cbc:Note[2]"
+    # Les pays sont lus à la racine du fichier (« /*/… ») : parties allemandes de la racine, exception pour tous.
+    assert CHECKS[R002](_r002_model([_notes_context(2), _notes_context(3, root=False, path=nested)], ("DE",), ("DE",))) == []
+    # Par le vrai pipeline : deux notes dans un document placé dans une extension (les parties de ce document
+    # sont vides — ce sont celles de la racine, françaises, qui comptent).
+    path = _variant(
+        tmp_path, "pep_r16_r003_document_dans_extension.xml",
+        "          <cbc:IssueDate>2026-03-15</cbc:IssueDate>\n          <cac:AccountingSupplierParty/>",
+        "          <cbc:IssueDate>2026-03-15</cbc:IssueDate>\n          <cbc:Note>A</cbc:Note>\n"
+        "          <cbc:Note>B</cbc:Note>\n          <cac:AccountingSupplierParty/>")
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["xsd_status"] == "PASSED" and _rules(report) == [R003, R053, R008, R008, R002]
+    entry = report["erreurs"][-1]
+    assert (entry["balise_xml"], entry["ligne"], entry["valeur_recue"]) == (nested + "/cbc:Note[2]", 14, "2")
+    parsed = parse_ubl_invoice(str(path))
+    assert (parsed.supplier_country_codes, parsed.customer_country_codes) == (["FR"], ["FR"])
+    assert [len(context.note_locations) for context in parsed.document_contexts] == [1, 2]
+
+
+def test_r002_ignores_the_countries_of_a_document_placed_in_an_extension(tmp_path):
+    """Variables « /*/… » : les pays sont ceux des parties de la RACINE. Un document placé dans une extension,
+    dont le vendeur et l'acheteur sont allemands, ne donne pas l'exception aux deux notes de la facture."""
+    source = (FIX / "pep_r16_r003_document_dans_extension.xml").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+    parties = "          <cac:AccountingSupplierParty/>\n          <cac:AccountingCustomerParty/>\n"
+    note = "  <cbc:Note>Facture de demonstration (donnees fictives)</cbc:Note>\n"
+    assert source.count(parties) == 1 == source.count(note)
+
+    def german(party):
+        return (f"          <cac:{party}>\n            <cac:Party>\n              <cac:PostalAddress>\n"
+                "                <cac:Country>\n                  <cbc:IdentificationCode>DE</cbc:IdentificationCode>\n"
+                f"                </cac:Country>\n              </cac:PostalAddress>\n            </cac:Party>\n"
+                f"          </cac:{party}>\n")
+
+    path = tmp_path / "parties_allemandes_dans_extension.xml"
+    path.write_bytes(source.replace(parties, german("AccountingSupplierParty") + german("AccountingCustomerParty"))
+                     .replace(note, "  <cbc:Note>A</cbc:Note>\n  <cbc:Note>B</cbc:Note>\n").encode("utf-8"))
+    parsed = parse_ubl_invoice(str(path))
+    assert (parsed.supplier_country_codes, parsed.customer_country_codes) == (["FR"], ["FR"])
+    assert [len(context.note_locations) for context in parsed.document_contexts] == [2, 0]
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    # Les parties du document placé dans l'extension n'ont pas d'adresse électronique (R010, R020) ; ses blocs
+    # de partie ne sont plus vides (aucune violation de R008).
+    assert report["xsd_status"] == "PASSED" and _rules(report) == [R003, R010, R020, R053, R002]
+    entry = report["erreurs"][-1]
+    assert (entry["balise_xml"], entry["valeur_recue"]) == ("/ubl:Invoice/cbc:Note[2]", "2")
+    assert "(pays du vendeur : FR, pays de l'acheteur : FR)" in entry["message"]
+
+
+def test_r002_reads_the_whole_value_of_the_country_codes_of_the_root():
+    german = parse_ubl_invoice(str(FIX / "pep_r16_r002_vendeur_seul_allemand.xml"))
+    assert (german.supplier_country_codes, german.customer_country_codes) == (["DE"], ["FR"])
+    spaced = parse_ubl_invoice(str(FIX / "pep_r16_r002_pays_ecrit_en_minuscules.xml"))
+    assert (spaced.supplier_country_codes, spaced.customer_country_codes) == (["de"], [" DE "])
+    assert [location.line for location in spaced.document_contexts[0].note_locations] == [12, 13, 14]
+    # Les notes d'une ligne ne sont pas des notes du document.
+    lines = parse_ubl_invoice(str(FIX / "pep_r16_r002_aucune_note.xml"))
+    assert lines.document_contexts[0].note_locations == []
+
+
+def test_r002_not_evaluable_states():
+    # Plusieurs codes de pays (refusé par le schéma) : normalize-space reçoit plusieurs éléments — erreur de type
+    # dès qu'un élément de document porte plusieurs notes.
+    for supplier, customer in ((("DE", "DE"), ("DE",)), (("FR",), ("DE", "FR"))):
+        model = _r002_model([_notes_context(2)], supplier, customer)
+        assert _scope_of(R002, model) == MULTIPLE_VALUES and CHECKS[R002](model) == []
+    # Sans note en surnombre, les variables ne sont pas consultées : la règle est évaluée et satisfaite.
+    model = _r002_model([_notes_context(1)], ("DE", "DE"), ("DE",))
+    assert _scope_of(R002, model) == EVALUATED and CHECKS[R002](model) == []
+    # Listes de codes non remplies par le parser : défaillance technique.
+    for attribute, code in (("supplier_country_codes", "SUPPLIER_COUNTRY_CODES_UNDETERMINED"),
+                            ("customer_country_codes", "CUSTOMER_COUNTRY_CODES_UNDETERMINED")):
+        model = _r002_model([_notes_context(2)])
+        setattr(model, attribute, None)
+        for call in (lambda: CHECKS[R002](model), lambda: _scope_of(R002, model)):
+            with pytest.raises(ValueError) as error:
+                call()
+            assert str(error.value) == code
+
+
+# ============================================================
+# R100 / R101 — références de document d'une ligne
+# ============================================================
+
+@pytest.mark.parametrize("references, r100, r101", [
+    ([], False, False),                                  # sans référence : les deux assertions sont satisfaites
+    ([["130"]], False, False),
+    ([["50"]], False, True), ([[]], False, True),        # autre type ; référence sans code de type
+    ([[" 130"]], False, True), ([["130 "]], False, True), ([["0130"]], False, True),   # comparaison de chaînes, au caractère près
+    ([["130"], ["50"]], True, False),                    # comparaison générale : une référence de type 130 suffit à R101
+    ([[], ["130"]], True, False),
+    ([["50"], ["916"]], True, True), ([[], []], True, True),
+    ([["50", "130"]], False, False),                     # deux codes dans une référence (refusé par le schéma) : l'un suffit
+    ([["130"], ["130"], ["130"]], True, False),
+])
+def test_r100_and_r101_on_the_document_references_of_a_line(references, r100, r101):
+    model = _with_lines(_lot3_line(references))
+    assert _scope_of(R100, model) == EVALUATED == _scope_of(R101, model)
+    assert bool(CHECKS[R100](model)) is r100 and bool(CHECKS[R101](model)) is r101
+    if r100:
+        (error,) = CHECKS[R100](model)
+        assert (error.xml_tag, error.line, error.received_value, error.expected_value) == (
+            INVOICE_LINE_PATH + "/cac:DocumentReference[2]", 92, str(len(references)), "1")
+
+
+def test_r100_and_r101_each_line_of_the_file_is_a_context():
+    nested = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+    credit = EXTENSION + "/cac:CreditNoteLine"
+    model = _with_lines(
+        _lot3_line([["130"]]), _lot3_line([["50"], ["50"]], path=nested, identifier="N1"),
+        _lot3_line([[]], element="cac:CreditNoteLine", path=credit, identifier="C1"))
+    assert [e.xml_tag for e in CHECKS[R100](model)] == [nested + "/cac:DocumentReference[2]"]
+    assert [(e.xml_tag, e.received_value) for e in CHECKS[R101](model)] == [
+        (nested + "/cac:DocumentReference[1]/cbc:DocumentTypeCode", "50"),
+        (credit + "/cac:DocumentReference[1]/cbc:DocumentTypeCode", None)]
+    # Lecture réelle : chaque cac:DocumentReference enfant direct de la ligne, avec la valeur entière de son code.
+    parsed = parse_ubl_invoice(str(FIX / "pep_r16_r101_deux_references_autres_types.xml"))
+    assert [(r.type_codes, r.location.path, r.location.line) for r in parsed.line_contexts[0].document_references] == [
+        (["50"], INVOICE_LINE_PATH + "/cac:DocumentReference[1]", 91),
+        (["916"], INVOICE_LINE_PATH + "/cac:DocumentReference[2]", 95)]
+    spaced = parse_ubl_invoice(str(FIX / "pep_r16_r101_type_avec_espace.xml"))
+    assert [r.type_codes for r in spaced.line_contexts[0].document_references] == [[" 130"]]
+    assert _reference().line_contexts[0].document_references == []
+
+
+# ============================================================
+# UBL-DT-01 — string-length(substring-after(.,'.'))<=2
+# ============================================================
+
+def _named_amount(text, *, element="cbc:PayableAmount", parent="cac:LegalMonetaryTotal", currency="EUR"):
+    return UblAmountOccurrence(element=element, parent=parent, raw_text=text, currency_id=currency,
+                               location=_location_at(f"/ubl:Invoice/{parent}/{element}", 85))
+
+
+@pytest.mark.parametrize("text, violated", [
+    ("240.00", False), ("240", False), ("240.", False), ("240.0", False), (".5", False), ("-0.05", False), ("", False),
+    (" 240.00", False), ("\n    240.00", False),                    # des espaces AVANT la valeur ne comptent pas
+    ("240.000", True), ("0.125", True), ("-0.005", True), ("240.0000000", True),
+    ("240.00 ", True), ("240.00\n  ", True), ("240.00 ", True),   # ce qui suit le point compte, espaces compris
+    ("1.2.3", True),                                                # après le PREMIER point : « 2.3 »
+])
+def test_ubl_dt_01_counts_the_characters_after_the_first_point_as_written(text, violated):
+    model = _reference()
+    model.amount_named_elements = [_named_amount(text)]
+    assert _scope_of(DT01, model) == EVALUATED
+    assert bool(CHECKS[DT01](model)) is violated
+
+
+def test_ubl_dt_01_context_is_every_element_named_amount_except_prices_and_price_allowances(tmp_path):
+    def names(model):
+        return [(a.element, a.parent, a.raw_text) for a in model.amount_named_elements]
+
+    # Facture de référence : huit montants ; le prix unitaire (cbc:PriceAmount) n'en est pas.
+    assert names(_reference()) == [
+        ("cbc:TaxAmount", "cac:TaxTotal", "40.00"), ("cbc:TaxableAmount", "cac:TaxSubtotal", "200.00"),
+        ("cbc:TaxAmount", "cac:TaxSubtotal", "40.00"), ("cbc:LineExtensionAmount", "cac:LegalMonetaryTotal", "200.00"),
+        ("cbc:TaxExclusiveAmount", "cac:LegalMonetaryTotal", "200.00"),
+        ("cbc:TaxInclusiveAmount", "cac:LegalMonetaryTotal", "240.00"),
+        ("cbc:PayableAmount", "cac:LegalMonetaryTotal", "240.00"), ("cbc:LineExtensionAmount", "cac:InvoiceLine", "200.00")]
+    # Remise sur le prix : ni son montant ni son montant de base ne sont visés (un cac:Price ancêtre porte un
+    # cac:AllowanceCharge) ; le prix unitaire non plus. Le document passe sans violation.
+    price = parse_ubl_invoice(str(FIX / "pep_r16_dt01_prix_et_remise_de_prix_non_vises.xml"))
+    assert names(price) == names(_reference())
+    assert [(a.element, a.parent, a.raw_text) for a in price.amount_occurrences if a.parent in (
+        "cac:Price", "cac:AllowanceCharge")] == [
+        ("cbc:PriceAmount", "cac:Price", "100.0000"), ("cbc:Amount", "cac:AllowanceCharge", "0.125"),
+        ("cbc:BaseAmount", "cac:AllowanceCharge", "100.125")]
+    # Tout nom terminé par « Amount » est visé, pas seulement les treize montants de la règle des devises.
+    other = parse_ubl_invoice(str(FIX / "pep_r16_dt01_montant_hors_liste.xml"))
+    assert ("cbc:PerUnitAmount", "cac:TaxSubtotal", "0.125") in names(other)
+    assert "cbc:PerUnitAmount" not in [a.element for a in other.amount_occurrences]
+    # Tout espace de noms : un élément d'une extension dont le nom se termine par « Amount » est visé, sauf si
+    # son nom se termine par « PriceAmount ».
+    path = _extension_document(tmp_path, [
+        '<x:Bloc xmlns:x="urn:exemple:extension:1.0">',
+        "  <x:TotalAmount>1.234</x:TotalAmount>",
+        "  <x:UnitPriceAmount>1.2345</x:UnitPriceAmount>",
+        "  <x:AmountDue>1.2345</x:AmountDue>",
+        "</x:Bloc>"])
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["xsd_status"] == "PASSED" and _rules(report) == [DT01]
+    (entry,) = report["erreurs"]
+    assert (entry["balise_xml"], entry["ligne"], entry["valeur_recue"], entry["champ_bt"], entry["nom_champ"]) == (
+        EXTENSION + "/Bloc/TotalAmount", 11, "1.234", "", "Montant")
+    assert names(parse_ubl_invoice(str(path)))[0] == ("TotalAmount", "Bloc", "1.234")
+
+
+def test_ubl_dt_01_reads_the_whole_value_of_the_element(tmp_path):
+    # Un commentaire placé dans le montant ne fait pas partie de sa valeur : « 240.0 » + « 00 » = « 240.000 ».
+    model = parse_ubl_invoice(str(FIX / "pep_r16_dt01_commentaire_dans_montant.xml"))
+    assert "240.000" in [a.raw_text for a in model.amount_named_elements]
+    assert _scope_of(DT01, model) == EVALUATED and len(CHECKS[DT01](model)) == 1
+    # Trois décimales sur les remises de ligne d'une fixture du lot 2 : deux violations, une par montant.
+    report = _run("pep_r16_r120_arrondi_demi_centime.xml", tmp_path).report
+    assert [(e["regle"], e["ligne"], e["valeur_recue"], e["champ_bt"]) for e in report["erreurs"]] == [
+        (DT01, 94, "10.002", "BT-136/BT-141"), (DT01, 99, "10.003", "BT-136/BT-141")]
+
+
+# ============================================================
+# UBL-SR-12 / UBL-SR-18 — au plus un identifiant de TVA par partie (racine du fichier)
+# ============================================================
+
+@pytest.mark.parametrize("schemes, violated", [
+    ([], False),                                                     # aucun enregistrement fiscal
+    ([("FR1", [["VAT"]])], False),
+    ([("FR1", [["VAT"]]), ("FR2", [["VAT"]])], True),
+    ([("FR1", [["VAT"]]), ("FR2", [["vat"]])], True), ([("FR1", [["Vat"]]), ("FR2", [["vAT"]])], True),   # upper-case
+    ([("FR1", [["VAT"]]), ("FR2", [[" VAT"]])], False), ([("FR1", [["VAT"]]), ("FR2", [["VAT\n"]])], False),   # sans normalisation
+    ([("FR1", [["VAT"]]), ("123", [["FC"]])], False),                # un seul régime VAT
+    ([("FR1", [["VAT"]]), (None, [["VAT"]])], False),                # second enregistrement sans cbc:CompanyID
+    ([("FR1", [["VAT"]]), ("", [["VAT"]])], True),                   # un cbc:CompanyID vide existe et compte
+    ([(["FR1", "FR2"], [["VAT"]])], True),                           # deux cbc:CompanyID dans un enregistrement
+    ([("FR1", [[]]), ("FR2", [[]])], False),                         # cac:TaxScheme sans cbc:ID : '' n'est pas « VAT »
+    ([("FR1", []), ("FR2", [])], False),                             # sans cac:TaxScheme
+    ([("FR1", [["FC"], ["VAT"]]), ("FR2", [["VAT"]])], True),        # comparaison générale : un cac:TaxScheme suffit
+])
+def test_ubl_sr_12_and_18_count_the_vat_identifiers_of_the_party(schemes, violated):
+    for rule_id, attribute, bt, field_name in (
+            (SR12, "root_supplier_tax_schemes", "BT-31", "Identifiant de TVA du vendeur"),
+            (SR18, "root_customer_tax_schemes", "BT-48", "Identifiant de TVA de l'acheteur")):
+        model = _reference()
+        setattr(model, attribute, _schemes(*schemes))
+        assert _scope_of(rule_id, model) == EVALUATED
+        errors = CHECKS[rule_id](model)
+        assert bool(errors) is violated, rule_id
+        if violated:
+            (error,) = errors                                            # une violation par partie, jamais par identifiant
+            assert (error.bt, error.field_name, error.expected_value) == (bt, field_name, "1")
+            assert error.xml_tag.endswith("/cbc:CompanyID")
+    # Chaque règle ne lit que sa partie.
+    model = _reference()
+    model.root_supplier_tax_schemes = _schemes(("FR1", [["VAT"]]), ("FR2", [["VAT"]]))
+    assert len(CHECKS[SR12](model)) == 1 and CHECKS[SR18](model) == []
+
+
+def test_ubl_sr_12_and_18_not_evaluable_and_undetermined_states():
+    for rule_id, attribute, code in ((SR12, "root_supplier_tax_schemes", "ROOT_SUPPLIER_TAX_SCHEMES_UNDETERMINED"),
+                                     (SR18, "root_customer_tax_schemes", "ROOT_CUSTOMER_TAX_SCHEMES_UNDETERMINED")):
+        # Plusieurs cbc:ID dans un cac:TaxScheme (refusé par le schéma) : upper-case reçoit plusieurs éléments.
+        model = _reference()
+        setattr(model, attribute, _schemes(("FR1", [["VAT", "VAT"]]), ("FR2", [["VAT"]])))
+        assert _scope_of(rule_id, model) == MULTIPLE_VALUES and CHECKS[rule_id](model) == []
+        # Le contexte est la racine, toujours présente : sans enregistrement fiscal, la règle est évaluée et
+        # satisfaite (jamais « non applicable »).
+        setattr(model, attribute, [])
+        assert _scope_of(rule_id, model) == EVALUATED and CHECKS[rule_id](model) == []
+        # Liste non remplie par le parser : défaillance technique.
+        setattr(model, attribute, None)
+        for call in (lambda: CHECKS[rule_id](model), lambda: _scope_of(rule_id, model)):
+            with pytest.raises(ValueError) as error:
+                call()
+            assert str(error.value) == code
+
+
+def test_ubl_sr_12_and_18_read_the_parties_of_the_root_only():
+    model = parse_ubl_invoice(str(FIX / "pep_r16_sr12_deux_identifiants_tva_vendeur.xml"))
+    base = "/ubl:Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme"
+    assert [(s.company_ids, s.tax_scheme_ids, s.location.path, s.location.line) for s in model.root_supplier_tax_schemes] == [
+        (["FR12345678901"], [["VAT"]], base + "[1]", 29), (["FR00000000000"], [["vat"]], base + "[2]", 35)]
+    assert [(s.company_ids, s.tax_scheme_ids) for s in model.root_customer_tax_schemes] == [(["FR98765432109"], [["VAT"]])]
+    spaced = parse_ubl_invoice(str(FIX / "pep_r16_sr12_regime_avec_espace.xml"))
+    assert [s.tax_scheme_ids for s in spaced.root_supplier_tax_schemes] == [[["VAT"]], [[" VAT"]]]
+    # Une partie placée dans une extension n'est pas une partie de la racine (contexte « /ubl:Invoice »).
+    extension = parse_ubl_invoice(str(FIX / "pep_r16_r010_partie_dans_extension.xml"))
+    assert len(extension.customer_parties) == 2 and len(extension.root_customer_tax_schemes) == 1
+    assert extension.root_customer_tax_schemes[0].location.path == (
+        "/ubl:Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyTaxScheme")
+
+
+def test_ubl_sr_12_and_18_ignore_a_vat_registration_placed_in_an_extension(tmp_path):
+    """Contexte « /ubl:Invoice » : un enregistrement fiscal de régime VAT porté par une partie placée dans une
+    extension n'est pas un identifiant de TVA de l'acheteur de la facture."""
+    path = _variant(
+        tmp_path, "pep_r16_r010_partie_dans_extension.xml",
+        "              <cbc:Name>Autre client exemple</cbc:Name>\n            </cac:PartyName>\n",
+        "              <cbc:Name>Autre client exemple</cbc:Name>\n            </cac:PartyName>\n"
+        "            <cac:PartyTaxScheme>\n              <cbc:CompanyID>FR22222222222</cbc:CompanyID>\n"
+        "              <cac:TaxScheme>\n                <cbc:ID>VAT</cbc:ID>\n              </cac:TaxScheme>\n"
+        "            </cac:PartyTaxScheme>\n")
+    model = parse_ubl_invoice(str(path))
+    assert [s.company_ids for s in model.root_customer_tax_schemes] == [["FR98765432109"]]
+    assert [s.company_ids for s in model.root_supplier_tax_schemes] == [["FR12345678901"]]
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["xsd_status"] == "PASSED" and _rules(report) == [R010]       # comme la fixture d'origine
+
+
+# ============================================================
+# UBL-SR-48 — count(cac:Item/cac:ClassifiedTaxCategory) = 1
+# ============================================================
+
+@pytest.mark.parametrize("count, violated", [(0, True), (1, False), (2, True), (3, True)])
+def test_ubl_sr_48_requires_exactly_one_tax_category_per_line(count, violated):
+    model = _with_lines(_lot3_line(categories=count))
+    assert _scope_of(SR48, model) == EVALUATED
+    errors = CHECKS[SR48](model)
+    assert bool(errors) is violated
+    if violated:
+        (error,) = errors
+        assert (error.bt, error.field_name, error.received_value, error.expected_value) == (
+            "BT-151", "Catégorie de TVA de l'article", str(count), "1")
+        # Emplacement : la catégorie en surnombre ; sans catégorie, l'article qui devrait la porter.
+        assert (error.xml_tag, error.line) == (
+            (INVOICE_LINE_PATH + "/cac:Item/cac:ClassifiedTaxCategory[2]", 97) if count else
+            (INVOICE_LINE_PATH + "/cac:Item/cac:ClassifiedTaxCategory", 94))
+
+
+def test_ubl_sr_48_each_line_of_the_file_is_a_context(tmp_path):
+    nested = "/ubl:Invoice/cac:Delivery/cac:Shipment/cac:GoodsItem/cac:InvoiceLine"
+    model = _with_lines(_lot3_line(), _lot3_line(categories=0, path=nested, identifier="N1"),
+                        _lot3_line(categories=2, element="cac:CreditNoteLine", path=EXTENSION + "/cac:CreditNoteLine"))
+    assert [e.received_value for e in CHECKS[SR48](model)] == ["0", "2"]
+    # Lecture réelle : chaque cac:Item/cac:ClassifiedTaxCategory de chaque ligne.
+    parsed = parse_ubl_invoice(str(FIX / "pep_r16_sr48_ligne_sans_categorie.xml"))
+    assert [[c.line for c in line.classified_tax_category_locations] for line in parsed.line_contexts] == [[93], []]
+    assert [[item.line for item in line.item_locations] for line in parsed.line_contexts] == [[91], [109]]
+    two = parse_ubl_invoice(str(FIX / "pep_r16_sr48_ligne_deux_categories.xml"))
+    assert [c.line for c in two.line_contexts[0].classified_tax_category_locations] == [93, 100]
+    # La ligne du document placé dans une extension (fixture du lot 1) porte une catégorie : satisfaite.
+    report = _run("pep_r16_r003_document_dans_extension.xml", tmp_path).report
+    assert SR48 not in _rules(report)
+
+
+def test_ubl_sr_48_and_the_en16931_rules_never_repeat_each_other(tmp_path):
+    """Recouvrement avec les règles EN 16931 qui lisent la catégorie de TVA d'une ligne (BR-S-01, BR-S-08…) :
+    aucune ne signale une ligne sans catégorie ou à deux catégories. Lorsque la seule ligne de la facture perd
+    sa catégorie, BR-S-01 et BR-S-08 signalent la ventilation de TVA restée sans origine — une conséquence,
+    dite autrement ; UBL-SR-48 est la seule à nommer la ligne."""
+    for name in ("pep_r16_sr48_ligne_sans_categorie.xml", "pep_r16_sr48_ligne_deux_categories.xml"):
+        assert _rules(_run(name, tmp_path / name).report) == [SR48]
+    report = _run("pep_r16_sr48_seule_ligne_sans_categorie.xml", tmp_path / "seule").report
+    assert _rules(report) == ["BR-S-01", "BR-S-08", SR48]
+    messages = [e["message"] for e in report["erreurs"]]
+    assert len(set(messages)) == 3
+    assert "ligne de facture n° 1" in messages[2] and not any("ligne de facture" in text for text in messages[:2])
+    assert all("ventilation" in text for text in messages[:2]) and "ventilation" not in messages[2]
+
+
+# ============================================================
+# Modèle : ajout seulement ; rapports des autres profils inchangés
+# ============================================================
+
+LOT3_MODEL_FIELDS = ("date_occurrences", "empty_elements", "supplier_country_codes", "customer_country_codes",
+                     "amount_named_elements", "root_supplier_tax_schemes", "root_customer_tax_schemes")
+
+
+def test_lot3_model_extension_is_additive_and_the_existing_data_are_untouched():
+    import dataclasses
+    from models.ubl_invoice import UblInvoice
+    blank = UblInvoice()
+    assert all(getattr(blank, name) is None for name in LOT3_MODEL_FIELDS)
+    # Les sept champs du lot 3 sont les derniers champs de données ajoutés au modèle (avant les métadonnées).
+    names = [f.name for f in dataclasses.fields(UblInvoice)]
+    start = names.index("price_base_quantities") + 1
+    assert tuple(names[start:start + 7]) == LOT3_MODEL_FIELDS and names[start + 7] == "syntax"
+    # Ajouts dans les contextes existants : en fin de classe, avec une valeur par défaut vide.
+    assert [f.name for f in dataclasses.fields(UblDocumentContext)][-1] == "note_locations"
+    assert [f.name for f in dataclasses.fields(UblLineContext)][-3:] == [
+        "document_references", "classified_tax_category_locations", "item_locations"]
+    assert UblDocumentContext().note_locations == [] and UblLineContext().document_references == []
+    model = parse_ubl_invoice(str(FIX / "pep_r16_lot3_multi_erreurs.xml"))
+    for name in LOT3_MODEL_FIELDS:
+        assert isinstance(getattr(model, name), list), name
+    # Données lues par les règles EN 16931 et par les lots 1 et 2 : inchangées (valeurs écrites à la main).
+    assert (model.invoice_id, model.issue_date, model.due_date) == ("FA-2026-0042", "2026-03-15Z", "2026-04-14")
+    assert model.notes == ["Premiere note (donnees fictives)", "Seconde note (donnees fictives)"]
+    assert [(s.company_id, s.tax_scheme_id) for s in model.seller_tax_schemes] == [
+        ("FR12345678901", "VAT"), ("FR00000000000", "VAT")]
+    assert model.monetary_total.payable_amount.raw_text == "240.000" and len(model.amount_occurrences) == 9
+    assert [len(line.classified_tax_categories) for line in model.lines] == [2]
+    assert len(model.document_contexts) == 1 and len(model.line_contexts) == 1
+
+
+def test_other_rules_and_their_texts_are_the_same_with_or_without_the_lot3_data(tmp_path):
+    """Ni les 38 règles EN 16931 ni les dix-sept règles Peppol des lots 1 et 2 ne lisent une donnée du lot 3 :
+    mêmes violations, mêmes textes, que les listes du lot 3 soient remplies ou non."""
+    earlier = [function for _i, _r, _c, function in inv_rules.IMPLEMENTATIONS] + [
+        function for _i, _r, _c, function in peppol.IMPLEMENTATIONS[:17]]
+    for name in ("pep_r16_lot3_multi_erreurs.xml", "pep_r16_sr48_seule_ligne_sans_categorie.xml",
+                 "pep_r16_r005_devises_vides.xml", "pep_r16_lot2_multi_erreurs.xml", "pep_r16_multi_erreurs.xml",
+                 "pep_r16_r040_document_dans_extension.xml"):
+        model = parse_ubl_invoice(str(FIX / name))
+        with_data = [(e.rule_id, e.message, e.recommendation, e.xml_tag, e.line)
+                     for function in earlier for e in function(model)]
+        for attribute in LOT3_MODEL_FIELDS:
+            setattr(model, attribute, None)
+        for context in model.document_contexts:
+            context.note_locations = []
+        for line in model.line_contexts:
+            line.document_references, line.classified_tax_category_locations, line.item_locations = [], [], []
+        without = [(e.rule_id, e.message, e.recommendation, e.xml_tag, e.line)
+                   for function in earlier for e in function(model)]
+        assert with_data == without, name
+        report = _run(name, tmp_path / name).report
+        assert [(e["regle"], e["message"]) for e in report["erreurs"] if e["regle"] not in LOT3_RULE_IDS] == [
+            (rule_id, message) for rule_id, message, _r, _x, _l in with_data], name
+
+
+def test_lot3_rules_do_not_mutate_the_model():
+    for name in ("pep_r16_lot3_multi_erreurs.xml", "pep_r16_f001_commentaire_dans_date.xml",
+                 "pep_r16_f001_periodes_et_livraison.xml", "pep_r16_r008_elements_de_ligne_vides.xml",
+                 "pep_r16_r008_element_dans_extension.xml", "pep_r16_r002_pays_ecrit_en_minuscules.xml",
+                 "pep_r16_dt01_montant_hors_liste.xml", "pep_r16_sr48_seule_ligne_sans_categorie.xml"):
+        model = parse_ubl_invoice(str(FIX / name))
+        before = copy.deepcopy(model)
+        for implementation_id, _rule_id, _coverage, function in peppol.IMPLEMENTATIONS:
+            function(model)
+            peppol.evaluation_scope(implementation_id, model)
+        assert model == before, name
+
+
+def test_lot3_rules_never_run_for_another_profile(monkeypatch, tmp_path):
+    """Les quatre règles « UBL-… » viennent du noyau CEN, mais ne sont liées qu'au profil Peppol : une facture
+    EN 16931 qui porterait les mêmes défauts ne les reçoit pas (sa composition publiée ne change pas)."""
+    spies = RuleSpies(monkeypatch)
+    source = (FIX / "pep_r16_lot3_multi_erreurs.xml").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+    marker = f"  <cbc:CustomizationID>{P}</cbc:CustomizationID>\n"
+    process = "  <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>\n"
+    assert source.count(marker) == 1 == source.count(process)
+    path = tmp_path / "en16931.xml"
+    path.write_bytes(source.replace(marker, "  <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>\n")
+                     .replace(process, "").encode("utf-8"))
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["profile_id"] == "EN16931_CORE_UBL_INVOICE" and report["ruleset_used"] == [EN_RULESET]
+    assert spies.peppol_calls() == [] and len(spies.calls) == 38
+    assert report["portee_validation"]["regles_appelees"] == 38
+    assert not [e for e in report["erreurs"] if e["regle"] in LOT3_RULE_IDS]
+
+
+def test_line_references_and_tax_categories_are_read_at_the_depth_of_the_assertions(tmp_path):
+    """Revue interne du lot 3 — R100, R101 et UBL-SR-48 lisent les enfants de la ligne aux chemins exacts des
+    assertions (cac:DocumentReference ; cac:Item/cac:ClassifiedTaxCategory), jamais ceux d'une sous-ligne.
+    Une cac:SubInvoiceLine, qui n'est ni une cac:InvoiceLine ni une cac:CreditNoteLine, porte ici sa propre
+    reference de document (code de type 50) et sa propre categorie de TVA : la ligne qui la contient garde
+    zero reference et une seule categorie, et aucune des trois regles n'est violee."""
+    sub_line = (
+        "    </cac:Price>\n"
+        "    <cac:SubInvoiceLine>\n"
+        "      <cbc:ID>1.1</cbc:ID>\n"
+        "      <cbc:LineExtensionAmount currencyID=\"EUR\">0.00</cbc:LineExtensionAmount>\n"
+        "      <cac:DocumentReference>\n"
+        "        <cbc:ID>DOC-SOUS-LIGNE</cbc:ID>\n"
+        "        <cbc:DocumentTypeCode>50</cbc:DocumentTypeCode>\n"
+        "      </cac:DocumentReference>\n"
+        "      <cac:Item>\n"
+        "        <cbc:Name>Composant</cbc:Name>\n"
+        "        <cac:ClassifiedTaxCategory>\n"
+        "          <cbc:ID>S</cbc:ID>\n"
+        "          <cbc:Percent>20</cbc:Percent>\n"
+        "          <cac:TaxScheme>\n"
+        "            <cbc:ID>VAT</cbc:ID>\n"
+        "          </cac:TaxScheme>\n"
+        "        </cac:ClassifiedTaxCategory>\n"
+        "      </cac:Item>\n"
+        "    </cac:SubInvoiceLine>\n"
+        "  </cac:InvoiceLine>\n")
+    path = _variant(tmp_path, REFERENCE, "    </cac:Price>\n  </cac:InvoiceLine>\n", sub_line, name="sous_ligne.xml")
+    parsed = parse_ubl_invoice(str(path))
+    assert [(line.element, len(line.document_references), len(line.classified_tax_category_locations))
+            for line in parsed.line_contexts] == [("cac:InvoiceLine", 0, 1)]
+    report = validate_document(str(path), output_dir=str(tmp_path / "out")).report
+    assert report["xsd_status"] == "PASSED" and _rules(report) == []
+    scope = report["portee_validation"]
+    assert (scope["regles_appelees"], scope["violations"]) == (64, 0)

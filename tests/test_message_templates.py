@@ -900,7 +900,9 @@ def test_dispatcher_bindings_unchanged():
     from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as peppol_ids
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == CANONICAL_IMPLEMENTATION_IDS
     assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids + peppol_ids
-    assert len(peppol_ids) == 17 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 17
+    # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout) : les neuf liaisons des
+    # compléments syntaxiques du lot 3 suivent celles du lot 2.
+    assert len(peppol_ids) == 26 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 26
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
