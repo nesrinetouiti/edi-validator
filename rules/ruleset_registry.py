@@ -103,6 +103,19 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-INV.BR-CL-23",
 )
 
+# R18, lot 1 — implémentations du ruleset EN16931_CORE_CII_INVOICE (facture CII
+# D16B), dans l'ordre d'exécution (fonctions : rules/common/
+# en16931_cii_invoice.py ; liaison fermée : rules/dispatcher.py). Identifiants
+# distincts de tous les autres. Source unique : le fichier de validation CEN de
+# EN 16931 pour CII (1.3.16). Les compléments syntaxiques (« CII-SR-… »,
+# « CII-DT-… ») sont en tête : ce sont les préconditions des règles métier.
+# BR-01, CII-SR-009 et CII-SR-010 n'y figurent pas : leur défaut est arrêté en
+# amont, par la sélection du profil (spécification exacte et unique).
+_EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
+    "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
+    "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
+)
+
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
 _RULESETS: tuple[RulesetDefinition, ...] = (
     RulesetDefinition(
@@ -174,13 +187,18 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         document_types=(DocumentType.INVOICE,),
         # R17 : `CII_D16B_INVOICE` remplace `CII_D22B_INVOICE` (profil archivé).
         compatible_profile_ids=("CII_D16B_INVOICE", "FACTURX_CII"),
+        # R18, lot 1 : exécutable pour la facture lue par le parser CII (modèle
+        # CiiInvoice — avant : « Invoice », modèle du service historique, qu'aucun
+        # parser CII ne produit). Composition partielle et déclarée comme telle
+        # (lot livré ci-dessus) : ce n'est pas une couverture exhaustive de la
+        # norme EN 16931. Factur-X reste reporté : rien ne s'exécute pour lui.
         required_parser_ids=("cii_invoice",),
-        required_model_types=("Invoice",),
-        implementation_ids=(),
+        required_model_types=("CiiInvoice",),
+        implementation_ids=_EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=(),
+        normative_source_refs=("SRC_EN16931_CII_1.3.16_SCH_PREPROCESSED_D16B",),
         order=10,
-        enabled=False,
+        enabled=True,
     ),
     RulesetDefinition(
         ruleset_id="UBL_BASIC_STRUCTURE",
@@ -208,7 +226,9 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         document_types=(DocumentType.INVOICE,),
         compatible_profile_ids=("CII_D16B_INVOICE",),
         required_parser_ids=("cii_invoice",),
-        required_model_types=("Invoice",),
+        # R18, lot 1 : modèle du parser CII (avant : « Invoice »). Ruleset vide
+        # et désactivé : le profil ne le déclare pas.
+        required_model_types=("CiiInvoice",),
         implementation_ids=(),
         code_list_refs=(),
         normative_source_refs=(),
@@ -330,14 +350,18 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
     ),
     RulesetDefinition(
         # R17 : ruleset spécifique du profil CII D16B (avant : `CII_D22B_INVOICE`).
-        # Vide et désactivé : aucune règle n'est exécutable à cette étape (R18).
+        # R18, lot 1 : il reste vide et désactivé. Toutes les règles de la liste
+        # fermée du profil viennent du fichier de validation CEN de EN 16931 pour
+        # CII et s'exécutent dans EN16931_CORE_CII_INVOICE, où l'ordre imposé
+        # (gardes de cardinalité avant tout calcul) peut être tenu. Modèle du
+        # parser CII (avant : « Invoice »).
         ruleset_id="CII_D16B_INVOICE",
         kind="SPECIFIC",
         syntaxes=(SyntaxType.CII,),
         document_types=(DocumentType.INVOICE,),
         compatible_profile_ids=("CII_D16B_INVOICE",),
         required_parser_ids=("cii_invoice",),
-        required_model_types=("Invoice",),
+        required_model_types=("CiiInvoice",),
         implementation_ids=(),
         code_list_refs=(),
         normative_source_refs=(),

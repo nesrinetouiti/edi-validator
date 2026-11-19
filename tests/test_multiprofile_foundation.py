@@ -177,10 +177,16 @@ PROFILE_ROWS = {
     # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma D16B activé, parser `cii_invoice` lié) ; R6
     # sélectionne le schéma D16B sous cible explicite ; R8 : aucun ruleset exécutable (R18) ; route : structure
     # contrôlée, en échec pour ce document.
+    # R18, lot 1 — attendu actualisé (avant : plafond PARSED ; R8 RULESET_NOT_IMPLEMENTED, « aucun ruleset
+    # exécutable ») : plafond SEMANTIC_RULES ; le ruleset EN16931_CORE_CII_INVOICE est activé et exige le modèle
+    # du parser CII (CiiInvoice). La matrice interroge R8 avec le type de modèle générique « Invoice » : le
+    # ruleset est alors incompatible (RULESET_INCOMPATIBLE) ; avec le modèle CiiInvoice il est exécutable
+    # (contrôlé dans le test de la ligne). La route de la ligne est inchangée : le document échoue à la
+    # structure, aucune règle n'est appelée.
     "CII_D16B_INVOICE": ProfileRow(
-        DOC_CII, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        DOC_CII, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "cii_invoice", ResolutionReason.OK, ResolutionReason.OK,
-        ResolutionReason.RULESET_NOT_IMPLEMENTED, CII_D16B_STRUCTURE_FAILURE),
+        ResolutionReason.RULESET_INCOMPATIBLE, CII_D16B_STRUCTURE_FAILURE),
     "FACTURX_CII": ProfileRow(
         DOC_CII, ProfileStatus.PLANNED, ValidationLevel.FULL_PIPELINE, "absent",
         None, ResolutionReason.SYNTAX_VERSION_UNKNOWN, ResolutionReason.UNSUPPORTED_PROFILE,
@@ -317,6 +323,15 @@ def test_profile_row_registry_resources_and_resolvers(profile_id):
     assert rulesets.reason is row.r8_reason and rulesets.declared_rulesets == profile.declared_rulesets
     assert rulesets.executable_rulesets == ((BASELINE,) if row.r8_reason is ResolutionReason.OK else ())
     assert (BASELINE in rulesets.executable_rulesets) is (profile_id == "AIFE_BASE_UBL_INVOICE")
+    if profile_id == "CII_D16B_INVOICE":
+        # R18, lot 1 (ajout) : avec le modèle que produit le parser CII, R8 retient le ruleset de la facture
+        # CII, et lui seul (le second ruleset déclaré reste vide et désactivé) ; jamais le bundle AIFE.
+        with_cii_model = resolve_rulesets(
+            profile=profile, detection=detection, parser_resolution=parser,
+            ruleset_registry={r.ruleset_id: r for r in list_rulesets()}, model_type="CiiInvoice",
+            available_code_lists=available_code_list_ids(), resolution_context=context)
+        assert with_cii_model.reason is ResolutionReason.OK
+        assert with_cii_model.executable_rulesets == ("EN16931_CORE_CII_INVOICE",)
 
 
 @pytest.mark.parametrize("profile_id", list(PROFILE_ROWS), ids=list(PROFILE_ROWS))
@@ -361,7 +376,9 @@ def test_profile_row_end_to_end_under_explicit_target(monkeypatch, tmp_path, pro
         assert trace.selected_profile_id == profile_id and trace.requested_target == profile_id
         assert trace.xsd_status is XsdStatus.FAILED and trace.xsd_used == "CrossIndustryInvoice_100pD16B.xsd"
         assert report["syntax_version"] == "CII_D16B" and report["profile_status"] == row.status.value
-        assert report["max_validation_level"] == "PARSED" and report["format_detecte"] == "CII D16B"
+        # R18, lot 1 — attendu actualisé (avant : max_validation_level « PARSED ») : plafond SEMANTIC_RULES,
+        # non atteint par ce document (arrêt à la structure).
+        assert report["max_validation_level"] == "SEMANTIC_RULES" and report["format_detecte"] == "CII D16B"
         assert spies.count("resolve_schema") == 1 and spies.count("resolve_parser") == 0
     elif not activated:
         assert trace.schema_resolution is not None and trace.schema_resolution.supported is False

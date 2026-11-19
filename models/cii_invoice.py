@@ -127,6 +127,34 @@ class CiiDateTimeString:
 # ============================================================
 
 @dataclass
+class CiiDateTimeElement:
+    """Un élément de date (type udt:DateTimeType du schéma : ram:IssueDateTime…),
+    tel que déclaré — R18, lot 1. Le schéma n'y admet qu'un enfant, sous l'une
+    de deux formes ; les deux listes portent CHAQUE occurrence trouvée :
+    `date_time_strings` : udt:DateTimeString (texte et attribut format tels
+    quels) ; `date_times` : udt:DateTime (texte tel quel, aucune date calculée)."""
+
+    element: str
+    date_time_strings: List[CiiDateTimeString] = field(default_factory=list)
+    date_times: List[CiiText] = field(default_factory=list)
+    location: Optional[CiiLocation] = None
+
+
+@dataclass
+class CiiExchangedDocument:
+    """Un rsm:ExchangedDocument enfant direct de la racine, tel que déclaré —
+    R18, lot 1 (contexte de l'assertion CII-SR-014 ; emplacement de l'en-tête
+    pour les données qui y manquent). Chaque liste porte CHAQUE enfant direct,
+    dans l'ordre du document : `ids` (ram:ID, BT-1), `type_codes` (ram:TypeCode,
+    BT-3), `issue_date_times` (ram:IssueDateTime, BT-2)."""
+
+    ids: List[CiiText] = field(default_factory=list)
+    type_codes: List[CiiText] = field(default_factory=list)
+    issue_date_times: List[CiiDateTimeElement] = field(default_factory=list)
+    location: Optional[CiiLocation] = None
+
+
+@dataclass
 class CiiSpecificationParameter:
     """Un ram:GuidelineSpecifiedDocumentContextParameter. `ids` : CHAQUE ram:ID
     enfant direct (BT-24)."""
@@ -353,7 +381,15 @@ class CiiInvoice:
     `amounts` : CHAQUE montant (élément ram dont le nom se termine par
     « Amount ») ; `trade_taxes` : CHAQUE élément ram dont le nom se termine par
     « TradeTax » ; `date_time_strings` : CHAQUE udt:DateTimeString ;
-    `country_ids` : CHAQUE ram:CountryID."""
+    `country_ids` : CHAQUE ram:CountryID.
+
+    R18, lot 1 (ajouts ; aucune donnée ci-dessus n'est lue autrement) :
+    `root_location` : emplacement de la racine rsm:CrossIndustryInvoice ;
+    `exchanged_document_blocks` : CHAQUE rsm:ExchangedDocument enfant direct de
+    la racine, avec ses propres enfants et son emplacement ;
+    `header_settlement_locations` : emplacement de CHAQUE
+    rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement (chemin
+    depuis la racine)."""
 
     invoice_id: Optional[str] = None
 
@@ -383,3 +419,8 @@ class CiiInvoice:
     trade_taxes: List[CiiTradeTax] = field(default_factory=list)
     date_time_strings: List[CiiDateTimeString] = field(default_factory=list)
     country_ids: List[CiiText] = field(default_factory=list)
+
+    # R18, lot 1 — ajouts (emplacements et blocs d'en-tête).
+    root_location: Optional[CiiLocation] = None
+    exchanged_document_blocks: List[CiiExchangedDocument] = field(default_factory=list)
+    header_settlement_locations: List[CiiLocation] = field(default_factory=list)

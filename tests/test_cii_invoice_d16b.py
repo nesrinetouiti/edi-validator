@@ -22,6 +22,19 @@ rejoués VECTEURS_DETECTION_REJOUES.csv.
 Aucun contrôle ne dépend de docs/, de la date du jour ni des fins de ligne du
 checkout (les octets du corpus et du schéma sont protégés par un .gitattributes
 local et vérifiés par empreinte).
+
+R18, lot 1 — attendus actualisés dans ce fichier. Le profil exécute désormais un
+premier lot de règles (ruleset EN16931_CORE_CII_INVOICE, sept règles ; tests :
+tests/test_cii_invoice_rules.py) : son plafond est SEMANTIC_RULES. Partout où un
+attendu photographiait, pour un document LU, le plafond PARSED, la conformité
+NOT_EVALUATED et un ruleset_used vide, il vaut désormais SEMANTIC_RULES, la
+conformité évaluée sur les règles exécutées et le ruleset exécuté ; chaque
+ligne modifiée porte la mention « R18, lot 1 — attendu actualisé » et sa valeur
+d'avant. Le support technique sans règle (identifiant contractuel
+test_support_without_rules) reste contrôlé, à l'identique, sur le profil
+plafonné à PARSED. Les refus (spécification non confirmée, structure invalide,
+absence de cible) gardent leurs attendus ; le corpus passe de 57 à 88 fichiers
+(31 fixtures « cii_r18_ »).
 """
 from __future__ import annotations
 
@@ -252,8 +265,15 @@ class _Spies:
 CATALOGUE_ROWS = _catalogue()
 CII_ROOT_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS
                      if row["famille"] not in ("document rejete a l'entree", "autre racine")]
+# R18, lot 1 — attendu actualisé (avant : « traitement=COMPLETED ; niveau=PARSED ») : un document lu atteint
+# désormais les règles.
 READ_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS if row["resultat_cible_d16b"].startswith(
-    "traitement=COMPLETED ; niveau=PARSED")]
+    "traitement=COMPLETED ; niveau=SEMANTIC_RULES")]
+# Ruleset et implémentations exécutés pour un document lu (R18, lot 1 ; écrits à la main).
+CII_RULESET = "EN16931_CORE_CII_INVOICE"
+CII_IMPLEMENTATION_IDS = (
+    "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
+    "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05")
 STRUCTURE_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS if row["famille"] == "structure D16B invalide"]
 REFUSED_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS
                     if row["resultat_cible_d16b"].startswith("traitement=UNSUPPORTED_PROFILE ; niveau=DETECTION_ONLY")]
@@ -272,21 +292,32 @@ def test_profile_replaces_d22b_in_both_registries():
     assert profile.syntax_version is SyntaxVersion.CII_D16B and profile.document_type is DocumentType.INVOICE
     assert profile.schema_ref == "CII_D16B_INVOICE_SCHEMA"
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert profile.max_validation_level is ValidationLevel.PARSED
+    # R18, lot 1 — attendu actualisé (avant : ValidationLevel.PARSED) : un premier lot de règles est livré.
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert profile.declared_rulesets == ("EN16931_CORE_CII_INVOICE", "CII_D16B_INVOICE")
     assert profile.normative_source_refs == (registry.CII_D16B_XSD_SOURCE_REF,)
     assert XSD_SHA256 in registry.CII_D16B_XSD_SOURCE_REF and "100.D16B" in registry.CII_D16B_XSD_SOURCE_REF
     assert not hasattr(registry, "CII_D22B_ARTIFACT_SOURCE_REF")
-    # Rulesets : identifiants repris, aucun n'est exécutable à cette étape.
+    # Rulesets : identifiants repris.
     rulesets = {r.ruleset_id: r for r in list_rulesets()}
     assert len(rulesets) == 14 and "CII_D22B_INVOICE" not in rulesets
     for ruleset_id in ("EN16931_CORE_CII_INVOICE", "CII_BASIC_STRUCTURE", "CII_D16B_INVOICE"):
         ruleset = rulesets[ruleset_id]
         assert PROFILE_ID in ruleset.compatible_profile_ids and "CII_D22B_INVOICE" not in ruleset.compatible_profile_ids
-        assert ruleset.enabled is False and ruleset.implementation_ids == ()
+        # R18, lot 1 — attendu actualisé (avant : les trois rulesets désactivés et vides, « aucun n'est exécutable
+        # à cette étape ») : le ruleset commun porte les sept règles du lot ; les deux autres restent vides.
+        if ruleset_id == CII_RULESET:
+            assert ruleset.enabled is True and ruleset.implementation_ids == CII_IMPLEMENTATION_IDS
+        else:
+            assert ruleset.enabled is False and ruleset.implementation_ids == ()
         assert ruleset.syntaxes == (SyntaxType.CII,) and ruleset.required_parser_ids == ("cii_invoice",)
+        assert ruleset.required_model_types == ("CiiInvoice",)                 # R18, lot 1 (avant : « Invoice »)
     assert rulesets["EN16931_CORE_CII_INVOICE"].compatible_profile_ids == (PROFILE_ID, "FACTURX_CII")
-    assert not any(key.upper().startswith(("CII", "EN16931-CII")) for key in dispatcher.IMPLEMENTATION_BINDINGS)
+    # R18, lot 1 — attendu actualisé (avant : aucune liaison « CII… » ni « EN16931-CII… ») : les seules liaisons
+    # de la facture CII sont les sept implémentations du lot.
+    assert not any(key.upper().startswith("CII") for key in dispatcher.IMPLEMENTATION_BINDINGS)
+    assert tuple(key for key in dispatcher.IMPLEMENTATION_BINDINGS
+                 if key.upper().startswith("EN16931-CII")) == CII_IMPLEMENTATION_IDS
     # Aucun profil SUPPORTED ; Factur-X reste reporté ; aucun identifiant D22B nulle part.
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
     assert get_profile("FACTURX_CII").profile_status is ProfileStatus.PLANNED
@@ -575,9 +606,11 @@ def test_cii_pipeline(monkeypatch, tmp_path):
     spies = _Spies(monkeypatch)
     result = _run(SYN / REFERENCE, tmp_path, service_context=TARGET)
     trace, report = result.trace, result.report
+    # R18, lot 1 — attendu actualisé (avant : … "resolve_parser", "parse", "generate_report") : après la lecture,
+    # les rulesets sont résolus et les règles exécutées.
     assert trace.executed_steps == [
         "check_file", "detect_document", "load_resource_inventory", "resolve_schema", "validate_xsd",
-        "resolve_parser", "parse", "generate_report"]
+        "resolve_parser", "parse", "resolve_rulesets", "dispatch_rules", "generate_report"]
     assert spies.events == ["xsd", "parser:cii_invoice"] and spies.schemas == [XSD_NAME]
     assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 1, "ubl_invoice_en16931": 0}
     # Provenance : profil demandé, jamais détecté ; sélection confirmée par la spécification du document.
@@ -595,37 +628,60 @@ def test_cii_pipeline(monkeypatch, tmp_path):
     assert trace.xsd_status is XsdStatus.PASSED and trace.xsd_used == XSD_NAME
     assert trace.parser_used == PARSER_ID_CII_INVOICE and trace.model_type == "CiiInvoice"
     assert trace.processing_status is ProcessingStatus.COMPLETED
-    assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
-    assert trace.validation_level is ValidationLevel.PARSED
-    assert trace.ruleset_resolution is None and trace.rule_result is None and trace.technical_failure is None
-    assert trace.stop_reason == "MAX_VALIDATION_LEVEL_REACHED"
+    # R18, lot 1 — attendus actualisés (avant : NOT_EVALUATED ; PARSED ; aucune résolution de ruleset ni résultat
+    # de règle ; arrêt « MAX_VALIDATION_LEVEL_REACHED ») : la conformité est évaluée sur les règles exécutées.
+    assert trace.compliance_status is ComplianceStatus.COMPLIANT
+    assert trace.validation_level is ValidationLevel.SEMANTIC_RULES
+    assert trace.ruleset_resolution.executable_rulesets == (CII_RULESET,) and trace.technical_failure is None
+    assert trace.rule_result.executed_rulesets == (CII_RULESET,)
+    assert trace.rule_result.executed_implementation_ids == CII_IMPLEMENTATION_IDS and trace.rule_result.errors == ()
+    assert trace.stop_reason is None
+    # R18, lot 1 — attendus actualisés (avant : statut « REJETEE », code 251, une erreur ; sources_validation
+    # {"xsd": …} ; plafond et niveau « PARSED » ; ruleset_used [] ; conformité « NOT_EVALUATED ») ; la clé
+    # additive « portee_validation » publie la portée partielle.
     expected = {
         "facture_id": "FA-CII-2026-0017", "document_type": "Invoice", "format_detecte": "CII D16B",
-        "xsd_used": XSD_NAME, "profil": PROFILE_ID, "statut": "REJETEE", "code_statut": 251, "nb_erreurs": 1,
-        "score_anomalie": None, "interpretation_anomalie": None, "sources_validation": {"xsd": XSD_NAME},
+        "xsd_used": XSD_NAME, "profil": PROFILE_ID, "statut": "ACCEPTEE", "code_statut": 250, "nb_erreurs": 0,
+        "score_anomalie": None, "interpretation_anomalie": None,
+        "sources_validation": {"xsd": XSD_NAME, "regles_metier": "Rulesets exécutés : EN16931_CORE_CII_INVOICE"},
         "container_format": "XML", "syntax": "CII", "syntax_version": "CII_D16B", "profile_id": PROFILE_ID,
-        "profile_status": "PARTIALLY_SUPPORTED", "max_validation_level": "PARSED", "validation_level": "PARSED",
-        "xsd_status": "PASSED", "ruleset_used": [], "processing_status": "COMPLETED",
-        "compliance_status": "NOT_EVALUATED",
+        "profile_status": "PARTIALLY_SUPPORTED", "max_validation_level": "SEMANTIC_RULES",
+        "validation_level": "SEMANTIC_RULES", "xsd_status": "PASSED", "ruleset_used": [CII_RULESET],
+        "processing_status": "COMPLETED", "compliance_status": "COMPLIANT",
     }
     assert {key: report[key] for key in expected} == expected
-    assert set(report) == set(expected) | {"date_validation", "erreurs", "_filepath"}
-    assert report["erreurs"] == [{
-        "niveau": "CONTROLE ENTREE", "code": "MAX_VALIDATION_LEVEL_REACHED", "regle": "MAX_VALIDATION_LEVEL_REACHED",
-        "ligne": None, "colonne": None, "message": PARSED_MESSAGE, "recommandation": PARSED_RECOMMENDATION,
-    }]
+    assert set(report) == set(expected) | {"date_validation", "erreurs", "_filepath", "portee_validation"}
+    # R18, lot 1 — attendu actualisé (avant : un message « MAX_VALIDATION_LEVEL_REACHED ») : aucune violation.
+    assert report["erreurs"] == []
+    assert report["portee_validation"]["couverture"] == "PARTIELLE"
+    assert report["portee_validation"]["referentiel"] == "EN 16931 (CII D16B)"
+    assert report["portee_validation"]["regles_appelees"] == 7 and report["portee_validation"]["violations"] == 0
     # Le JSON écrit est le rapport en mémoire (hors chemin du fichier, jamais écrit).
     written = _written(report)
     assert written == {key: value for key, value in report.items() if key != "_filepath"}
     assert "_filepath" not in written and "D22B" not in json.dumps(written, ensure_ascii=False)
 
 
+def _registry_capped_at_parsed():
+    """Registre des profils dans lequel le profil CII est plafonné à PARSED : l'état du support technique
+    livré à R17, rejoué par injection (le registre réel, lui, porte le plafond SEMANTIC_RULES depuis R18)."""
+    profiles = {p.profile_id: p for p in list_profiles()}
+    profiles[PROFILE_ID] = dataclasses.replace(profiles[PROFILE_ID], max_validation_level=ValidationLevel.PARSED)
+    return profiles
+
+
 @pytest.mark.parametrize("fixture", READ_FIXTURES)
 def test_support_without_rules(monkeypatch, tmp_path, fixture):
-    """Document lu : aucune résolution de ruleset, aucun dispatch, aucune règle
-    appelée ; conformité non évaluée, aucun ruleset publié."""
+    """Document lu, profil plafonné à PARSED : aucune résolution de ruleset, aucun dispatch, aucune règle
+    appelée ; conformité non évaluée, aucun ruleset publié.
+
+    R18, lot 1 — attendu actualisé (avant : ce support sans règle était celui du registre réel, plafonné à
+    PARSED). Le registre réel exécute désormais un premier lot de règles ; le support technique sans règle est
+    contrôlé ici à l'identique, avec le profil plafonné à PARSED par injection, puis le même document est
+    passé au registre réel : il atteint les règles."""
     spies = _Spies(monkeypatch)
-    result = _run(FIX / fixture, tmp_path, service_context=TARGET)
+    result = _run(FIX / fixture, tmp_path / "plafond_parsed", service_context=TARGET,
+                  registry=_registry_capped_at_parsed())
     trace, report = result.trace, result.report
     assert trace.validation_level is ValidationLevel.PARSED and trace.xsd_status is XsdStatus.PASSED
     assert spies.steps["resolve_rulesets"] == 0 and spies.steps["dispatch_rules"] == 0
@@ -633,11 +689,26 @@ def test_support_without_rules(monkeypatch, tmp_path, fixture):
     assert spies.events == ["xsd", "parser:cii_invoice"]
     assert report["ruleset_used"] == [] and report["compliance_status"] == "NOT_EVALUATED"
     assert report["code_statut"] == 251 and report["statut"] == "REJETEE"       # jamais « acceptée » sans règles
-    assert report["sources_validation"] == {"xsd": XSD_NAME} and "portee_validation" not in report
+    # R18, lot 1 — attendu actualisé (avant : « portee_validation » absente du rapport) : le profil publie sa
+    # portée partielle ; sans règle exécutée, elle dit qu'aucune règle n'a été évaluée.
+    assert report["sources_validation"] == {"xsd": XSD_NAME}
+    assert report["portee_validation"]["regles_appelees"] == 0 and report["portee_validation"]["regles_evaluees"] == 0
+    assert report["portee_validation"]["mention"] == (
+        "Aucune règle métier n'a été évaluée pour ce document. La conformité à EN 16931 (CII D16B) n'a pas été "
+        "établie.")
     assert _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
     assert report["erreurs"][0]["message"] == PARSED_MESSAGE
+    assert report["erreurs"][0]["recommandation"] == PARSED_RECOMMENDATION
     assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["max_validation_level"] == "PARSED"
     assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
+    # Registre réel : le même document atteint les règles, celles de la facture CII et elles seules.
+    real = _run(FIX / fixture, tmp_path / "registre_reel", service_context=TARGET)
+    assert real.trace.validation_level is ValidationLevel.SEMANTIC_RULES and real.trace.ruleset_used == (CII_RULESET,)
+    assert real.report["max_validation_level"] == "SEMANTIC_RULES" and real.report["ruleset_used"] == [CII_RULESET]
+    assert real.report["compliance_status"] in ("COMPLIANT", "NON_COMPLIANT")
+    assert "MAX_VALIDATION_LEVEL_REACHED" not in _codes(real.report)
+    assert spies.rules_called() == set(CII_IMPLEMENTATION_IDS)
+    assert spies.steps["resolve_rulesets"] == 1 and spies.steps["dispatch_rules"] == 1
 
 
 @pytest.mark.parametrize("fixture", STRUCTURE_FIXTURES + ["__oracle__"])
@@ -675,13 +746,23 @@ def test_ubl_rules_not_cii(monkeypatch, tmp_path, fixture):
     contexts = [None, TARGET, LEGACY_AIFE_BASE_INVOICE_SERVICE] + [
         ValidationTargetContext(profile_id=pid)
         for pid in ("EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE")]
+    read = 0
     for index, context in enumerate(contexts):
         result = _run(FIX / fixture, tmp_path / str(index), service_context=context)
-        assert result.trace.ruleset_used == () and result.report["ruleset_used"] == []
         if context is not TARGET:
+            assert result.trace.ruleset_used == () and result.report["ruleset_used"] == []
             assert result.trace.selected_profile_id is None and result.report["xsd_used"] is None
-    assert spies.rules_called() == set()
-    assert spies.steps["resolve_rulesets"] == 0 and spies.steps["dispatch_rules"] == 0
+        else:
+            # R18, lot 1 — attendu actualisé (avant : ruleset_used vide pour tout parcours) : sous la cible D16B,
+            # un document lu exécute le ruleset de la facture CII, et lui seul.
+            read = int(fixture in READ_FIXTURES)
+            assert result.report["ruleset_used"] == ([CII_RULESET] if read else [])
+            assert result.trace.ruleset_used == ((CII_RULESET,) if read else ())
+    # R18, lot 1 — attendu actualisé (avant : aucune règle appelée, aucune résolution de ruleset, aucun
+    # dispatch) : les seules règles appelées sont celles de la facture CII, une fois, pour un document lu.
+    assert spies.rules_called() == (set(CII_IMPLEMENTATION_IDS) if read else set())
+    assert not any(count > 1 for count in spies.rules.values())
+    assert spies.steps["resolve_rulesets"] == read and spies.steps["dispatch_rules"] == read
     assert spies.parsers["ubl_invoice"] == 0 and spies.parsers["ubl_creditnote"] == 0
     assert spies.parsers["ubl_invoice_en16931"] == 0
     assert set(spies.schemas) <= {XSD_NAME}
@@ -712,7 +793,9 @@ def test_cii_d22b_structure_not_assumed_d16b(monkeypatch, tmp_path):
         assert without.report["format_detecte"] == "CII D22B"                       # libellé historique, pas une preuve
         monkeypatch.undo()
     selected = _run(both, tmp_path / "cible_1", service_context=TARGET)
-    assert selected.trace.selected_profile_id == PROFILE_ID and selected.report["validation_level"] == "PARSED"
+    # R18, lot 1 — attendu actualisé (avant : validation_level « PARSED ») : le document lu atteint les règles.
+    assert selected.trace.selected_profile_id == PROFILE_ID
+    assert selected.report["validation_level"] == "SEMANTIC_RULES"
     assert selected.report["syntax_version"] == "CII_D16B"
     assert selected.trace.detection.syntax_version is SyntaxVersion.UNKNOWN           # jamais « détectée »
     assert selected.trace.target_provenance == TARGET_PROVENANCE_EXPLICIT_REQUIRED
@@ -1512,18 +1595,26 @@ def test_catalogue_lists_every_fixture_once_with_its_family_and_hash():
         "resultat_cible_d16b", "declaration_specification"]
     names = [row["fixture"] for row in CATALOGUE_ROWS]
     on_disk = sorted(p.relative_to(FIX).as_posix() for p in FIX.rglob("*.xml"))
-    assert sorted(names) == on_disk and len(set(names)) == len(names) == 57
+    # R18, lot 1 — attendus actualisés (avant : 57 fichiers, dont 34 synthétiques) : 31 fixtures « cii_r18_ »
+    # s'ajoutent au dossier synthétique ; les 57 fichiers de R17 sont inchangés (empreintes ci-dessous).
+    assert sorted(names) == on_disk and len(set(names)) == len(names) == 88
     by_folder = {}
     for name in names:
         by_folder[name.split("/")[0]] = by_folder.get(name.split("/")[0], 0) + 1
-    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 34}
+    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 65}
+    lot_1 = [name for name in names if name.startswith("synthetique/cii_r18_")]
+    assert len(lot_1) == 31 and len(names) - len(lot_1) == 57
     for row in CATALOGUE_ROWS:
         assert _sha(FIX / row["fixture"]) == row["sha256"], row["fixture"]
         folder = row["fixture"].split("/")[0]
         if folder == "synthetique":
             assert row["licence"] == "projet EDI Validator" and row["origine"].startswith("synthetique")
             head = (FIX / row["fixture"]).read_text(encoding="utf-8").split("\n")[1]
-            assert head.startswith("<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator R17 - facture CII D16B - ")
+            # R18, lot 1 — attendu actualisé (avant : en-tête « … R17 … » pour tout fichier synthétique) : les
+            # fixtures du lot portent l'étape qui les a écrites.
+            step = "R18" if row["fixture"] in lot_1 else "R17"
+            assert head.startswith(
+                f"<!-- FIXTURE SYNTHETIQUE (donnees fictives) - EDI Validator {step} - facture CII D16B - ")
         else:
             assert row["licence"].startswith("EUPL 1.2")
             assert b"Licensed under European Union Public Licence (EUPL) version 1.2." in (FIX / row["fixture"]).read_bytes()
@@ -1581,11 +1672,13 @@ def test_detection_vector(tmp_path, row):
     selected = result.trace.selected_profile_id
     if row["profil_selectionne_attendu"] == "CII_D16B_INVOICE":
         assert selected == PROFILE_ID and result.report["xsd_status"] == "PASSED"
+        # R18, lot 1 — attendu actualisé (avant : ruleset_used vide, « aucun ruleset avant R18 ») : le document
+        # sélectionné et lu exécute le ruleset de la facture CII.
+        assert result.report["ruleset_used"] == [CII_RULESET]
     else:
         # UNKNOWN_CII_PROFILE : nom de l'issue (aucun profil sélectionné), pas une valeur du rapport.
         assert selected is None and result.trace.detection.syntax is SyntaxType.CII
         assert result.report["xsd_status"] == "NOT_RUN" and result.report["ruleset_used"] == []
-    assert result.report["ruleset_used"] == []                    # aucun ruleset avant R18
 
 
 # ============================================================

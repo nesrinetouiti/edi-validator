@@ -39,7 +39,7 @@ from rules.business_rules import (
     check_g1_36, check_g2_01, check_g2_31,
     check_g1_12, check_g1_15, check_g1_16, check_g6_25,
 )
-from rules.common import en16931_creditnote, en16931_invoice
+from rules.common import en16931_cii_invoice, en16931_creditnote, en16931_invoice
 from rules.profiles import peppol_bis_invoice
 from rules.ruleset_registry import list_rulesets
 
@@ -164,6 +164,16 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         implementation_id: implementation
         for implementation_id, _rule_id, _coverage_id, implementation
         in peppol_bis_invoice.IMPLEMENTATIONS
+    },
+    # R18, lot 1 — EN16931_CORE_CII_INVOICE (rules/common/en16931_cii_invoice.py).
+    # Identifiants propres à la facture CII D16B (« EN16931-CII.… »), distincts
+    # de tous les autres. Ces fonctions n'acceptent que le modèle CiiInvoice (le
+    # ruleset l'exige aussi) : aucune ne s'exécute sur un document UBL, et
+    # aucune règle UBL, AIFE ou Peppol ne s'exécute sur une facture CII.
+    **{
+        implementation_id: implementation
+        for implementation_id, _rule_id, _coverage_id, implementation
+        in en16931_cii_invoice.IMPLEMENTATIONS
     },
 })
 
@@ -404,8 +414,11 @@ class RuleScopeSummary:
 # règles du noyau CEN, sont livrées pour la facture Peppol comme pour l'avoir —
 # identifiants d'implémentation distincts (« PEPPOL-INV.… », « EN16931-CN.… ») ;
 # un même document n'exécute jamais les deux, et le résumé est établi par
-# identifiant d'implémentation.
-_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice, peppol_bis_invoice)
+# identifiant d'implémentation. R18, lot 1 : la facture CII D16B s'y ajoute
+# (identifiants d'implémentation « EN16931-CII.… » ; ses règles « BR-… » portent
+# le même identifiant officiel que celles d'un document UBL, qu'un même document
+# n'exécute jamais).
+_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice, peppol_bis_invoice, en16931_cii_invoice)
 
 
 def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeSummary | None:

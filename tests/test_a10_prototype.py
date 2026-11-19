@@ -1357,8 +1357,10 @@ def test_a10_prototype_cii_confirmation_texts_are_plain_french():
         "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
         "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
         "Option décochée : le document n'est pas contrôlé. "
-        "Option cochée : la structure du document est contrôlée selon le format CII D16B ; "
-        "ses règles métier ne sont pas encore contrôlées.")
+        # R18, lot 1 — attendu actualisé (avant : « … selon le format CII D16B ; ses règles métier ne sont pas
+        # encore contrôlées. ») : un premier lot de règles est contrôlé.
+        "Option cochée : la structure du document est contrôlée selon le format CII D16B, "
+        "puis une partie de ses règles métier (contrôle partiel).")
     for text in (namespace["CII_CONFIRMATION_LABEL"], namespace["CII_CONFIRMATION_HELP"]):
         for jargon in ("CII_D16B", "profile", "XSD", "namespace", "PARSED", "ruleset", "cible"):
             assert jargon not in text, jargon
@@ -1463,29 +1465,41 @@ def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_clo
         bindings[key] = make(function, key)
     monkeypatch.setattr(_dispatcher, "IMPLEMENTATION_BINDINGS", bindings)
     request = ValidationTargetContext(profile_id=_CII_PROFILE)
+    # R18, lot 1 — attendus actualisés (avant : les deux documents lus au niveau « PARSED », conformité
+    # « NOT_EVALUATED », ruleset_used vide, aucune règle appelée) : un document lu exécute désormais les règles
+    # de la facture CII (ruleset EN16931_CORE_CII_INVOICE) — sans violation pour ces deux documents. Les deux
+    # refus (structure, spécification) sont inchangés.
+    cii_ruleset = "EN16931_CORE_CII_INVOICE"
     expected = {
-        _CII_VALID: ("COMPLETED", "PARSED", "PASSED", "NOT_EVALUATED", "CII D16B"),
+        _CII_VALID: ("COMPLETED", "SEMANTIC_RULES", "PASSED", "COMPLIANT", "CII D16B", [cii_ruleset]),
         _CII / "synthetique" / "cii_structure_ordre_incorrect.xml": (
-            "COMPLETED", "XSD_ONLY", "FAILED", "NON_COMPLIANT", "CII D16B"),
+            "COMPLETED", "XSD_ONLY", "FAILED", "NON_COMPLIANT", "CII D16B", []),
         _CII / "synthetique" / "cii_marqueur_autre_specification.xml": (
-            "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "NOT_EVALUATED", "CII"),
-        _CII / "officiel_cen" / "CII_example5.xml": ("COMPLETED", "PARSED", "PASSED", "NOT_EVALUATED", "CII D16B"),
+            "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "NOT_EVALUATED", "CII", []),
+        _CII / "officiel_cen" / "CII_example5.xml": (
+            "COMPLETED", "SEMANTIC_RULES", "PASSED", "COMPLIANT", "CII D16B", [cii_ruleset]),
     }
-    for path, (processing, level, structure, compliance, label) in expected.items():
+    for path, (processing, level, structure, compliance, label, rulesets) in expected.items():
         report = run(str(path), tempfile.mkdtemp(), cii_d16b=True)
         direct = validate_document(str(path), output_dir=tempfile.mkdtemp(), service_context=request).report
         assert _neutral(report) == _neutral(direct), path.name
         assert (report["processing_status"], report["validation_level"], report["xsd_status"],
                 report["compliance_status"], report["format_detecte"]) == (processing, level, structure, compliance, label)
-        assert report["profile_id"] == _CII_PROFILE and report["ruleset_used"] == []
+        assert report["profile_id"] == _CII_PROFILE and report["ruleset_used"] == rulesets
         written = json.loads(Path(report["_filepath"]).read_text(encoding="utf-8"))
         assert written["erreurs"] == report["erreurs"]
     assert len(contexts) == len(expected) and all(context == request for context in contexts)   # la seule demande
-    assert not any(counts.values())                                           # aucune règle, d'aucun profil
+    # Les seules règles appelées sont celles de la facture CII (aucune règle d'un autre profil) : chacune une
+    # fois par appel du moteur, pour chacun des deux documents lus (deux appels par document : écran et direct).
+    called = {key: count for key, count in counts.items() if count}
+    assert set(called) == set(_dispatcher.IMPLEMENTATION_BINDINGS) & {
+        "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
+        "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05"}
+    assert len(called) == 7 and set(called.values()) == {4}
     # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
     refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
     assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
-    assert refused["ruleset_used"] == [] and not any(counts.values())
+    assert refused["ruleset_used"] == [] and {key: count for key, count in counts.items() if count} == called
     assert refused["format_detecte"] == "UBL 2.1" and refused["profil"] == "UNSUPPORTED"
 
 
@@ -1505,12 +1519,28 @@ def test_a10_prototype_script_only_requests_cii_for_a_confirmed_cii_file():
     assert "st.session_state.cible_cii = False" in source     # remise à zéro par « Réinitialiser »
 
 
+_CII_PARTIAL_CENTER = ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
+                       "la conformité complète à EN 16931 (CII D16B) n'est pas établie")
+_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (7) &nbsp;&rarr;&nbsp;"
+
+
 @pytest.mark.parametrize("name, banner, center, profile, line", [
-    ("synthetique/cii_valide_reference.xml", "NON ÉVALUÉ",
-     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture CII D16B",
+    # R18, lot 1 — attendus actualisés (avant, pour ces deux documents lus : bandeau « NON ÉVALUÉ », « Contrôle
+    # non conclu — la conformité de la facture n'a pas été évaluée ») : les règles de la facture CII sont
+    # exécutées ; sans violation, le bandeau dit « AUCUNE ANOMALIE » et nomme le contrôle partiel.
+    ("synthetique/cii_valide_reference.xml", "AUCUNE ANOMALIE", _CII_PARTIAL_CENTER, "Facture CII D16B",
      "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
-    ("officiel_cen/CII_example5.xml", "NON ÉVALUÉ",
-     "Contrôle non conclu — la conformité de la facture n'a pas été évaluée", "Facture CII D16B",
+    ("officiel_cen/CII_example5.xml", "AUCUNE ANOMALIE", _CII_PARTIAL_CENTER, "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    # R18, lot 1 (ajouts) : sept violations ; une règle sans objet ; deux règles sur la même donnée.
+    ("synthetique/cii_r18_lot1_multi_erreurs.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_r18_dt037_aucun_element_de_taxe.xml", "AUCUNE ANOMALIE", _CII_PARTIAL_CENTER,
+     "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_r18_dt097_dates_partout.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
      "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
     ("synthetique/cii_structure_erreurs_multiples.xml", "REJETÉE",
      "Facture non conforme — corrections requises", "Facture CII D16B",
@@ -1535,22 +1565,40 @@ def test_a10_prototype_rendering_of_a_confirmed_cii_invoice(name, banner, center
     assert f'<div class="kpi-val" title="{_html.escape(line, quote=True)}">{profile}</div>' in page
     assert f">{_html.escape(line)}</div>" in page
     assert "Profil indiqué par le document" not in page and "Profil appliqué :" not in page
-    assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1 and "Règles métier (19)" not in page
+    assert "Règles métier (19)" not in page
     assert "Avoir" not in page and "l'avoir" not in page and "AIFE BASE" not in page and "contrôles AIFE" not in page
     assert ">INCONNU</div>" not in page and ">UNSUPPORTED</div>" not in page
     body = page.split('<div class="app-header">')[1]
     assert "CII D22B" not in body and "D22B" not in _re.sub(r"<[^>]*>", "", body)
+    # R18, lot 1 : la carte « Structure contrôlée — règles métier non contrôlées » n'apparaît plus pour un
+    # document dont les règles sont exécutées (ni pour aucun autre document confirmé).
+    assert "Structure contrôlée" not in page and "règles métier non contrôlées" not in page
     titles = _re.findall(r'<div class="err-title">(?:<span[^>]*>[^<]*</span>)?([^<]*)</div>', page)
     assert len(titles) == report["nb_erreurs"]
     if report["xsd_status"] == "PASSED":
+        # R18, lot 1 — attendus actualisés (avant : étape « Règles métier (non exécutées) », une carte
+        # « Structure contrôlée — règles métier non contrôlées », « Nb messages », badge « Non évalué ») :
+        # l'étape des règles et le bandeau nomment le périmètre contrôlé ; les cartes sont celles des
+        # violations, titrées du nom du champ ; la portée partielle est affichée.
         assert '<div class="kpi-val">CII D16B</div>' in page
-        assert titles == ["Structure contrôlée — règles métier non contrôlées"]
-        assert '<div class="kpi-label">Nb messages</div>' in page and "✕\u00a0Non évalué" in page
+        assert report["ruleset_used"] == ["EN16931_CORE_CII_INVOICE"]
+        assert page.count(_CII_RULES_STEP) == 1 and "Règles métier (non exécutées)" not in page
+        assert titles == [_html.escape(entry["nom_champ"], quote=False) for entry in report["erreurs"]]
+        assert '<div class="kpi-label">Nb erreurs</div>' in page and "Non évalué" not in page
+        assert "Portée du contrôle — couverture partielle" in page
+        assert _html.escape(report["portee_validation"]["mention"]) in page
+        if report["nb_erreurs"] == 0:
+            assert "✓\u00a0Aucune anomalie — contrôle partiel" in page
+            assert '<div class="status-value">ACCEPTÉE</div>' not in page and "✓\u00a0Conforme" not in page
+        else:
+            assert "✕\u00a0Non conforme" in page and "Aucune anomalie" not in page
     elif report["xsd_status"] == "FAILED":
+        assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1
         assert '<div class="kpi-val">CII D16B</div>' in page
         assert titles == ["Structure du document"] * report["nb_erreurs"] and report["nb_erreurs"] == 4
         assert '<div class="kpi-label">Nb erreurs</div>' in page
     else:
+        assert page.count("Règles métier (non exécutées) &nbsp;&rarr;&nbsp;") == 1
         assert '<div class="kpi-val">CII</div>' in page
         assert titles == ["Profil de facturation non reconnu"]
         assert _html.escape(report["erreurs"][0]["message"], quote=False) in page

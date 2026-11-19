@@ -996,6 +996,7 @@ PARTIAL_SCOPE_PROFILES = {
     "EN16931_CORE_UBL_CREDITNOTE": "EN 16931",
     "EN16931_CORE_UBL_INVOICE": "EN 16931",       # R16-a
     "PEPPOL_BIS_UBL_INVOICE": "Peppol BIS Billing 3.0",   # R16-b
+    "CII_D16B_INVOICE": "EN 16931 (CII D16B)",            # R18, lot 1
 }
 
 # R16-b — extension déclarée d'une spécification (décision BT-24 de la

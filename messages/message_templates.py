@@ -65,6 +65,10 @@ __all__ = [
     "PEPPOL_INVOICE_TEMPLATES",
     "build_peppol_invoice_registry",
     "PEPPOL_INVOICE_REGISTRY",
+    "cii_template_id",
+    "CII_INVOICE_TEMPLATES",
+    "build_cii_invoice_registry",
+    "CII_INVOICE_REGISTRY",
 ]
 
 
@@ -1260,3 +1264,131 @@ def build_peppol_invoice_registry() -> TemplateRegistry:
 
 
 PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
+
+
+# ============================================================
+# Templates EN 16931 — facture CII D16B, R18 (ajout ; registres existants inchangés)
+# ============================================================
+# Registre des règles livrées pour la facture CII D16B (ruleset
+# EN16931_CORE_CII_INVOICE), distinct des registres de la facture et de l'avoir
+# UBL et du registre Peppol, qui ne changent pas. Mêmes principes de rédaction :
+# le message dit ce qui ne va pas, la recommandation dit quoi corriger, sans
+# identifiant de règle, sans nom de balise ni chemin XML ; les valeurs citées
+# sont celles du document. `document` vaut « la facture », `de_document`
+# « de la facture ».
+#
+# Identifiants : « en16931.<règle> » pour une règle EN 16931 (« BR-… »),
+# « cii.<règle> » pour une règle propre à la syntaxe CII (« CII-SR-… »,
+# « CII-DT-… »), suivis de « .<variante> » lorsqu'une règle a plusieurs
+# formulations (identifiants du référentiel V1.2.5, SPEC_TEMPLATES_MESSAGES).
+#
+# Lot 1 — préconditions :
+#   - BR-02, BR-04, BR-05 : mêmes phrases que pour la facture UBL (le numéro,
+#     le type de document, la devise ne sont pas renseignés) — templates repris
+#     tels quels, même définition, même texte ;
+#   - BR-03 (date d'émission) : règle livrée pour la facture CII seulement (pour
+#     l'avoir et la facture UBL, elle est interceptée par le schéma). Trois
+#     formulations : date non renseignée ; date déclarée avec un autre code de
+#     format, ou sans code (`lecture` : la valeur lue ; `constat`) ; date
+#     indiquée sous une autre forme que la date écrite AAAAMMJJ (`lecture`) ;
+#   - CII-SR-014 : le code de type de document doit figurer une fois, et une
+#     seule, dans l'en-tête (aucun ; plusieurs, avec leur nombre). Lorsque le
+#     code manque, BR-04 dit que le type de document n'est pas renseigné, et
+#     cette règle-ci dit combien de fois le code figure : deux constats
+#     différents ;
+#   - CII-DT-097 : date déclarée avec le code de format « 102 » qui n'a pas la
+#     forme AAAAMMJJ (`date` : la date, désignée par la règle ; `lecture` : la
+#     valeur lue) ; variante « vide » ; variante « espacement » pour une date
+#     correcte accompagnée d'un caractère d'espacement que la forme n'admet pas ;
+#   - CII-DT-037 : régime de taxe autre que « VAT » (`porteur` : l'élément de
+#     taxe, désigné par la règle ; `observed` : la valeur lue, entre guillemets) ;
+#     variante « ecriture » lorsque la valeur ne diffère de « VAT » que par son
+#     écriture (`ecart`) ; variante « vide ».
+
+# Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
+_CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
+    (EN16931_REGISTRY, "en16931.BR-02"),
+    (EN16931_REGISTRY, "en16931.BR-04"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-05.feminin"),
+)
+
+_CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
+                 "de format « 102 », " + _RELANCER
+
+# (règle, variante ou None, message, recommandation)
+_CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
+    # ---- Lot 1 — date d'émission
+    ("BR-03", None,
+     "La date d'émission {de_document} n'est pas renseignée.",
+     "Indiquez la date d'émission {de_document} sous la forme AAAAMMJJ (année, mois, jour), " + _RELANCER),
+    ("BR-03", "format",
+     "La date d'émission {de_document} ({lecture}) {constat}, alors qu'elle doit être déclarée avec le code de "
+     "format « 102 » : elle n'est pas reconnue comme date d'émission.",
+     _CII_DATE_FORM),
+    ("BR-03", "forme",
+     "La date d'émission {de_document}{lecture} n'est pas indiquée sous la forme attendue : une date écrite "
+     "AAAAMMJJ, déclarée avec le code de format « 102 ».",
+     _CII_DATE_FORM),
+    # ---- Lot 1 — compléments syntaxiques
+    ("CII-SR-014", "aucun",
+     "L'en-tête {de_document} doit comporter un code de type de document, et un seul ; il n'en comporte aucun.",
+     "Ajoutez le code de type de document dans l'en-tête {de_document}, une seule fois, " + _RELANCER),
+    ("CII-SR-014", "plusieurs",
+     "L'en-tête {de_document} doit comporter un code de type de document, et un seul ; il en comporte {count}.",
+     "Conservez un seul code de type de document dans l'en-tête {de_document}, " + _RELANCER),
+    ("CII-DT-097", None,
+     "{date} ({lecture}) n'a pas la forme AAAAMMJJ attendue pour une date déclarée avec le code de format « 102 » : "
+     "quatre chiffres pour l'année, puis le mois (01 à 12) et le jour (01 à 31), sans séparateur.",
+     "Écrivez cette date sous la forme AAAAMMJJ, sans séparateur ni autre caractère, " + _RELANCER),
+    ("CII-DT-097", "vide",
+     "{date} est déclarée avec le code de format « 102 », mais aucune valeur n'est indiquée.",
+     "Indiquez cette date sous la forme AAAAMMJJ (année, mois, jour), " + _RELANCER),
+    ("CII-DT-097", "espacement",
+     "{date} (« {observed} ») est accompagnée d'une espace insécable ou d'un autre caractère d'espacement que la "
+     "forme AAAAMMJJ n'admet pas.",
+     "Écrivez cette date avec ses huit chiffres seulement, " + _RELANCER),
+    ("CII-DT-037", None,
+     "Le régime de taxe indiqué pour {porteur} est {observed}, alors que seul le code « VAT » (TVA) est admis.",
+     "Indiquez « VAT » comme régime de taxe, " + _RELANCER),
+    ("CII-DT-037", "ecriture",
+     "Le régime de taxe indiqué pour {porteur} ({observed}) n'est pas écrit exactement « VAT » : {ecart}.",
+     "Écrivez ce code exactement ainsi : « VAT », en majuscules, sans espace ni retour à la ligne, " + _RELANCER),
+    ("CII-DT-037", "vide",
+     "Le régime de taxe indiqué pour {porteur} est vide, alors que seul le code « VAT » (TVA) est admis.",
+     "Indiquez « VAT » comme régime de taxe, " + _RELANCER),
+)
+
+
+def cii_template_id(rule_id: str, variant: str | None = None) -> str:
+    """Identifiant de template d'une règle de la facture CII : « en16931.BR-03 »
+    pour une règle EN 16931, « cii.CII-SR-014.aucun » pour une règle propre à la
+    syntaxe CII ; la variante suit lorsqu'une règle a plusieurs formulations."""
+    prefix = "cii." if rule_id.startswith("CII-") else "en16931."
+    return prefix + rule_id + ("." + variant if variant else "")
+
+
+CII_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    registry.get_template(template_id) for registry, template_id in _CII_INVOICE_SHARED_TEMPLATES
+) + tuple(
+    MessageTemplate(
+        template_id=cii_template_id(rule_id, variant),
+        message_type="BUSINESS",
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
+    )
+    for rule_id, variant, message, recommendation in _CII_INVOICE_TEXTS
+)
+
+
+def build_cii_invoice_registry() -> TemplateRegistry:
+    """Registre des templates livrés pour la facture CII D16B (sans I/O, sans réseau)."""
+    registry = TemplateRegistry()
+    for template in CII_INVOICE_TEMPLATES:
+        registry.register(template)
+    return registry
+
+
+CII_INVOICE_REGISTRY: TemplateRegistry = build_cii_invoice_registry()

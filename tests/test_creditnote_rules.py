@@ -270,8 +270,10 @@ def test_ruleset_definition_is_partial_creditnote_only_and_sourced():
     # rulesets) ; aucun autre.
     # R16-b — attendu actualisé (avant : [BASELINE, RULESET, "EN16931_CORE_INVOICE"]) : le ruleset des
     # règles Peppol de la facture (PEPPOL_BIS_INVOICE) est activé à son tour ; aucun autre.
+    # R18, lot 1 — attendu actualisé (avant : [BASELINE, RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]) :
+    # le ruleset des règles de la facture CII D16B (EN16931_CORE_CII_INVOICE) est activé à son tour ; aucun autre.
     assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == [
-        BASELINE, RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]
+        BASELINE, "EN16931_CORE_CII_INVOICE", RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]
 
 
 def test_profile_stays_partially_supported_never_supported():

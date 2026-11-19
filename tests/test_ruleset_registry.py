@@ -169,13 +169,32 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             assert ruleset.normative_source_refs == (
                 "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH", "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED")
             continue
+        if ruleset.ruleset_id == "EN16931_CORE_CII_INVOICE":
+            # R18, lot 1 — attendu actualisé (avant : désactivé, vide, modèle « Invoice ») : ruleset des règles
+            # EN 16931 de la facture CII D16B activé avec les sept implémentations du lot (compléments
+            # syntaxiques, puis règles métier), pour la facture lue par le parser CII (modèle CiiInvoice).
+            assert ruleset.enabled is True and ruleset.kind == "COMMON" and ruleset.order == 10
+            assert ruleset.implementation_ids == (
+                "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
+                "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
+            )
+            assert ruleset.syntaxes == (models.SyntaxType.CII,)
+            assert ruleset.document_types == (models.DocumentType.INVOICE,)
+            assert ruleset.compatible_profile_ids == ("CII_D16B_INVOICE", "FACTURX_CII")
+            assert ruleset.required_parser_ids == ("cii_invoice",)
+            assert ruleset.required_model_types == ("CiiInvoice",)
+            assert ruleset.code_list_refs == ()
+            assert ruleset.normative_source_refs == ("SRC_EN16931_CII_1.3.16_SCH_PREPROCESSED_D16B",)
+            continue
         assert ruleset.enabled is False
         assert ruleset.implementation_ids == ()
-    # Quatre rulesets activés, dix désactivés et vides ; aucun identifiant d'implémentation partagé.
+    # R18, lot 1 — attendu actualisé (avant : quatre rulesets activés, dix désactivés et vides ; 19 + 38 + 30 + 40
+    # identifiants) : cinq rulesets activés, neuf désactivés et vides ; aucun identifiant d'implémentation partagé.
     enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
-    assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_INVOICE"]
+    assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE",
+                       "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_INVOICE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40      # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 7  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

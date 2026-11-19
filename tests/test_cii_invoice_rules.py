@@ -1,0 +1,949 @@
+# -*- coding: utf-8 -*-
+"""R18, lot 1 — règles EN 16931 de la facture CII D16B (profil CII_D16B_INVOICE).
+
+Le profil exécute le ruleset EN16931_CORE_CII_INVOICE (rules/common/
+en16931_cii_invoice.py). Lot 1, préconditions — sept règles livrées, dans l'ordre
+d'exécution : CII-SR-014, CII-DT-097, CII-DT-037 (compléments syntaxiques), puis
+BR-02, BR-03, BR-04, BR-05 (règles métier). Trois règles du lot ne sont pas
+livrées : BR-01, CII-SR-009 et CII-SR-010 sont arrêtées en amont par la sélection
+du profil (spécification exacte et unique) ; elles ne sont jamais exécutées ni
+comptées comme évaluées.
+
+Source des assertions : EN16931-CII-validation-preprocessed.sch, artefacts de
+validation CEN 1.3.16 (lue, jamais exécutée). Les attendus de ce fichier sont
+écrits à la main d'après le texte des assertions, puis confrontés au vrai
+pipeline ; ils ne sont jamais régénérés. Le texte exact des messages est dans
+tests/test_cii_invoice_messages.py.
+
+Fixtures : tests/fixtures/invoice_cii_d16b/synthetique/cii_r18_*.xml (synthétiques,
+dérivées de la facture de référence cii_valide_reference.xml) ; exemples officiels
+CEN : tests/fixtures/invoice_cii_d16b/officiel_cen/ (octets protégés).
+
+Aucun contrôle ne dépend de docs/ (le fichier source n'est relu que s'il est
+présent), de la date du jour ni des fins de ligne du checkout.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import itertools
+import re
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+import pipeline.validator as validator
+from models.cii_invoice import (
+    CiiDateTimeString,
+    CiiExchangedDocument,
+    CiiInvoice,
+    CiiLineItem,
+    CiiLocation,
+    CiiText,
+    CiiTradeTax,
+)
+from models.credit_note import CreditNote
+from models.ubl_invoice import UblInvoice
+from parsers.cii_parser import NS, NS_RAM, NS_RSM, parse_cii_invoice
+from parsers.ubl_creditnote_parser import parse_ubl_creditnote
+from parsers.ubl_invoice_parser import parse_ubl_invoice
+from pipeline import report_generator
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document, validate_invoice
+from profiles.models import ProfileStatus, ResolutionReason, RulesetResolution, ValidationLevel
+from profiles.registry import get_profile, list_profiles, validate_registry
+from profiles.resolution_context import (
+    CII_SPECIFICATION_IDS,
+    CiiSpecificationDeclaration,
+    ValidationTargetContext,
+    evaluate_cii_specification_policy,
+)
+from rules import dispatcher
+from rules.common import en16931_cii_invoice as cii
+from rules.common import en16931_creditnote as cn_rules
+from rules.common import en16931_invoice as inv_rules
+from rules.profiles import peppol_bis_invoice as peppol
+from rules.ruleset_registry import get_ruleset, validate_ruleset_registry
+from tests.test_cii_invoice_d16b import _Spies, _run, _written
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FIX = PROJECT_ROOT / "tests" / "fixtures" / "invoice_cii_d16b"
+SYN = FIX / "synthetique"
+OFFICIAL = FIX / "officiel_cen"
+MUTATIONS = FIX / "mutations_referentiel"
+REFERENCE = SYN / "cii_valide_reference.xml"
+UBL_INVOICE = PROJECT_ROOT / "tests" / "fixtures" / "valid_ubl.xml"
+UBL_CREDIT_NOTE = PROJECT_ROOT / "tests" / "fixtures" / "creditnote_ubl.xml"
+PEPPOL_INVOICE = PROJECT_ROOT / "tests" / "fixtures" / "invoice_peppol" / "pep_valide_processus_01.xml"
+AIFE_INVOICE = PROJECT_ROOT / "data" / "valid" / "ubl_valide_complet.xml"
+SOURCE = (PROJECT_ROOT / "docs" / "sources_normatives" / "30_EN16931" / "VALIDATION_1.3.16" / "cii" / "schematron"
+          / "preprocessed" / "EN16931-CII-validation-preprocessed.sch")
+
+PROFILE_ID = "CII_D16B_INVOICE"
+TARGET = ValidationTargetContext(profile_id=PROFILE_ID)
+RULESET = "EN16931_CORE_CII_INVOICE"
+SPECIFICATION = "urn:cen.eu:en16931:2017"
+SOURCE_SHA256 = "54e0dc6d06cd7f17d268bb9696ff56f58d386ee28961c9bbef0a56718c400c89"
+REFERENTIAL = "EN 16931 (CII D16B)"
+
+SR014, DT097, DT037 = "CII-SR-014", "CII-DT-097", "CII-DT-037"
+BR02, BR03, BR04, BR05 = "BR-02", "BR-03", "BR-04", "BR-05"
+
+# Liste fermée des règles livrées, dans l'ordre d'exécution (écrite à la main).
+LOT1_RULE_IDS = (SR014, DT097, DT037, BR02, BR03, BR04, BR05)
+LOT_RULE_IDS = LOT1_RULE_IDS
+LOT_IMPLEMENTATION_IDS = (
+    "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
+    "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05")
+# Couverture métier (COV-CII-…) ou complément syntaxique (SYN-CII-…) du référentiel V1.2.5.
+LOT_COVERAGE = {
+    SR014: "SYN-CII-03", DT097: "SYN-CII-04", DT037: "SYN-CII-05",
+    BR02: "COV-CII-02", BR03: "COV-CII-02", BR04: "COV-CII-03", BR05: "COV-CII-04",
+}
+# Règles du lot arrêtées en amont par la sélection du profil : jamais livrées, jamais évaluées.
+# règle -> (identifiant du référentiel, fixtures de preuve : l'assertion officielle y est fausse et la
+# sélection les refuse avant tout contrôle).
+INTERCEPTED = {
+    "BR-01": ("COV-CII-01", ("synthetique/cii_marqueur_vide.xml", "synthetique/cii_marqueur_absent.xml",
+                             "synthetique/cii_marqueur_identifiant_absent.xml", "mutations_referentiel/NEG_BR-01.xml")),
+    "CII-SR-009": ("SYN-CII-01", ("synthetique/cii_marqueur_parametre_en_double.xml",
+                                  "synthetique/cii_marqueur_absent.xml",
+                                  "mutations_referentiel/NEG_CII-SR-009.xml")),
+    "CII-SR-010": ("SYN-CII-02", ("synthetique/cii_marqueur_identifiant_absent.xml",
+                                  "synthetique/cii_marqueur_identifiant_en_double.xml",
+                                  "synthetique/cii_marqueur_parametre_en_double.xml",
+                                  "mutations_referentiel/NEG_CII-SR-010.xml")),
+}
+
+# Assertions officielles du lot, recopiées à la main du fichier source :
+# règle -> (ligne de l'assertion, ligne de sa règle de contexte, contexte, test).
+ROOT_CONTEXT = "/rsm:CrossIndustryInvoice"
+OFFICIAL_ASSERTIONS = {
+    "BR-01": (82, 81, ROOT_CONTEXT,
+              "normalize-space(rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID) != ''"),
+    "BR-02": (83, 81, ROOT_CONTEXT, "normalize-space(rsm:ExchangedDocument/ram:ID) != ''"),
+    "BR-03": (84, 81, ROOT_CONTEXT,
+              "normalize-space(rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString[@format='102']) != ''"),
+    "BR-04": (85, 81, ROOT_CONTEXT, "normalize-space(rsm:ExchangedDocument/ram:TypeCode) != ''"),
+    "BR-05": (86, 81, ROOT_CONTEXT,
+              "normalize-space(rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/"
+              "ram:InvoiceCurrencyCode) != ''"),
+    "CII-SR-009": (355, 348, "/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext",
+                   "count(ram:GuidelineSpecifiedDocumentContextParameter) = 1"),
+    "CII-SR-010": (356, 348, "/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext",
+                   "count(ram:GuidelineSpecifiedDocumentContextParameter/ram:ID) = 1"),
+    "CII-SR-014": (362, 360, "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument", "count(ram:TypeCode) = 1"),
+    "CII-DT-037": (926, 925, "//ram:*[ends-with(name(), 'TradeTax')]", "not(ram:TypeCode) or (ram:TypeCode = 'VAT')"),
+    "CII-DT-097": (988, 987, "//udt:DateTimeString[@format = '102']",
+                   r"matches(.,'^\s*(\d{4})(1[0-2]|0[1-9]){1}(3[01]|[12][0-9]|0[1-9]){1}\s*$')"),
+}
+
+CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cii.IMPLEMENTATIONS}
+IMPLEMENTATION_OF = {rule_id: implementation_id for implementation_id, rule_id, _c, _f in cii.IMPLEMENTATIONS}
+
+EVALUATED = (cii.SCOPE_EVALUATED, None)
+NOT_APPLICABLE = (cii.SCOPE_NOT_APPLICABLE, cn_rules.MOTIF_CONTEXT_ABSENT)
+MULTIPLE_VALUES = (cii.SCOPE_NOT_EVALUABLE, cn_rules.MOTIF_MULTIPLE_VALUES)
+
+OFFICIAL_READ = (
+    "CII_business_example_01.xml", "CII_example1.xml", "CII_example2.xml", "CII_example3.xml",
+    "CII_example3__instantane_cen.xml", "CII_example4.xml", "CII_example5.xml", "CII_example6.xml",
+    "CII_example7.xml", "CII_example8.xml", "CII_example9.xml", "XRechnung-O.xml", "huf_example_cii.xml",
+)
+OFFICIAL_REFUSED = ("CII-BR-CO-10-RoundingIssue.xml", "CII_business_example_02.xml", "CII_business_example_Z.xml")
+
+# Fixture -> (règles en violation, dans l'ordre du rapport ; règles non applicables). Écrit à la main,
+# une ligne par fixture qui atteint les règles.
+FIXTURE_VIOLATIONS = {
+    # ---- BR-02 : numéro de facture
+    "cii_r18_br02_numero_vide.xml": ([BR02], []),
+    "cii_r18_br02_numero_espaces.xml": ([BR02], []),                    # espaces et retour à la ligne : espaces XML
+    "cii_r18_br02_numero_commentaire_seul.xml": ([BR02], []),           # un commentaire n'est pas du texte
+    "cii_r18_br02_numero_espace_insecable.xml": ([], []),               # une espace insécable est du contenu
+    # ---- BR-03 : date d'émission (la date vide viole aussi CII-DT-097, qui s'exécute avant)
+    "cii_r18_br03_date_vide.xml": ([DT097, BR03], []),
+    "cii_r18_br03_date_autre_format.xml": ([BR03], []),                 # format 610 : hors du contexte de CII-DT-097
+    "cii_r18_br03_date_sans_format.xml": ([BR03], []),
+    "cii_r18_br03_format_avec_espace.xml": ([BR03], []),                # « 102 » suivi d'une espace : au caractère près
+    "cii_r18_br03_date_heure.xml": ([BR03], []),                        # udt:DateTime au lieu de udt:DateTimeString
+    "cii_r18_br03_aucune_date_102.xml": ([BR03], [DT097]),              # aucune date au format 102 : CII-DT-097 sans objet
+    # ---- BR-04 et CII-SR-014 : code de type de facture
+    "cii_r18_br04_type_absent.xml": ([SR014, BR04], []),                # deux règles, deux constats
+    "cii_r18_br04_type_vide.xml": ([BR04], []),                         # une occurrence : CII-SR-014 satisfaite
+    "cii_r18_br04_type_espaces.xml": ([BR04], []),
+    # ---- BR-05 : devise de la facture
+    "cii_r18_br05_devise_absente.xml": ([BR05], []),
+    "cii_r18_br05_devise_vide.xml": ([BR05], []),
+    # ---- CII-DT-097 : date au format 102
+    "cii_r18_dt097_date_avec_tirets.xml": ([DT097], []),
+    "cii_r18_dt097_espace_insecable.xml": ([DT097], []),                # « \s » ne désigne que les espaces XML
+    "cii_r18_dt097_commentaire_dans_date.xml": ([], []),                # la valeur entière est lue : 20260315
+    "cii_r18_dt097_limites_admises.xml": ([], []),                      # huit dates à la limite de la forme admise
+    "cii_r18_dt097_dates_partout.xml": ([DT097] * 8, []),               # huit emplacements
+    # ---- CII-DT-037 : régime de taxe
+    "cii_r18_dt037_regime_autre.xml": ([DT037], []),
+    "cii_r18_dt037_regime_minuscules.xml": ([DT037], []),               # « vat » : au caractère près
+    "cii_r18_dt037_regime_espaces.xml": ([DT037], []),                  # « VAT » entouré d'espaces
+    "cii_r18_dt037_regime_vide.xml": ([DT037], []),
+    "cii_r18_dt037_regime_absent.xml": ([], []),                        # not(ram:TypeCode) : assertion vraie
+    "cii_r18_dt037_remises_et_autres_elements.xml": ([DT037] * 4, []),
+    "cii_r18_dt037_aucun_element_de_taxe.xml": ([], [DT037]),           # aucun élément de taxe : règle sans objet
+    # ---- plusieurs erreurs : les sept règles, dans l'ordre de la composition
+    "cii_r18_lot1_multi_erreurs.xml": ([SR014, DT097, DT037, BR02, BR03, BR04, BR05], []),
+    # ---- fixtures de R17 qui atteignent désormais les règles
+    "cii_valide_reference.xml": ([], []),
+    "cii_donnees_multi_lignes_taux_remises_charges.xml": ([], []),
+    "cii_marqueur_commentaire_interne.xml": ([], []),
+    "cii_marqueur_processus_et_specification.xml": ([], []),
+    "cii_montants_repetes_ordre_a.xml": ([], []),
+    "cii_montants_repetes_ordre_b.xml": ([], []),
+    "cii_plusieurs_devises_ordre_a.xml": ([], []),
+    "cii_plusieurs_devises_ordre_b.xml": ([], []),
+    "cii_signes_et_ecritures_decimales.xml": ([], []),
+    "cii_bordure_d22b_valide_aussi_d16b.xml": ([], []),
+    "cii_dates_formats_divers.xml": ([DT097], []),                      # date d'émission « 2026-03-15 » au format 102
+}
+# Occurrences multiples d'une donnée du lot : refusées par la structure D16B, avant toute règle.
+STOPPED_BY_STRUCTURE = (
+    "cii_r18_br02_numero_en_double.xml", "cii_r18_br03_deux_dates_emission.xml",
+    "cii_r18_br05_devise_en_double.xml", "cii_structure_type_en_double.xml",
+)
+
+MOTIF_TEXT = "l'élément concerné par la règle est absent du document"
+
+
+def _rules(report):
+    return [error["regle"] for error in report["erreurs"]]
+
+
+def _reference():
+    return parse_cii_invoice(str(REFERENCE))
+
+
+def _resolution():
+    return RulesetResolution(
+        declared_rulesets=(RULESET, "CII_D16B_INVOICE"), executable_rulesets=(RULESET,),
+        supported=True, reason=ResolutionReason.OK)
+
+
+def _xpath1(path, context, test):
+    """Évaluation indépendante (libxml2, XPath 1.0) d'une assertion officielle : une valeur par nœud de contexte."""
+    tree = etree.parse(str(path))
+    return [bool(node.xpath("boolean(" + test + ")", namespaces=NS)) for node in tree.xpath(context, namespaces=NS)]
+
+
+# ============================================================
+# Composition : fermée, ordonnée, traçable
+# ============================================================
+
+def test_composition_is_closed_ordered_and_traceable():
+    assert tuple(entry[0] for entry in cii.IMPLEMENTATIONS) == LOT_IMPLEMENTATION_IDS == cii.IMPLEMENTATION_IDS
+    assert tuple(entry[1] for entry in cii.IMPLEMENTATIONS) == LOT_RULE_IDS
+    assert {entry[1]: entry[2] for entry in cii.IMPLEMENTATIONS} == LOT_COVERAGE
+    assert cii.RULE_ID_BY_IMPLEMENTATION == dict(zip(LOT_IMPLEMENTATION_IDS, LOT_RULE_IDS))
+    assert len(set(LOT_IMPLEMENTATION_IDS)) == len(LOT_IMPLEMENTATION_IDS) == 7
+    # Source : un seul fichier, celui de la validation CEN de EN 16931 pour CII.
+    assert cii.RULESET_ID == RULESET and cii.SOURCE_SHA256 == SOURCE_SHA256
+    assert cii.SOURCE_REF == "SRC_EN16931_CII_1.3.16_SCH_PREPROCESSED_D16B"
+    assert cii.SOURCE_FILE == "EN16931-CII-validation-preprocessed.sch"
+    assert cii.SOURCE_REF_BY_IMPLEMENTATION == {key: cii.SOURCE_REF for key in LOT_IMPLEMENTATION_IDS}
+    # Compteurs séparés : couvertures métier et compléments syntaxiques livrés par ce lot.
+    coverages = {value for value in LOT_COVERAGE.values() if value.startswith("COV-CII-")}
+    complements = {value for value in LOT_COVERAGE.values() if value.startswith("SYN-CII-")}
+    assert coverages == {"COV-CII-02", "COV-CII-03", "COV-CII-04"}
+    assert complements == {"SYN-CII-03", "SYN-CII-04", "SYN-CII-05"}
+    # Registre : le ruleset commun CII porte la composition, activé, pour le modèle du parser CII.
+    ruleset = get_ruleset(RULESET)
+    assert ruleset.implementation_ids == LOT_IMPLEMENTATION_IDS and ruleset.enabled is True
+    assert ruleset.required_model_types == ("CiiInvoice",) and ruleset.required_parser_ids == ("cii_invoice",)
+    assert ruleset.normative_source_refs == (cii.SOURCE_REF,) and ruleset.code_list_refs == ()
+    assert ruleset.kind == "COMMON" and ruleset.compatible_profile_ids == (PROFILE_ID, "FACTURX_CII")
+    # Les deux autres rulesets CII restent vides et désactivés ; Factur-X est inchangé.
+    for other in ("CII_BASIC_STRUCTURE", "CII_D16B_INVOICE"):
+        assert get_ruleset(other).enabled is False and get_ruleset(other).implementation_ids == ()
+        assert get_ruleset(other).required_model_types == ("CiiInvoice",)
+    assert get_ruleset("FACTURX_CII").required_model_types == ("Invoice",)
+    assert get_ruleset("FACTURX_CII").enabled is False
+    # Liaisons fermées : chaque identifiant est lié à la fonction du module, et à elle seule.
+    for implementation_id, _rule_id, _coverage, function in cii.IMPLEMENTATIONS:
+        assert dispatcher.IMPLEMENTATION_BINDINGS[implementation_id] is function
+    cii_keys = {key for key in dispatcher.IMPLEMENTATION_BINDINGS if key.startswith("EN16931-CII.")}
+    assert cii_keys == set(LOT_IMPLEMENTATION_IDS)
+    # Identifiants distincts de ceux de toutes les autres compositions.
+    others = (set(cn_rules.RULE_ID_BY_IMPLEMENTATION) | set(inv_rules.RULE_ID_BY_IMPLEMENTATION)
+              | set(peppol.RULE_ID_BY_IMPLEMENTATION) | set(get_ruleset("AIFE_BASE_INVOICE_V3_19").implementation_ids))
+    assert not others & set(LOT_IMPLEMENTATION_IDS)
+    assert cii in dispatcher._SCOPED_COMPOSITIONS
+    validate_ruleset_registry()
+    validate_registry()
+
+
+def test_profile_ceiling_is_semantic_rules_and_support_stays_partial():
+    profile = get_profile(PROFILE_ID)
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
+    assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert profile.declared_rulesets == (RULESET, "CII_D16B_INVOICE")
+    assert profile.detection_markers == () and profile.required_marker_ids == ()
+    assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
+    # Portée partielle publiée : libellé du référentiel du profil.
+    assert report_generator.PARTIAL_SCOPE_PROFILES[PROFILE_ID] == REFERENTIAL
+    assert set(report_generator.PARTIAL_SCOPE_PROFILES) == {
+        "EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", PROFILE_ID}
+
+
+def _flat(text):
+    """Texte sans blancs ni marques de commentaire : compare un test recopié sur plusieurs lignes."""
+    return re.sub(r"[#\s]", "", text)
+
+
+def test_official_tests_are_copied_in_the_module_and_match_the_source_when_present():
+    source_code = (PROJECT_ROOT / "rules" / "common" / "en16931_cii_invoice.py").read_text(encoding="utf-8")
+    flat = _flat(source_code)
+    for rule_id, (assert_line, context_line, context, test) in OFFICIAL_ASSERTIONS.items():
+        assert _flat(test) in flat, rule_id                                   # test officiel recopié dans le module
+        assert f"ligne {assert_line}" in source_code, rule_id                 # avec le numéro de ligne de l'assertion
+        assert f"ligne {context_line}" in source_code or f"l.{context_line}" in source_code, rule_id
+    assert set(OFFICIAL_ASSERTIONS) == set(LOT_RULE_IDS) | set(INTERCEPTED) and len(OFFICIAL_ASSERTIONS) == 10
+    # Le fichier source n'est pas suivi par Git : il n'est relu que s'il est présent.
+    if SOURCE.is_file():
+        assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == SOURCE_SHA256
+        namespace = "{http://purl.oclc.org/dsdl/schematron}"
+        found = {}
+        for rule in etree.parse(str(SOURCE)).getroot().iter(namespace + "rule"):
+            for assertion in rule.iter(namespace + "assert"):
+                if assertion.get("id") in OFFICIAL_ASSERTIONS:
+                    assert assertion.get("id") not in found
+                    found[assertion.get("id")] = (assertion.sourceline, rule.sourceline, rule.get("context"),
+                                                  assertion.get("test"))
+                    assert assertion.get("flag") == "fatal"
+        assert found == OFFICIAL_ASSERTIONS
+
+
+# ============================================================
+# Vraie route CII : la composition s'exécute une fois, dans l'ordre
+# ============================================================
+
+def test_reference_invoice_runs_the_composition_once_in_order(monkeypatch, tmp_path):
+    spies = _Spies(monkeypatch)
+    order = []
+    for key, function in list(dispatcher.IMPLEMENTATION_BINDINGS.items()):
+        def recorded(model, _key=key, _function=function):
+            order.append(_key)
+            return _function(model)
+        dispatcher.IMPLEMENTATION_BINDINGS[key] = recorded
+    result = _run(REFERENCE, tmp_path, service_context=TARGET)
+    trace, report = result.trace, result.report
+    assert order == list(LOT_IMPLEMENTATION_IDS)                               # ordre de la composition
+    assert spies.rules_called() == set(LOT_IMPLEMENTATION_IDS)
+    assert all(spies.rules[key] == 1 for key in LOT_IMPLEMENTATION_IDS)        # chacune une seule fois
+    assert spies.steps["resolve_rulesets"] == 1 and spies.steps["dispatch_rules"] == 1
+    assert spies.events == ["xsd", "parser:cii_invoice"]
+    assert trace.executed_steps == [
+        "check_file", "detect_document", "load_resource_inventory", "resolve_schema", "validate_xsd",
+        "resolve_parser", "parse", "resolve_rulesets", "dispatch_rules", "generate_report"]
+    assert trace.ruleset_resolution.declared_rulesets == (RULESET, "CII_D16B_INVOICE")
+    assert trace.ruleset_resolution.executable_rulesets == (RULESET,)
+    assert trace.rule_result.executed_rulesets == (RULESET,)
+    assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert trace.rule_result.errors == () and trace.ruleset_used == (RULESET,)
+    assert trace.rule_scope.called == LOT_RULE_IDS and trace.rule_scope.evaluated == LOT_RULE_IDS
+    assert trace.rule_scope.not_applicable == () and trace.rule_scope.not_evaluable == ()
+    assert trace.validation_level is ValidationLevel.SEMANTIC_RULES and trace.stop_reason is None
+    assert report["ruleset_used"] == [RULESET] and report["sources_validation"] == {
+        "xsd": "CrossIndustryInvoice_100pD16B.xsd", "regles_metier": "Rulesets exécutés : " + RULESET}
+    assert report["compliance_status"] == "COMPLIANT" and report["code_statut"] == 250
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["max_validation_level"] == "SEMANTIC_RULES"
+    assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["erreurs"] == []
+    # Portée partielle : conformité évaluée sur le seul périmètre exécuté, jamais « complète ».
+    assert report["portee_validation"] == {
+        "couverture": "PARTIELLE", "referentiel": REFERENTIAL,
+        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (7 règle(s) "
+                    "évaluée(s)). La conformité complète à EN 16931 (CII D16B) n'a pas été établie."),
+        "regles_appelees": 7, "regles_applicables": 7, "regles_evaluees": 7, "regles_non_evaluees": 0,
+        "regles_en_violation": 0, "violations": 0, "detail_non_evaluees": [],
+    }
+    assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
+
+
+@pytest.mark.parametrize("fixture", sorted(FIXTURE_VIOLATIONS))
+def test_fixture_violations_and_scope_through_the_real_pipeline(tmp_path, fixture):
+    violations, not_applicable = FIXTURE_VIOLATIONS[fixture]
+    result = _run(SYN / fixture, tmp_path, service_context=TARGET)
+    trace, report = result.trace, result.report
+    assert report["xsd_status"] == "PASSED" and report["validation_level"] == "SEMANTIC_RULES"
+    assert report["ruleset_used"] == [RULESET] and report["processing_status"] == "COMPLETED"
+    assert _rules(report) == violations
+    assert all(error["niveau"] == "REGLE METIER" and error["code"] == "REJ_SEMAN" for error in report["erreurs"])
+    assert report["compliance_status"] == ("NON_COMPLIANT" if violations else "COMPLIANT")
+    assert report["code_statut"] == (251 if violations else 250)
+    # Chaque règle de la composition est appelée une fois ; une règle sans objet n'est jamais comptée évaluée.
+    assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert trace.rule_scope.called == LOT_RULE_IDS
+    assert trace.rule_scope.evaluated == tuple(r for r in LOT_RULE_IDS if r not in not_applicable)
+    assert trace.rule_scope.not_applicable == tuple((r, "CONTEXTE_ABSENT") for r in not_applicable)
+    assert trace.rule_scope.not_evaluable == ()
+    assert not set(violations) & set(not_applicable)
+    scope = report["portee_validation"]
+    assert scope["referentiel"] == REFERENTIAL and scope["couverture"] == "PARTIELLE"
+    assert scope["regles_appelees"] == 7 and scope["regles_evaluees"] == 7 - len(not_applicable)
+    assert scope["regles_applicables"] == 7 - len(not_applicable)
+    assert scope["regles_non_evaluees"] == len(not_applicable)
+    assert scope["violations"] == len(violations) and scope["regles_en_violation"] == len(set(violations))
+    assert scope["detail_non_evaluees"] == [
+        {"regle": r, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT}
+        for r in not_applicable]
+    assert "conformité complète" not in scope["mention"] or "n'a pas été établie" in scope["mention"]
+    assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
+
+
+def test_fixture_table_covers_every_lot_fixture():
+    on_disk = sorted(path.name for path in SYN.glob("cii_r18_*.xml"))
+    listed = sorted(name for name in list(FIXTURE_VIOLATIONS) + list(STOPPED_BY_STRUCTURE) if name.startswith("cii_r18_"))
+    assert on_disk == listed and len(on_disk) == 31
+    # Chaque règle livrée a au moins une fixture qui la viole seule, et la fixture multi-erreurs les viole toutes.
+    for rule_id in LOT_RULE_IDS:
+        assert any(set(v) == {rule_id} for v, _na in FIXTURE_VIOLATIONS.values()) or rule_id == SR014, rule_id
+    assert set(FIXTURE_VIOLATIONS["cii_r18_lot1_multi_erreurs.xml"][0]) == set(LOT_RULE_IDS)
+
+
+@pytest.mark.parametrize("name", OFFICIAL_READ)
+def test_official_cen_examples_pass_the_lot_without_any_violation(tmp_path, name):
+    """Les exemples officiels CEN qui atteignent les règles (spécification exacte, valides au schéma D16B)
+    passent les sept règles sans aucune violation."""
+    report = _run(OFFICIAL / name, tmp_path, service_context=TARGET).report
+    assert report["xsd_status"] == "PASSED" and report["ruleset_used"] == [RULESET]
+    assert report["erreurs"] == [] and report["compliance_status"] == "COMPLIANT" and report["code_statut"] == 250
+    scope = report["portee_validation"]
+    assert scope["regles_appelees"] == 7 and scope["regles_evaluees"] == 7 and scope["violations"] == 0
+
+
+def test_official_examples_are_all_accounted_for():
+    assert sorted(OFFICIAL_READ + OFFICIAL_REFUSED) == sorted(path.name for path in OFFICIAL.glob("*.xml"))
+    assert len(OFFICIAL_READ) == 13 and len(OFFICIAL_REFUSED) == 3
+
+
+@pytest.mark.parametrize("fixture", STOPPED_BY_STRUCTURE)
+def test_multiple_occurrences_are_stopped_by_the_structure_before_any_rule(monkeypatch, tmp_path, fixture):
+    """Le schéma D16B n'admet qu'une occurrence du numéro, du code de type, de la date d'émission et de la
+    devise : plusieurs occurrences sont refusées par le contrôle de structure, aucune règle n'est appelée."""
+    spies = _Spies(monkeypatch)
+    report = _run(SYN / fixture, tmp_path, service_context=TARGET).report
+    assert report["xsd_status"] == "FAILED" and report["validation_level"] == "XSD_ONLY"
+    assert report["ruleset_used"] == [] and spies.rules_called() == set() and spies.steps["dispatch_rules"] == 0
+    assert {error["code"] for error in report["erreurs"]} == {"IRR_SYNTAX"}
+    assert report["portee_validation"]["regles_appelees"] == 0
+    assert report["portee_validation"]["mention"] == (
+        "Le contrôle de structure (XSD) a échoué : aucune règle métier n'a été évaluée. La conformité à "
+        "EN 16931 (CII D16B) n'a pas été établie.")
+
+
+# ============================================================
+# Règles interceptées par la sélection : jamais livrées, jamais évaluées
+# ============================================================
+
+def test_intercepted_rules_are_a_closed_list_never_delivered():
+    assert [entry[0] for entry in cii.INTERCEPTED_UPSTREAM] == list(INTERCEPTED)
+    assert {entry[0]: entry[1] for entry in cii.INTERCEPTED_UPSTREAM} == {k: v[0] for k, v in INTERCEPTED.items()}
+    assert {entry[2] for entry in cii.INTERCEPTED_UPSTREAM} == {"SELECTION_DU_PROFIL"}
+    assert not set(INTERCEPTED) & set(LOT_RULE_IDS)
+    assert not any(key.split(".", 1)[-1] in INTERCEPTED for key in dispatcher.IMPLEMENTATION_BINDINGS
+                   if key.startswith("EN16931-CII."))
+    # Les dix règles du lot : sept livrées, trois interceptées.
+    assert len(LOT_RULE_IDS) + len(INTERCEPTED) == 10
+
+
+def _spec_assertions(parameter_ids):
+    """Les trois assertions officielles, évaluées à la main sur une déclaration (un seul
+    rsm:ExchangedDocumentContext, imposé par le schéma) : (BR-01, CII-SR-009, CII-SR-010). BR-01 vaut None
+    lorsque normalize-space recevrait plusieurs nœuds (erreur de type XPath 2.0)."""
+    identifiers = [value for ids in parameter_ids for value in ids]
+    if len(identifiers) > 1:
+        br_01 = None
+    else:
+        br_01 = bool(identifiers) and re.sub("[ \t\r\n]+", " ", identifiers[0]).strip(" ") != ""
+    return br_01, len(parameter_ids) == 1, len(identifiers) == 1
+
+
+def test_a_document_confirmed_by_the_selection_can_never_violate_the_intercepted_rules():
+    """Preuve par énumération : sur toutes les déclarations de zéro à trois paramètres portant chacun de
+    zéro à deux identifiants (valeur exacte, vide, espaces, valeur entourée d'espaces, autre valeur), la
+    politique de sélection ne confirme la cible que si les trois assertions sont vraies — et toute
+    déclaration qui en viole une est refusée."""
+    values = (SPECIFICATION, "", " \n", " " + SPECIFICATION + " ", "urn:exemple:autre")
+    shapes = [()] + [(v,) for v in values] + [pair for pair in itertools.product(values, repeat=2)]
+    confirmed, violating = 0, 0
+    for count in range(4):
+        for parameter_ids in itertools.product(shapes, repeat=count):
+            outcome = evaluate_cii_specification_policy(
+                CiiSpecificationDeclaration(parameter_ids=tuple(parameter_ids)), CII_SPECIFICATION_IDS[PROFILE_ID])
+            assertions = _spec_assertions(parameter_ids)
+            if outcome.target_confirmed:
+                confirmed += 1
+                assert assertions == (True, True, True), parameter_ids
+            if assertions != (True, True, True):
+                violating += 1
+                assert outcome.target_confirmed is False, parameter_ids
+    assert confirmed == 1 and violating > 1000                                 # une seule déclaration est confirmée
+
+
+@pytest.mark.parametrize("rule_id, fixture", [(rule_id, fixture) for rule_id, (_c, fixtures) in INTERCEPTED.items()
+                                              for fixture in fixtures])
+def test_intercepted_rule_proof_fixture_is_refused_by_the_selection(monkeypatch, tmp_path, rule_id, fixture):
+    """Sur chaque fixture de preuve, l'assertion officielle est fausse (évaluation indépendante), et la
+    sélection refuse le document avant tout contrôle : aucune règle n'est appelée."""
+    _line, _context_line, context, test = OFFICIAL_ASSERTIONS[rule_id]
+    outcomes = _xpath1(FIX / fixture, context, test)
+    assert outcomes and not all(outcomes), (rule_id, fixture, outcomes)
+    spies = _Spies(monkeypatch)
+    result = _run(FIX / fixture, tmp_path, service_context=TARGET)
+    assert result.trace.cii_specification_policy.target_confirmed is False
+    assert spies.nothing_was_executed() and spies.rules_called() == set()
+    assert result.report["processing_status"] == "UNSUPPORTED_PROFILE" and result.report["ruleset_used"] == []
+    assert result.report["portee_validation"]["regles_appelees"] == 0
+    assert result.report["portee_validation"]["regles_evaluees"] == 0
+
+
+def test_every_document_that_reaches_the_rules_satisfies_the_intercepted_assertions(tmp_path):
+    """Sur tout le corpus : un document qui atteint les règles satisfait les trois assertions interceptées
+    (évaluation indépendante), et le rapport ne les compte jamais."""
+    reached = 0
+    for path in sorted(FIX.rglob("*.xml")):
+        if path.name.startswith(("cii_entree_", "cii_racine_")):
+            continue
+        report = _run(path, tmp_path / path.stem, service_context=TARGET).report
+        if not report["ruleset_used"]:
+            continue
+        reached += 1
+        for rule_id in INTERCEPTED:
+            _line, _context_line, context, test = OFFICIAL_ASSERTIONS[rule_id]
+            assert _xpath1(path, context, test) == [True], (path.name, rule_id)
+        assert report["portee_validation"]["regles_appelees"] == 7
+        assert not set(_rules(report)) & set(INTERCEPTED)
+    assert reached == len(FIXTURE_VIOLATIONS) + len(OFFICIAL_READ) == 52
+
+
+def test_second_document_context_is_stopped_by_the_structure(monkeypatch, tmp_path):
+    """Un second rsm:ExchangedDocumentContext, sans paramètre, violerait CII-SR-009 sans que la déclaration
+    change (un seul paramètre, un seul identifiant, valeur exacte) : la sélection confirme la cible, et
+    c'est le schéma — un seul contexte de document — qui arrête le document. Aucune règle n'est appelée."""
+    tree = etree.parse(str(REFERENCE))
+    root = tree.getroot()
+    (context,) = root.findall("{%s}ExchangedDocumentContext" % NS_RSM)
+    context.addnext(etree.Element("{%s}ExchangedDocumentContext" % NS_RSM))
+    path = tmp_path / "deux_contextes.xml"
+    tree.write(str(path), xml_declaration=True, encoding="UTF-8")
+    _line, _context_line, sr_009_context, sr_009_test = OFFICIAL_ASSERTIONS["CII-SR-009"]
+    assert _xpath1(path, sr_009_context, sr_009_test) == [True, False]
+    spies = _Spies(monkeypatch)
+    result = _run(path, tmp_path / "rapports", service_context=TARGET)
+    assert result.trace.cii_specification_policy.target_confirmed is True
+    assert result.report["xsd_status"] == "FAILED" and result.report["ruleset_used"] == []
+    assert spies.rules_called() == set()
+
+
+# ============================================================
+# Isolation des syntaxes et des profils
+# ============================================================
+
+def test_no_cii_rule_runs_on_a_ubl_or_aife_document(monkeypatch, tmp_path):
+    spies = _Spies(monkeypatch)
+    reports = [
+        _run(UBL_INVOICE, tmp_path / "1").report,
+        _run(UBL_CREDIT_NOTE, tmp_path / "2").report,
+        _run(PEPPOL_INVOICE, tmp_path / "3").report,
+        _run(AIFE_INVOICE, tmp_path / "4", service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE).report,
+        validate_invoice(str(AIFE_INVOICE), output_dir=str(tmp_path / "5")),
+        _run(UBL_INVOICE, tmp_path / "6", service_context=TARGET).report,           # cible CII sur un document UBL
+        _run(AIFE_INVOICE, tmp_path / "7", service_context=TARGET).report,
+    ]
+    assert spies.parsers["cii_invoice"] == 0
+    assert not any(key.startswith("EN16931-CII.") for key in spies.rules_called())
+    assert spies.rules_called()                                                # les règles UBL, elles, s'exécutent
+    for report in reports:
+        assert RULESET not in report["ruleset_used"]
+    for report in reports[-2:]:
+        assert report["processing_status"] == "UNSUPPORTED_PROFILE" and report["xsd_used"] is None
+
+
+@pytest.mark.parametrize("fixture", ["cii_valide_reference.xml", "cii_r18_lot1_multi_erreurs.xml",
+                                     "cii_donnees_multi_lignes_taux_remises_charges.xml"])
+def test_no_ubl_aife_or_peppol_rule_runs_on_a_cii_document(monkeypatch, tmp_path, fixture):
+    spies = _Spies(monkeypatch)
+    contexts = [None, TARGET, LEGACY_AIFE_BASE_INVOICE_SERVICE] + [
+        ValidationTargetContext(profile_id=pid)
+        for pid in ("EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE")]
+    for index, context in enumerate(contexts):
+        report = _run(SYN / fixture, tmp_path / str(index), service_context=context).report
+        assert report["ruleset_used"] == ([RULESET] if context is TARGET else [])
+    assert spies.rules_called() == set(LOT_IMPLEMENTATION_IDS)                 # les règles CII, et elles seules
+    assert all(spies.rules[key] == 1 for key in LOT_IMPLEMENTATION_IDS)        # sous la seule cible D16B
+    assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 1, "ubl_invoice_en16931": 0}
+    assert spies.steps["dispatch_rules"] == 1
+
+
+def test_rule_functions_refuse_every_other_model():
+    ubl_invoice = parse_ubl_invoice(str(UBL_INVOICE))
+    credit_note = parse_ubl_creditnote(str(UBL_CREDIT_NOTE))
+    assert isinstance(ubl_invoice, UblInvoice) and isinstance(credit_note, CreditNote)
+    for function in CHECKS.values():
+        for model in (ubl_invoice, credit_note, object(), None):
+            with pytest.raises(TypeError) as error:
+                function(model)
+            assert str(error.value) == "CII_INVOICE_MODEL_REQUIRED"
+    for implementation_id in LOT_IMPLEMENTATION_IDS:
+        with pytest.raises(TypeError):
+            cii.evaluation_scope(implementation_id, ubl_invoice)
+    with pytest.raises(KeyError):
+        cii.evaluation_scope("EN16931-INV.BR-02", _reference())
+    # Réciproquement : les règles UBL de même identifiant officiel refusent le modèle CII.
+    for function in (cn_rules.check_cn_br_02, cn_rules.check_cn_br_04, cn_rules.check_cn_br_05):
+        with pytest.raises(TypeError):
+            function(_reference())
+    for function in (peppol.check_peppol_r003, peppol.check_peppol_f001):
+        with pytest.raises(TypeError):
+            function(_reference())
+    # Le dispatcher refuse le ruleset CII pour un autre modèle, avant tout appel.
+    with pytest.raises(ValueError) as error:
+        dispatcher.dispatch_rules(ubl_invoice, _resolution())
+    assert str(error.value) == "MODEL_TYPE_INCOMPATIBLE"
+
+
+# ============================================================
+# Règle par règle, sur le modèle : limites et cas que le schéma n'admet pas
+# ============================================================
+
+def _text(element, value, path=None, line=None):
+    return CiiText(element=element, raw_text=value, location=CiiLocation(path, line) if path else None)
+
+
+def test_reference_model_satisfies_every_rule_and_scope():
+    invoice = _reference()
+    for implementation_id, _rule_id, _coverage, function in cii.IMPLEMENTATIONS:
+        assert function(invoice) == []
+        assert cii.evaluation_scope(implementation_id, invoice) == EVALUATED
+
+
+@pytest.mark.parametrize("rule_id, attribute, field_name, bt", [
+    (BR02, "document_ids", "Numéro de la facture", "BT-1"),
+    (BR04, "type_codes", "Code de type de la facture", "BT-3"),
+    (BR05, "invoice_currency_codes", "Code de devise du document", "BT-5"),
+])
+def test_normalize_space_rules_absent_blank_limit_and_multiple(rule_id, attribute, field_name, bt):
+    check, implementation_id = CHECKS[rule_id], IMPLEMENTATION_OF[rule_id]
+    element = {"document_ids": "ram:ID", "type_codes": "ram:TypeCode",
+               "invoice_currency_codes": "ram:InvoiceCurrencyCode"}[attribute]
+    # Absent : normalize-space(()) vaut '' — violation.
+    invoice = _reference()
+    setattr(invoice, attribute, [])
+    (error,) = check(invoice)
+    assert (error.rule_id, error.bt, error.field_name, error.code) == (rule_id, bt, field_name, "REJ_SEMAN")
+    assert cii.evaluation_scope(implementation_id, invoice) == EVALUATED
+    # Vide, espaces XML : violation. Espace insécable, autre caractère d'espacement, valeur : satisfaite.
+    for value, violated in (("", True), (" ", True), ("\t\r\n ", True), (" ", False), (" ", False),
+                            ("\u000b", False), (" x ", False), ("0", False)):
+        invoice = _reference()
+        setattr(invoice, attribute, [_text(element, value)])
+        assert bool(check(invoice)) is violated, repr(value)
+    # Plusieurs occurrences (que le schéma n'admet pas) : erreur de type XPath — non évaluable, aucune
+    # violation, dans un ordre comme dans l'autre, même si l'une d'elles est vide.
+    for values in (("A", "B"), ("B", "A"), ("", "A"), ("A", ""), ("", "")):
+        invoice = _reference()
+        setattr(invoice, attribute, [_text(element, value) for value in values])
+        assert check(invoice) == []
+        assert cii.evaluation_scope(implementation_id, invoice) == MULTIPLE_VALUES
+
+
+def test_br_03_reads_only_the_date_string_declared_with_format_102():
+    def with_dates(*dates):
+        invoice = _reference()
+        invoice.issue_date_times = [CiiDateTimeString(raw_text=value, format=fmt) for value, fmt in dates]
+        return invoice
+
+    scope = lambda invoice: cii.evaluation_scope(IMPLEMENTATION_OF[BR03], invoice)   # noqa: E731
+    assert cii.check_br_03(with_dates(("20260315", "102"))) == []
+    assert cii.check_br_03(with_dates(("2026-03-15", "102"))) == []            # la forme relève de CII-DT-097
+    assert cii.check_br_03(with_dates((" ", "102"))) == []                # espace insécable : du contenu
+    for dates in ((), (("", "102"),), ((" \n", "102"),), (("20260315", None),), (("20260315", "610"),),
+                  (("20260315", "102 "),), (("20260315", " 102"),), (("20260315", ""),)):
+        (error,) = cii.check_br_03(with_dates(*dates))
+        assert (error.rule_id, error.bt, error.field_name) == (BR03, "BT-2", "Date d'émission de la facture")
+        assert scope(with_dates(*dates)) == EVALUATED
+    # Une date au format 102 et une autre à un autre format : seule la première est lue — satisfaite.
+    assert cii.check_br_03(with_dates(("20260315", "102"), ("x", "610"))) == []
+    assert cii.check_br_03(with_dates(("x", "610"), ("20260315", "102"))) == []
+    # Deux dates au format 102 (que le schéma n'admet pas) : non évaluable, dans les deux ordres.
+    for dates in ((("20260315", "102"), ("20260316", "102")), (("20260316", "102"), ("20260315", "102")),
+                  (("", "102"), ("20260315", "102"))):
+        assert cii.check_br_03(with_dates(*dates)) == [] and scope(with_dates(*dates)) == MULTIPLE_VALUES
+
+
+def test_cii_sr_014_counts_the_type_codes_of_each_exchanged_document():
+    def with_codes(*values):
+        invoice = _reference()
+        invoice.exchanged_document_blocks = [CiiExchangedDocument(
+            type_codes=[_text("ram:TypeCode", value) for value in values],
+            location=CiiLocation("/rsm:CrossIndustryInvoice/rsm:ExchangedDocument", 12))]
+        return invoice
+
+    assert cii.check_cii_sr_014(with_codes("380")) == []
+    assert cii.check_cii_sr_014(with_codes("")) == []                          # un élément vide existe : compté
+    (none,) = cii.check_cii_sr_014(with_codes())
+    assert (none.received_value, none.expected_value, none.line) == ("0", "1", 12)
+    assert none.xml_tag == "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:TypeCode"
+    (several,) = cii.check_cii_sr_014(with_codes("380", "381"))                # cas que le schéma n'admet pas
+    assert several.received_value == "2" and "il en comporte 2" in several.message
+    assert cii.check_cii_sr_014(with_codes("380", "380")) != []
+    # Sans rsm:ExchangedDocument (cas que le schéma n'admet pas) : contexte absent.
+    invoice = _reference()
+    invoice.exchanged_document_blocks = []
+    assert cii.check_cii_sr_014(invoice) == []
+    assert cii.evaluation_scope(IMPLEMENTATION_OF[SR014], invoice) == NOT_APPLICABLE
+
+
+# Valeur -> la date satisfait-elle l'assertion ? (écrit à la main d'après l'expression régulière officielle :
+# espaces XML de bord admis ; « \d » : tout chiffre décimal Unicode ; mois 01 à 12 ; jour 01 à 31.)
+FORMAT_102_CASES = {
+    "20260315": True, " 20260315 ": True, "\t20260315\n": True, "20260315\r": True, "20260315\n\n": True,
+    "20260231": True, "20260229": True, "20260431": True, "00000101": True, "99991231": True,
+    "20260131": True, "20261201": True, "20260110": True, "20260120": True, "20260130": True,
+    "٢٠٢٦0315": True,                                      # année en chiffres arabes-indiens
+    "２０２６0315": True,                                      # année en chiffres pleine chasse
+    "2026٠315": False,                                                    # mois : chiffres ASCII seulement
+    "2026-03-15": False, "20261301": False, "20260001": False, "20260100": False, "20260132": False,
+    "20260140": False, "20261232": False, "2026031": False, "202603155": False, "2026 0315": False,
+    "20260315T": False, "+20260315": False, "": False, " ": False, "\n": False,
+    "20260315 ": False, " 20260315": False, "20260315 ": False, "20260315\u000b": False,
+    "20260315\u000c": False, "20260315\u0085": False, "15/03/2026": False, "20260315Z": False,
+}
+
+
+@pytest.mark.parametrize("value", sorted(FORMAT_102_CASES), ids=[repr(v) for v in sorted(FORMAT_102_CASES)])
+def test_cii_dt_097_expression_table(value):
+    invoice = _reference()
+    invoice.date_time_strings = [CiiDateTimeString(raw_text=value, format="102", parent_element="ram:IssueDateTime")]
+    errors = cii.check_cii_dt_097(invoice)
+    assert (errors == []) is FORMAT_102_CASES[value]
+    if errors:
+        assert (errors[0].rule_id, errors[0].expected_value) == (DT097, "AAAAMMJJ")
+
+
+def test_cii_dt_097_context_is_the_format_102_date_string_wherever_it_is():
+    invoice = _reference()
+    # Hors contexte : autre format, format absent, « 102 » écrit autrement — jamais contrôlés.
+    invoice.date_time_strings = [CiiDateTimeString(raw_text="n'importe quoi", format=fmt)
+                                 for fmt in (None, "", "610", "102 ", " 102", "0102", "102.0")]
+    assert cii.check_cii_dt_097(invoice) == []
+    assert cii.evaluation_scope(IMPLEMENTATION_OF[DT097], invoice) == NOT_APPLICABLE
+    invoice.date_time_strings.append(CiiDateTimeString(raw_text="x", format="102"))
+    assert len(cii.check_cii_dt_097(invoice)) == 1
+    assert cii.evaluation_scope(IMPLEMENTATION_OF[DT097], invoice) == EVALUATED
+    # Chaque date du contexte est contrôlée : une violation par date fautive, dans l'ordre du document.
+    invoice.date_time_strings = [CiiDateTimeString(raw_text=value, format="102") for value in ("a", "20260315", "b")]
+    assert [error.received_value for error in cii.check_cii_dt_097(invoice)] == ["a", "b"]
+
+
+def _tax(element="ram:ApplicableTradeTax", parent="ram:ApplicableHeaderTradeSettlement", codes=()):
+    return CiiTradeTax(element=element, parent_element=parent,
+                       type_codes=[_text("ram:TypeCode", code) for code in codes])
+
+
+def test_cii_dt_037_is_an_exact_comparison_on_every_trade_tax_element():
+    def errors(*taxes):
+        invoice = _reference()
+        invoice.trade_taxes = list(taxes)
+        return cii.check_cii_dt_037(invoice)
+
+    assert errors(_tax(codes=("VAT",))) == [] and errors(_tax()) == []         # « VAT », ou aucun code
+    for value in ("vat", "Vat", " VAT", "VAT ", "VAT\n", " VAT", "GST", "", " ", "VAT1", "TVA"):
+        (error,) = errors(_tax(codes=(value,)))
+        assert (error.rule_id, error.bt, error.field_name, error.expected_value) == (DT037, "", "Régime de taxe", "VAT")
+        assert error.received_value == (value or None)
+    # Comparaison générale : avec plusieurs codes (que le schéma n'admet pas), il suffit que l'un vaille « VAT »,
+    # dans un ordre comme dans l'autre ; aucun : une violation qui les cite tous.
+    assert errors(_tax(codes=("GST", "VAT"))) == [] and errors(_tax(codes=("VAT", "GST"))) == []
+    (error,) = errors(_tax(codes=("GST", "TAX")))
+    assert "« GST » et « TAX »" in error.message and error.received_value == "GST ; TAX"
+    # Chaque élément de taxe est contrôlé, quel que soit son nom ; une violation par élément fautif.
+    assert len(errors(_tax(codes=("X",)), _tax("ram:CategoryTradeTax", "ram:SpecifiedTradeAllowanceCharge", ("VAT",)),
+                      _tax("ram:AppliedTradeTax", "ram:SpecifiedLogisticsServiceCharge", ("Y",)))) == 2
+    invoice = _reference()
+    invoice.trade_taxes = []
+    assert cii.check_cii_dt_037(invoice) == []
+    assert cii.evaluation_scope(IMPLEMENTATION_OF[DT037], invoice) == NOT_APPLICABLE
+    invoice.trade_taxes = [_tax()]
+    assert cii.evaluation_scope(IMPLEMENTATION_OF[DT037], invoice) == EVALUATED
+
+
+def test_parser_reads_every_trade_tax_element_and_every_date_string_of_the_document():
+    """Contextes « // » : le modèle porte chaque élément ram dont le nom se termine par « TradeTax » et
+    chaque udt:DateTimeString, où qu'ils soient (comptage indépendant sur le fichier)."""
+    for name in ("cii_r18_dt037_remises_et_autres_elements.xml", "cii_r18_dt097_dates_partout.xml",
+                 "cii_donnees_multi_lignes_taux_remises_charges.xml"):
+        root = etree.parse(str(SYN / name)).getroot()
+        taxes = [node for node in root.iter() if isinstance(node.tag, str)
+                 and etree.QName(node).namespace == NS_RAM and etree.QName(node).localname.endswith("TradeTax")]
+        dates = root.findall(".//{%s}DateTimeString" % NS["udt"])
+        invoice = parse_cii_invoice(str(SYN / name))
+        assert [tax.location.line for tax in invoice.trade_taxes] == [node.sourceline for node in taxes]
+        assert [date.location.line for date in invoice.date_time_strings] == [node.sourceline for node in dates]
+        assert [date.format for date in invoice.date_time_strings] == [node.get("format") for node in dates]
+    invoice = parse_cii_invoice(str(SYN / "cii_r18_dt037_remises_et_autres_elements.xml"))
+    assert [tax.element for tax in invoice.trade_taxes] == [
+        "ram:ApplicableTradeTax", "ram:ApplicableTradeTax", "ram:CategoryTradeTax", "ram:ApplicableTradeTax",
+        "ram:CategoryTradeTax", "ram:SubtotalCalculatedTradeTax"]
+
+
+def test_model_additions_of_the_lot_are_read_as_declared():
+    """Ajouts du lot au modèle : racine, blocs rsm:ExchangedDocument, emplacement du règlement."""
+    invoice = _reference()
+    # La balise ouvrante de la racine s'étend des lignes 3 à 6 du fichier : la ligne connue est sa dernière.
+    assert invoice.root_location == CiiLocation("/rsm:CrossIndustryInvoice", 6)
+    (block,) = invoice.exchanged_document_blocks
+    assert block.location == CiiLocation("/rsm:CrossIndustryInvoice/rsm:ExchangedDocument", 12)
+    assert [(i.raw_text, i.location.line) for i in block.ids] == [("FA-CII-2026-0017", 13)]
+    assert [(c.raw_text, c.location.line) for c in block.type_codes] == [("380", 14)]
+    (issue,) = block.issue_date_times
+    assert issue.element == "ram:IssueDateTime" and issue.location.line == 15 and issue.date_times == []
+    assert [(d.raw_text, d.format, d.location.line) for d in issue.date_time_strings] == [("20260315", "102", 16)]
+    assert invoice.header_settlement_locations == [CiiLocation(
+        "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement", 70)]
+    # Les données déjà lues à R17 le sont à l'identique.
+    assert [i.raw_text for i in invoice.document_ids] == ["FA-CII-2026-0017"] == [i.raw_text for i in block.ids]
+    assert invoice.type_codes == block.type_codes and invoice.issue_date_times == issue.date_time_strings
+    # Date et heure (autre forme admise par le schéma) : lue telle quelle, aucune date calculée.
+    other = parse_cii_invoice(str(SYN / "cii_r18_br03_date_heure.xml"))
+    (issue,) = other.exchanged_document_blocks[0].issue_date_times
+    assert issue.date_time_strings == [] and other.issue_date_times == []
+    assert [(d.element, d.raw_text, d.location.line) for d in issue.date_times] == [
+        ("udt:DateTime", "2026-03-15T00:00:00", 16)]
+
+
+# ============================================================
+# Portée NON ÉVALUABLE : publiée, jamais comptée évaluée
+# ============================================================
+
+def test_not_evaluable_rule_is_published_and_never_counted_as_evaluated(monkeypatch, tmp_path):
+    """Deux numéros de facture ne passent pas le schéma ; le cas est rejoué avec un modèle modifié après
+    lecture : BR-02 est appelée, non évaluable, sans violation, et jamais comptée comme évaluée."""
+    real = validator.PARSER_BINDINGS["cii_invoice"]
+
+    def two_numbers(path):
+        invoice = real(path)
+        invoice.document_ids = invoice.document_ids + [copy.deepcopy(invoice.document_ids[0])]
+        return invoice
+
+    monkeypatch.setattr(validator, "PARSER_BINDINGS", {**validator.PARSER_BINDINGS, "cii_invoice": two_numbers})
+    result = _run(REFERENCE, tmp_path, service_context=TARGET)
+    trace, report = result.trace, result.report
+    assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS and _rules(report) == []
+    assert trace.rule_scope.called == LOT_RULE_IDS
+    assert trace.rule_scope.evaluated == tuple(r for r in LOT_RULE_IDS if r != BR02)
+    assert trace.rule_scope.not_evaluable == ((BR02, "VALEURS_MULTIPLES"),)
+    scope = report["portee_validation"]
+    assert scope["regles_appelees"] == 7 and scope["regles_evaluees"] == 6 and scope["regles_non_evaluees"] == 1
+    assert scope["regles_applicables"] == 7 and scope["violations"] == 0
+    assert scope["detail_non_evaluees"] == [{
+        "regle": BR02, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
+        "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être évaluée sans ambiguïté"}]
+    assert "(6 règle(s) évaluée(s))" in scope["mention"]
+    assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
+
+
+def test_scope_summary_on_the_model_for_each_not_evaluable_rule():
+    for rule_id, attribute in ((BR02, "document_ids"), (BR04, "type_codes"), (BR05, "invoice_currency_codes"),
+                               (BR03, "issue_date_times")):
+        invoice = _reference()
+        values = getattr(invoice, attribute)
+        setattr(invoice, attribute, values + [copy.deepcopy(values[0])])
+        result = dispatcher.dispatch_rules(invoice, _resolution())
+        summary = dispatcher.summarize_rule_scope(invoice, result)
+        assert result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS and result.errors == ()
+        assert summary.not_evaluable == ((rule_id, "VALEURS_MULTIPLES"),) and rule_id not in summary.evaluated
+        assert len(summary.evaluated) == 6 and summary.violation_count == 0
+
+
+# ============================================================
+# Désignations : lignes, dates, éléments de taxe
+# ============================================================
+
+def test_line_label_follows_the_ubl_convention():
+    line = CiiLineItem(position=2, line_ids=[_text("ram:LineID", "2")])
+    assert cii._line_label(line) == "ligne de facture n° 2"
+    line.line_ids = [_text("ram:LineID", " A-7 ")]
+    assert cii._line_label(line) == "ligne de facture n° 2 (identifiant « A-7 »)"
+    line.line_ids = [_text("ram:LineID", "A"), _text("ram:LineID", "B")]          # aucun choix entre deux identifiants
+    assert cii._line_label(line) == "ligne de facture n° 2"
+    line.line_ids = []
+    assert cii._line_label(line) == "ligne de facture n° 2"
+
+
+def test_date_designations_are_the_terms_the_source_establishes():
+    root = "/rsm:CrossIndustryInvoice"
+    transaction = root + "/rsm:SupplyChainTradeTransaction"
+    line = CiiLineItem(position=3, line_ids=[_text("ram:LineID", "L3")],
+                       location=CiiLocation(transaction + "/ram:IncludedSupplyChainTradeLineItem[3]", 50))
+    invoice = CiiInvoice(line_items=[line])
+    cases = {
+        root + "/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString":
+            ("La date d'émission de la facture", "Date d'émission de la facture", "BT-2"),
+        transaction + "/ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime"
+                      "/udt:DateTimeString": ("La date de livraison", "Date de livraison", "BT-72"),
+        transaction + "/ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod/ram:StartDateTime"
+                      "/udt:DateTimeString":
+            ("La date de début de la période de facturation", "Date de début de la période de facturation", "BT-73"),
+        transaction + "/ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod/ram:EndDateTime"
+                      "/udt:DateTimeString":
+            ("La date de fin de la période de facturation", "Date de fin de la période de facturation", "BT-74"),
+        transaction + "/ram:IncludedSupplyChainTradeLineItem[3]/ram:SpecifiedLineTradeSettlement"
+                      "/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString":
+            ("La date de début de la période de facturation de la ligne de facture n° 3 (identifiant « L3 »)",
+             "Date de début de la période de facturation de la ligne", "BT-134"),
+        transaction + "/ram:IncludedSupplyChainTradeLineItem[3]/ram:SpecifiedLineTradeSettlement"
+                      "/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString":
+            ("La date de fin de la période de facturation de la ligne de facture n° 3 (identifiant « L3 »)",
+             "Date de fin de la période de facturation de la ligne", "BT-135"),
+        # Nommée d'après les éléments du schéma ; le fichier source ne lui rattache aucun terme métier.
+        transaction + "/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms[2]/ram:DueDateDateTime"
+                      "/udt:DateTimeString":
+            ("La date d'échéance indiquée dans les conditions de paiement", "Date d'échéance", ""),
+        # Toute autre date : nom de son élément, sans préfixe ; aucun terme métier.
+        transaction + "/ram:ApplicableHeaderTradeSettlement/ram:InvoiceDateTime/udt:DateTimeString":
+            ("La date « InvoiceDateTime » placée dans « ApplicableHeaderTradeSettlement »", "Date", ""),
+        # La date de livraison n'est nommée qu'à l'emplacement que cite l'assertion (chemin absolu).
+        transaction + "/ram:IncludedSupplyChainTradeLineItem[3]/ram:SpecifiedLineTradeDelivery"
+                      "/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString":
+            ("La date « OccurrenceDateTime » placée dans « ActualDeliverySupplyChainEvent »", "Date", ""),
+    }
+    for path, expected in cases.items():
+        date = CiiDateTimeString(raw_text="x", format="102", location=CiiLocation(path, 1))
+        assert cii._date_designation(invoice, date) == expected, path
+    # Sans emplacement (modèle construit sans parser) : nom de l'élément porteur.
+    bare = CiiDateTimeString(raw_text="x", format="102", parent_element="ram:IssueDateTime")
+    assert cii._date_designation(invoice, bare) == ("La date « IssueDateTime »", "Date", "")
+
+
+def test_trade_tax_designations(tmp_path):
+    invoice = parse_cii_invoice(str(SYN / "cii_r18_dt037_remises_et_autres_elements.xml"))
+    assert [cii._trade_tax_designation(invoice, tax) for tax in invoice.trade_taxes] == [
+        "l'indication de TVA n° 1 de la ligne de facture n° 1",
+        "l'indication de TVA n° 2 de la ligne de facture n° 1",
+        "la catégorie de TVA de la remise ou charge n° 1 de la ligne de facture n° 1",
+        "la ventilation de TVA n° 1",
+        "la catégorie de TVA de la remise ou charge n° 1 appliquée à l'ensemble de la facture",
+        "l'élément de taxe « SubtotalCalculatedTradeTax »",
+    ]
+    rich = parse_cii_invoice(str(SYN / "cii_donnees_multi_lignes_taux_remises_charges.xml"))
+    assert [cii._trade_tax_designation(rich, tax) for tax in rich.trade_taxes] == [
+        "la TVA de la ligne de facture n° 1", "la TVA de la ligne de facture n° 2",
+        "la TVA de la ligne de facture n° 3", "la ventilation de TVA n° 1", "la ventilation de TVA n° 2",
+        "la catégorie de TVA de la remise ou charge n° 1 appliquée à l'ensemble de la facture",
+        "la catégorie de TVA de la remise ou charge n° 2 appliquée à l'ensemble de la facture",
+    ]
+    # Sans emplacement, ou plusieurs éléments de même nom hors des emplacements nommés : désignation générale.
+    bare = CiiInvoice(trade_taxes=[_tax(codes=("X",))])
+    assert cii._trade_tax_designation(bare, bare.trade_taxes[0]) == "l'élément de taxe « ApplicableTradeTax »"
+    twice = CiiInvoice(trade_taxes=[
+        CiiTradeTax(element="ram:AppliedTradeTax", parent_element="ram:SpecifiedLogisticsServiceCharge",
+                    location=CiiLocation("/a/ram:AppliedTradeTax[%d]" % rank, rank)) for rank in (1, 2)])
+    assert [cii._trade_tax_designation(twice, tax) for tax in twice.trade_taxes] == [
+        "l'élément de taxe « AppliedTradeTax » n° 1", "l'élément de taxe « AppliedTradeTax » n° 2"]

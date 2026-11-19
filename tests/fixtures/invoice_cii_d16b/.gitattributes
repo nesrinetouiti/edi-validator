@@ -2,3 +2,6 @@
 # SHA-256 (catalogue), licence EUPL 1.2 jointe ; aucune conversion de fins de ligne.
 *.xml -text
 LICENSE.txt -text
+# Fixture dont la donnee testee est un numero compose d'espaces et d'un retour a la ligne : l'espace de fin de
+# ligne y est voulue ; le controle des espaces de fin de ligne est desactive pour ce seul fichier.
+synthetique/cii_r18_br02_numero_espaces.xml -text -whitespace

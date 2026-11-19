@@ -2,11 +2,14 @@
 
 Profil : `CII_D16B_INVOICE` (UN/CEFACT Cross Industry Invoice D16B, binding CEN EN 16931, sous-ensemble SCRDM
 distribué par CEN/TC 434, variante non couplée). Corpus utilisé par `tests/test_cii_invoice_d16b.py` (support
-technique, R17). Catalogue : `CATALOGUE_FIXTURES_INVOICE_CII_D16B.csv` (une ligne par fichier : famille, origine,
-licence, empreinte SHA-256, résultat attendu sans cible et sous la cible `CII_D16B_INVOICE`).
+technique, R17), `tests/test_cii_invoice_rules.py` et `tests/test_cii_invoice_messages.py` (règles, R18).
+Catalogue : `CATALOGUE_FIXTURES_INVOICE_CII_D16B.csv` (une ligne par fichier : famille, origine, licence,
+empreinte SHA-256, résultat attendu sans cible et sous la cible `CII_D16B_INVOICE`).
 
-À R17, aucune règle métier n'est exécutée : un document reconnu, de structure correcte, est lu puis le contrôle
-s'arrête (niveau `PARSED`, conformité non évaluée). Les règles viennent en R18.
+À R17, aucune règle métier n'était exécutée : un document reconnu, de structure correcte, était lu puis le
+contrôle s'arrêtait (niveau `PARSED`, conformité non évaluée). Depuis R18, lot 1, un tel document exécute un
+premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : niveau `SEMANTIC_RULES`, conformité
+évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`).
 
 ## Sélection du profil
 
@@ -30,7 +33,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 34 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` | projet |
+| `synthetique/` | 65 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1 (`cii_r18_*.xml`) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -79,6 +82,40 @@ La validité au schéma D22B des deux documents de bordure a été constatée ho
 UNECE D22B non couplé (non copié dans le projet : sa licence de redistribution n'est pas établie). Aucun test du
 dépôt ne dépend de ce schéma.
 
+## Règles, R18, lot 1 — préconditions
+
+Sept règles sont exécutées, dans cet ordre, pour un document qui a passé la sélection et le contrôle de
+structure : `CII-SR-014`, `CII-DT-097`, `CII-DT-037` (compléments syntaxiques), puis `BR-02`, `BR-03`, `BR-04`,
+`BR-05` (source : `EN16931-CII-validation-preprocessed.sch`, validation CEN 1.3.16, lue et jamais exécutée).
+`BR-01`, `CII-SR-009` et `CII-SR-010` ne sont pas livrées : la sélection du profil (spécification exacte et
+unique) les arrête avant ; les fixtures `cii_marqueur_*.xml` et `mutations_referentiel/NEG_BR-01.xml`,
+`NEG_CII-SR-009.xml`, `NEG_CII-SR-010.xml` en sont la preuve.
+
+Les 31 fixtures `synthetique/cii_r18_*.xml` (famille « regles R18 lot 1 » du catalogue, sauf les trois arrêtées à
+la structure) sont dérivées de `cii_valide_reference.xml` : mêmes données, un défaut par fichier autant que
+possible. Leur en-tête indique « R18 ».
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_br02_numero_*.xml` (5) | numéro de facture vide, composé d'espaces, réduit à un commentaire : `BR-02` ; réduit à une espace insécable : aucune violation (ce n'est pas un espace XML) ; en double : arrêt à la structure |
+| `cii_r18_br03_*.xml` (7) | date d'émission vide (`CII-DT-097` puis `BR-03` : deux constats), déclarée avec un autre code de format, sans code, avec « 102 » suivi d'une espace, écrite sous la forme date et heure : `BR-03` ; aucune date au format 102 : `CII-DT-097` non applicable ; deux dates : arrêt à la structure |
+| `cii_r18_br04_type_*.xml` (3) | code de type absent (`CII-SR-014` puis `BR-04` : deux constats) ; vide ou composé d'espaces : `BR-04` seule |
+| `cii_r18_br05_devise_*.xml` (3) | devise absente ou vide : `BR-05` ; en double : arrêt à la structure |
+| `cii_r18_dt097_*.xml` (5) | date au format 102 écrite avec des tirets, suivie d'une espace insécable : `CII-DT-097` ; commentaire dans la date, huit dates à la limite de la forme admise : aucune violation ; huit dates fautives à huit emplacements : huit violations, chacune désignant sa date |
+| `cii_r18_dt037_*.xml` (7) | régime de taxe autre que « VAT », en minuscules, entouré d'espaces, vide : `CII-DT-037` ; absent : aucune violation ; seconde indication de TVA d'une ligne, remises, sous-total de taxe : quatre violations ; aucun élément de taxe : règle non applicable |
+| `cii_r18_lot1_multi_erreurs.xml` | les sept règles, dans l'ordre de la composition |
+
+Les occurrences multiples d'une donnée du lot (numéro, code de type, date d'émission, devise) ne passent pas le
+schéma D16B : le cas « non évaluable » de ces règles ne se rencontre donc pas par le pipeline ; il est contrôlé
+sur le modèle, dans les deux ordres.
+
+Fixtures de R17 dont l'attendu du catalogue change (elles ne sont pas modifiées) : les 24 documents lus —
+13 exemples officiels CEN et 11 fixtures synthétiques — passent du niveau `PARSED` au niveau `SEMANTIC_RULES`.
+Vingt-trois n'ont aucune violation ; `synthetique/cii_dates_formats_divers.xml`, dont la date d'émission au
+format 102 est écrite « 2026-03-15 », viole `CII-DT-097`.
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les sept règles sans aucune violation.
+
 ## Vecteurs de détection du référentiel
 
 `VECTEURS_DETECTION_REJOUES.csv` reprend les 32 vecteurs de `VECTEURS_DETECTION.csv` (13 sélections
@@ -96,4 +133,6 @@ valeur publiée par le rapport, qui indique `UNKNOWN_PROFILE` (sans cible) ou le
   ZIP de preuves que les 148 fichiers dont l'import est autorisé ; les totaux répétés sont couverts par deux
   fixtures synthétiques.
 - Les mutations qui portent sur des règles métier, les sorties SVRL et les tests unitaires CEN : sans objet à R17.
+  À R18, lot 1, aucune mutation n'est importée : celles du référentiel dérivent d'un exemple à spécification FERD,
+  que la sélection refuse avant tout contrôle ; les règles sont exercées par les fixtures `cii_r18_*.xml`.
 - L'exemple Factur-X de bordure et tout fichier D22B ou Factur-X.

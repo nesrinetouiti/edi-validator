@@ -1360,8 +1360,8 @@ CII_CONFIRMATION_HELP = (
     "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
     "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
     "Option décochée : le document n'est pas contrôlé. "
-    "Option cochée : la structure du document est contrôlée selon le format CII D16B ; "
-    "ses règles métier ne sont pas encore contrôlées."
+    "Option cochée : la structure du document est contrôlée selon le format CII D16B, "
+    "puis une partie de ses règles métier (contrôle partiel)."
 )
 
 

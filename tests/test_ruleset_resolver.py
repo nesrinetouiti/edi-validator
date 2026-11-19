@@ -245,8 +245,11 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
     # R16-a lot 1 : EN16931_CORE_INVOICE est le troisième.
     # R16-b lot 1 — attendu actualisé (avant : trois rulesets exécutables) :
     # PEPPOL_BIS_INVOICE est le quatrième ; les dix autres restent non implémentés.
+    # R18, lot 1 — attendu actualisé (avant : quatre rulesets exécutables) : EN16931_CORE_CII_INVOICE (règles de
+    # la facture CII D16B) est le cinquième ; les neuf autres restent non implémentés.
     expected_executable = {
-        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
+        ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE",
+                                   "EN16931_CORE_CII_INVOICE")
         for ruleset_id in registry
     }
     for ruleset_id, definition in registry.items():
@@ -265,7 +268,7 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
         if not expected_executable[ruleset_id]:
             assert not definition.enabled or not definition.implementation_ids
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert sum(expected_executable.values()) == 4
+    assert sum(expected_executable.values()) == 5                              # R18, lot 1 — avant : 4
 
 
 def test_real_fourteen_profiles_with_real_registry():
@@ -334,6 +337,36 @@ def test_real_fourteen_profiles_with_real_registry():
                 targeted = resolve_rulesets(
                     profile=profile, detection=_detection_for(profile),
                     parser_resolution=parser, ruleset_registry=registry, model_type="UblInvoice",
+                    available_code_lists=ALL_CODE_LISTS,
+                    resolution_context=ValidationTargetContext(profile_id=profile.profile_id))
+                assert targeted.executable_rulesets == () and targeted.supported is False
+                assert targeted.reason is ResolutionReason.UNSUPPORTED_PROFILE
+        elif "EN16931_CORE_CII_INVOICE" in profile.declared_rulesets:
+            # R18, lot 1 — attendu actualisé (avant : ces deux profils relevaient de la branche générale
+            # ci-dessous, « RULESET_NOT_IMPLEMENTED », aucun ruleset CII n'étant activé). Le ruleset commun de la
+            # facture CII est activé pour le modèle du parser CII (CiiInvoice). Avec le modèle du service
+            # historique (« Invoice »), il reste inexécutable — incompatible, et non plus « non implémenté » —
+            # et le bundle AIFE n'est jamais retenu.
+            assert profile.profile_id in ("CII_D16B_INVOICE", "FACTURX_CII")
+            assert parser.parser_id == "cii_invoice"
+            assert result.executable_rulesets == () and result.supported is False
+            assert result.reason is ResolutionReason.RULESET_INCOMPATIBLE
+            # Appelé directement, sans cible, avec une détection fabriquée pour le profil et le modèle de la
+            # facture CII, le résolveur le retient pour les profils qui le déclarent ; le second ruleset déclaré
+            # (CII_D16B_INVOICE, FACTURX_CII) reste vide et désactivé ; jamais le bundle AIFE.
+            with_cii_model = _resolve(profile, parser=parser, model_type="CiiInvoice", code_lists=ALL_CODE_LISTS)
+            assert with_cii_model.executable_rulesets == ("EN16931_CORE_CII_INVOICE",)
+            assert BASELINE not in with_cii_model.executable_rulesets
+            # Un parser UBL ne donne jamais accès à ce ruleset.
+            ubl_parser = _resolve(profile, parser=_parser("ubl_invoice_en16931"), model_type="CiiInvoice",
+                                  code_lists=ALL_CODE_LISTS)
+            assert ubl_parser.executable_rulesets == () and ubl_parser.supported is False
+            if profile.profile_status is ProfileStatus.PLANNED:
+                # Garde effective du pipeline (Factur-X, reporté) : un profil PLANNED n'est jamais détecté ni
+                # sélectionné, et sous cible explicite le résolveur refuse — rien d'exécutable.
+                targeted = resolve_rulesets(
+                    profile=profile, detection=_detection_for(profile),
+                    parser_resolution=parser, ruleset_registry=registry, model_type="CiiInvoice",
                     available_code_lists=ALL_CODE_LISTS,
                     resolution_context=ValidationTargetContext(profile_id=profile.profile_id))
                 assert targeted.executable_rulesets == () and targeted.supported is False

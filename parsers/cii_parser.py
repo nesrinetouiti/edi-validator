@@ -28,7 +28,9 @@ from models.cii_invoice import (
     CiiAllowanceCharge,
     CiiAmount,
     CiiChargeIndicator,
+    CiiDateTimeElement,
     CiiDateTimeString,
+    CiiExchangedDocument,
     CiiFinancialAccount,
     CiiInvoice,
     CiiLineItem,
@@ -403,6 +405,28 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
                 _date_time_string(value, "BT-2") for value in _children(issue, "DateTimeString", NS_UDT)  # BR-03
             )
     invoice.invoice_id = _invoice_id(invoice.document_ids)
+    # R18, lot 1 — ajouts : emplacement de la racine, et chaque rsm:ExchangedDocument
+    # avec ses propres enfants (les listes ci-dessus restent lues comme avant).
+    invoice.root_location = _location(root)
+    invoice.exchanged_document_blocks = [
+        CiiExchangedDocument(
+            ids=_texts(document, "ID", "BT-1"),
+            type_codes=_texts(document, "TypeCode", "BT-3"),
+            issue_date_times=[
+                CiiDateTimeElement(
+                    element=_name(issue),
+                    date_time_strings=[
+                        _date_time_string(value, "BT-2") for value in _children(issue, "DateTimeString", NS_UDT)
+                    ],
+                    date_times=_texts(issue, "DateTime", namespace=NS_UDT),
+                    location=_location(issue),
+                )
+                for issue in _children(document, "IssueDateTime")
+            ],
+            location=_location(document),
+        )
+        for document in documents
+    ]
 
     # ---- Parties (accord commercial de niveau document) -----------------------
     for agreement in root.xpath(_AGREEMENT, namespaces=NS):
@@ -423,6 +447,7 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
     for settlement in root.xpath(_SETTLEMENT, namespaces=NS):
         invoice.invoice_currency_codes.extend(_texts(settlement, "InvoiceCurrencyCode", "BT-5"))  # BR-05
         invoice.tax_currency_codes.extend(_texts(settlement, "TaxCurrencyCode"))
+        invoice.header_settlement_locations.append(_location(settlement))        # R18, lot 1 (ajout)
     # Contexte officiel « //ram:ApplicableHeaderTradeSettlement/… » : tout
     # élément de ce nom, où qu'il soit.
     for settlement in _everywhere(root, "ApplicableHeaderTradeSettlement"):

@@ -801,7 +801,9 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     # R16-b, lot 3 — attendu actualisé (avant : 19 + 30 + 38 + 17).
     # R16-b, lot 4 — attendu actualisé (avant : 19 + 30 + 38 + 26).
     # R16-b, lot 5 — attendu actualisé (avant : 19 + 30 + 38 + 31).
-    assert len(spies.rules) == 19 + 30 + 38 + 40                               # règles AIFE, avoir, facture EN 16931, Peppol
+    # R18, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40, compteur global des liaisons) : sept liaisons des
+    # règles de la facture CII D16B s'ajoutent ; aucune n'est appelée pour une facture Peppol (ligne suivante).
+    assert len(spies.rules) == 19 + 30 + 38 + 40 + 7                           # règles AIFE, avoir, facture EN 16931, Peppol, CII
     assert all(count == 0 for key, count in spies.rules.items()
                if not key.startswith(("EN16931-INV.", "PEPPOL-INV.")))        # aucune règle AIFE, aucune règle d'avoir
     # Un seul parser appelé, celui de la facture EN 16931 ; le parser AIFE jamais.

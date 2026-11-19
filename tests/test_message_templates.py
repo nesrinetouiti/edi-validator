@@ -898,15 +898,19 @@ def test_dispatcher_bindings_unchanged():
     from rules.common.en16931_creditnote import IMPLEMENTATION_IDS as creditnote_ids
     from rules.common.en16931_invoice import IMPLEMENTATION_IDS as invoice_ids
     from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as peppol_ids
+    # R18, lot 1 — attendu actualisé (avant : … == creditnote_ids + invoice_ids + peppol_ids) : les sept liaisons
+    # des règles de la facture CII D16B suivent, et elles seules.
+    from rules.common.en16931_cii_invoice import IMPLEMENTATION_IDS as cii_ids
     assert tuple(IMPLEMENTATION_BINDINGS)[:19] == CANONICAL_IMPLEMENTATION_IDS
-    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids + peppol_ids
+    assert tuple(IMPLEMENTATION_BINDINGS)[19:] == creditnote_ids + invoice_ids + peppol_ids + cii_ids
     # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout) : les neuf liaisons des
     # compléments syntaxiques du lot 3 suivent celles du lot 2.
     # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout) : les cinq liaisons des
     # règles de listes de codes du lot 4 suivent celles du lot 3.
     # R16-b, lot 5 — attendu actualisé (avant : 31 liaisons Peppol, 19 + 30 + 38 + 31 en tout) : les neuf liaisons des
     # règles de listes de codes du noyau CEN du lot 5 suivent celles du lot 4.
-    assert len(peppol_ids) == 40 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40
+    # R18, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 liaisons en tout) : sept liaisons de la facture CII.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 7 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 7
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

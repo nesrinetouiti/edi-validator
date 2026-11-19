@@ -676,8 +676,12 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         # règle métier n'est exécutée à cette étape : plafond PARSED,
         # conformité non évaluée. Support partiel : jamais SUPPORTED. Aucun
         # marqueur de détection (voir le bloc « R17 » plus haut).
+        # R18, lot 1 : le ruleset EN16931_CORE_CII_INVOICE exécute un premier
+        # lot de règles ; plafond SEMANTIC_RULES (avant : PARSED). Support
+        # partiel : la conformité publiée ne porte que sur les règles réellement
+        # exécutées. Le second ruleset déclaré reste vide et désactivé.
         profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
-        max_validation_level=ValidationLevel.PARSED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
         normative_source_refs=(CII_D16B_XSD_SOURCE_REF,),
     ),
     _profile(
