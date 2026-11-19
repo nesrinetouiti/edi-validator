@@ -17,8 +17,8 @@
 # toutes de ce seul fichier CEN (patterns « EN16931-CII-Model », « EN16931-CII-
 # Syntax » et « EN16931-Codes ») : elles forment le ruleset commun
 # EN16931_CORE_CII_INVOICE, premier des deux rulesets déclarés par le profil.
-# Les compléments syntaxiques (« CII-SR-… », « CII-DT-… ») et, aux lots
-# suivants, les gardes de cardinalité CII-SR-477..494 y entrent aussi : l'ordre
+# Les compléments syntaxiques (« CII-SR-… », « CII-DT-… ») et les gardes de
+# cardinalité CII-SR-477..494 (lot 2 et suivants) y entrent aussi : l'ordre
 # imposé (préconditions, puis gardes AVANT tout calcul monétaire) ne peut être
 # tenu que dans un même ruleset — le profil exécute ses rulesets dans l'ordre
 # qu'il déclare, et le second (CII_D16B_INVOICE) s'exécuterait après les
@@ -36,7 +36,17 @@
 # date avant sa présence, régime de taxe avant toute règle de TVA des lots
 # suivants).
 #
-# Règles du lot interceptées en amont — non livrées, jamais exécutées, jamais
+# Lot 2 — gardes de cardinalité (neuf règles livrées, à la suite, dans l'ordre
+# du fichier source) : CII-SR-477 à CII-SR-485 — chacun des neuf montants de
+# totaux visés figure au plus une fois dans le bloc de totaux de l'en-tête.
+# Ce sont les préconditions des calculs monétaires des lots suivants (le schéma
+# D16B admet chaque total 0..n) : elles s'exécutent après les préconditions du
+# lot 1 et avant tout calcul. Une garde n'est ni une couverture métier ni un
+# complément syntaxique : son identifiant de référentiel est None, elle est
+# comptée à part (GUARD_RULE_IDS). Contexte, schéma et portée : section
+# « Gardes de cardinalité », plus bas. Aucune n'est interceptée par le schéma.
+#
+# Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
 #   sur la déclaration de spécification. La politique de sélection du profil
@@ -86,7 +96,7 @@
 #   attribut format facultatif et libre) et udt:DateTime ;
 #   ram:ApplicableHeaderTradeSettlement 1..1 ; ram:InvoiceCurrencyCode 0..1
 #   (peut être vide) ; ram:TypeCode d'un élément de taxe 0..1, libre.
-# Aucune des sept règles livrées n'est donc interceptée par le schéma : chacune
+# Aucune des sept règles du lot 1 n'est donc interceptée par le schéma : chacune
 # garde au moins un cas violable par un document de structure correcte (détail
 # dans le commentaire de chaque règle).
 #
@@ -108,12 +118,14 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Optional, Tuple
 
-from messages.message_templates import CII_INVOICE_REGISTRY, cii_template_id
+from messages.message_templates import CII_INVOICE_REGISTRY, CII_TOTAL_GUARD_TEMPLATE_ID, cii_template_id
 from models.cii_invoice import (
+    CiiAmount,
     CiiDateTimeString,
     CiiInvoice,
     CiiLineItem,
     CiiLocation,
+    CiiMonetarySummation,
     CiiText,
     CiiTradeTax,
 )
@@ -136,6 +148,8 @@ __all__ = [
     "RULESET_ID", "SOURCE_REF", "SOURCE_FILE", "SOURCE_SHA256", "IMPLEMENTATIONS", "IMPLEMENTATION_IDS",
     "RULE_ID_BY_IMPLEMENTATION", "SOURCE_REF_BY_IMPLEMENTATION", "INTERCEPTED_UPSTREAM",
     "SCOPE_EVALUATED", "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
+    # Lot 2 — gardes de cardinalité
+    "GUARD_RULE_IDS", "GUARDED_HEADER_TOTALS", "header_total_guard_scope",
 ]
 
 RULESET_ID = "EN16931_CORE_CII_INVOICE"
@@ -185,11 +199,14 @@ def _violation(
     rule_id: str, *, bt: str, field_name: str, xpath: str, line: Optional[int],
     variant: Optional[str] = None, values: Optional[dict] = None,
     received: Optional[str] = None, expected: Optional[str] = None,
+    template: Optional[str] = None,
 ) -> RuleError:
     """Construit la violation et rend son message (template du registre de la
     facture CII). Le texte ne contient ni identifiant de règle ni chemin XML :
-    ils sont portés par `rule_id`, `bt`, `field_name`, `xml_tag` et `line`."""
-    template_id = cii_template_id(rule_id, variant)
+    ils sont portés par `rule_id`, `bt`, `field_name`, `xml_tag` et `line`.
+    `template` : identifiant d'un gabarit commun à plusieurs règles (gardes de
+    cardinalité) ; par défaut, le gabarit propre à la règle."""
+    template_id = template or cii_template_id(rule_id, variant)
     available = {"document": "la facture", "de_document": "de la facture"}
     if values:
         available.update(values)
@@ -721,13 +738,179 @@ def check_br_05(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Gardes de cardinalité — pattern « EN16931-CII-Syntax » (lot 2)
+# ============================================================
+# Règle de contexte (ligne 825) :
+#   /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation
+# Assertions, une par montant (texte officiel) :
+#   CII-SR-477 (ligne 836) : count(ram:LineTotalAmount) <= 1
+#   CII-SR-478 (ligne 837) : count(ram:ChargeTotalAmount) <= 1
+#   CII-SR-479 (ligne 838) : count(ram:AllowanceTotalAmount) <= 1
+#   CII-SR-480 (ligne 839) : count(ram:TaxBasisTotalAmount) <= 1
+#   CII-SR-481 (ligne 840) : count(ram:RoundingAmount) <= 1
+#   CII-SR-482 (ligne 841) : count(ram:GrandTotalAmount) <= 1
+#   CII-SR-483 (ligne 842) : count(ram:InformationAmount) <= 1
+#   CII-SR-484 (ligne 843) : count(ram:TotalPrepaidAmount) <= 1
+#   CII-SR-485 (ligne 844) : count(ram:TotalDiscountAmount) <= 1
+# Contexte : chemin ABSOLU — chaque bloc de totaux enfant du règlement de niveau
+# document, lui-même enfant de la transaction de la racine (un bloc de ce nom
+# placé ailleurs n'est pas visé ; le modèle porte ces blocs dans
+# `header_monetary_summations`). Aucune règle placée avant la ligne 825 dans le
+# pattern (lignes 345 à 732 : moyens de paiement, chemins absolus vers d'autres
+# éléments, remises et charges) ne désigne ce bloc : il n'est capté par aucune.
+# Assertion : count() compte les éléments enfants directs de ce nom, vides ou
+# non, quelle que soit leur devise : deux montants de même nom exprimés dans
+# deux devises violent la garde, comme deux montants identiques.
+# ram:TaxTotalAmount n'a pas de garde (EN 16931 l'admet dans deux devises) :
+# aucune n'est créée ; ram:DuePayableAmount et les autres montants du bloc
+# relèvent des gardes CII-SR-486 à 494 (lot suivant).
+# Schéma D16B : le bloc est 0..1 dans ram:ApplicableHeaderTradeSettlement
+# (HeaderTradeSettlementType), et chacun de ses montants est 0..n
+# (TradeSettlementHeaderMonetarySummationType : maxOccurs="unbounded" pour les
+# neuf) — aucune de ces gardes n'est interceptée par le contrôle de structure.
+# Un montant vide, lui, est refusé par le schéma (udt:AmountType est un
+# xsd:decimal) ; il serait compté de la même façon.
+# Portée : sans bloc de totaux, la garde est NON APPLICABLE ; sinon elle est
+# toujours évaluable (un dénombrement ne peut pas échouer).
+# Termes métier : ceux que les assertions du fichier source rattachent à ces
+# montants — BT-106 (BR-12, ligne 60), BT-107 (BR-DEC-10, ligne 71), BT-108
+# (BR-DEC-11, ligne 72), BT-109 (BR-13, ligne 61), BT-112 (BR-14, ligne 62),
+# BT-113 (BR-DEC-16, ligne 77), BT-114 (BR-DEC-17, ligne 78). Le fichier source
+# n'en rattache aucun à ram:InformationAmount ni à ram:TotalDiscountAmount :
+# ils sont désignés par le nom de leur élément, aucun terme n'est publié.
+
+_SUMMATION = _SETTLEMENT + "/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+
+# (garde, nom local du montant, désignation en tête de phrase, terme métier, nom du champ)
+_HEADER_TOTAL_GUARDS: tuple[tuple[str, str, str, str, str], ...] = (
+    ("CII-SR-477", "LineTotalAmount", "Le total des lignes (somme des montants nets)", "BT-106",
+     "Somme des montants nets de lignes"),
+    ("CII-SR-478", "ChargeTotalAmount", "Le total des charges", "BT-108", "Total des charges de niveau document"),
+    ("CII-SR-479", "AllowanceTotalAmount", "Le total des remises", "BT-107", "Total des remises de niveau document"),
+    ("CII-SR-480", "TaxBasisTotalAmount", "Le montant total hors TVA", "BT-109", "Montant total hors TVA"),
+    ("CII-SR-481", "RoundingAmount", "Le montant d'arrondi", "BT-114", "Montant d'arrondi"),
+    ("CII-SR-482", "GrandTotalAmount", "Le montant total TTC", "BT-112", "Montant total TTC"),
+    ("CII-SR-483", "InformationAmount", "Le montant « InformationAmount »", "", "Montant"),
+    ("CII-SR-484", "TotalPrepaidAmount", "Le montant déjà payé", "BT-113", "Montant déjà payé"),
+    ("CII-SR-485", "TotalDiscountAmount", "Le montant « TotalDiscountAmount »", "", "Montant"),
+)
+_GUARD_BY_RULE = {entry[0]: entry[1:] for entry in _HEADER_TOTAL_GUARDS}
+
+# Gardes livrées (liste fermée, ordre du fichier source) et, pour chaque montant
+# gardé du bloc de totaux, sa garde. Comptées à part des couvertures métier et
+# des compléments syntaxiques.
+GUARD_RULE_IDS: tuple[str, ...] = tuple(entry[0] for entry in _HEADER_TOTAL_GUARDS)
+GUARDED_HEADER_TOTALS: dict[str, str] = {entry[1]: entry[0] for entry in _HEADER_TOTAL_GUARDS}
+
+
+def header_total_guard_scope(summation: CiiMonetarySummation, local_name: str) -> Scope:
+    """Portée, pour une règle de calcul, d'un montant gardé du bloc de totaux
+    `summation` : (EVALUEE, None) si sa garde est satisfaite (le montant y
+    figure au plus une fois), (NON_EVALUABLE, VALEURS_MULTIPLES) s'il y figure
+    plusieurs fois — aucune occurrence n'est alors choisie. `local_name` : nom
+    du montant sans préfixe (« GrandTotalAmount ») ; un montant sans garde
+    livrée est refusé (KeyError) plutôt que tenu pour unique."""
+    if local_name not in GUARDED_HEADER_TOTALS:
+        raise KeyError("HEADER_TOTAL_WITHOUT_GUARD")
+    return _MULTIPLE_VALUES if len(summation.occurrences(local_name)) > 1 else _EVALUATED
+
+
+def _scope_header_total_guard(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.header_monetary_summations else _NOT_APPLICABLE
+
+
+def _money(amount: CiiAmount) -> str:
+    """Montant tel qu'il est écrit, suivi de la devise qu'il déclare (aucune
+    devise n'est attribuée à un montant qui n'en déclare pas)."""
+    shown = _shown(amount.raw_text) or "sans valeur"
+    currency = _normalize_space(amount.currency_id)
+    return f"{shown} {currency}" if currency else shown
+
+
+def _enumeration(items: List[str]) -> str:
+    """« a » ; « a et b » ; « a, b et c »."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " et " + items[-1]
+
+
+def _check_header_total_guard(model: object, rule_id: str) -> List[RuleError]:
+    """Garde `rule_id` : dans chaque bloc de totaux de l'en-tête, le montant
+    qu'elle vise figure au plus une fois. Une violation par bloc en défaut ; elle
+    dit combien de fois le montant figure et cite chaque valeur, avec sa devise,
+    dans l'ordre du document."""
+    invoice = _require_invoice(model)
+    local_name, designation, term, field_name = _GUARD_BY_RULE[rule_id]
+    errors: List[RuleError] = []
+    for summation in invoice.header_monetary_summations:
+        occurrences = summation.occurrences(local_name)
+        if len(occurrences) <= 1:
+            continue
+        errors.append(_violation(
+            rule_id, template=CII_TOTAL_GUARD_TEMPLATE_ID, bt=term, field_name=field_name,
+            xpath=_path(summation.location, _SUMMATION) + "/ram:" + local_name,
+            # Ligne de la deuxième occurrence : la première qui soit en trop.
+            line=_line(occurrences[1].location, summation.location),
+            values={"montant": designation, "count": len(occurrences),
+                    "valeurs": _enumeration([_money(amount) for amount in occurrences])},
+            received=str(len(occurrences)), expected="1 au plus",
+        ))
+    return errors
+
+
+def check_cii_sr_477(model: object) -> List[RuleError]:
+    """CII-SR-477 (ligne 836), contexte ligne 825 : count(ram:LineTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-477")
+
+
+def check_cii_sr_478(model: object) -> List[RuleError]:
+    """CII-SR-478 (ligne 837), contexte ligne 825 : count(ram:ChargeTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-478")
+
+
+def check_cii_sr_479(model: object) -> List[RuleError]:
+    """CII-SR-479 (ligne 838), contexte ligne 825 : count(ram:AllowanceTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-479")
+
+
+def check_cii_sr_480(model: object) -> List[RuleError]:
+    """CII-SR-480 (ligne 839), contexte ligne 825 : count(ram:TaxBasisTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-480")
+
+
+def check_cii_sr_481(model: object) -> List[RuleError]:
+    """CII-SR-481 (ligne 840), contexte ligne 825 : count(ram:RoundingAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-481")
+
+
+def check_cii_sr_482(model: object) -> List[RuleError]:
+    """CII-SR-482 (ligne 841), contexte ligne 825 : count(ram:GrandTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-482")
+
+
+def check_cii_sr_483(model: object) -> List[RuleError]:
+    """CII-SR-483 (ligne 842), contexte ligne 825 : count(ram:InformationAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-483")
+
+
+def check_cii_sr_484(model: object) -> List[RuleError]:
+    """CII-SR-484 (ligne 843), contexte ligne 825 : count(ram:TotalPrepaidAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-484")
+
+
+def check_cii_sr_485(model: object) -> List[RuleError]:
+    """CII-SR-485 (ligne 844), contexte ligne 825 : count(ram:TotalDiscountAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-485")
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
 # fonction). L'identifiant est une couverture métier (« COV-CII-… », plusieurs
 # règles peuvent relever de la même : aucun double comptage) ou un complément
-# syntaxique (« SYN-CII-… », compté à part). Aux lots suivants, une règle de
-# liste de codes ou une garde de cardinalité n'en aura pas (None).
+# syntaxique (« SYN-CII-… », compté à part). Une garde de cardinalité n'en a pas
+# (None) : elle n'est comptée ni comme couverture métier, ni comme complément
+# (GUARD_RULE_IDS) ; aux lots suivants, une règle de liste de codes n'en aura
+# pas non plus.
 
 IMPLEMENTATIONS = (
     # Lot 1 — compléments syntaxiques (préconditions), puis règles métier.
@@ -738,6 +921,16 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.BR-03", "BR-03", "COV-CII-02", check_br_03),
     ("EN16931-CII.BR-04", "BR-04", "COV-CII-03", check_br_04),
     ("EN16931-CII.BR-05", "BR-05", "COV-CII-04", check_br_05),
+    # Lot 2 — gardes de cardinalité du bloc de totaux (avant tout calcul monétaire).
+    ("EN16931-CII.CII-SR-477", "CII-SR-477", None, check_cii_sr_477),
+    ("EN16931-CII.CII-SR-478", "CII-SR-478", None, check_cii_sr_478),
+    ("EN16931-CII.CII-SR-479", "CII-SR-479", None, check_cii_sr_479),
+    ("EN16931-CII.CII-SR-480", "CII-SR-480", None, check_cii_sr_480),
+    ("EN16931-CII.CII-SR-481", "CII-SR-481", None, check_cii_sr_481),
+    ("EN16931-CII.CII-SR-482", "CII-SR-482", None, check_cii_sr_482),
+    ("EN16931-CII.CII-SR-483", "CII-SR-483", None, check_cii_sr_483),
+    ("EN16931-CII.CII-SR-484", "CII-SR-484", None, check_cii_sr_484),
+    ("EN16931-CII.CII-SR-485", "CII-SR-485", None, check_cii_sr_485),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -755,6 +948,8 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-03": _scope_br_03,
     "EN16931-CII.BR-04": _scope_br_04,
     "EN16931-CII.BR-05": _scope_br_05,
+    # Lot 2 — gardes : même contexte pour les neuf (le bloc de totaux de l'en-tête).
+    **{"EN16931-CII." + rule_id: _scope_header_total_guard for rule_id in GUARD_RULE_IDS},
 }
 
 

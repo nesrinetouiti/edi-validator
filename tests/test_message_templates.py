@@ -910,7 +910,9 @@ def test_dispatcher_bindings_unchanged():
     # R16-b, lot 5 — attendu actualisé (avant : 31 liaisons Peppol, 19 + 30 + 38 + 31 en tout) : les neuf liaisons des
     # règles de listes de codes du noyau CEN du lot 5 suivent celles du lot 4.
     # R18, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 liaisons en tout) : sept liaisons de la facture CII.
-    assert len(peppol_ids) == 40 and len(cii_ids) == 7 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 7
+    # R18, lot 2 — attendu actualisé (avant : sept liaisons de la facture CII, 19 + 30 + 38 + 40 + 7 en tout) : les neuf
+    # liaisons des gardes de cardinalité suivent celles du lot 1.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 16 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 16
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

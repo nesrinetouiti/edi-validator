@@ -69,6 +69,7 @@ __all__ = [
     "CII_INVOICE_TEMPLATES",
     "build_cii_invoice_registry",
     "CII_INVOICE_REGISTRY",
+    "CII_TOTAL_GUARD_TEMPLATE_ID",
 ]
 
 
@@ -1304,6 +1305,13 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     taxe, désigné par la règle ; `observed` : la valeur lue, entre guillemets) ;
 #     variante « ecriture » lorsque la valeur ne diffère de « VAT » que par son
 #     écriture (`ecart`) ; variante « vide ».
+#
+# Lot 2 — gardes de cardinalité du bloc de totaux (CII-SR-477 à CII-SR-485) : un
+# seul gabarit, commun aux neuf (CII_TOTAL_GUARD_TEMPLATE_ID) — la phrase ne
+# diffère que par le montant, désigné par la règle (`montant` : son libellé
+# métier, ou le nom de son élément lorsque la source ne lui en donne pas). Elle
+# dit combien de fois le montant figure (`count`) et cite chaque valeur lue,
+# suivie de la devise qu'elle déclare, dans l'ordre du document (`valeurs`).
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
@@ -1359,6 +1367,16 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
 )
 
 
+# Lot 2 — gabarits communs à plusieurs règles : (identifiant, message, recommandation).
+CII_TOTAL_GUARD_TEMPLATE_ID = "cii.garde.total_unique"
+_CII_INVOICE_COMMON_TEXTS: tuple[tuple[str, str, str], ...] = (
+    (CII_TOTAL_GUARD_TEMPLATE_ID,
+     "{montant} figure {count} fois dans les totaux {de_document} ({valeurs}), alors qu'il ne peut y figurer "
+     "qu'une fois.",
+     "Conservez une seule fois ce montant dans les totaux {de_document}, " + _RELANCER),
+)
+
+
 def cii_template_id(rule_id: str, variant: str | None = None) -> str:
     """Identifiant de template d'une règle de la facture CII : « en16931.BR-03 »
     pour une règle EN 16931, « cii.CII-SR-014.aucun » pour une règle propre à la
@@ -1380,6 +1398,18 @@ CII_INVOICE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
         recommendation_pattern=recommendation,
     )
     for rule_id, variant, message, recommendation in _CII_INVOICE_TEXTS
+) + tuple(
+    # Lot 2 — gabarit commun aux gardes de cardinalité du bloc de totaux.
+    MessageTemplate(
+        template_id=template_id,
+        message_type="BUSINESS",
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
+    )
+    for template_id, message, recommendation in _CII_INVOICE_COMMON_TEXTS
 )
 
 

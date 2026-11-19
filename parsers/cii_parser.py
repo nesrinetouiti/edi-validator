@@ -448,6 +448,12 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
         invoice.invoice_currency_codes.extend(_texts(settlement, "InvoiceCurrencyCode", "BT-5"))  # BR-05
         invoice.tax_currency_codes.extend(_texts(settlement, "TaxCurrencyCode"))
         invoice.header_settlement_locations.append(_location(settlement))        # R18, lot 1 (ajout)
+        # R18, lot 2 (ajout) : blocs de totaux de ce règlement — contexte, en chemin
+        # absolu, des gardes de cardinalité (tous les montants, dans l'ordre du document).
+        invoice.header_monetary_summations.extend(
+            _monetary_summation(summation, _HEADER_SUMMATION_BT)
+            for summation in _children(settlement, _HEADER_SUMMATION)
+        )
     # Contexte officiel « //ram:ApplicableHeaderTradeSettlement/… » : tout
     # élément de ce nom, où qu'il soit.
     for settlement in _everywhere(root, "ApplicableHeaderTradeSettlement"):

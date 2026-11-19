@@ -9,7 +9,8 @@ empreinte SHA-256, résultat attendu sans cible et sous la cible `CII_D16B_INVOI
 À R17, aucune règle métier n'était exécutée : un document reconnu, de structure correcte, était lu puis le
 contrôle s'arrêtait (niveau `PARSED`, conformité non évaluée). Depuis R18, lot 1, un tel document exécute un
 premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : niveau `SEMANTIC_RULES`, conformité
-évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`).
+évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`). Le lot 2 y ajoute neuf
+gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 »).
 
 ## Sélection du profil
 
@@ -33,7 +34,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 65 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1 (`cii_r18_*.xml`) | projet |
+| `synthetique/` | 79 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, et 14 à R18, lot 2 (`cii_r18_*.xml`, 45 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -91,9 +92,9 @@ structure : `CII-SR-014`, `CII-DT-097`, `CII-DT-037` (compléments syntaxiques),
 unique) les arrête avant ; les fixtures `cii_marqueur_*.xml` et `mutations_referentiel/NEG_BR-01.xml`,
 `NEG_CII-SR-009.xml`, `NEG_CII-SR-010.xml` en sont la preuve.
 
-Les 31 fixtures `synthetique/cii_r18_*.xml` (famille « regles R18 lot 1 » du catalogue, sauf les trois arrêtées à
-la structure) sont dérivées de `cii_valide_reference.xml` : mêmes données, un défaut par fichier autant que
-possible. Leur en-tête indique « R18 ».
+Les 31 fixtures `synthetique/cii_r18_*.xml` du lot 1 (famille « regles R18 lot 1 » du catalogue, sauf les trois
+arrêtées à la structure) sont dérivées de `cii_valide_reference.xml` : mêmes données, un défaut par fichier autant
+que possible. Leur en-tête indique « R18 ».
 
 | Fichiers | Ce qu'on y vérifie |
 |---|---|
@@ -116,6 +117,43 @@ format 102 est écrite « 2026-03-15 », viole `CII-DT-097`.
 
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les sept règles sans aucune violation.
 
+## Règles, R18, lot 2 — gardes de cardinalité des totaux
+
+Neuf gardes s'ajoutent à la suite des sept règles du lot 1, dans cet ordre : `CII-SR-477` à `CII-SR-485` (même
+source, lignes 836 à 844 ; contexte ligne 825 : le bloc de totaux de l'en-tête de règlement). Chacune vérifie
+qu'un montant du bloc n'y figure pas plus d'une fois, quelle que soit sa devise : total des lignes (`477`), total
+des charges (`478`), total des remises (`479`), montant total hors TVA (`480`), montant d'arrondi (`481`), montant
+total TTC (`482`), `InformationAmount` (`483`), montant déjà payé (`484`), `TotalDiscountAmount` (`485`). Le
+total de TVA n'a pas de garde : il peut figurer dans deux devises. Une garde n'est ni une couverture métier ni un
+complément syntaxique : elle est comptée à part.
+
+Le schéma D16B admet plusieurs occurrences de chacun de ces montants : aucune des neuf gardes n'est arrêtée par
+le contrôle de structure. Sans bloc de totaux, les neuf gardes sont non applicables.
+
+Les 14 fixtures du lot (`synthetique/cii_r18_sr4*.xml` et `cii_r18_gardes_*.xml`, famille « regles R18 lot 2 » du
+catalogue, sauf celle arrêtée à la structure) sont dérivées de `cii_valide_reference.xml`. Leur en-tête indique
+« R18 - facture CII D16B - lot 2 ». Aucune ne se termine par une espace : le `.gitattributes` local n'a pas
+changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_sr477_total_lignes_en_double.xml`, `cii_r18_sr477_total_lignes_meme_devise.xml` | total des lignes porté deux fois, avec deux valeurs, puis avec la même valeur et la même devise : `CII-SR-477` dans les deux cas |
+| `cii_r18_sr478_*.xml`, `cii_r18_sr479_*.xml`, `cii_r18_sr481_*.xml`, `cii_r18_sr483_*.xml`, `cii_r18_sr484_*.xml`, `cii_r18_sr485_*.xml` (6) | le montant porté deux fois : la garde de ce montant, seule |
+| `cii_r18_sr480_total_hors_tva_deux_devises.xml` | montant total hors TVA porté dans deux devises : `CII-SR-480` (la devise ne sépare pas les occurrences) |
+| `cii_r18_sr482_total_ttc_trois_fois.xml` | montant total TTC porté trois fois : une seule violation, qui cite les trois valeurs |
+| `cii_r18_gardes_multi_erreurs.xml` | les neuf montants portés deux fois : neuf violations, dans l'ordre de la composition |
+| `cii_r18_gardes_montants_uniques.xml` | chacun des neuf montants une seule fois, total de TVA dans deux devises : aucune violation |
+| `cii_r18_gardes_sans_bloc_de_totaux.xml` | aucun bloc de totaux : aucune violation, les neuf gardes non applicables |
+| `cii_r18_gardes_montant_vide.xml` | un total des lignes vide et un renseigné : arrêt à la structure (un montant vide n'est pas un nombre décimal) ; ce cas est contrôlé sur le modèle |
+
+Fixtures de R17 dont l'attendu du catalogue change (elles ne sont pas modifiées) :
+`synthetique/cii_montants_repetes_ordre_a.xml` et `cii_montants_repetes_ordre_b.xml`, qui portent deux fois le
+total des lignes et le montant total TTC, violent désormais `CII-SR-477` et `CII-SR-482` (deux constats chacune,
+dans cet ordre quel que soit l'ordre des montants dans le document). `cii_plusieurs_devises_ordre_a.xml` et
+`_b.xml` ne changent pas : le seul montant qu'elles répètent est le total de TVA, sans garde.
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les seize règles sans aucune violation.
+
 ## Vecteurs de détection du référentiel
 
 `VECTEURS_DETECTION_REJOUES.csv` reprend les 32 vecteurs de `VECTEURS_DETECTION.csv` (13 sélections
@@ -131,7 +169,7 @@ valeur publiée par le rapport, qui indique `UNKNOWN_PROFILE` (sans cible) ou le
 
 - Les 18 documents des gardes de cardinalité (`NEG_CII-SR-477` à `494`) : ils se trouvent dans un autre dossier du
   ZIP de preuves que les 148 fichiers dont l'import est autorisé ; les totaux répétés sont couverts par deux
-  fixtures synthétiques.
+  fixtures synthétiques de R17 et, depuis R18, lot 2, par les fixtures `cii_r18_sr4*.xml` et `cii_r18_gardes_*.xml`.
 - Les mutations qui portent sur des règles métier, les sorties SVRL et les tests unitaires CEN : sans objet à R17.
   À R18, lot 1, aucune mutation n'est importée : celles du référentiel dérivent d'un exemple à spécification FERD,
   que la sélection refuse avant tout contrôle ; les règles sont exercées par les fixtures `cii_r18_*.xml`.

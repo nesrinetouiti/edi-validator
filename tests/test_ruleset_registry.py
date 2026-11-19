@@ -177,7 +177,13 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             assert ruleset.implementation_ids == (
                 "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
                 "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
+                # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait à BR-05, sept implémentations) :
+                # les neuf gardes de cardinalité du bloc de totaux suivent.
+                "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
+                "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
+                "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485",
             )
+            assert len(ruleset.implementation_ids) == 16                       # R18, lot 2 — avant : 7
             assert ruleset.syntaxes == (models.SyntaxType.CII,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("CII_D16B_INVOICE", "FACTURX_CII")
@@ -194,7 +200,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE",
                        "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_INVOICE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 7  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R18, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 7 identifiants) : seize identifiants de la facture CII.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 16  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

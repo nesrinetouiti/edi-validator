@@ -216,6 +216,60 @@ EXPECTED = {
          dt_097("La date d'émission de la facture", "2026-03-15"))],
 }
 
+# ================= LOT 2 — gardes de cardinalité du bloc de totaux (CII-SR-477 à CII-SR-485) =================
+# Un seul gabarit pour les neuf gardes : la phrase ne diffère que par le montant, le nombre d'occurrences et les
+# valeurs lues (chacune suivie de la devise qu'elle déclare, dans l'ordre du document).
+SUMMATION = SETTLEMENT + "/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+GUARD_RECOMMENDATION = "Conservez une seule fois ce montant dans les totaux de la facture, " + RELANCER
+# garde -> (désignation du montant, terme métier, nom du champ, nom de l'élément)
+GUARD_AMOUNTS = {
+    "CII-SR-477": ("Le total des lignes (somme des montants nets)", "BT-106", "Somme des montants nets de lignes",
+                   "LineTotalAmount"),
+    "CII-SR-478": ("Le total des charges", "BT-108", "Total des charges de niveau document", "ChargeTotalAmount"),
+    "CII-SR-479": ("Le total des remises", "BT-107", "Total des remises de niveau document", "AllowanceTotalAmount"),
+    "CII-SR-480": ("Le montant total hors TVA", "BT-109", "Montant total hors TVA", "TaxBasisTotalAmount"),
+    "CII-SR-481": ("Le montant d'arrondi", "BT-114", "Montant d'arrondi", "RoundingAmount"),
+    "CII-SR-482": ("Le montant total TTC", "BT-112", "Montant total TTC", "GrandTotalAmount"),
+    "CII-SR-483": ("Le montant « InformationAmount »", "", "Montant", "InformationAmount"),
+    "CII-SR-484": ("Le montant déjà payé", "BT-113", "Montant déjà payé", "TotalPrepaidAmount"),
+    "CII-SR-485": ("Le montant « TotalDiscountAmount »", "", "Montant", "TotalDiscountAmount"),
+}
+
+
+def guard(rule, line, values, count=2):
+    """Violation attendue d'une garde : `line` est la ligne de la deuxième occurrence du montant."""
+    designation, term, field_name, element = GUARD_AMOUNTS[rule]
+    return (rule, term, field_name, line, SUMMATION + "/ram:" + element, str(count), "1 au plus",
+            (f"{designation} figure {count} fois dans les totaux de la facture ({values}), alors qu'il ne peut y "
+             "figurer qu'une fois.", GUARD_RECOMMENDATION))
+
+
+# Le bloc de totaux de la facture de référence s'ouvre à la ligne 90 ; les lignes ci-dessous sont comptées à la main.
+EXPECTED.update({
+    "cii_r18_sr477_total_lignes_en_double.xml": [guard("CII-SR-477", 92, "200.00 et 210.00")],
+    "cii_r18_sr477_total_lignes_meme_devise.xml": [guard("CII-SR-477", 92, "200.00 EUR et 200.00 EUR")],
+    "cii_r18_sr478_total_charges_en_double.xml": [guard("CII-SR-478", 93, "0.00 et 15.00")],
+    "cii_r18_sr479_total_remises_en_double.xml": [guard("CII-SR-479", 93, "0.00 et 0.00")],
+    "cii_r18_sr480_total_hors_tva_deux_devises.xml": [guard("CII-SR-480", 93, "200.00 EUR et 216.00 USD")],
+    "cii_r18_sr481_arrondi_en_double.xml": [guard("CII-SR-481", 95, "0.00 et 0.01")],
+    "cii_r18_sr482_total_ttc_trois_fois.xml": [guard("CII-SR-482", 95, "240.00, 240.00 et 250.00", count=3)],
+    "cii_r18_sr483_montant_information_en_double.xml": [guard("CII-SR-483", 96, "5.00 et 6.00")],
+    "cii_r18_sr484_montant_paye_en_double.xml": [guard("CII-SR-484", 96, "0.00 et 40.00")],
+    "cii_r18_sr485_total_remise_en_double.xml": [guard("CII-SR-485", 96, "1.00 et 2.00")],
+    "cii_r18_gardes_multi_erreurs.xml": [
+        guard("CII-SR-477", 92, "200.00 et 200.00"), guard("CII-SR-478", 94, "0.00 et 0.00"),
+        guard("CII-SR-479", 96, "0.00 et 0.00"), guard("CII-SR-480", 98, "200.00 et 200.00"),
+        guard("CII-SR-481", 101, "0.00 et 0.00"), guard("CII-SR-482", 103, "240.00 et 240.00"),
+        guard("CII-SR-483", 105, "0.00 et 0.00"), guard("CII-SR-484", 107, "0.00 et 0.00"),
+        guard("CII-SR-485", 109, "0.00 et 0.00")],
+    # Fixtures de R17 (non modifiées) qui violent désormais deux gardes : mêmes montants, dans les deux ordres —
+    # les valeurs sont citées dans l'ordre du document, aucune n'est choisie.
+    "cii_montants_repetes_ordre_a.xml": [
+        guard("CII-SR-477", 92, "200.00 et -5.00"), guard("CII-SR-482", 96, "240.00 et 999.99")],
+    "cii_montants_repetes_ordre_b.xml": [
+        guard("CII-SR-477", 92, "-5.00 et 200.00"), guard("CII-SR-482", 96, "999.99 et 240.00")],
+})
+
 
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
@@ -260,7 +314,10 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
         report = _run(SYN / fixture, tmp_path / str(index), service_context=TARGET).report
         assert len(report["erreurs"]) == len(EXPECTED[fixture])
     reachable = {template.template_id for template in templates.CII_INVOICE_TEMPLATES} - {"cii.CII-SR-014.plusieurs"}
-    assert set(spy.rendered) == reachable and len(reachable) == 13
+    # R18, lot 2 — attendu actualisé (avant : 13 formulations atteignables) : le gabarit commun des gardes s'ajoute.
+    assert set(spy.rendered) == reachable and len(reachable) == 14
+    assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
+        1 for violations in EXPECTED.values() for violation in violations if violation[0] in GUARD_AMOUNTS) == 23
     monkeypatch.undo()
     invoice = parse_cii_invoice(str(SYN / "cii_valide_reference.xml"))
     (block,) = invoice.exchanged_document_blocks
@@ -280,7 +337,14 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
         "cii.CII-DT-037", "cii.CII-DT-037.ecriture", "cii.CII-DT-037.vide",
+        # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
+        # neuf gardes de cardinalité du bloc de totaux.
+        "cii.garde.total_unique",
     ]
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 15
+    assert "CII_TOTAL_GUARD_TEMPLATE_ID" in templates.__all__
+    guard_template = templates.CII_INVOICE_REGISTRY.get_template("cii.garde.total_unique")
+    assert guard_template.required_placeholders == frozenset({"montant", "count", "valeurs", "de_document"})
     assert templates.cii_template_id("BR-03") == "en16931.BR-03"
     assert templates.cii_template_id("BR-05", "feminin") == "en16931.BR-05.feminin"
     assert templates.cii_template_id("CII-SR-014", "aucun") == "cii.CII-SR-014.aucun"
@@ -329,6 +393,10 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Date de début de la période de facturation", "Date de fin de la période de facturation",
         "Date de début de la période de facturation de la ligne",
         "Date de fin de la période de facturation de la ligne",
+        # R18, lot 2 (ajout) : titres des cartes des gardes.
+        "Somme des montants nets de lignes", "Total des charges de niveau document",
+        "Total des remises de niveau document", "Montant total hors TVA", "Montant d'arrondi", "Montant total TTC",
+        "Montant déjà payé", "Montant",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title

@@ -114,6 +114,11 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
 _EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
     "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
+    # R18, lot 2 — gardes de cardinalité du bloc de totaux (à la suite, avant tout
+    # calcul monétaire des lots suivants) : ni couverture métier, ni complément.
+    "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
+    "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
+    "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.

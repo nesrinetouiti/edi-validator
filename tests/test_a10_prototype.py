@@ -1494,8 +1494,13 @@ def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_clo
     called = {key: count for key, count in counts.items() if count}
     assert set(called) == set(_dispatcher.IMPLEMENTATION_BINDINGS) & {
         "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
-        "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05"}
-    assert len(called) == 7 and set(called.values()) == {4}
+        "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
+        # R18, lot 2 — attendu actualisé (avant : les sept règles du lot 1, « len(called) == 7 ») : les neuf
+        # gardes de cardinalité s'exécutent à leur suite.
+        "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
+        "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
+        "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485"}
+    assert len(called) == 16 and set(called.values()) == {4}
     # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
     refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
     assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
@@ -1521,7 +1526,8 @@ def test_a10_prototype_script_only_requests_cii_for_a_confirmed_cii_file():
 
 _CII_PARTIAL_CENTER = ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
                        "la conformité complète à EN 16931 (CII D16B) n'est pas établie")
-_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (7) &nbsp;&rarr;&nbsp;"
+# R18, lot 2 — attendu actualisé (avant : « … (CII D16B) (7) … ») : seize règles appelées.
+_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (16) &nbsp;&rarr;&nbsp;"
 
 
 @pytest.mark.parametrize("name, banner, center, profile, line", [

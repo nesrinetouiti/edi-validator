@@ -389,7 +389,14 @@ class CiiInvoice:
     la racine, avec ses propres enfants et son emplacement ;
     `header_settlement_locations` : emplacement de CHAQUE
     rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement (chemin
-    depuis la racine)."""
+    depuis la racine).
+
+    R18, lot 2 (ajout ; aucune donnée ci-dessus n'est lue autrement) :
+    `header_monetary_summations` : CHAQUE bloc de totaux placé au chemin
+    rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/
+    ram:SpecifiedTradeSettlementHeaderMonetarySummation depuis la racine
+    (contexte, en chemin absolu, des gardes de cardinalité CII-SR-477 à 494) —
+    `monetary_summations`, elle, porte ce bloc où qu'il soit."""
 
     invoice_id: Optional[str] = None
 
@@ -424,3 +431,6 @@ class CiiInvoice:
     root_location: Optional[CiiLocation] = None
     exchanged_document_blocks: List[CiiExchangedDocument] = field(default_factory=list)
     header_settlement_locations: List[CiiLocation] = field(default_factory=list)
+
+    # R18, lot 2 — ajout (blocs de totaux de l'en-tête, chemin absolu).
+    header_monetary_summations: List[CiiMonetarySummation] = field(default_factory=list)
