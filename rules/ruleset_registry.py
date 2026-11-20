@@ -139,6 +139,10 @@ _EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CII.BR-16", "EN16931-CII.BR-21", "EN16931-CII.BR-22", "EN16931-CII.BR-23",
     "EN16931-CII.BR-24", "EN16931-CII.BR-25", "EN16931-CII.BR-26", "EN16931-CII.BR-CO-18",
     "EN16931-CII.BR-S-01", "EN16931-CII.BR-S-02",
+    # R18, lot 8 — remises, puis charges de niveau document, moyens de paiement, puis base imposable au taux normal.
+    "EN16931-CII.BR-31", "EN16931-CII.BR-32", "EN16931-CII.BR-33",
+    "EN16931-CII.BR-36", "EN16931-CII.BR-37", "EN16931-CII.BR-38",
+    "EN16931-CII.BR-49", "EN16931-CII.BR-50", "EN16931-CII.BR-S-08",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.

@@ -15,7 +15,9 @@ autres montants du même bloc (voir « Règles, R18, lot 3 ») ; le lot 4, dix r
 présence et calculs (voir « Règles, R18, lot 4 ») ; le lot 5, le montant à payer, la TVA des ventilations et sept
 règles de listes de codes (voir « Règles, R18, lot 5 ») ; le lot 6, les parties de la facture et les données de
 chaque ventilation de TVA (voir « Règles, R18, lot 6 ») ; le lot 7, les lignes de la facture et la TVA au taux
-normal (voir « Règles, R18, lot 7 ») : soixante-cinq règles exécutées.
+normal (voir « Règles, R18, lot 7 ») ; le lot 8, dernier lot de R18, les remises et charges de niveau document, les
+moyens de paiement et la base imposable au taux normal (voir « Règles, R18, lot 8 ») : soixante-quatorze règles
+exécutées, trois règles de la liste fermée étant arrêtées en amont par la sélection du profil.
 
 ## Sélection du profil
 
@@ -39,7 +41,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 270 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, 40 à R18, lot 5, 36 à R18, lot 6, et 54 à R18, lot 7 (`cii_r18_*.xml`, 236 fichiers) | projet |
+| `synthetique/` | 339 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, 40 à R18, lot 5, 36 à R18, lot 6, 54 à R18, lot 7, et 69 à R18, lot 8 (`cii_r18_*.xml`, 305 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -456,6 +458,83 @@ Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
 
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les soixante-cinq règles sans aucune
 violation ; `BR-S-02` est sans objet pour `CII_example7.xml` et `XRechnung-O.xml` (aucune ligne de catégorie `S`).
+
+## Règles, R18, lot 8 — remises et charges de niveau document, moyens de paiement, base au taux normal
+
+Neuf règles métier s'ajoutent à la suite (même source, pattern « EN16931-CII-Model »), dernier lot de R18. Trois ont
+pour contexte l'indicateur d'une remise de niveau document écrit exactement `false` (ligne 41) : `BR-31` (ligne 42,
+montant), `BR-32` (ligne 43, code de catégorie d'une catégorie de TVA au régime `VAT`) et `BR-33` (ligne 44, motif ou
+code de motif) ; trois, l'indicateur d'une charge écrit exactement `true` (ligne 50) : `BR-36`, `BR-37`, `BR-38`
+(lignes 51 à 53, mêmes tests). `BR-49` (ligne 154) a pour contexte chaque moyen de paiement (ligne 153) : il porte un
+code. `BR-50` (ligne 35) a pour contexte le compte du bénéficiaire d'un moyen de paiement de code `30` ou `58` (ligne
+34) : il porte un IBAN ou un identifiant propre non vide. `BR-S-08` (ligne 300), même contexte que `BR-S-09` (ligne
+299) : pour chaque taux d'une ventilation de catégorie `S`, la base imposable égale la somme arrondie des montants nets
+des lignes `S` à ce taux, plus celle des charges, moins celle des remises de niveau document `S` à ce taux.
+
+Soixante-quatorze règles sont exécutées. Aucune des neuf n'est arrêtée par le contrôle de structure : le schéma D16B
+laisse facultatifs l'indicateur, le montant, le motif, le code de motif et la catégorie de TVA d'une remise ou d'une
+charge, le code d'un moyen de paiement, son compte du bénéficiaire, l'IBAN et l'identifiant propre de ce compte, la
+base imposable et le taux d'une ventilation. Il refuse en revanche deux indicateurs, un indicateur qui n'est pas un
+booléen, deux motifs, deux codes de moyen de paiement, deux IBAN dans un compte et deux taux dans une ventilation (six
+fichiers du lot le montrent) ; il admet deux bases imposables dans une ventilation : `BR-S-08` est alors non
+évaluable (écart déclaré : à la lettre, la comparaison générale serait vraie si l'une convenait), comme `BR-CO-17` et
+`BR-S-09`.
+
+Sémantique : le contexte des remises et des charges compare la **chaîne** de l'indicateur — `0`, `1`, `false` ou
+`true` entourés d'espaces (valeurs que le schéma admet pour un booléen) ou `udt:IndicatorString` n'en font pas partie,
+alors que `BR-CO-11`, `BR-CO-12` (lot 4) et `BR-S-08` les comptent (comparaison booléenne) ; une remise de ligne n'en
+fait pas partie. `BR-31`, `BR-33`, `BR-36`, `BR-38` et `BR-49` testent une existence (montant nul, motif ou code vide :
+satisfaites). `BR-32` et `BR-37` mettent le régime en majuscules sans retirer d'espaces (`vat` : satisfaite, alors
+que `CII-DT-037` la signale ; `VAT` entouré d'espaces ou absent : violée) ; il suffit d'une catégorie au régime `VAT`
+qui porte un code, même vide (son contenu relève de `BR-CL-17`). `BR-50` compare le code au caractère près (`30`
+entouré d'espaces, `31` : sans objet) ; un moyen de paiement `30` sans compte du bénéficiaire n'est pas un contexte ;
+une espace insécable est du contenu. `BR-S-08` : les taux sont comparés comme décimaux (`20` et `20.00`), les codes au
+caractère près ; ligne et remise ou charge retenues par deux prédicats indépendants (une catégorie `S`, une catégorie
+au taux) ; premier montant de chaque remise ou charge, désigné par le test ; chaque somme est arrondie à part ;
+ventilation sans taux : `every` sur une suite vide, satisfaite ; aucune ligne, remise ni charge à ce taux : la base
+doit être nulle.
+
+Les 69 fixtures du lot (`synthetique/cii_r18_br31_*.xml` à `cii_r18_br50_*.xml`, `cii_r18_brs08_*.xml`,
+`cii_r18_lot8_multi_erreurs.xml`) sont dérivées de `cii_valide_reference.xml` ; 63 atteignent les règles (famille
+« regles R18 lot 8 » du catalogue), 6 sont arrêtées par la structure (famille « structure D16B invalide »). Leur
+en-tête indique « R18 - facture CII D16B - lot 8 ». Aucune ne se termine par une espace : le `.gitattributes` local
+n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_br31_*.xml` (7) | remise complète (aucune violation) ; montant absent ; montant nul (aucune violation) ; indicateur `0`, `false` entouré d'espaces (hors contexte) ; deux indicateurs, indicateur non booléen (structure) |
+| `cii_r18_br32_*.xml` (7) | catégorie absente, sans code, sans régime, au régime `VAT` entouré d'espaces (avec `CII-DT-037`) ; régime `vat` (seule `CII-DT-037`) ; code vide (seule `BR-CL-17`) ; deux catégories dont une au régime `VAT` (aucune violation) |
+| `cii_r18_br33_*.xml` (5) | motif absent ; motif vide, code de motif seul (aucune violation) ; deux remises et une charge (rang de la remise cité, avec `BR-38`) ; deux motifs (structure) |
+| `cii_r18_br36_*.xml`, `cii_r18_br37_*.xml`, `cii_r18_br38_*.xml` (9) | charge complète (aucune violation) ; montant absent ; indicateur `1`, `true` entouré d'espaces (hors contexte) ; catégorie absente, sans régime, au régime GST (avec `CII-DT-037`) ; motif absent ; code de motif vide (aucune violation) |
+| `cii_r18_br49_*.xml` (5) | code absent ; code vide (seule `BR-CL-16`) ; second moyen de paiement sans code ; aucun moyen de paiement (sans objet) ; deux codes (structure) |
+| `cii_r18_br50_*.xml` (12) | compte sans identifiant, IBAN vide, fait d'espaces ; espace insécable, identifiant propre seul ou à côté d'un IBAN vide (aucune violation) ; code `58` sans identifiant ; code `30` entouré d'espaces, code `31`, virement sans compte (sans objet) ; second moyen de paiement en défaut ; deux IBAN (structure) |
+| `cii_r18_brs08_*.xml` (23) | écart ; taux écrits autrement (aucune violation) ; ventilation sans taux (satisfaite ; `BR-CO-17`, `BR-S-09`, `BR-48` violées) ; sans origine ; base nulle sans origine (aucune violation) ; deux taux, écart sur le second ; ligne d'une autre catégorie ; arrondi de chaque somme à part, et son écart ; charge d'indicateur `1` comptée ; remises et charges, et leur écart ; remise à un autre taux ; montants négatifs ; deux bases dans les deux ordres (non évaluable) ; base qui suit les lignes, total des lignes, des remises ou des charges faux (seules `BR-CO-10`, `BR-CO-11`, `BR-CO-12`) ; aucune ligne et base nulle (seule `BR-16`) ; deux taux dans une ventilation (structure) |
+| `cii_r18_lot8_multi_erreurs.xml` | les neuf règles du lot en violation |
+
+Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
+
+- vingt reçoivent une ou deux violations de `BR-S-08` (base de la ventilation `S` différente de la somme recalculée :
+  aucune ligne, ligne sans montant net ou de montant nul, catégorie de ligne écrite autrement que `S`, remise hors de
+  la catégorie `S`, base qui ne suit ni la ligne ni les remises ou charges `S` au taux 20 ; deux ventilations `S` au
+  même taux, chacune comparée à toute la somme ; base absente) ; `cii_r18_dt037_remises_et_autres_elements.xml` reçoit
+  `BR-32` (catégorie de la remise au régime `TVA`) ;
+- `BR-31` à `BR-33` (resp. `BR-36` à `BR-38`) sont sans objet pour toute fixture sans remise (resp. charge) de niveau
+  document dont l'indicateur est écrit exactement `false` (resp. `true`) ; `BR-S-08`, pour toute fixture sans
+  ventilation de catégorie exactement `S` ; `BR-50`, pour trois fixtures sans moyen de paiement `30` ou `58` muni d'un
+  compte ; `BR-S-08` est non évaluable pour quatre fixtures (deux bases imposables, ou deux montants nets dans une
+  ligne retenue).
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les soixante-quatorze règles sans aucune
+violation ; `BR-S-08` y est évaluée sauf pour `CII_example7.xml` et `XRechnung-O.xml` (aucune ventilation `S`),
+`BR-49` et `BR-50` sont sans objet pour `CII_example6.xml` (aucun moyen de paiement), `BR-50` pour
+`huf_example_cii.xml`.
+
+## Composition finale du profil (fin de R18)
+
+Les 77 lignes de la liste fermée du profil sont réparties en 74 règles exécutées (46 métier, 3 compléments
+syntaxiques, 7 listes de codes, 18 gardes de cardinalité) et 3 règles arrêtées par la sélection du profil (`BR-01`,
+`CII-SR-009`, `CII-SR-010`) ; couvertures métier livrées : 19 sur 20 (`COV-CII-01`, dont la seule règle est `BR-01`,
+ne l'est pas). Le test `test_final_composition_matches_the_77_rows_of_the_closed_list` le fige.
 
 ## Vecteurs de détection du référentiel
 

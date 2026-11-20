@@ -803,7 +803,10 @@ def test_lot_composition_is_closed_ordered_and_traceable():
             "BR-49", "BR-CO-05", "BR-CO-06", "BR-CO-21", "BR-CO-22", "BR-DEC-01", "BR-DEC-02", "BR-DEC-05",
             "BR-DEC-06"):
         assert outside not in LOT_RULE_IDS and outside not in LOT_COVERAGE and outside not in CN_CHECKS
-        assert not any(i.endswith("." + outside) for i in IMPLEMENTATION_BINDINGS)
+        # R18, lot 8 — attendu actualisé (avant : « for i in IMPLEMENTATION_BINDINGS », toutes les liaisons) : la facture CII
+        # D16B livre BR-31, BR-36 et BR-49 sous ses propres identifiants (« EN16931-CII. », autre syntaxe, autre assertion) ;
+        # pour toutes les liaisons UBL, l'absence reste exigée.
+        assert not any(i.endswith("." + outside) for i in IMPLEMENTATION_BINDINGS if not i.startswith("EN16931-CII."))
         assert not any(i.endswith("." + outside) for i in get_ruleset(RULESET).implementation_ids)
     assert set(LOT_RULE_IDS) - set(CN_CHECKS) == set(INVOICE_ONLY_RULES)
 

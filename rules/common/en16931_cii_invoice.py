@@ -93,6 +93,19 @@
 # assertions, contextes, décomptes et portée : section « Lignes de la facture,
 # TVA au taux normal », plus bas.
 #
+# Lot 8 — neuf règles métier livrées, à la suite (dernier lot de R18) : données de
+# chaque remise de niveau document (BR-31 : montant ; BR-32 : code de catégorie
+# de TVA ; BR-33 : motif ou code de motif), puis de chaque charge de niveau
+# document (BR-36, BR-37, BR-38), code de chaque moyen de paiement (BR-49),
+# identifiant du compte du bénéficiaire d'un virement (BR-50), puis base
+# imposable d'une ventilation au taux normal (BR-S-08). Aucune n'est interceptée
+# par le schéma. Le contexte des remises et des charges compare la CHAÎNE de
+# l'indicateur (« false », « true ») : un indicateur écrit « 0 », « 1 » ou entouré
+# d'espaces n'est le contexte d'aucune de ces six règles, alors que BR-CO-11/12
+# (lot 4) le comptent. Texte des assertions, contextes et portée : section
+# « Remises et charges de niveau document, moyens de paiement, base au taux
+# normal », plus bas.
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -179,11 +192,14 @@ from models.cii_invoice import (
     CiiAllowanceCharge,
     CiiAmount,
     CiiDateTimeString,
+    CiiFinancialAccount,  # lot 8
     CiiInvoice,
     CiiLineItem,
     CiiLocation,
     CiiMonetarySummation,
+    CiiNumeric,           # lot 8
     CiiParty,            # lot 6
+    CiiPaymentMeans,      # lot 8
     CiiPostalAddress,    # lot 6
     CiiText,
     CiiTradeTax,
@@ -208,6 +224,7 @@ from rules.common.en16931_creditnote import (
     _common_currency,
     _missing,
     _normalize_space,
+    _ordinal,        # lot 8 : « 1re », « 2e »… (désignation d'une remise ou d'une charge, comme pour la facture UBL)
     _plain,          # lot 5 : valeur calculée, deux décimales si elle est exacte au centime
     _round0,         # lot 5 : fn:round à l'entier (demis vers +infini)
     _round2,
@@ -3337,6 +3354,520 @@ def check_br_s_02(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Remises et charges de niveau document, moyens de paiement, base au taux normal
+# (lot 8), pattern « EN16931-CII-Model »
+# ============================================================
+# Assertions (texte officiel), dans l'ordre d'exécution du lot :
+#   Règle de contexte (ligne 41) :
+#     //ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator[udt:Indicator='false']
+#     BR-31 (ligne 42) : (../ram:ActualAmount)
+#     BR-32 (ligne 43) : (../ram:CategoryTradeTax[upper-case(ram:TypeCode) = 'VAT']/ram:CategoryCode)
+#     BR-33 (ligne 44) : (../ram:Reason) or (../ram:ReasonCode)
+#   Règle de contexte (ligne 50) :
+#     //ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator[udt:Indicator='true']
+#     BR-36 (ligne 51) : (../ram:ActualAmount)
+#     BR-37 (ligne 52) : (../ram:CategoryTradeTax[upper-case(ram:TypeCode) = 'VAT']/ram:CategoryCode)
+#     BR-38 (ligne 53) : (../ram:Reason) or (../ram:ReasonCode)
+#   Règle de contexte (ligne 153) : //ram:SpecifiedTradeSettlementPaymentMeans
+#     BR-49 (ligne 154) : (ram:TypeCode)
+#   Règle de contexte (ligne 34) :
+#     //ram:SpecifiedTradeSettlementPaymentMeans[ram:TypeCode='30' or ram:TypeCode='58']/ram:PayeePartyCreditorFinancialAccount
+#     BR-50 (ligne 35) : normalize-space(ram:IBANID) != '' or normalize-space(ram:ProprietaryID) != ''
+#   Règle de contexte (ligne 299, celle de BR-S-09, lot 5) :
+#     //ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:CategoryCode[.='S']
+#     BR-S-08 (ligne 300), en entier :
+#       every $rate in ../ram:RateApplicablePercent/xs:decimal(.) satisfies (../ram:BasisAmount = (
+#         round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem
+#           /ram:SpecifiedLineTradeSettlement[ram:ApplicableTradeTax/ram:CategoryCode = 'S' and
+#           ram:ApplicableTradeTax/xs:decimal(ram:RateApplicablePercent) =$rate]
+#           /ram:SpecifiedTradeSettlementLineMonetarySummation/xs:decimal(ram:LineTotalAmount)) * 10 * 10) div 100
+#       + round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement
+#           /ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=true() and
+#           ram:CategoryTradeTax/ram:CategoryCode='S' and ram:CategoryTradeTax/xs:decimal(ram:RateApplicablePercent)=$rate]
+#           /xs:decimal(ram:ActualAmount[1])) * 10 * 10) div 100
+#       - round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement
+#           /ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=false() and
+#           ram:CategoryTradeTax/ram:CategoryCode='S' and ram:CategoryTradeTax/xs:decimal(ram:RateApplicablePercent)=$rate]
+#           /xs:decimal(ram:ActualAmount[1])) * 10 * 10) div 100))
+# PREMIÈRE RÈGLE DU PATTERN :
+#   - l'indicateur d'une remise ou d'une charge (lignes 41 et 50) : les règles des
+#     lignes 25 à 38 visent une classification d'article, un document joint, une
+#     carte de paiement, le compte du bénéficiaire et la livraison de niveau
+#     document ; aucune ne capte un ram:ChargeIndicator. La règle de la ligne 41
+#     précède celle de la ligne 50 : un indicateur dont un udt:Indicator vaut
+#     « false » n'est traité que par elle (le schéma n'admet qu'un udt:Indicator :
+#     les deux contextes sont disjoints dans un document de structure correcte) ;
+#   - le moyen de paiement (ligne 153) : seule la règle de la ligne 34 nomme un
+#     moyen de paiement avant elle, et son contexte est le compte du bénéficiaire,
+#     pas le moyen de paiement (la règle de la ligne 345 appartient à un autre
+#     pattern) : chaque moyen de paiement est un nœud de contexte ;
+#   - le compte du bénéficiaire (ligne 34) : les règles des lignes 25 à 31 visent
+#     d'autres éléments ;
+#   - le code de catégorie « S » d'une ventilation (ligne 299) : comme pour BR-S-09
+#     (lot 5), aucune règle antérieure ne capte un code « S ».
+# Sémantique :
+#   - contexte des remises et des charges : « [udt:Indicator='false'] » (ou 'true')
+#     compare la CHAÎNE du document, au caractère près — un indicateur écrit « 0 »,
+#     « 1 » ou entouré d'espaces (valeurs que le schéma admet pour un booléen)
+#     n'appartient à aucun des deux contextes, alors que BR-CO-11 et BR-CO-12 (lot 4,
+#     « = false() », « = true() ») le comptent. Un bloc sans indicateur, ou dont
+#     l'indicateur est écrit avec udt:IndicatorString, n'est pas un contexte non
+#     plus. Contexte « // » : les remises et les charges de tout règlement d'en-tête
+#     (`header_allowance_charges`) ; celles d'une ligne ou d'un prix n'en sont pas.
+#     Une évaluation par indicateur retenu (le schéma n'en admet qu'un par bloc) ;
+#   - BR-31, BR-36 : EXISTENCE d'un montant (BT-92, BT-99), quelle que soit sa
+#     valeur ; plusieurs : vraie ;
+#   - BR-32, BR-37 : une catégorie de TVA dont le régime, mis en majuscules SANS
+#     retrait d'espaces, vaut « VAT » (« vat » : oui ; « VAT » entouré d'espaces :
+#     non ; sans régime, upper-case(()) vaut '' : non), et qui porte un code de
+#     catégorie (BT-95, BT-102), présent même vide (son contenu relève de BR-CL-17,
+#     lot 5). Plusieurs régimes dans une catégorie (impossible après le schéma) :
+#     erreur de type, NON ÉVALUABLE ;
+#   - BR-33, BR-38 : existence d'un motif (BT-97, BT-104) ou d'un code de motif
+#     (BT-98, BT-105), présents même vides ;
+#   - BR-49 : existence d'un code de moyen de paiement (BT-81), présent même vide
+#     (son contenu relève de BR-CL-16, lot 5). Sans moyen de paiement : NON
+#     APPLICABLE ;
+#   - BR-50 : contexte filtré par « ram:TypeCode='30' or ram:TypeCode='58' » —
+#     comparaison de chaînes, au caractère près (« 30 » entouré d'espaces ne
+#     convient pas), générale (il suffirait qu'un code convienne) ; une évaluation
+#     par compte du bénéficiaire. Un moyen de paiement « 30 » ou « 58 » sans compte
+#     du bénéficiaire n'est pas un contexte : l'assertion n'en dit rien, aucune
+#     violation n'est inventée. normalize-space(…) : un identifiant fait d'espaces
+#     XML est vide, une espace insécable est du contenu ; plusieurs IBAN, ou
+#     plusieurs identifiants propres, dans un compte (impossible après le schéma) :
+#     erreur de type, NON ÉVALUABLE ;
+#   - BR-S-08 : pour chaque taux T de la ventilation (« every » : sans taux,
+#     l'assertion est vraie — la règle est évaluée et satisfaite), la base
+#     imposable (BT-116) doit égaler R(L) + R(C) − R(A), où R(x) = round(x × 100) ÷
+#     100 (fn:round, demis vers +∞ : chaque somme est arrondie à part) et :
+#       L = Σ des montants nets (BT-131) des lignes enfants de la transaction de la
+#         racine dont le règlement porte une indication de TVA de code « S » ET une
+#         indication de TVA de taux T — deux prédicats indépendants (comparaisons
+#         générales) ; une ligne sans montant n'apporte rien ; un bloc de totaux de
+#         ligne portant plusieurs montants nets est une erreur de type
+#         (xs:decimal d'une suite) : NON ÉVALUABLE, à la lettre ;
+#       C, A = Σ du PREMIER montant (ram:ActualAmount[1], désigné par le test
+#         lui-même ; un bloc sans montant n'apporte rien) des charges (indicateur
+#         « = true() », comparaison BOOLÉENNE : « 1 » et « true » comptent) et des
+#         remises (« = false() ») du règlement de la transaction de la racine
+#         (`root_settlement_allowance_charges`), dont une catégorie de TVA a le code
+#         « S » et une catégorie a le taux T ; aucun filtre de régime de taxe.
+#     Les taux sont comparés comme décimaux (20 et 20.00 sont égaux), les codes
+#     au caractère près. Sommes vides : 0. Base absente : la comparaison est fausse
+#     — règle violée (« operande »). Aucune ligne, remise ni charge à ce taux et
+#     base non nulle : violée (« sans_origine ») ; base nulle : satisfaite.
+# ÉCARTS DÉCLARÉS (BR-S-08) :
+#   1. « ../ram:BasisAmount = (…) » est une comparaison générale : à la lettre, avec
+#      plusieurs bases imposables dans la ventilation (le schéma l'admet : 0..n), il
+#      suffirait que L'UNE d'elles égale le montant recalculé. Cardinalité ambiguë
+#      (contrat de R18 : jamais une occurrence choisie, aucune évaluation par
+#      défaut) : la règle est NON ÉVALUABLE (VALEURS_MULTIPLES) — comme BR-S-09 et
+#      BR-CO-17 sur la même ventilation, qui le sont à la lettre ;
+#   2. arithmétique : la base imposable, non typée, est comparée à la lettre en
+#      xs:double (le membre droit, décimal, est promu) ; la règle compare en
+#      décimaux exacts (convention des règles EN 16931 du projet) — les deux ne
+#      diffèrent que pour des montants hors de la précision d'un xs:double.
+# CHOIX DE RESTITUTION : une violation par ventilation en défaut et par taux (le
+# schéma n'admet qu'un taux par ventilation) ; une violation par remise, par
+# charge, par moyen de paiement ou par compte en défaut.
+# Schéma D16B (copie du dépôt, variante non couplée) : ram:SpecifiedTradeAllowance-
+# Charge 0..n dans le règlement d'en-tête ; ram:ChargeIndicator 0..1, de type
+# udt:IndicatorType (choix entre udt:Indicator, xsd:boolean, et
+# udt:IndicatorString) ; ram:ActualAmount 0..n ; ram:Reason et ram:ReasonCode
+# 0..1 ; ram:CategoryTradeTax 0..n (ram:TypeCode, ram:CategoryCode,
+# ram:RateApplicablePercent 0..1) ; ram:SpecifiedTradeSettlementPaymentMeans 0..n
+# dans le seul règlement d'en-tête ; ram:TypeCode 0..1 ;
+# ram:PayeePartyCreditorFinancialAccount 0..1 ; ram:IBANID et ram:ProprietaryID
+# 0..1 (udt:IDType : xsd:token, peut être vide) ; ram:BasisAmount d'une ventilation
+# 0..n. Chaque assertion reste donc violable par un document de structure
+# correcte : AUCUNE n'est interceptée.
+# Recouvrements : BR-CO-11 et BR-CO-12 (lot 4) contrôlent les totaux des remises et
+# des charges, BR-CL-17 (lot 5) le contenu du code de catégorie, BR-CL-16 (lot 5) le
+# contenu du code de moyen de paiement, BR-S-09 (lot 5) le montant de TVA de la
+# ventilation « S », BR-S-01 (lot 7) l'existence de cette ventilation, CII-DT-037
+# (lot 1) l'écriture du régime. Ici, seules comptent la présence des données de
+# chaque remise, charge, moyen de paiement et compte, et la base imposable au taux
+# normal.
+
+_HEADER_ALLOWANCE_CHARGE = "//ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge"
+_CREDIT_TRANSFER_CODES = ("30", "58")                     # filtre du contexte de BR-50 (ligne 34)
+_ROOT_LINE_ITEM = ("rsm:CrossIndustryInvoice", "rsm:SupplyChainTradeTransaction", "ram:IncludedSupplyChainTradeLineItem")
+
+
+@dataclass(frozen=True)
+class _DocumentLevelItems:
+    """Ce qui distingue les remises (BR-31 à BR-33) des charges (BR-36 à BR-38)."""
+
+    indicator: str                    # chaîne comparée par le contexte : « false » / « true »
+    charge: bool                      # sens, pour la désignation (valeur xs:boolean de l'indicateur)
+    noun: str                         # « remise » / « charge »
+    amount_rule_id: str
+    amount_bt: str
+    category_rule_id: str
+    category_bt: str
+    reason_rule_id: str
+    reason_bt: str
+
+
+_DOCUMENT_ALLOWANCES = _DocumentLevelItems(
+    indicator="false", charge=False, noun="remise", amount_rule_id="BR-31", amount_bt="BT-92",
+    category_rule_id="BR-32", category_bt="BT-95", reason_rule_id="BR-33", reason_bt="BT-97")
+_DOCUMENT_CHARGES = _DocumentLevelItems(
+    indicator="true", charge=True, noun="charge", amount_rule_id="BR-36", amount_bt="BT-99",
+    category_rule_id="BR-37", category_bt="BT-102", reason_rule_id="BR-38", reason_bt="BT-104")
+
+
+def _in_indicator_context(item: CiiAllowanceCharge, items: _DocumentLevelItems) -> bool:
+    """Le ram:ChargeIndicator du bloc est le contexte de la règle de la ligne 41
+    (« false ») ou 50 (« true ») : un de ses udt:Indicator vaut exactement cette
+    chaîne ; pour la ligne 50, il n'est pas déjà traité par la ligne 41."""
+    for holder in item.charge_indicators:
+        texts = [indicator.raw_text for indicator in holder.indicators]
+        if items.indicator in texts and (items.charge is False or "false" not in texts):
+            return True
+    return False
+
+
+def _document_level_nodes(invoice: CiiInvoice, items: _DocumentLevelItems) -> List[CiiAllowanceCharge]:
+    """Remises (ou charges) de tout règlement d'en-tête dont l'indicateur est un nœud de contexte, dans l'ordre
+    du document (le schéma n'admet qu'un indicateur par bloc : une évaluation par bloc)."""
+    return [item for item in invoice.header_allowance_charges if _in_indicator_context(item, items)]
+
+
+def _document_level_label(invoice: CiiInvoice, item: CiiAllowanceCharge, items: _DocumentLevelItems) -> str:
+    """« remise appliquée à l'ensemble de la facture », précédée de son rang parmi les remises (ou les charges) de
+    niveau document lorsqu'il y en a plusieurs (« 2e remise… » ; le sens est celui de l'indicateur, lu comme un
+    booléen), et suivie de son montant, avec sa devise, lorsqu'elle en porte un seul — même désignation que pour
+    la facture UBL."""
+    same = [other for other in invoice.header_allowance_charges
+            if any(_xs_boolean(text) is items.charge for text in _indicator_texts(other))]
+    label = f"{items.noun} appliquée à l'ensemble de la facture"
+    rank = next((position for position, other in enumerate(same, 1) if other is item), None)
+    if len(same) > 1 and rank is not None:
+        label = f"{_ordinal(rank)} {label}"
+    if len(item.actual_amounts) == 1 and not _blank(item.actual_amounts[0].raw_text):
+        label += f" ({_money(item.actual_amounts[0])})"
+    return label
+
+
+def _item_path(item: CiiAllowanceCharge, relative: str) -> str:
+    return _path(item.location, _HEADER_ALLOWANCE_CHARGE) + "/" + relative
+
+
+def _scope_document_level(invoice: CiiInvoice, items: _DocumentLevelItems) -> Scope:
+    """BR-31, BR-33, BR-36, BR-38 : tests d'existence — évaluées dès qu'un indicateur est un nœud de contexte."""
+    return _EVALUATED if _document_level_nodes(invoice, items) else _NOT_APPLICABLE
+
+
+def _scope_document_level_category(invoice: CiiInvoice, items: _DocumentLevelItems) -> Scope:
+    """BR-32, BR-37 : upper-case n'admet qu'un régime par catégorie de TVA (erreur de type sinon)."""
+    nodes = _document_level_nodes(invoice, items)
+    if not nodes:
+        return _NOT_APPLICABLE
+    if any(len(tax.type_codes) > 1 for item in nodes for tax in item.category_trade_taxes):
+        return _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def _scope_br_31(invoice: CiiInvoice) -> Scope:
+    return _scope_document_level(invoice, _DOCUMENT_ALLOWANCES)
+
+
+def _scope_br_32(invoice: CiiInvoice) -> Scope:
+    return _scope_document_level_category(invoice, _DOCUMENT_ALLOWANCES)
+
+
+def _scope_br_36(invoice: CiiInvoice) -> Scope:
+    return _scope_document_level(invoice, _DOCUMENT_CHARGES)
+
+
+def _scope_br_37(invoice: CiiInvoice) -> Scope:
+    return _scope_document_level_category(invoice, _DOCUMENT_CHARGES)
+
+
+def _check_item_amount(model: object, items: _DocumentLevelItems) -> List[RuleError]:
+    """(../ram:ActualAmount) pour chaque remise — ou chaque charge — de contexte."""
+    invoice = _require_invoice(model)
+    return [_violation(
+        items.amount_rule_id, bt=items.amount_bt, field_name=f"Montant de la {items.noun} de niveau document",
+        xpath=_item_path(item, "ram:ActualAmount"), line=_line(item.location),
+        values={items.noun: _document_level_label(invoice, item, items)})
+        for item in _document_level_nodes(invoice, items) if not item.actual_amounts]
+
+
+def _check_item_category(model: object, items: _DocumentLevelItems) -> List[RuleError]:
+    """(../ram:CategoryTradeTax[upper-case(ram:TypeCode) = 'VAT']/ram:CategoryCode) pour chaque remise — ou
+    chaque charge — de contexte."""
+    invoice = _require_invoice(model)
+    if _scope_document_level_category(invoice, items)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for item in _document_level_nodes(invoice, items):
+        taxes = item.category_trade_taxes
+        vat = [tax for tax in taxes if _vat_regime_upper(tax)]
+        if any(tax.category_codes for tax in vat):
+            continue                       # un code de catégorie existe (même vide) dans une catégorie au régime VAT
+        if vat or not taxes:
+            # Aucune catégorie de TVA, ou catégorie au régime VAT sans code.
+            variant, received = "absente", None
+        else:
+            # Des catégories, mais aucune n'est rattachée au régime VAT : leur code ne compte pas. Régimes lus tels
+            # qu'ils sont écrits (leurs espaces comptent ici, comme pour BR-47 et CII-DT-037), sans doublon.
+            regimes = list(dict.fromkeys(code.raw_text for tax in taxes for code in tax.type_codes
+                                         if not _blank(code.raw_text)))
+            variant, received = "regime", ", ".join(regimes) or None
+        codes = [code for tax in taxes for code in tax.category_codes]
+        location = codes[0].location if len(codes) == 1 else None
+        errors.append(_violation(
+            items.category_rule_id, bt=items.category_bt,
+            field_name=f"Code de catégorie de TVA de la {items.noun} de niveau document",
+            xpath=_path(location, _item_path(item, "ram:CategoryTradeTax/ram:CategoryCode")),
+            line=_line(location, item.location), variant=variant,
+            values={items.noun: _document_level_label(invoice, item, items)}, received=received))
+    return errors
+
+
+def _check_item_reason(model: object, items: _DocumentLevelItems) -> List[RuleError]:
+    """(../ram:Reason) or (../ram:ReasonCode) pour chaque remise — ou chaque charge — de contexte."""
+    invoice = _require_invoice(model)
+    return [_violation(
+        items.reason_rule_id, bt=items.reason_bt, field_name=f"Motif de la {items.noun} de niveau document",
+        xpath=_item_path(item, "ram:Reason"), line=_line(item.location),
+        values={items.noun: _document_level_label(invoice, item, items)})
+        for item in _document_level_nodes(invoice, items) if not item.reasons and not item.reason_codes]
+
+
+def check_br_31(model: object) -> List[RuleError]:
+    """BR-31 (ligne 42), contexte ligne 41 : chaque remise de niveau document dont l'indicateur est écrit
+    « false » porte un montant (BT-92) (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_item_amount(model, _DOCUMENT_ALLOWANCES)
+
+
+def check_br_32(model: object) -> List[RuleError]:
+    """BR-32 (ligne 43), contexte ligne 41 : chaque remise de niveau document dont l'indicateur est écrit
+    « false » porte une catégorie de TVA rattachée au régime de la TVA, avec son code (BT-95) (texte de
+    l'assertion et portée : commentaires ci-dessus)."""
+    return _check_item_category(model, _DOCUMENT_ALLOWANCES)
+
+
+def check_br_33(model: object) -> List[RuleError]:
+    """BR-33 (ligne 44), contexte ligne 41 : chaque remise de niveau document dont l'indicateur est écrit
+    « false » porte un motif (BT-97) ou un code de motif (BT-98) (texte de l'assertion et portée : commentaires
+    ci-dessus)."""
+    return _check_item_reason(model, _DOCUMENT_ALLOWANCES)
+
+
+def check_br_36(model: object) -> List[RuleError]:
+    """BR-36 (ligne 51), contexte ligne 50 : chaque charge de niveau document dont l'indicateur est écrit
+    « true » porte un montant (BT-99) (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_item_amount(model, _DOCUMENT_CHARGES)
+
+
+def check_br_37(model: object) -> List[RuleError]:
+    """BR-37 (ligne 52), contexte ligne 50 : chaque charge de niveau document dont l'indicateur est écrit
+    « true » porte une catégorie de TVA rattachée au régime de la TVA, avec son code (BT-102) (texte de
+    l'assertion et portée : commentaires ci-dessus)."""
+    return _check_item_category(model, _DOCUMENT_CHARGES)
+
+
+def check_br_38(model: object) -> List[RuleError]:
+    """BR-38 (ligne 53), contexte ligne 50 : chaque charge de niveau document dont l'indicateur est écrit
+    « true » porte un motif (BT-104) ou un code de motif (BT-105) (texte de l'assertion et portée :
+    commentaires ci-dessus)."""
+    return _check_item_reason(model, _DOCUMENT_CHARGES)
+
+
+# ------------------------------------------------------------
+# BR-49, BR-50 — moyens de paiement
+# ------------------------------------------------------------
+
+def _payment_means_label(invoice: CiiInvoice, rank: int) -> str:
+    """« moyen de paiement », ou « moyen de paiement n° 2 » s'il y en a plusieurs (comme pour BR-CL-16)."""
+    return "moyen de paiement" if len(invoice.payment_means) == 1 else f"moyen de paiement n° {rank}"
+
+
+def _scope_br_49(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.payment_means else _NOT_APPLICABLE
+
+
+def check_br_49(model: object) -> List[RuleError]:
+    """BR-49 (ligne 154), contexte ligne 153 : chaque moyen de paiement, où qu'il soit, porte un code de moyen
+    de paiement (BT-81), présent même vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    return [_violation(
+        "BR-49", bt="BT-81", field_name="Code du moyen de paiement",
+        xpath=_path(means.location, "//ram:SpecifiedTradeSettlementPaymentMeans") + "/ram:TypeCode",
+        line=_line(means.location), values={"moyen": _payment_means_label(invoice, rank)})
+        for rank, means in enumerate(invoice.payment_means, 1) if not means.type_codes]
+
+
+def _transfer_accounts(invoice: CiiInvoice) -> List[Tuple[int, CiiPaymentMeans, CiiFinancialAccount]]:
+    """Nœuds de contexte de BR-50 : (rang du moyen de paiement, moyen de paiement, compte du bénéficiaire) —
+    moyens de paiement dont un code vaut exactement « 30 » ou « 58 »."""
+    return [(rank, means, account) for rank, means in enumerate(invoice.payment_means, 1)
+            if any(code.raw_text in _CREDIT_TRANSFER_CODES for code in means.type_codes)
+            for account in means.payee_accounts]
+
+
+def _scope_br_50(invoice: CiiInvoice) -> Scope:
+    nodes = _transfer_accounts(invoice)
+    if not nodes:
+        return _NOT_APPLICABLE
+    if any(len(account.iban_ids) > 1 or len(account.proprietary_ids) > 1 for _r, _m, account in nodes):
+        return _MULTIPLE_VALUES                      # normalize-space n'admet qu'un nœud : erreur de type
+    return _EVALUATED
+
+
+def _transfer_label(invoice: CiiInvoice, rank: int, means: CiiPaymentMeans) -> str:
+    """« moyen de paiement de code « 30 » » ; « moyen de paiement n° 2, de code « 58 » » s'il y en a plusieurs."""
+    codes = [code.raw_text for code in means.type_codes if code.raw_text in _CREDIT_TRANSFER_CODES]
+    code = f"de code « {codes[0]} »"
+    return f"moyen de paiement {code}" if len(invoice.payment_means) == 1 else f"moyen de paiement n° {rank}, {code}"
+
+
+def check_br_50(model: object) -> List[RuleError]:
+    """BR-50 (ligne 35), contexte ligne 34 : le compte du bénéficiaire d'un moyen de paiement de code « 30 » ou
+    « 58 » porte un identifiant de compte (BT-84) non vide — son IBAN ou un identifiant propre (texte de
+    l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_50(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, means, account in _transfer_accounts(invoice):
+        iban, proprietary = _single(account.iban_ids), _single(account.proprietary_ids)
+        if not _blank(iban.raw_text if iban else None) or not _blank(proprietary.raw_text if proprietary else None):
+            continue
+        location = iban.location if iban is not None else None
+        errors.append(_violation(
+            "BR-50", bt="BT-84", field_name="Identifiant du compte de paiement",
+            xpath=_path(location, _path(account.location, "//ram:PayeePartyCreditorFinancialAccount") + "/ram:IBANID"),
+            line=_line(location, account.location), values={"moyen": _transfer_label(invoice, rank, means)}))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-S-08 — ventilation au taux normal : base imposable = lignes + charges − remises au même taux
+# ------------------------------------------------------------
+
+def _root_transaction_line(line: CiiLineItem) -> bool:
+    """/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem (sans
+    emplacement connu, la ligne y est tenue : seul emplacement que le schéma admet)."""
+    return line.location is None or _segments(line.location) == _ROOT_LINE_ITEM
+
+
+def _rated(values: List[CiiNumeric], rate: Decimal) -> bool:
+    """xs:decimal(ram:RateApplicablePercent) = $rate : comparaison générale de décimaux (20 et 20.00 sont égaux)."""
+    return any(value.value is not None and value.value == rate for value in values)
+
+
+def _standard_rated_at(taxes: List[CiiTradeTax], rate: Decimal) -> bool:
+    """Les deux prédicats de l'assertion, indépendants : une catégorie a le code « S » (au caractère près), et
+    une catégorie porte le taux `rate`. Aucun filtre de régime."""
+    return (any(code.raw_text == _STANDARD_RATE for tax in taxes for code in tax.category_codes)
+            and _rated([percent for tax in taxes for percent in tax.rate_applicable_percents], rate))
+
+
+def _br_s_08_lines(invoice: CiiInvoice, rate: Decimal) -> List[CiiLineItem]:
+    return [line for line in invoice.line_items
+            if _root_transaction_line(line) and _standard_rated_at(line.trade_taxes, rate)]
+
+
+def _br_s_08_items(invoice: CiiInvoice, rate: Decimal, charge: bool) -> List[CiiAllowanceCharge]:
+    """Charges (`charge`) ou remises du règlement de la transaction de la racine, indicateur lu comme un booléen,
+    de catégorie « S » au taux `rate`."""
+    return [item for item in _summed_allowance_charges(invoice, charge)
+            if _standard_rated_at(item.category_trade_taxes, rate)]
+
+
+def _br_s_08_rates(tax: CiiTradeTax) -> List[Decimal]:
+    """../ram:RateApplicablePercent/xs:decimal(.) — n'est appelé qu'après le contrôle de portée."""
+    return [percent.value for percent in tax.rate_applicable_percents]
+
+
+def _scope_br_s_08(invoice: CiiInvoice) -> Scope:
+    nodes = _standard_rated_nodes(invoice)
+    if not nodes:
+        return _NOT_APPLICABLE
+    rated = [tax for _rank, tax, _code in nodes if tax.rate_applicable_percents]
+    # ÉCART DÉCLARÉ 1 : plusieurs bases imposables dans une ventilation qui porte un taux — non évaluable.
+    if any(len(tax.basis_amounts) > 1 for tax in rated):
+        return _MULTIPLE_VALUES
+    if any(_unreadable(tax.rate_applicable_percents) for tax in rated):
+        return _UNREADABLE                                # xs:decimal(.) d'un taux illisible : erreur
+    lines = [line for line in invoice.line_items if _root_transaction_line(line)]
+    items = invoice.root_settlement_allowance_charges
+    percents = ([percent for line in lines for tax in line.trade_taxes for percent in tax.rate_applicable_percents]
+                + [percent for item in items for tax in item.category_trade_taxes for percent in tax.rate_applicable_percents])
+    if any(_xs_boolean(text) is None for item in items for text in _indicator_texts(item)) or _unreadable(percents):
+        return _UNREADABLE                                # conversion du filtre impossible
+    for tax in rated:
+        for rate in _br_s_08_rates(tax):
+            matched = _br_s_08_lines(invoice, rate)
+            if any(len(summation.occurrences("LineTotalAmount")) > 1
+                   for line in matched for summation in line.monetary_summations):
+                return _MULTIPLE_VALUES                   # xs:decimal(ram:LineTotalAmount) d'une suite : erreur de type
+            amounts = (tax.basis_amounts + _line_net_amounts(matched)
+                       + _first_actual_amounts(_br_s_08_items(invoice, rate, True))
+                       + _first_actual_amounts(_br_s_08_items(invoice, rate, False)))
+            if _unreadable(amounts):
+                return _UNREADABLE
+    return _EVALUATED
+
+
+def check_br_s_08(model: object) -> List[RuleError]:
+    """BR-S-08 (ligne 300), contexte ligne 299 : pour chaque ventilation de TVA de niveau document de catégorie
+    « S » et pour chacun de ses taux, base imposable (BT-116) = Σ arrondie des montants nets des lignes (BT-131) +
+    Σ arrondie des charges (BT-99) − Σ arrondie des remises (BT-92) de niveau document, de catégorie « S » et de
+    ce taux (texte de l'assertion, portée et écarts déclarés : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_s_08(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, tax, _code in _standard_rated_nodes(invoice):
+        basis = _single(tax.basis_amounts) if tax.rate_applicable_percents else None
+        for percent in tax.rate_applicable_percents:
+            rate = percent.value
+            label = _breakdown_label(invoice, rank)
+            location = basis.location if basis is not None else None
+            common = dict(
+                bt="BT-116", field_name="Base imposable de la ventilation de TVA",
+                xpath=_path(location, _path(tax.location, _SETTLEMENT + "/ram:ApplicableTradeTax") + "/ram:BasisAmount"),
+                line=_line(location, tax.location),
+                received=(_shown(basis.raw_text) or None) if basis is not None else None)
+            if basis is None:
+                errors.append(_violation("BR-S-08", variant="operande", values={"ventilation": label}, **common))
+                continue
+            lines = _br_s_08_lines(invoice, rate)
+            charges, allowances = _br_s_08_items(invoice, rate, True), _br_s_08_items(invoice, rate, False)
+            line_amounts = _line_net_amounts(lines)
+            charge_amounts, allowance_amounts = _first_actual_amounts(charges), _first_actual_amounts(allowances)
+            line_sum = _round2(_total(line_amounts))
+            charge_sum, allowance_sum = _round2(_total(charge_amounts)), _round2(_total(allowance_amounts))
+            expected = line_sum + charge_sum - allowance_sum
+            if basis.value == expected:
+                continue
+            values = {"ventilation": label, "rate": _shown(percent.raw_text)}
+            if not (lines or charges or allowances):
+                errors.append(_violation("BR-S-08", variant="sans_origine", values=values,
+                                         expected=_cents(expected), **common))
+                continue
+            currency = _common_currency(basis, *line_amounts, *charge_amounts, *allowance_amounts)
+            detail = ["somme des lignes : " + _with_currency(_cents(line_sum), currency)]
+            if charges:
+                detail.append("charges : " + _with_currency(_cents(charge_sum), currency))
+            if allowances:
+                detail.append("remises : " + _with_currency(_cents(allowance_sum), currency))
+            if any(len(item.actual_amounts) > 1 for item in charges + allowances):
+                # L'assertion ne lit que le premier montant de chaque remise ou charge : le dire.
+                detail.append("premier montant indiqué pour chaque remise ou charge")
+            values.update(observed=_money(basis), expected=_with_currency(_cents(expected), currency),
+                          detail=", ".join(detail))
+            errors.append(_violation("BR-S-08", variant="ecart", values=values, expected=_cents(expected), **common))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
@@ -3424,6 +3955,18 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.BR-CO-18", "BR-CO-18", "COV-CII-15", check_br_co_18),
     ("EN16931-CII.BR-S-01", "BR-S-01", "COV-CII-17", check_br_s_01),
     ("EN16931-CII.BR-S-02", "BR-S-02", "COV-CII-17", check_br_s_02),
+    # Lot 8 — données de chaque remise, puis de chaque charge de niveau document, code de chaque moyen de paiement,
+    # identifiant du compte d'un virement, puis base imposable au taux normal (qui lit les montants des remises et
+    # des charges : elle les suit).
+    ("EN16931-CII.BR-31", "BR-31", "COV-CII-18", check_br_31),
+    ("EN16931-CII.BR-32", "BR-32", "COV-CII-18", check_br_32),
+    ("EN16931-CII.BR-33", "BR-33", "COV-CII-18", check_br_33),
+    ("EN16931-CII.BR-36", "BR-36", "COV-CII-19", check_br_36),
+    ("EN16931-CII.BR-37", "BR-37", "COV-CII-19", check_br_37),
+    ("EN16931-CII.BR-38", "BR-38", "COV-CII-19", check_br_38),
+    ("EN16931-CII.BR-49", "BR-49", "COV-CII-20", check_br_49),
+    ("EN16931-CII.BR-50", "BR-50", "COV-CII-20", check_br_50),
+    ("EN16931-CII.BR-S-08", "BR-S-08", "COV-CII-17", check_br_s_08),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -3484,6 +4027,16 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-CO-18": _scope_lines,
     "EN16931-CII.BR-S-01": _scope_root,
     "EN16931-CII.BR-S-02": _scope_br_s_02,
+    # Lot 8.
+    "EN16931-CII.BR-31": _scope_br_31,
+    "EN16931-CII.BR-32": _scope_br_32,
+    "EN16931-CII.BR-33": _scope_br_31,
+    "EN16931-CII.BR-36": _scope_br_36,
+    "EN16931-CII.BR-37": _scope_br_37,
+    "EN16931-CII.BR-38": _scope_br_36,
+    "EN16931-CII.BR-49": _scope_br_49,
+    "EN16931-CII.BR-50": _scope_br_50,
+    "EN16931-CII.BR-S-08": _scope_br_s_08,
 }
 
 

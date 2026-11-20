@@ -1380,6 +1380,19 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     identifiant fiscal figure sans code de schéma admis, les codes lus
 #     (`lecture`). Les codes de schéma attendus, « VA » et « FC », sont ceux du
 #     test officiel.
+#
+# Lot 8 — remises et charges de niveau document, moyens de paiement, base au
+# taux normal (BR-31 à BR-33, BR-36 à BR-38, BR-49, BR-50, BR-S-08) :
+#   - BR-32 et BR-37 (« absente », « regime »), BR-33, BR-38, BR-S-08 (« ecart »,
+#     « sans_origine », « operande ») : templates de la facture UBL repris tels
+#     quels ; BR-50 : template de l'avoir repris tel quel. La remise ou la charge
+#     (`remise`, `charge`) est désignée par la règle, comme pour la facture UBL ;
+#     le moyen de paiement (`moyen`) l'est avec son code ;
+#   - BR-31 et BR-36 (montant absent) : règles livrées pour la facture CII
+#     seulement (pour la facture UBL, le schéma impose ce montant) ;
+#   - BR-49 (code du moyen de paiement absent) : règle livrée pour la facture CII
+#     seulement ; le moyen de paiement est désigné par son rang s'il y en a
+#     plusieurs (comme pour BR-CL-16, qui contrôle le contenu du code).
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
@@ -1437,6 +1450,17 @@ _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
     (EN16931_REGISTRY, "en16931.BR-25"),
     (EN16931_REGISTRY, "en16931.BR-26"),
     (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-18"),
+    # Lot 8 — remises et charges de niveau document, compte d'un virement, base au taux normal.
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-32.absente"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-32.regime"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-33"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-37.absente"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-37.regime"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-38"),
+    (EN16931_REGISTRY, "en16931.BR-50"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-S-08.ecart"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-S-08.sans_origine"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-S-08.operande"),
 )
 
 _CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
@@ -1526,6 +1550,16 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "le vendeur, « VA » pour son représentant fiscal ({lecture}).",
      "Déclarez l'identifiant de TVA ou l'identifiant fiscal du vendeur avec le code de schéma « VA » ou « FC », "
      "ou l'identifiant de TVA de son représentant fiscal avec le code « VA », " + _RELANCER),
+    # ---- Lot 8 — remises et charges de niveau document, moyens de paiement (formulations propres à la facture CII)
+    ("BR-31", None,
+     "Le montant de la {remise} n'est pas indiqué.",
+     "Indiquez le montant de cette remise, " + _RELANCER),
+    ("BR-36", None,
+     "Le montant de la {charge} n'est pas indiqué.",
+     "Indiquez le montant de cette charge, " + _RELANCER),
+    ("BR-49", None,
+     "Le code du {moyen} n'est pas indiqué.",
+     "Indiquez le code de ce moyen de paiement, choisi dans la liste des codes de moyen de paiement, " + _RELANCER),
 )
 
 

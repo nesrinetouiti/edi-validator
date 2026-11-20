@@ -39,6 +39,14 @@ formulations sont propres à la facture CII (BR-16 ; BR-S-01, élément qui déc
 S, au singulier ou au pluriel ; BR-S-02, identifiant absent ou déclaré sans code de schéma admis).
 La ligne est désignée par son rang, suivi de son identifiant s'il en diffère ; BR-S-02 cite les
 lignes concernées et les codes de schéma lus.
+
+R18, lot 8 — remises et charges de niveau document, moyens de paiement, base au taux normal (BR-31 à
+BR-33, BR-36 à BR-38, BR-49, BR-50, BR-S-08) : dix gabarits de l'avoir et de la facture UBL sont repris
+tels quels ; trois formulations sont propres à la facture CII (BR-31, BR-36 : montant absent ; BR-49 :
+code du moyen de paiement absent). La remise ou la charge est désignée comme pour la facture UBL (rang
+parmi les remises, ou les charges, s'il y en a plusieurs ; montant) ; le moyen de paiement d'un
+virement l'est avec son code ; BR-S-08 cite la base indiquée, le taux, la base recalculée et ses
+opérandes (sommes arrondies des lignes, des charges et des remises).
 """
 from __future__ import annotations
 
@@ -1251,6 +1259,236 @@ LOT7_TEMPLATE_IDS = (
     "en16931.BR-16", "en16931.BR-S-01.origine", "en16931.BR-S-01.origines", "en16931.BR-S-02.absent",
     "en16931.BR-S-02.schema")
 
+# ================= LOT 8 — remises et charges de niveau document, moyens de paiement, base au taux normal =================
+# Textes écrits à la main d'après les gabarits et le contenu des fixtures ; lignes lues dans le fichier (repères).
+ALLOWANCE_ITEM = SETTLEMENT + "/ram:SpecifiedTradeAllowanceCharge"
+PAYMENT_MEANS = SETTLEMENT + "/ram:SpecifiedTradeSettlementPaymentMeans"
+# règle -> (terme métier, titre de la carte, chemin relatif à la remise ou à la charge).
+DOCUMENT_LEVEL_FIELDS = {
+    "BR-31": ("BT-92", "Montant de la remise de niveau document", "ram:ActualAmount"),
+    "BR-32": ("BT-95", "Code de catégorie de TVA de la remise de niveau document", "ram:CategoryTradeTax/ram:CategoryCode"),
+    "BR-33": ("BT-97", "Motif de la remise de niveau document", "ram:Reason"),
+    "BR-36": ("BT-99", "Montant de la charge de niveau document", "ram:ActualAmount"),
+    "BR-37": ("BT-102", "Code de catégorie de TVA de la charge de niveau document", "ram:CategoryTradeTax/ram:CategoryCode"),
+    "BR-38": ("BT-104", "Motif de la charge de niveau document", "ram:Reason"),
+}
+DOCUMENT_LEVEL_TEXTS = {
+    ("BR-31", None): ("Le montant de la {} n'est pas indiqué.", "Indiquez le montant de cette remise, " + RELANCER),
+    ("BR-32", "absente"): ("La catégorie de TVA n'est pas indiquée pour la {}.",
+                           "Indiquez le code de la catégorie de TVA de cette remise, " + RELANCER),
+    ("BR-32", "regime"): ("La catégorie de TVA de la {} n'est pas rattachée au régime de la TVA.",
+                          "Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette remise, " + RELANCER),
+    ("BR-33", None): ("Le motif de la {} n'est pas indiqué.", "Indiquez le motif de cette remise, ou le code de ce motif, "
+                      + RELANCER),
+    ("BR-36", None): ("Le montant de la {} n'est pas indiqué.", "Indiquez le montant de cette charge, " + RELANCER),
+    ("BR-37", "absente"): ("La catégorie de TVA n'est pas indiquée pour la {}.",
+                           "Indiquez le code de la catégorie de TVA de cette charge, " + RELANCER),
+    ("BR-37", "regime"): ("La catégorie de TVA de la {} n'est pas rattachée au régime de la TVA.",
+                          "Indiquez « VAT » comme régime de taxe de la catégorie de TVA de cette charge, " + RELANCER),
+    ("BR-38", None): ("Le motif de la {} n'est pas indiqué.", "Indiquez le motif de cette charge, ou le code de ce motif, "
+                      + RELANCER),
+}
+R1 = "remise appliquée à l'ensemble de la facture"
+C1 = "charge appliquée à l'ensemble de la facture"
+
+
+def document_level(fixture, rule, label, rank=None, variant=None, received=None, at_code=False):
+    """Violation d'une règle des remises et des charges de niveau document. `rank` : rang du bloc parmi les remises et
+    charges du règlement, lorsqu'il y en a plusieurs ; `at_code` : la règle est publiée à l'emplacement du code de
+    catégorie (présent une fois) — sinon à la ligne du bloc."""
+    term, title, relative = DOCUMENT_LEVEL_FIELDS[rule]
+    message, recommendation = DOCUMENT_LEVEL_TEXTS[(rule, variant)]
+    block = nth(fixture, "<ram:SpecifiedTradeAllowanceCharge>", rank or 1)
+    line = after(fixture, "<ram:SpecifiedTradeAllowanceCharge>", "<ram:CategoryCode", rank or 1) if at_code else block
+    return (rule, term, title, line, ALLOWANCE_ITEM + (f"[{rank}]" if rank else "") + "/" + relative, received, None,
+            (message.format(label), recommendation))
+
+
+BR_49 = ("Le code du {} n'est pas indiqué.",
+         "Indiquez le code de ce moyen de paiement, choisi dans la liste des codes de moyen de paiement, " + RELANCER)
+BR_50 = ("Le compte bancaire à créditer n'a pas d'identifiant pour le paiement par virement ({}).",
+         "Indiquez l'identifiant du compte à créditer (IBAN ou numéro de compte), " + RELANCER)
+
+
+def br_49(fixture, rank=None):
+    """BR-49, à la ligne du moyen de paiement ; `rank` : son rang lorsque la facture en porte plusieurs."""
+    label = "moyen de paiement" + (f" n° {rank}" if rank else "")
+    return ("BR-49", "BT-81", "Code du moyen de paiement", nth(fixture, "<ram:SpecifiedTradeSettlementPaymentMeans>", rank or 1),
+            PAYMENT_MEANS + (f"[{rank}]" if rank else "") + "/ram:TypeCode", None, None,
+            (BR_49[0].format(label), BR_49[1]))
+
+
+def br_50(fixture, code="30", rank=None, iban=True, occurrence=None):
+    """BR-50, à la ligne de l'IBAN s'il figure (`occurrence` : son rang dans le fichier, par défaut celui du moyen de
+    paiement), sinon à celle du compte du bénéficiaire."""
+    label = f"moyen de paiement de code « {code} »" if rank is None else f"moyen de paiement n° {rank}, de code « {code} »"
+    line = (nth(fixture, "<ram:IBANID", occurrence or rank or 1) if iban
+            else nth(fixture, "<ram:PayeePartyCreditorFinancialAccount>"))
+    return ("BR-50", "BT-84", "Identifiant du compte de paiement", line,
+            PAYMENT_MEANS + (f"[{rank}]" if rank else "") + "/ram:PayeePartyCreditorFinancialAccount/ram:IBANID",
+            None, None, (BR_50[0].format(label), BR_50[1]))
+
+
+S_08_GAP_FIX = ("Vérifiez le montant net des lignes, les remises et les charges soumis à ce taux, puis corrigez la base "
+                "imposable de cette ventilation ou la donnée erronée. " + THEN_RERUN)
+S_08_NO_ORIGIN_FIX = ("Vérifiez le taux de TVA des lignes, des remises et des charges, ainsi que celui de cette "
+                      "ventilation, puis corrigez la donnée erronée. " + THEN_RERUN)
+
+
+def s_08(fixture, received, wanted=None, detail=None, rate="20", rank=None):
+    """BR-S-08, à l'emplacement de la base imposable de la ventilation de niveau document (sa ligne ; si elle manque,
+    celle de la ventilation). `detail` None et `wanted` : ventilation sans origine ; `received` None : base absente ;
+    `rank` : rang de la ventilation lorsqu'il y en a plusieurs."""
+    lines = (SYN / fixture).read_text(encoding="utf-8").split("\n")
+    start = [n for n, line in enumerate(lines, start=1) if "<ram:ApplicableHeaderTradeSettlement>" in line][0]
+    tax = [n for n, line in enumerate(lines, start=1) if n > start and "<ram:ApplicableTradeTax>" in line][(rank or 1) - 1]
+    basis = [n for n, line in enumerate(lines, start=1) if n > tax and "<ram:BasisAmount" in line][:1]
+    label = "ventilation de TVA" + (f" n° {rank}" if rank else "")
+    if received is None:
+        texts = (f"La base imposable de la {label} ne peut pas être vérifiée : elle est absente.", COMPLETE_BREAKDOWN)
+    elif detail is None:
+        texts = (f"La {label} porte sur la catégorie de TVA « taux normal » (code S) au taux de {rate} %, mais aucune "
+                 "ligne, remise ou charge de cette catégorie n'est soumise à ce taux.", S_08_NO_ORIGIN_FIX)
+    else:
+        texts = (f"La base imposable de la {label} ({received}), au taux de {rate} %, ne correspond pas au montant "
+                 f"soumis à ce taux, soit {wanted} ({detail}).", S_08_GAP_FIX)
+    return ("BR-S-08", "BT-116", "Base imposable de la ventilation de TVA", basis[0] if received is not None else tax,
+            BREAKDOWN + (f"[{rank}]" if rank else "") + "/ram:BasisAmount", received, wanted, texts)
+
+
+ALLOWANCE_TAX_CODE = ALLOWANCE_ITEM + "/ram:CategoryTradeTax/ram:TypeCode"
+ALLOWANCE_TAX_HOLDER = "la catégorie de TVA de la remise ou charge n° 1 appliquée à l'ensemble de la facture"
+LINES_200 = "somme des lignes : 200.00"
+EXPECTED.update({
+    # ---------------- BR-31 à BR-33 : la remise est désignée, avec son montant lorsqu'elle en porte un
+    F + "br31_montant_absent.xml": [document_level(F + "br31_montant_absent.xml", "BR-31", R1)],
+    F + "br32_categorie_absente.xml": [document_level(F + "br32_categorie_absente.xml", "BR-32", R1 + " (10.00)",
+                                                      variant="absente")],
+    F + "br32_categorie_sans_code.xml": [document_level(F + "br32_categorie_sans_code.xml", "BR-32", R1 + " (10.00)",
+                                                        variant="absente")],
+    F + "br32_regime_absent.xml": [document_level(F + "br32_regime_absent.xml", "BR-32", R1 + " (10.00)",
+                                                  variant="regime", at_code=True)],
+    F + "br32_regime_minuscules.xml": [
+        ("CII-DT-037", *TAX, ">vat<", ALLOWANCE_TAX_CODE, "vat", "VAT",
+         dt_037_writing(ALLOWANCE_TAX_HOLDER, "vat", CASE_GAP))],
+    F + "br32_regime_entoure_d_espaces.xml": [
+        ("CII-DT-037", *TAX, "> VAT <", ALLOWANCE_TAX_CODE, " VAT ", "VAT",
+         dt_037_writing(ALLOWANCE_TAX_HOLDER, "VAT", "le code est accompagné d'espaces ou d'un autre caractère "
+                                                     "d'espacement")),
+        document_level(F + "br32_regime_entoure_d_espaces.xml", "BR-32", R1 + " (10.00)", variant="regime",
+                       received=" VAT ", at_code=True)],
+    F + "br32_code_vide.xml": [cl_17(F + "br32_code_vide.xml", None)],
+    F + "br33_motif_absent.xml": [document_level(F + "br33_motif_absent.xml", "BR-33", R1 + " (10.00)")],
+    # ---------------- BR-36 à BR-38 : la charge est désignée de même
+    F + "br36_montant_absent.xml": [document_level(F + "br36_montant_absent.xml", "BR-36", C1)],
+    F + "br37_categorie_absente.xml": [document_level(F + "br37_categorie_absente.xml", "BR-37", C1 + " (5.00)",
+                                                      variant="absente")],
+    F + "br37_regime_absent.xml": [document_level(F + "br37_regime_absent.xml", "BR-37", C1 + " (5.00)",
+                                                  variant="regime", at_code=True)],
+    F + "br37_regime_autre.xml": [
+        ("CII-DT-037", *TAX, ">GST<", ALLOWANCE_TAX_CODE, "GST", "VAT", dt_037(ALLOWANCE_TAX_HOLDER, "GST")),
+        document_level(F + "br37_regime_autre.xml", "BR-37", C1 + " (5.00)", variant="regime", received="GST",
+                       at_code=True)],
+    F + "br38_motif_absent.xml": [document_level(F + "br38_motif_absent.xml", "BR-38", C1 + " (5.00)")],
+    # Deux remises : la seconde est désignée par son rang parmi les remises ; une seule charge : sans rang.
+    F + "br33_38_deux_remises_une_charge.xml": [
+        document_level(F + "br33_38_deux_remises_une_charge.xml", "BR-33", "2e " + R1 + " (5.00)", rank=2),
+        document_level(F + "br33_38_deux_remises_une_charge.xml", "BR-38", C1 + " (7.50)", rank=3)],
+    # ---------------- BR-49 : code absent (présent et vide : c'est BR-CL-16 qui le dit)
+    F + "br49_code_absent.xml": [br_49(F + "br49_code_absent.xml")],
+    F + "br49_code_vide.xml": [cl_16(F + "br49_code_vide.xml", None)],
+    F + "br49_second_moyen_sans_code.xml": [br_49(F + "br49_second_moyen_sans_code.xml", rank=2)],
+    # ---------------- BR-50 : compte d'un virement sans identifiant
+    F + "br50_compte_sans_identifiant.xml": [br_50(F + "br50_compte_sans_identifiant.xml", iban=False)],
+    F + "br50_iban_vide.xml": [br_50(F + "br50_iban_vide.xml")],
+    F + "br50_iban_espaces.xml": [br_50(F + "br50_iban_espaces.xml")],
+    F + "br50_code_58_sans_identifiant.xml": [br_50(F + "br50_code_58_sans_identifiant.xml", "58")],
+    F + "br50_deux_moyens_second_en_defaut.xml": [br_50(F + "br50_deux_moyens_second_en_defaut.xml", "58", rank=2)],
+    # ---------------- BR-S-08 : base indiquée, taux, base recalculée et ses opérandes (sommes arrondies à part)
+    F + "brs08_ecart.xml": [s_08(F + "brs08_ecart.xml", "210.00", "200.00", LINES_200)],
+    F + "brs08_sans_taux.xml": [
+        vat_not_zero(F + "brs08_sans_taux.xml", "40.00", CO_17_NO_RATE),
+        vat_missing(F + "brs08_sans_taux.xml", "BR-S-09", "40.00", "le taux de TVA est absent"),
+        breakdown(F + "brs08_sans_taux.xml", "BR-48", "ventilation de TVA (catégorie « S »)")],
+    F + "brs08_sans_origine.xml": [s_08(F + "brs08_sans_origine.xml", "200.00", "0.00")],
+    F + "brs08_deux_taux_ecart.xml": [s_08(F + "brs08_deux_taux_ecart.xml", "90.00", "100.00",
+                                           "somme des lignes : 100.00", rate="10", rank=2)],
+    F + "brs08_arrondi_separe_ecart.xml": [s_08(F + "brs08_arrondi_separe_ecart.xml", "200.00", "199.99",
+                                                LINES_200 + ", remises : 0.01")],
+    F + "brs08_ecart_remises_et_charges.xml": [s_08(F + "brs08_ecart_remises_et_charges.xml", "200.00", "192.50",
+                                                    LINES_200 + ", charges : 7.50, remises : 15.00")],
+    # BR-S-08 satisfaite : elle lit les montants des lignes, des remises et des charges, pas les totaux déclarés.
+    F + "brs08_base_suit_les_lignes.xml": [co_10(F + "brs08_base_suit_les_lignes.xml", "210.00", "200.00",
+                                                 "au montant net de la ligne de facture")],
+    F + "brs08_aucune_ligne_base_nulle.xml": [br_16(F + "brs08_aucune_ligne_base_nulle.xml")],
+    F + "brs08_remise_s_total_des_remises_faux.xml": [
+        reductions(F + "brs08_remise_s_total_des_remises_faux.xml", False, "12.00", "10.00", ONE_ALLOWANCE)],
+    F + "brs08_charge_s_total_des_charges_faux.xml": [
+        reductions(F + "brs08_charge_s_total_des_charges_faux.xml", True, "6.00", "5.00", ONE_CHARGE)],
+    # ---------------- plusieurs erreurs : les neuf règles du lot
+    F + "lot8_multi_erreurs.xml": [
+        document_level(F + "lot8_multi_erreurs.xml", "BR-31", R1, rank=1),
+        document_level(F + "lot8_multi_erreurs.xml", "BR-32", R1, rank=1, variant="absente"),
+        document_level(F + "lot8_multi_erreurs.xml", "BR-33", R1, rank=1),
+        document_level(F + "lot8_multi_erreurs.xml", "BR-36", C1, rank=2),
+        document_level(F + "lot8_multi_erreurs.xml", "BR-37", C1, rank=2, variant="absente"),
+        document_level(F + "lot8_multi_erreurs.xml", "BR-38", C1, rank=2),
+        br_49(F + "lot8_multi_erreurs.xml", rank=1),
+        br_50(F + "lot8_multi_erreurs.xml", "58", rank=2, occurrence=1),   # le premier moyen de paiement n'a pas de compte
+        s_08(F + "lot8_multi_erreurs.xml", "210.00", "200.00", LINES_200)],
+})
+# R18, lot 8 — attendus actualisés (avant : les listes ci-dessus, lots 1 à 7 ; une fixture sans violation n'y figurait pas) :
+# une violation du lot 8 s'ajoute à la suite.
+#   - BR-S-08 : base de la ventilation « S » au taux 20 différente de la somme recalculée (aucune ligne, ligne sans montant
+#     net ou de montant nul, catégorie de ligne écrite autrement, remise hors de la catégorie S, base qui ne suit ni la
+#     ligne, ni les remises ou charges « S » au taux 20 ; deux ventilations « S » au même taux, chacune comparée à toute la
+#     somme ; base absente) ;
+#   - BR-32 : catégorie de TVA de la remise au régime « TVA ».
+REMISE_10 = LINES_200 + ", remises : 10.00"
+for _name, _added in (
+        (F + "br16_aucune_ligne.xml", [s_08(F + "br16_aucune_ligne.xml", "200.00", "0.00")]),
+        (F + "br24_bloc_de_totaux_de_ligne_absent.xml",
+         [s_08(F + "br24_bloc_de_totaux_de_ligne_absent.xml", "200.00", "0.00", "somme des lignes : 0.00")]),
+        (F + "br24_montant_net_absent.xml", [s_08(F + "br24_montant_net_absent.xml", "200.00", "0.00",
+                                                  "somme des lignes : 0.00")]),
+        (F + "br24_montant_net_nul.xml", [s_08(F + "br24_montant_net_nul.xml", "200.00", "0.00", "somme des lignes : 0.00")]),
+        (F + "brcl17_categorie_remise_hors_liste.xml", [s_08(F + "brcl17_categorie_remise_hors_liste.xml", "190.00",
+                                                             "200.00", LINES_200)]),
+        (F + "brcl_codes_entoures_d_espaces.xml", [s_08(F + "brcl_codes_entoures_d_espaces.xml", "200.00", "0.00")]),
+        (F + "brco10_arrondi_au_centime_inferieur.xml", [s_08(F + "brco10_arrondi_au_centime_inferieur.xml", "100.12",
+                                                              "100.13", "somme des lignes : 100.13")]),
+        (F + "brco10_aucune_ligne.xml", [s_08(F + "brco10_aucune_ligne.xml", "200.00", "0.00")]),
+        (F + "brco10_ecart.xml", [s_08(F + "brco10_ecart.xml", "210.00", "200.00", LINES_200)]),
+        (F + "brco11_ecart.xml", [s_08(F + "brco11_ecart.xml", "188.00", "190.00", REMISE_10)]),
+        (F + "brco11_remise_deux_montants.xml", [s_08(F + "brco11_remise_deux_montants.xml", "187.00", "190.00",
+                                                      REMISE_10 + ", premier montant indiqué pour chaque remise ou charge")]),
+        (F + "brco11_total_absent_avec_remise.xml", [s_08(F + "brco11_total_absent_avec_remise.xml", "200.00", "190.00",
+                                                          REMISE_10)]),
+        (F + "brco11_total_sans_remise.xml", [s_08(F + "brco11_total_sans_remise.xml", "195.00", "200.00", LINES_200)]),
+        (F + "brco12_ecart.xml", [s_08(F + "brco12_ecart.xml", "206.00", "205.00", LINES_200 + ", charges : 5.00")]),
+        (F + "brco12_total_absent_avec_charges.xml", [s_08(F + "brco12_total_absent_avec_charges.xml", "200.00",
+                                                           "207.50", LINES_200 + ", charges : 7.50")]),
+        (F + "brco12_total_sans_charge.xml", [s_08(F + "brco12_total_sans_charge.xml", "203.00", "200.00", LINES_200)]),
+        (F + "brco14_arrondi_demi_centime.xml", [
+            s_08(F + "brco14_arrondi_demi_centime.xml", "100.00", "200.00", LINES_200, rank=1),
+            s_08(F + "brco14_arrondi_demi_centime.xml", "100.00", "200.00", LINES_200, rank=2)]),
+        (F + "brs01_ventilation_s_sans_ligne_s.xml", [s_08(F + "brs01_ventilation_s_sans_ligne_s.xml", "200.00", "0.00")]),
+        (F + "brs09_base_absente.xml", [s_08(F + "brs09_base_absente.xml", None)]),
+        (F + "lot5_multi_erreurs.xml", [s_08(F + "lot5_multi_erreurs.xml", "190.00", "0.00")]),
+        (F + "dt037_remises_et_autres_elements.xml", [
+            ("BR-32", "BT-95", "Code de catégorie de TVA de la remise de niveau document",
+             after(F + "dt037_remises_et_autres_elements.xml", ">TVA<", "<ram:CategoryCode"),
+             ALLOWANCE_ITEM + "/ram:CategoryTradeTax/ram:CategoryCode", "TVA", None,
+             (DOCUMENT_LEVEL_TEXTS[("BR-32", "regime")][0].format(R1 + " (0.00)"),
+              DOCUMENT_LEVEL_TEXTS[("BR-32", "regime")][1]))])):
+    EXPECTED[_name] = EXPECTED.get(_name, []) + _added
+LOT8_RULES = ("BR-31", "BR-32", "BR-33", "BR-36", "BR-37", "BR-38", "BR-49", "BR-50", "BR-S-08")
+LOT8_TEMPLATE_IDS = (
+    "en16931.BR-32.absente", "en16931.BR-32.regime", "en16931.BR-33", "en16931.BR-37.absente", "en16931.BR-37.regime",
+    "en16931.BR-38", "en16931.BR-50", "en16931.BR-S-08.ecart", "en16931.BR-S-08.sans_origine",
+    "en16931.BR-S-08.operande",
+    "en16931.BR-31", "en16931.BR-36", "en16931.BR-49")
+
 
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
@@ -1304,25 +1542,38 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
     # reprises, deux propres à la facture CII), toutes publiées par une fixture.
     # R18, lot 7 — attendu actualisé (avant : 60 formulations atteignables) : 73, avec les treize formulations du lot 7 (huit
     # reprises, cinq propres à la facture CII), toutes publiées par une fixture.
-    assert set(spy.rendered) == reachable and len(reachable) == 73
+    # R18, lot 8 — attendu actualisé (avant : 73 formulations atteignables) : 86, avec les treize formulations du lot 8 (dix
+    # reprises, trois propres à la facture CII), toutes publiées par une fixture.
+    assert set(spy.rendered) == reachable and len(reachable) == 86
     assert set(LOT6_TEMPLATE_IDS) <= set(spy.rendered)
     assert set(LOT7_TEMPLATE_IDS) <= set(spy.rendered)                         # R18, lot 7 (ajout)
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 49
+    assert set(LOT8_TEMPLATE_IDS) <= set(spy.rendered)                         # R18, lot 8 (ajout)
+    # R18, lot 8 — attendu actualisé (avant : 49) : 52 — trois fixtures du lot 8 publient BR-CO-10, BR-CO-11 ou BR-CO-12 seule
+    # (BR-S-08 y est satisfaite : elle lit les montants, pas les totaux déclarés).
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 52
     # Lot 5 (ajout) : 59 violations du lot figées ci-dessus, dont 27 de listes de codes — 17 codes hors liste, 4 codes
     # vides, 6 codes écrits autrement : chacun des trois gabarits de liste est rendu.
     # R18, lot 6 — attendus actualisés (avant : 59 violations du lot 5, dont 27 de listes de codes — 17, 4, 6) : les fixtures
     # du lot 6 en publient cinq de plus — trois de listes de codes (deux codes de pays vides, une catégorie écrite en
     # minuscule) et deux de BR-CO-17 (montant de TVA absent) : 64, dont 30 de listes de codes — 17, 6, 7.
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT5_RULES) == 64
+    # R18, lot 8 — attendus actualisés (avant : 64 violations du lot 5, dont 30 de listes de codes — 17, 6, 7) : les fixtures
+    # du lot 8 en publient quatre de plus — deux codes vides (moyen de paiement, catégorie de TVA d'une remise) et deux
+    # calculs (BR-CO-17, BR-S-09 : ventilation « S » sans taux) : 68, dont 32 de listes de codes — 17, 8, 7.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT5_RULES) == 68
     assert sum(spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS) == sum(
-        1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 30
-    assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 6, 7]
+        1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 32
+    assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 8, 7]
     # Lot 6 (ajout) : 61 violations du lot figées ci-dessus — 44 sur les fixtures du lot, 17 sur douze fixtures existantes.
     # R18, lot 7 — attendu actualisé (avant : 61 violations du lot 6) : 62 — une fixture du lot 7 publie BR-47 seule (seconde
     # ventilation sans catégorie, à côté de la ventilation S).
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT6_RULES) == 62
+    # R18, lot 8 — attendu actualisé (avant : 62) : 63 — BR-48 sur la ventilation « S » sans taux d'une fixture du lot 8.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT6_RULES) == 63
     # Lot 7 (ajout) : 48 violations du lot figées ci-dessus — 42 sur les fixtures du lot, 6 sur six fixtures existantes.
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT7_RULES) == 48
+    # R18, lot 8 — attendu actualisé (avant : 48) : 49 — BR-16 sur la fixture du lot 8 sans ligne (base nulle).
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT7_RULES) == 49
+    # Lot 8 (ajout) : 56 violations du lot figées ci-dessus — 34 sur les fixtures du lot, 22 sur vingt et une fixtures
+    # existantes (vingt de BR-S-08, dont une fixture qui en publie deux, et une de BR-32).
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT8_RULES) == 56
     # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
     # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
@@ -1365,6 +1616,12 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         # de l'avoir et de la facture UBL repris tels quels pour les lignes de la facture et l'existence d'une ventilation.
         "en16931.BR-21", "en16931.BR-22.facture", "en16931.BR-23.absente", "en16931.BR-23.operande", "en16931.BR-24",
         "en16931.BR-25", "en16931.BR-26", "en16931.BR-CO-18",
+        # R18, lot 8 — attendu actualisé (avant : « en16931.BR-CO-18 » était suivi de « en16931.BR-03 ») : dix gabarits de
+        # l'avoir et de la facture UBL repris tels quels pour les remises et charges, le compte d'un virement et la base
+        # au taux normal.
+        "en16931.BR-32.absente", "en16931.BR-32.regime", "en16931.BR-33", "en16931.BR-37.absente",
+        "en16931.BR-37.regime", "en16931.BR-38", "en16931.BR-50", "en16931.BR-S-08.ecart",
+        "en16931.BR-S-08.sans_origine", "en16931.BR-S-08.operande",
         "en16931.BR-03", "en16931.BR-03.format", "en16931.BR-03.forme",
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
@@ -1376,6 +1633,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         # R18, lot 7 (ajout) : cinq formulations propres à la facture CII.
         "en16931.BR-16", "en16931.BR-S-01.origine", "en16931.BR-S-01.origines", "en16931.BR-S-02.absent",
         "en16931.BR-S-02.schema",
+        # R18, lot 8 (ajout) : trois formulations propres à la facture CII.
+        "en16931.BR-31", "en16931.BR-36", "en16931.BR-49",
         # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
         # neuf gardes de cardinalité du bloc de totaux.
         "cii.garde.total_unique",
@@ -1387,7 +1646,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     # R18, lot 5 — attendu actualisé (avant : 34 gabarits) : 49 — douze repris et trois propres aux listes de codes s'ajoutent.
     # R18, lot 6 — attendu actualisé (avant : 49 gabarits) : 61 — dix repris et deux propres à la facture CII s'ajoutent.
     # R18, lot 7 — attendu actualisé (avant : 61 gabarits) : 74 — huit repris et cinq propres à la facture CII s'ajoutent.
-    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 74
+    # R18, lot 8 — attendu actualisé (avant : 74 gabarits) : 87 — dix repris et trois propres à la facture CII s'ajoutent.
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 87
     assert (templates.CII_CODE_LIST_TEMPLATE_ID, templates.CII_CODE_LIST_EMPTY_TEMPLATE_ID,
             templates.CII_CODE_LIST_WRITING_TEMPLATE_ID) == LIST_TEMPLATE_IDS
     placeholders = [templates.CII_INVOICE_REGISTRY.get_template(template_id).required_placeholders
@@ -1409,7 +1669,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     # formulation « BR-CO-14, opérande » de la facture UBL n'est pas reprise (sans objet pour la facture CII).
     for origin, template_id in templates._CII_INVOICE_SHARED_TEMPLATES:
         assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
-    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 50                  # R18, lot 7 — avant : 42 (lot 6 — avant : 32 ; lot 5 — avant : 20)
+    # R18, lot 8 — attendu actualisé (avant : 50 gabarits repris) : 60.
+    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 60                  # R18, lot 7 — avant : 42 (lot 6 — avant : 32 ; lot 5 — avant : 20)
     assert "en16931.BR-CO-14.operande" not in ids
     for registry in (templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY, templates.PEPPOL_INVOICE_REGISTRY):
         for template_id in ("en16931.BR-15", "en16931.BR-CO-15.ecriture"):
@@ -1435,7 +1696,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         ["BR-03"] * 3 + ["CII-SR-014"] * 2 + ["CII-DT-097"] * 3 + ["CII-DT-037"] * 3
         + ["BR-15", "BR-CO-15"]                                               # R18, lot 4 (ajout)
         + ["BR-46", "BR-48"]                                                  # R18, lot 6 (ajout)
-        + ["BR-16", "BR-S-01", "BR-S-01", "BR-S-02", "BR-S-02"])              # R18, lot 7 (ajout)
+        + ["BR-16", "BR-S-01", "BR-S-01", "BR-S-02", "BR-S-02"]               # R18, lot 7 (ajout)
+        + ["BR-31", "BR-36", "BR-49"])                                        # R18, lot 8 (ajout)
     # Les registres existants ne reçoivent aucun template de la facture CII.
     for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
                      templates.PEPPOL_INVOICE_REGISTRY):
@@ -1488,6 +1750,12 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Lignes de la facture", "Identifiant de ligne", "Quantité facturée", "Unité de mesure de la quantité facturée",
         "Montant net de ligne", "Nom de l'article", "Prix net unitaire de l'article", "Ventilation de TVA",
         "Ventilation de TVA de catégorie S", "Identifiant de TVA du vendeur",
+        # R18, lot 8 (ajout) : données des remises et des charges de niveau document ; compte du bénéficiaire (le code du
+        # moyen de paiement et la base imposable de la ventilation sont déjà cités).
+        "Montant de la remise de niveau document", "Code de catégorie de TVA de la remise de niveau document",
+        "Motif de la remise de niveau document", "Montant de la charge de niveau document",
+        "Code de catégorie de TVA de la charge de niveau document", "Motif de la charge de niveau document",
+        "Identifiant du compte de paiement",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title
@@ -1604,3 +1872,40 @@ def test_lot_7_rules_on_the_same_data_and_what_their_sentences_say():
         for violation in violations:
             if violation[0] in ("BR-21", "BR-22", "BR-23", "BR-24", "BR-25", "BR-26"):
                 assert "ligne de facture n° " in violation[-1][0] and "ram:" not in violation[-1][0], fixture
+
+
+def test_lot_8_rules_on_the_same_data_and_what_their_sentences_say():
+    """Lot 8. Une catégorie de TVA de remise au régime écrit autrement que « VAT » est signalée par CII-DT-037 (écriture
+    du régime) et par BR-32 (catégorie non rattachée au régime de la TVA) : deux phrases différentes. Un code de moyen de
+    paiement absent (BR-49) et un code vide (BR-CL-16) reçoivent deux phrases différentes. Dans la fixture multi-erreurs,
+    les neuf règles publient neuf phrases différentes, chacune désignant la remise, la charge, le moyen de paiement ou la
+    ventilation concernés. Les gabarits repris sont ceux de leur registre d'origine, à l'identique ; les trois propres à
+    la facture CII ne figurent dans aucun autre registre."""
+    (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[F + "br32_regime_entoure_d_espaces.xml"]
+    assert (rule_a, rule_b) == ("CII-DT-037", "BR-32") and texts_a[0] != texts_b[0] and texts_a[1] != texts_b[1]
+    (absent,), (empty,) = EXPECTED[F + "br49_code_absent.xml"], EXPECTED[F + "br49_code_vide.xml"]
+    assert (absent[0], empty[0]) == ("BR-49", "BR-CL-16") and absent[-1][0] != empty[-1][0]
+    texts = [violation[-1] for violation in EXPECTED[F + "lot8_multi_erreurs.xml"]]
+    assert [violation[0] for violation in EXPECTED[F + "lot8_multi_erreurs.xml"]] == list(LOT8_RULES)
+    assert len({message for message, _r in texts}) == 9
+    origins = {"en16931.BR-50": templates.EN16931_REGISTRY}
+    for template_id in LOT8_TEMPLATE_IDS[:10]:
+        origin = origins.get(template_id, templates.EN16931_INVOICE_REGISTRY)
+        assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
+    for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
+                     templates.PEPPOL_INVOICE_REGISTRY):
+        for template_id in LOT8_TEMPLATE_IDS[10:]:
+            with pytest.raises(templates.TemplateRenderError):
+                registry.render(template_id, {})
+    # La remise ou la charge est désignée, jamais par un nom de balise ; le moyen de paiement d'un virement l'est avec son
+    # code (les codes « 30 » et « 58 » sont ceux du test officiel) ; la base au taux normal cite ses opérandes.
+    for fixture, violations in EXPECTED.items():
+        for violation in violations:
+            if violation[0] in ("BR-31", "BR-32", "BR-33", "BR-36", "BR-37", "BR-38"):
+                message = violation[-1][0]
+                assert ("remise appliquée à l'ensemble de la facture" in message
+                        or "charge appliquée à l'ensemble de la facture" in message) and "ram:" not in message, fixture
+            if violation[0] == "BR-50":
+                assert "code « 30 »" in violation[-1][0] or "code « 58 »" in violation[-1][0], fixture
+            if violation[0] == "BR-S-08" and violation[5] is not None and "soit" in violation[-1][0]:
+                assert "somme des lignes : " in violation[-1][0], fixture

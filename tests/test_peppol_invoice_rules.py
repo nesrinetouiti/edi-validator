@@ -1106,7 +1106,8 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     # R18, lot 5 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 35, compteur global) : quarante-cinq liaisons de la facture CII.
     # R18, lot 6 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 45, compteur global) : cinquante-cinq liaisons de la facture CII.
     # R18, lot 7 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 55, compteur global) : soixante-cinq liaisons de la facture CII.
-    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 65   # lot 5 — avant : 19 + 30 + 38 + 31
+    # R18, lot 8 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 65, compteur global) : soixante-quatorze liaisons de la facture CII.
+    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74   # lot 5 — avant : 19 + 30 + 38 + 31
     # R16-b, lot 5 — attendu actualisé (avant : « official_ids = facture EN 16931 ∪ avoir ; not official_ids & LOT_RULE_IDS ») :
     # aucune règle de la composition d'une facture Peppol ne porte deux fois le même identifiant officiel (facture
     # EN 16931 et règles Peppol : disjoints) ; BR-CL-16 et BR-CL-18, règles du noyau CEN, sont livrées aussi pour l'avoir —
