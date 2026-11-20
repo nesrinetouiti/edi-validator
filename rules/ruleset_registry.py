@@ -127,6 +127,10 @@ _EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CII.BR-12", "EN16931-CII.BR-13", "EN16931-CII.BR-14", "EN16931-CII.BR-15",
     "EN16931-CII.BR-CO-10", "EN16931-CII.BR-CO-11", "EN16931-CII.BR-CO-12",
     "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15",
+    # R18, lot 5 — montant à payer, TVA des ventilations, puis listes de codes.
+    "EN16931-CII.BR-CO-16", "EN16931-CII.BR-CO-17", "EN16931-CII.BR-S-09",
+    "EN16931-CII.BR-CL-01", "EN16931-CII.BR-CL-03", "EN16931-CII.BR-CL-04", "EN16931-CII.BR-CL-14",
+    "EN16931-CII.BR-CL-16", "EN16931-CII.BR-CL-17", "EN16931-CII.BR-CL-18",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.
@@ -208,7 +212,16 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         required_parser_ids=("cii_invoice",),
         required_model_types=("CiiInvoice",),
         implementation_ids=_EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS,
-        code_list_refs=(),
+        # R18, lot 5 — listes des sept assertions BR-CL-01, 03, 04, 14, 16, 17 et 18
+        # du fichier de validation CEN pour CII (artefacts 1.3.16), recopiées et
+        # exécutées par rules/common/en16931_cii_invoice.py ; identifiants propres
+        # à la facture CII (aucune liste partagée avec un autre profil).
+        code_list_refs=(
+            "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+            "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+            "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+            "EN16931_CII_1_3_16_BR_CL_18_UNCL5305",
+        ),
         normative_source_refs=("SRC_EN16931_CII_1.3.16_SCH_PREPROCESSED_D16B",),
         order=10,
         enabled=True,

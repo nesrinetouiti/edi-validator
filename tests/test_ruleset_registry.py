@@ -192,14 +192,25 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "EN16931-CII.BR-12", "EN16931-CII.BR-13", "EN16931-CII.BR-14", "EN16931-CII.BR-15",
                 "EN16931-CII.BR-CO-10", "EN16931-CII.BR-CO-11", "EN16931-CII.BR-CO-12",
                 "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15",
+                # R18, lot 5 — attendu actualisé (avant : la liste s'arrêtait à BR-CO-15, trente-cinq implémentations) :
+                # montant à payer, TVA des ventilations, puis sept règles de listes de codes.
+                "EN16931-CII.BR-CO-16", "EN16931-CII.BR-CO-17", "EN16931-CII.BR-S-09",
+                "EN16931-CII.BR-CL-01", "EN16931-CII.BR-CL-03", "EN16931-CII.BR-CL-04", "EN16931-CII.BR-CL-14",
+                "EN16931-CII.BR-CL-16", "EN16931-CII.BR-CL-17", "EN16931-CII.BR-CL-18",
             )
-            assert len(ruleset.implementation_ids) == 35                       # R18, lot 4 — avant : 25 (lot 3 — avant : 16)
+            assert len(ruleset.implementation_ids) == 45                       # R18, lot 5 — avant : 35 (lot 4 — avant : 25 ; lot 3 — avant : 16)
             assert ruleset.syntaxes == (models.SyntaxType.CII,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("CII_D16B_INVOICE", "FACTURX_CII")
             assert ruleset.required_parser_ids == ("cii_invoice",)
             assert ruleset.required_model_types == ("CiiInvoice",)
-            assert ruleset.code_list_refs == ()
+            # R18, lot 5 — attendu actualisé (avant : « code_list_refs == () ») : les sept listes de codes des règles
+            # BR-CL-01, 03, 04, 14, 16, 17 et 18 de la facture CII (constantes propres au module CII).
+            assert ruleset.code_list_refs == (
+                "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+                "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+                "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+                "EN16931_CII_1_3_16_BR_CL_18_UNCL5305")
             assert ruleset.normative_source_refs == ("SRC_EN16931_CII_1.3.16_SCH_PREPROCESSED_D16B",)
             continue
         assert ruleset.enabled is False
@@ -213,7 +224,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R18, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 7 identifiants) : seize identifiants de la facture CII.
     # R18, lot 3 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 16 identifiants) : vingt-cinq identifiants de la facture CII.
     # R18, lot 4 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 25 identifiants) : trente-cinq identifiants de la facture CII.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 35  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R18, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 35 identifiants) : quarante-cinq identifiants de la facture CII.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 45  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

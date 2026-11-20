@@ -12,7 +12,8 @@ premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : nive
 évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`). Le lot 2 y ajoute neuf
 gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 ») ; le lot 3, les neuf gardes des
 autres montants du même bloc (voir « Règles, R18, lot 3 ») ; le lot 4, dix règles sur les totaux de la facture —
-présence et calculs (voir « Règles, R18, lot 4 ») : trente-cinq règles exécutées.
+présence et calculs (voir « Règles, R18, lot 4 ») ; le lot 5, le montant à payer, la TVA des ventilations et sept
+règles de listes de codes (voir « Règles, R18, lot 5 ») : quarante-cinq règles exécutées.
 
 ## Sélection du profil
 
@@ -36,7 +37,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 140 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, et 47 à R18, lot 4 (`cii_r18_*.xml`, 106 fichiers) | projet |
+| `synthetique/` | 180 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, et 40 à R18, lot 5 (`cii_r18_*.xml`, 146 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -253,6 +254,85 @@ Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les trente-cinq règles sans aucune
 violation. Deux d'entre eux (`CII_example7.xml`, `XRechnung-O.xml`) ne portent aucun total de TVA et ont un montant
 total TTC égal au montant total hors TVA : `BR-CO-14` y est non applicable.
+
+## Règles, R18, lot 5 — montant à payer, TVA des ventilations, listes de codes
+
+Dix règles s'ajoutent à la suite (même source). Trois règles du pattern « EN16931-CII-Model » : `BR-CO-16`
+(ligne 69 : montant à payer = montant total TTC − montant déjà payé + montant d'arrondi, quatre branches selon
+la présence des deux derniers, égalités exactes, sans arrondi), `BR-CO-17` (ligne 339 : montant de TVA d'une
+ventilation = base imposable × taux ÷ 100, arrondi au centime, à une unité près, bornes comprises ; taux nul ou
+non lu : le montant de TVA s'arrondit à zéro) et `BR-S-09` (ligne 301 : même calcul pour une ventilation dont le
+code de catégorie vaut exactement `S`, à moins d'une unité près, bornes exclues). Sept règles du pattern
+« EN16931-Codes » : `BR-CL-01` (ligne 993, code de type de document), `BR-CL-03` (ligne 996, attribut de devise
+d'un total de TVA), `BR-CL-04` (ligne 999, code de devise de la facture), `BR-CL-14` (ligne 1023, code de pays),
+`BR-CL-16` (ligne 1029, code de moyen de paiement), `BR-CL-17` (ligne 1032, code de catégorie de TVA d'une remise
+ou d'une charge) et `BR-CL-18` (ligne 1035, code de catégorie de TVA d'une ventilation ou d'une ligne).
+
+Quarante-cinq règles sont exécutées. Aucune des dix n'est arrêtée par le contrôle de structure : le schéma D16B
+(variante non couplée) déclare ces codes comme des jetons sans énumération, et laisse facultatifs et répétables
+les montants lus.
+
+Listes de codes : les valeurs de chaque liste sont recopiées à l'identique du test de l'assertion (fichier CEN
+1.3.16, licence EUPL 1.2), dans l'ordre du test — 62 codes de type de document, 178 codes de devise (deux fois),
+251 codes de pays, 84 codes de moyen de paiement, 10 codes de catégorie de TVA (deux fois). L'édition de chaque
+liste n'est établie que par ce qu'en recopie ce fichier (réserve maintenue). Ces constantes sont propres à la
+facture CII : aucune n'est partagée avec les listes des autres profils. Une valeur est admise si, espaces XML
+normalisés, elle ne contient aucune espace et figure dans la liste, au caractère près : un code vide, une autre
+casse, une espace insécable violent la règle ; les espaces XML autour d'un code sont normalisés. Une règle de
+liste de codes n'est ni une couverture métier ni un complément syntaxique : elle est comptée à part.
+
+Portée : `BR-CO-16` lit la première occurrence de chacun de ses quatre montants ; tous sont gardés — si l'un
+figure plusieurs fois dans le bloc, la règle est non évaluable (écart déclaré, comme au lot 4). `BR-CO-17` et
+`BR-S-09` sont non évaluables lorsqu'une ventilation porte plusieurs montants de TVA ou plusieurs bases
+imposables (l'assertion n'admet qu'une valeur). `BR-CO-17` ne s'applique pas à une ventilation de catégorie `L`,
+`M` ou `O` au régime `VAT` : dans le fichier source, cette ventilation est le contexte d'une règle placée avant
+celle de `BR-CO-17`, et une règle du même pattern ne s'applique qu'au premier contexte qui convient. `BR-S-09`
+multiplie par un taux que l'assertion ne convertit pas en décimal : le calcul est fait ici en décimaux exacts
+(écart déclaré). `BR-CL-17` est non applicable à tout document sans remise ni charge portant une catégorie de
+TVA — la facture de référence comprise.
+
+Les 40 fixtures du lot (`synthetique/cii_r18_brco16_*.xml`, `cii_r18_brco17_*.xml`, `cii_r18_brs09_*.xml`,
+`cii_r18_brcl*.xml`, `cii_r18_lot5_multi_erreurs.xml` ; famille « regles R18 lot 5 » du catalogue) sont dérivées
+de `cii_valide_reference.xml`. Leur en-tête indique « R18 - facture CII D16B - lot 5 ». Aucune ne se termine par
+une espace : le `.gitattributes` local n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_brco16_*.xml` (9) | les quatre branches (ni montant déjà payé ni arrondi, l'un, l'autre, les deux), valides et en écart ; montants présents et nuls ; montant à payer à trois décimales (égalité exacte) |
+| `cii_r18_brs09_*.xml` (9) | ventilation de catégorie `S` : écart ; écart d'exactement 1 (violé pour `BR-S-09`, admis par `BR-CO-17`) ; écart de 0.99 ; arrondi du produit et borne ; montants négatifs ; base, taux ou montant de TVA absent ; code `S` suivi d'une espace (`BR-S-09` non applicable) |
+| `cii_r18_brco17_*.xml` (9) | taux nul et aucun taux, montant de TVA nul ou non ; ventilation portant deux bases (non évaluable) ; catégories `O` et `L` au régime `VAT` ou `vat` (captées : non applicable) ; catégorie `O` au régime `GST` (non captée) ; deux ventilations dont une captée |
+| `cii_r18_brcl01_*.xml`, `cii_r18_brcl03_*.xml`, `cii_r18_brcl04_*.xml` (5) | code de type hors liste ; devise d'un second total de TVA hors liste ; devise de la facture hors liste, avec et sans total de TVA ; devise écrite en minuscules |
+| `cii_r18_brcl14_*.xml` (3) | code de pays hors liste, vide ; codes de pays du vendeur (minuscules), de l'acheteur (suivi d'une espace insécable) et de livraison (hors liste) : trois violations |
+| `cii_r18_brcl16_*.xml`, `cii_r18_brcl17_*.xml`, `cii_r18_brcl18_*.xml` (3) | deux moyens de paiement, codes hors liste et en minuscules ; catégorie de TVA d'une remise hors liste ; catégories de TVA de la ligne (minuscules) et de la ventilation (hors liste) |
+| `cii_r18_brcl_codes_entoures_d_espaces.xml` | codes entourés d'espaces XML : normalisés, aucune violation |
+| `cii_r18_lot5_multi_erreurs.xml` | les dix règles du lot en violation, dans l'ordre de la composition |
+
+Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
+
+- douze reçoivent une ou deux violations : `cii_r18_br04_type_vide.xml` et `cii_r18_br04_type_espaces.xml`
+  (`BR-CL-01` : un code vide ne figure pas dans la liste), `cii_r18_br05_devise_vide.xml` (`BR-CL-04`, même
+  constat), `cii_r18_br14_total_ttc_absent.xml`, `cii_r18_br15_montant_a_payer_absent.xml`,
+  `cii_r18_totaux_bloc_vide.xml` et `cii_r18_lot4_multi_erreurs.xml` (`BR-CO-16` : le montant à payer ou le
+  montant total TTC manque), `cii_r18_brco15_ttc_egal_hors_tva.xml` (`BR-CO-17` et `BR-S-09` : sa ventilation, au
+  taux 20, porte un montant de TVA nul), `cii_r18_dt037_regime_absent.xml`, `cii_r18_dt037_regime_autre.xml`,
+  `cii_r18_dt037_regime_vide.xml` et `cii_r18_lot1_multi_erreurs.xml` (`BR-CO-17` : sans régime `VAT`, le taux de
+  la ventilation n'est pas lu, et son montant de TVA n'est pas nul) ;
+- onze ne changent pas de résultat mais ont une règle du lot non évaluable : `BR-CO-16` pour les dix fixtures qui
+  répètent le montant à payer, le montant total TTC, le montant déjà payé ou l'arrondi
+  (`cii_montants_repetes_ordre_a.xml` et `_b.xml`, `cii_r18_sr481_*.xml`, `cii_r18_sr482_*.xml`,
+  `cii_r18_sr484_*.xml`, `cii_r18_sr487_*.xml` (2), `cii_r18_gardes_multi_erreurs.xml`,
+  `cii_r18_gardes_lot3_multi_erreurs.xml`, `cii_r18_gardes_dix_huit_erreurs.xml`) ; `BR-CO-17` et `BR-S-09` pour
+  `cii_r18_brco14_ventilation_deux_montants.xml` ;
+- `BR-CL-17` est non applicable pour toutes les fixtures qui atteignent les règles, sauf les dix-huit qui portent
+  une remise ou une charge avec une catégorie de TVA ; d'autres règles du lot sont non applicables faute de nœud
+  de contexte (code de type ou de devise absent, aucun total de TVA portant une devise, aucun bloc de totaux,
+  aucun élément de taxe).
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les quarante-cinq règles sans aucune
+violation. Règles non applicables : `BR-CL-17` pour cinq exemples sans remise ni charge portant une catégorie de
+TVA (exemples 1, 4, 8, 9 et `huf_example_cii.xml`) ; `BR-CL-16` et `BR-CL-17` pour l'exemple 6 (aucun moyen de
+paiement) ; `BR-CO-14`, `BR-CO-17`, `BR-S-09` et `BR-CL-03` pour `CII_example7.xml` (et `BR-CL-17`) et pour
+`XRechnung-O.xml`, sans total de TVA, dont l'unique ventilation est de catégorie `O`.
 
 ## Vecteurs de détection du référentiel
 

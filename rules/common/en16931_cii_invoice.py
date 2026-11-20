@@ -63,6 +63,16 @@
 # ÉVALUABLE : jamais la première occurrence. Texte des assertions, contextes,
 # arithmétique et écarts déclarés : section « Totaux de la facture », plus bas.
 #
+# Lot 5 — dix règles livrées, à la suite : montant à payer (BR-CO-16), TVA des
+# ventilations de niveau document (BR-CO-17, puis BR-S-09 pour la catégorie
+# « S »), puis sept règles de listes de codes (BR-CL-01, 03, 04, 14, 16, 17,
+# 18 — pattern « EN16931-Codes »). Aucune n'est interceptée par le schéma. Une
+# règle de liste de codes n'est ni une couverture métier ni un complément : son
+# identifiant de référentiel est None, elle est comptée à part
+# (CODE_LIST_RULE_IDS). Les listes sont recopiées à l'identique du fichier
+# source (CODE_LISTS). BR-CO-17 ne s'applique pas à une ventilation que capte
+# une règle antérieure du pattern (catégories « L », « M », « O »).
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -137,7 +147,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Callable, List, Optional, Tuple
 
-from messages.message_templates import CII_INVOICE_REGISTRY, CII_TOTAL_GUARD_TEMPLATE_ID, cii_template_id
+from messages.message_templates import (
+    CII_CODE_LIST_EMPTY_TEMPLATE_ID,
+    CII_CODE_LIST_TEMPLATE_ID,
+    CII_CODE_LIST_WRITING_TEMPLATE_ID,
+    CII_INVOICE_REGISTRY,
+    CII_TOTAL_GUARD_TEMPLATE_ID,
+    cii_template_id,
+)
 from models.cii_invoice import (
     CiiAllowanceCharge,
     CiiAmount,
@@ -169,6 +186,8 @@ from rules.common.en16931_creditnote import (
     _common_currency,
     _missing,
     _normalize_space,
+    _plain,          # lot 5 : valeur calculée, deux décimales si elle est exacte au centime
+    _round0,         # lot 5 : fn:round à l'entier (demis vers +infini)
     _round2,
     _with_currency,
     _xs_boolean,
@@ -180,6 +199,8 @@ __all__ = [
     "SCOPE_EVALUATED", "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
     # Lot 2 — gardes de cardinalité
     "GUARD_RULE_IDS", "GUARDED_HEADER_TOTALS", "header_total_guard_scope",
+    # Lot 5 — listes de codes
+    "CODE_LISTS", "CODE_LIST_RULE_IDS",
 ]
 
 RULESET_ID = "EN16931_CORE_CII_INVOICE"
@@ -1748,6 +1769,722 @@ def check_br_co_15(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Montant à payer, TVA des ventilations (lot 5), pattern « EN16931-CII-Model »
+# ============================================================
+# Mêmes conventions qu'au lot 4 : décimaux exacts, fn:round (demis vers
+# +infini), opérande absent = règle violée (le message dit ce qui manque),
+# valeur illisible (impossible après le schéma) = NON ÉVALUABLE.
+
+# ------------------------------------------------------------
+# BR-CO-16 — montant à payer = total TTC − montant déjà payé + arrondi
+# ------------------------------------------------------------
+# Règle de contexte ligne 59 (chaque bloc de totaux, où qu'il soit), assertion ligne 69 :
+#   (xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1])
+#      - xs:decimal(ram:TotalPrepaidAmount[1]) + xs:decimal(ram:RoundingAmount[1]))
+#   or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1])
+#      + xs:decimal(ram:RoundingAmount[1])) and not(ram:TotalPrepaidAmount))
+#   or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1])
+#      - xs:decimal(ram:TotalPrepaidAmount[1])) and not(ram:RoundingAmount))
+#   or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1]))
+#      and not(ram:TotalPrepaidAmount) and not(ram:RoundingAmount))
+# Quatre branches, selon la présence du montant déjà payé (BT-113) et du montant
+# d'arrondi (BT-114) dans le bloc :
+#   les deux        : BT-115 = BT-112 − BT-113 + BT-114 ;
+#   arrondi seul    : BT-115 = BT-112 + BT-114 ;
+#   déjà payé seul  : BT-115 = BT-112 − BT-113 ;
+#   aucun des deux  : BT-115 = BT-112.
+# Égalités EXACTES : aucune branche n'arrondit (contrairement à BR-CO-13) ;
+# chaque opérande est converti par xs:decimal — arithmétique décimale, à la
+# lettre. Montant à payer ou montant total TTC absent : les quatre branches sont
+# fausses — règle violée, le message dit ce qui manque. Le schéma D16B laisse
+# les quatre montants 0..n : la règle n'est pas interceptée.
+# ÉCART DÉCLARÉ — l'assertion lit « [1] », la première occurrence de chacun des
+# quatre montants. Tous sont gardés (CII-SR-487, 482, 484, 481) : si l'un d'eux
+# figure plusieurs fois dans le bloc, la règle est NON ÉVALUABLE
+# (VALEURS_MULTIPLES) au lieu de retenir la première occurrence.
+
+_BR_CO_16_OPERANDS = ("DuePayableAmount", "GrandTotalAmount", "TotalPrepaidAmount", "RoundingAmount")
+
+
+def _scope_br_co_16(invoice: CiiInvoice) -> Scope:
+    blocks = invoice.monetary_summations
+    if not blocks:
+        return _NOT_APPLICABLE
+    if any(_repeated(block, *_BR_CO_16_OPERANDS) for block in blocks):
+        return _MULTIPLE_VALUES
+    if _unreadable([amount for block in blocks for name in _BR_CO_16_OPERANDS for amount in block.occurrences(name)]):
+        return _UNREADABLE
+    return _EVALUATED
+
+
+def check_br_co_16(model: object) -> List[RuleError]:
+    """BR-CO-16 (ligne 69), contexte ligne 59 : montant à payer (BT-115) = montant
+    total TTC (BT-112) − montant déjà payé (BT-113) + montant d'arrondi (BT-114),
+    selon les quatre branches de l'assertion, sans arrondi (texte et portée :
+    commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_16(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for block in invoice.monetary_summations:
+        due, inclusive, prepaid, rounding = (_only(block, name) for name in _BR_CO_16_OPERANDS)
+        common = dict(bt="BT-115", field_name="Montant à payer", **_amount_place(due, block, "DuePayableAmount"))
+        if due is None or inclusive is None:
+            errors.append(_violation(
+                "BR-CO-16", variant="operande",
+                values={"missing": _missing((("le montant à payer", False, due),
+                                             ("le montant total TTC", False, inclusive)))}, **common))
+            continue
+        # Reste dû : total TTC diminué du montant déjà payé ; montant attendu : reste dû augmenté de l'arrondi.
+        remaining = inclusive.value - (prepaid.value if prepaid is not None else Decimal(0))
+        expected = remaining + (rounding.value if rounding is not None else Decimal(0))
+        if due.value == expected:
+            continue
+        currency = _common_currency(due, inclusive, prepaid, rounding)
+        values = {"observed": _money(due), "inclusive": _money(inclusive),
+                  "expected": _with_currency(_plain(remaining), currency)}
+        if prepaid is not None:
+            values["prepaid"] = _money(prepaid)
+        if rounding is None:
+            variant = "egalite" if prepaid is None else "acompte"
+        else:
+            variant = "arrondi" if prepaid is None else "acompte_arrondi"
+            values.update(rounding=_money(rounding),
+                          computed=_with_currency(_plain(due.value - rounding.value), currency))
+        errors.append(_violation("BR-CO-16", variant=variant, values=values, expected=_plain(expected), **common))
+    return errors
+
+
+# ------------------------------------------------------------
+# Ventilations de TVA de niveau document : désignation
+# ------------------------------------------------------------
+
+def _breakdown_label(invoice: CiiInvoice, rank: int) -> str:
+    """« ventilation de TVA », ou « ventilation de TVA n° 2 » s'il y en a plusieurs."""
+    return "ventilation de TVA" if len(invoice.header_trade_taxes) == 1 else f"ventilation de TVA n° {rank}"
+
+
+def _single(nodes: list):
+    """L'unique élément de la liste, None si elle est vide. N'est appelé qu'après
+    le contrôle de portée : la liste porte un élément au plus."""
+    if len(nodes) > 1:
+        raise ValueError("OPERAND_REPEATED")
+    return nodes[0] if nodes else None
+
+
+# ------------------------------------------------------------
+# BR-S-09 — ventilation au taux normal : montant de TVA = base × taux
+# ------------------------------------------------------------
+# Règle de contexte ligne 299 :
+#   //ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:CategoryCode[.='S']
+# Assertion ligne 301 :
+#   (abs(xs:decimal(../ram:CalculatedAmount)) - 1 < round(abs(xs:decimal(../ram:BasisAmount)) * ../ram:RateApplicablePercent) div 100 )
+#   and (abs(xs:decimal(../ram:CalculatedAmount)) + 1 > round(abs(xs:decimal(../ram:BasisAmount)) * ../ram:RateApplicablePercent) div 100 )
+# Contexte : le code de catégorie d'une ventilation de TVA de niveau document
+# (où que soit le règlement : `header_trade_taxes`) dont la valeur est
+# EXACTEMENT « S » — ni retrait d'espaces, ni changement de casse, et sans
+# condition sur le régime de taxe. Première règle du pattern : les règles
+# placées avant la ligne 299 dont le contexte est un ram:CategoryCode (lignes
+# 174, 225, 242, 259) exigent la valeur « AE », « E », « G » ou « K » : aucune
+# ne capte un code « S ».
+# Assertion : en notant C le montant de TVA (BT-117), B la base imposable
+# (BT-116) et T le taux (BT-119), tous lus dans la ventilation (« ../ ») :
+#   |C| − 1 < round(|B| × T) ÷ 100 < |C| + 1
+# round() arrondit à l'ENTIER le produit de la base par le taux exprimé en
+# pourcentage, puis divise par 100 : la valeur attendue est donc la TVA au
+# centime. Bornes STRICTES : un écart d'exactement 1 viole la règle. Les valeurs
+# absolues neutralisent le signe.
+# Opérande absent (montant, base ou taux) : la séquence vide rend les deux
+# comparaisons fausses — règle violée. Opérande porté plusieurs fois (le schéma
+# admet plusieurs ram:CalculatedAmount et plusieurs ram:BasisAmount ; un seul
+# taux) : xs:decimal et l'arithmétique n'admettent qu'une valeur — erreur de
+# type, NON ÉVALUABLE (à la lettre : aucun écart).
+# ÉCART DÉCLARÉ (arithmétique) — « ../ram:RateApplicablePercent » n'est pas
+# converti par xs:decimal : à la lettre, le taux, non typé, est lu en xs:double
+# et le produit, son arrondi et les comparaisons se font en xs:double. La règle
+# calcule en décimaux exacts (convention des règles EN 16931 du projet) ; les
+# deux calculs ne peuvent différer que lorsque le produit tombe à la demi-unité
+# avec des opérandes sans écriture binaire exacte.
+
+def _standard_rated_nodes(invoice: CiiInvoice) -> List[Tuple[int, CiiTradeTax, CiiText]]:
+    """Nœuds de contexte de BR-S-09 : (rang de la ventilation, ventilation, code)."""
+    return [(rank, tax, code) for rank, tax in enumerate(invoice.header_trade_taxes, 1)
+            for code in tax.category_codes if code.raw_text == "S"]
+
+
+def _scope_br_s_09(invoice: CiiInvoice) -> Scope:
+    nodes = _standard_rated_nodes(invoice)
+    if not nodes:
+        return _NOT_APPLICABLE
+    for _rank, tax, _code in nodes:
+        if len(tax.calculated_amounts) > 1 or len(tax.basis_amounts) > 1 or len(tax.rate_applicable_percents) > 1:
+            return _MULTIPLE_VALUES
+    for _rank, tax, _code in nodes:
+        if _unreadable(tax.calculated_amounts + tax.basis_amounts + tax.rate_applicable_percents):
+            return _UNREADABLE
+    return _EVALUATED
+
+
+def _tax_amount_place(tax: CiiTradeTax, amount: Optional[CiiAmount]) -> dict:
+    """Emplacement publié du montant de TVA d'une ventilation (ou de la ventilation où il manque)."""
+    location = amount.location if amount is not None else None
+    return dict(
+        bt="BT-117", field_name="Montant de TVA de la ventilation",
+        xpath=_path(location, _path(tax.location, _SETTLEMENT + "/ram:ApplicableTradeTax") + "/ram:CalculatedAmount"),
+        line=_line(location, tax.location),
+        received=(_shown(amount.raw_text) or None) if amount is not None else None,
+    )
+
+
+def check_br_s_09(model: object) -> List[RuleError]:
+    """BR-S-09 (ligne 301), contexte ligne 299 : pour chaque ventilation de TVA de
+    niveau document de catégorie « S », montant de TVA (BT-117) = base imposable
+    (BT-116) × taux (BT-119), à moins d'une unité près (texte de l'assertion et
+    portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_s_09(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, tax, _code in _standard_rated_nodes(invoice):
+        amount, basis, rate = _single(tax.calculated_amounts), _single(tax.basis_amounts), _single(tax.rate_applicable_percents)
+        label = _breakdown_label(invoice, rank)
+        common = _tax_amount_place(tax, amount)
+        if amount is None or basis is None or rate is None:
+            errors.append(_violation(
+                "BR-S-09", variant="operande",
+                values={"ventilation": label,
+                        "missing": _missing((("le montant de TVA", False, amount), ("la base imposable", True, basis),
+                                             ("le taux de TVA", False, rate)))}, **common))
+            continue
+        expected = _round0(abs(basis.value) * rate.value) / 100
+        if abs(amount.value) - 1 < expected and abs(amount.value) + 1 > expected:
+            continue
+        errors.append(_violation(
+            "BR-S-09", variant="ecart",
+            values={"ventilation": label, "observed": _shown(amount.raw_text), "taxable": _shown(basis.raw_text),
+                    "rate": _shown(rate.raw_text), "expected": _cents(expected)},
+            expected=_cents(expected), **common))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-CO-17 — montant de TVA d'une ventilation = base imposable × taux ÷ 100
+# ------------------------------------------------------------
+# Règle de contexte ligne 333 :
+#   //ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax
+# Assertion ligne 339 :
+#   (round(.[normalize-space(upper-case(ram:TypeCode)) = 'VAT']/xs:decimal(ram:RateApplicablePercent)) = 0
+#      and (round(xs:decimal(ram:CalculatedAmount)) = 0))
+#   or (round(.[normalize-space(upper-case(ram:TypeCode)) = 'VAT']/xs:decimal(ram:RateApplicablePercent)) != 0
+#      and ((abs(xs:decimal(ram:CalculatedAmount)) - 1 <= round(abs(xs:decimal(ram:BasisAmount))
+#            * (.[normalize-space(upper-case(ram:TypeCode)) = 'VAT']/xs:decimal(ram:RateApplicablePercent) div 100) * 10 * 10) div 100 )
+#       and (abs(xs:decimal(ram:CalculatedAmount)) + 1 >= round(abs(xs:decimal(ram:BasisAmount))
+#            * (.[normalize-space(upper-case(ram:TypeCode)) = 'VAT']/xs:decimal(ram:RateApplicablePercent) div 100) * 10 * 10) div 100 )))
+#   or (not(exists(.[normalize-space(upper-case(ram:TypeCode))='VAT']/xs:decimal(ram:RateApplicablePercent)))
+#      and (round(xs:decimal(ram:CalculatedAmount)) = 0))
+# PREMIÈRE RÈGLE DU PATTERN — avant la ligne 333, trois règles ont pour contexte
+# la ventilation elle-même, filtrée par catégorie :
+#   ligne 191 : //rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax[ram:CategoryCode = 'L'][upper-case(ram:TypeCode) = 'VAT']
+#   ligne 208 : même chemin, [ram:CategoryCode = 'M'] ;
+#   ligne 278 : même chemin, [ram:CategoryCode = 'O'].
+# Une ventilation du règlement de la transaction dont le code de catégorie vaut
+# exactement « L », « M » ou « O » et dont le régime, mis en majuscules, vaut
+# exactement « VAT » est captée par l'une de ces règles : la règle de la ligne
+# 333 ne s'y applique pas, et BR-CO-17 n'y est pas évaluée. Les règles des
+# catégories S, Z, E, AE, G et K (lignes 174, 225, 242, 259, 299, 316) ont pour
+# contexte le ram:CategoryCode, pas la ventilation : elles ne captent rien.
+# Contexte : chaque autre ventilation de TVA de niveau document, où que soit le
+# règlement (`header_trade_taxes`). Sans ventilation, ou si toutes sont captées :
+# NON APPLICABLE.
+# Assertion : T est le taux (BT-119) de la ventilation SI son régime de taxe,
+# mis en majuscules et espaces normalisés, vaut « VAT » ; sinon aucun taux n'est
+# lu. Trois branches :
+#   round(T) = 0 (taux de −0.5 inclus à 0.5 exclu) : round(BT-117) = 0 ;
+#   round(T) ≠ 0 : |BT-117| − 1 <= round(|BT-116| × (T ÷ 100) × 100) ÷ 100 <= |BT-117| + 1 ;
+#   aucun taux lu (régime autre que la TVA, ou taux absent) : round(BT-117) = 0.
+# Bornes LARGES (« <= », « >= ») : un écart d'exactement 1 satisfait la règle
+# (BR-S-09, elle, l'exclut). Tous les opérandes sont convertis par xs:decimal :
+# arithmétique décimale, à la lettre — aucun écart.
+# Montant de TVA absent : les trois branches sont fausses. Base imposable
+# absente : la deuxième branche, seule à la lire, est fausse.
+# Opérande porté plusieurs fois (le schéma admet plusieurs ram:CalculatedAmount
+# et plusieurs ram:BasisAmount ; un seul régime, un seul taux) : xs:decimal,
+# upper-case et round n'admettent qu'une valeur — erreur de type, NON ÉVALUABLE.
+# Recouvrement : CII-DT-037 (lot 1) signale déjà un régime de taxe autre que
+# « VAT » ; ici, seule compte la conséquence sur le montant de TVA.
+
+_CAPTURING_CATEGORIES = ("L", "M", "O")                 # lignes 191, 208, 278
+_TRANSACTION_SETTLEMENT = ("rsm:SupplyChainTradeTransaction", "ram:ApplicableHeaderTradeSettlement")
+
+
+def _captured_by_category_rule(tax: CiiTradeTax) -> bool:
+    """La ventilation est le contexte d'une règle placée avant la ligne 333
+    (lignes 191, 208, 278) : règlement enfant d'une transaction, code de
+    catégorie « L », « M » ou « O », régime valant « VAT » une fois mis en
+    majuscules. Sans emplacement connu, le règlement est tenu pour celui de la
+    transaction (seul emplacement que le schéma admet)."""
+    segments = _segments(tax.location)
+    under_transaction = not segments or segments[-3:-1] == _TRANSACTION_SETTLEMENT
+    return (under_transaction
+            and len(tax.type_codes) == 1 and tax.type_codes[0].raw_text.upper() == "VAT"
+            and any(code.raw_text in _CAPTURING_CATEGORIES for code in tax.category_codes))
+
+
+def _br_co_17_nodes(invoice: CiiInvoice) -> List[Tuple[int, CiiTradeTax]]:
+    """Nœuds de contexte de BR-CO-17 : (rang de la ventilation, ventilation)."""
+    return [(rank, tax) for rank, tax in enumerate(invoice.header_trade_taxes, 1)
+            if not _captured_by_category_rule(tax)]
+
+
+def _vat_regime(tax: CiiTradeTax) -> bool:
+    """normalize-space(upper-case(ram:TypeCode)) = 'VAT' (faux sans régime)."""
+    return len(tax.type_codes) == 1 and _normalize_space(tax.type_codes[0].raw_text.upper()) == "VAT"
+
+
+def _scope_br_co_17(invoice: CiiInvoice) -> Scope:
+    nodes = _br_co_17_nodes(invoice)
+    if not nodes:
+        return _NOT_APPLICABLE
+    for _rank, tax in nodes:
+        if (len(tax.type_codes) > 1 or len(tax.calculated_amounts) > 1 or len(tax.basis_amounts) > 1
+                or len(tax.rate_applicable_percents) > 1):
+            return _MULTIPLE_VALUES
+    for _rank, tax in nodes:
+        rates = tax.rate_applicable_percents if _vat_regime(tax) else []
+        if _unreadable(tax.calculated_amounts + tax.basis_amounts + rates):
+            return _UNREADABLE
+    return _EVALUATED
+
+
+def check_br_co_17(model: object) -> List[RuleError]:
+    """BR-CO-17 (ligne 339), contexte ligne 333 : pour chaque ventilation de TVA de
+    niveau document que ne capte aucune règle antérieure, montant de TVA (BT-117)
+    = base imposable (BT-116) × taux (BT-119) ÷ 100, selon les trois branches de
+    l'assertion (texte et portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_17(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, tax in _br_co_17_nodes(invoice):
+        vat = _vat_regime(tax)
+        amount, basis = _single(tax.calculated_amounts), _single(tax.basis_amounts)
+        rate = _single(tax.rate_applicable_percents) if vat else None
+        values = {"ventilation": _breakdown_label(invoice, rank),
+                  "observed": _money(amount) if amount is not None else ""}
+        expected = None
+        if rate is None or _round0(rate.value) == 0:
+            # Taux nul à l'entier, ou aucun taux lu : le montant de TVA doit s'arrondir à zéro.
+            if amount is not None and _round0(amount.value) == 0:
+                continue
+            if amount is None:
+                variant = "operande"
+                values["missing"] = _missing((("le montant de TVA", False, amount),))
+            elif rate is not None:
+                variant = "taux_nul"
+                values["rate"] = _shown(rate.raw_text)
+            else:
+                variant = "sans_taux" if vat else "regime"
+        elif amount is None or basis is None:
+            variant = "operande"
+            values["missing"] = _missing((("le montant de TVA", False, amount), ("la base imposable", True, basis)))
+        else:
+            expected = _round2(abs(basis.value) * (rate.value / Decimal(100)))
+            if abs(amount.value) - 1 <= expected and abs(amount.value) + 1 >= expected:
+                continue
+            variant = "ecart"
+            currency = _common_currency(amount, basis)
+            values.update(taxable=_money(basis), rate=_shown(rate.raw_text),
+                          expected=_with_currency(_cents(expected), currency))
+        errors.append(_violation(
+            "BR-CO-17", variant=variant, values=values,
+            expected=_cents(expected) if expected is not None else None, **_tax_amount_place(tax, amount)))
+    return errors
+
+
+# ============================================================
+# Listes de codes (lot 5), pattern « EN16931-Codes »
+# ============================================================
+# Sept assertions de même forme (texte officiel ; <liste> : les valeurs, séparées
+# par une espace, recopiées ci-dessous) :
+#   ((not(contains(normalize-space(.), ' ')) and contains(' <liste> ', concat(' ', normalize-space(.), ' '))))
+# BR-CL-03 lit l'attribut : normalize-space(@currencyID) aux deux endroits.
+#   BR-CL-01 (ligne 993), contexte ligne 992  : rsm:ExchangedDocument/ram:TypeCode
+#   BR-CL-03 (ligne 996), contexte ligne 995  : ram:TaxTotalAmount[@currencyID]
+#   BR-CL-04 (ligne 999), contexte ligne 998  : ram:InvoiceCurrencyCode
+#   BR-CL-14 (ligne 1023), contexte ligne 1022 : ram:CountryID
+#   BR-CL-16 (ligne 1029), contexte ligne 1028 : ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode
+#   BR-CL-17 (ligne 1032), contexte ligne 1031 : ram:CategoryTradeTax/ram:CategoryCode
+#   BR-CL-18 (ligne 1035), contexte ligne 1034 : ram:ApplicableTradeTax/ram:CategoryCode
+# Contextes relatifs : TOUT nœud de ce nom (et de ce parent), où qu'il soit dans
+# le document — le code de pays de chaque adresse, le code de catégorie de
+# chaque élément de taxe de ce nom (ventilation de la facture, TVA d'une ligne,
+# remise ou charge de la facture ou d'une ligne), le total de TVA d'un bloc de
+# totaux d'en-tête comme de ligne. Première règle du pattern : les règles
+# placées avant chacune (lignes 992 à 1034) visent d'autres nœuds — le code de
+# type du document n'est pas celui d'un moyen de paiement (parents différents),
+# ram:CountryID n'est pas un ram:ID, et aucune ne vise un code de catégorie ni
+# un code de devise de la facture : aucun nœud n'est capté ailleurs.
+# Sémantique : la valeur, espaces XML normalisés, ne contient aucune espace et
+# figure dans la liste, au caractère près (casse distinguée). Une valeur vide
+# donne « concat(' ', '', ' ') », deux espaces, que la liste ne contient pas :
+# règle violée. Une espace insécable n'est pas un espace XML : elle reste dans
+# la valeur, qui ne figure pas dans la liste. Un total de TVA sans attribut
+# currencyID n'est pas visé par BR-CL-03.
+# Schéma D16B (variante non couplée) : ces codes y sont des xsd:token sans
+# énumération, l'attribut currencyID aussi — le contrôle de structure laisse
+# passer toute valeur ; aucune des sept règles n'est interceptée.
+# Une violation par nœud en défaut. Une règle de liste de codes n'a ni
+# couverture métier ni complément (None) : elle est comptée à part
+# (CODE_LIST_RULE_IDS).
+#
+# LISTES — valeurs recopiées à l'identique du test officiel, dans l'ordre du
+# test, sans ajout ni retrait (fichier CEN 1.3.16, licence EUPL 1.2). Réserve
+# maintenue : l'édition de chaque liste n'est établie que par ce qu'en recopie
+# ce fichier. Aucune valeur ne vient d'une autre source ; aucune constante n'est
+# partagée avec les listes des autres profils.
+
+CODE_LIST_BR_CL_01_ID = "EN16931_CII_1_3_16_BR_CL_01_UNCL1001"
+# BR-CL-01 (ligne 993, contexte ligne 992) — codes de type de facture, 62 valeurs.
+CODE_LIST_BR_CL_01: tuple[str, ...] = tuple((
+    "71 80 81 82 83 84 102 130 202 203 204 211 218 219 261 262 295 296 308 325 326 331 380 381 382 383 "
+    "384 385 386 387 388 389 390 393 394 395 396 420 456 457 458 471 472 473 500 501 502 503 527 532 553 "
+    "575 623 633 751 780 817 870 875 876 877 935"
+).split(" "))
+CODE_LIST_BR_CL_03_ID = "EN16931_CII_1_3_16_BR_CL_03_ISO4217"
+# BR-CL-03 (ligne 996, contexte ligne 995) — codes de devise, 178 valeurs.
+CODE_LIST_BR_CL_03: tuple[str, ...] = tuple((
+    "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD "
+    "CDF CHE CHF CHW CLF CLP CNH CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP "
+    "GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW "
+    "KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN "
+    "NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD "
+    "SHP SLE SOS SRD SSP STD SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW "
+    "UZS VES VED VND VUV WST XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA XXX YER "
+    "ZAR ZMW ZWG"
+).split(" "))
+CODE_LIST_BR_CL_04_ID = "EN16931_CII_1_3_16_BR_CL_04_ISO4217"
+# BR-CL-04 (ligne 999, contexte ligne 998) — codes de devise, 178 valeurs.
+CODE_LIST_BR_CL_04: tuple[str, ...] = tuple((
+    "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD "
+    "CDF CHE CHF CHW CLF CLP CNH CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP "
+    "GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW "
+    "KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN "
+    "NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD "
+    "SHP SLE SOS SRD SSP STD SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW "
+    "UZS VES VED VND VUV WST XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA XXX YER "
+    "ZAR ZMW ZWG"
+).split(" "))
+CODE_LIST_BR_CL_14_ID = "EN16931_CII_1_3_16_BR_CL_14_ISO3166"
+# BR-CL-14 (ligne 1023, contexte ligne 1022) — codes de pays, 251 valeurs.
+CODE_LIST_BR_CL_14: tuple[str, ...] = tuple((
+    "1A AD AE AF AG AI AL AM AN AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BL BJ BM BN BO BQ BR "
+    "BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE "
+    "EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN "
+    "HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK "
+    "LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF "
+    "NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD "
+    "SE SG SH SI SJ SK SL SM SN SO SR ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA "
+    "UG UM US UY UZ VA VC VE VG VI VN VU WF WS XI YE YT ZA ZM ZW"
+).split(" "))
+CODE_LIST_BR_CL_16_ID = "EN16931_CII_1_3_16_BR_CL_16_UNCL4461"
+# BR-CL-16 (ligne 1029, contexte ligne 1028) — codes de moyen de paiement, 84 valeurs.
+CODE_LIST_BR_CL_16: tuple[str, ...] = tuple((
+    "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 "
+    "37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 "
+    "70 74 75 76 77 78 91 92 93 94 95 96 97 98 ZZZ"
+).split(" "))
+CODE_LIST_BR_CL_17_ID = "EN16931_CII_1_3_16_BR_CL_17_UNCL5305"
+# BR-CL-17 (ligne 1032, contexte ligne 1031) — codes de catégorie de TVA, 10 valeurs.
+CODE_LIST_BR_CL_17: tuple[str, ...] = tuple((
+    "AE L M E S Z G O K B"
+).split(" "))
+CODE_LIST_BR_CL_18_ID = "EN16931_CII_1_3_16_BR_CL_18_UNCL5305"
+# BR-CL-18 (ligne 1035, contexte ligne 1034) — codes de catégorie de TVA, 10 valeurs.
+CODE_LIST_BR_CL_18: tuple[str, ...] = tuple((
+    "AE L M E S Z G O K B"
+).split(" "))
+
+CODE_LISTS = {
+    CODE_LIST_BR_CL_01_ID: CODE_LIST_BR_CL_01,
+    CODE_LIST_BR_CL_03_ID: CODE_LIST_BR_CL_03,
+    CODE_LIST_BR_CL_04_ID: CODE_LIST_BR_CL_04,
+    CODE_LIST_BR_CL_14_ID: CODE_LIST_BR_CL_14,
+    CODE_LIST_BR_CL_16_ID: CODE_LIST_BR_CL_16,
+    CODE_LIST_BR_CL_17_ID: CODE_LIST_BR_CL_17,
+    CODE_LIST_BR_CL_18_ID: CODE_LIST_BR_CL_18,
+}
+CODE_LIST_RULE_IDS: tuple[str, ...] = ("BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14", "BR-CL-16", "BR-CL-17",
+                                       "BR-CL-18")
+
+
+def _in_code_list(text: Optional[str], codes: tuple) -> bool:
+    """not(contains(normalize-space(.), ' ')) and contains(' <liste> ', concat(' ', normalize-space(.), ' '))."""
+    value = _normalize_space(text)
+    return " " not in value and value in codes
+
+
+def _writing_gap(value: str, codes: tuple) -> Optional[str]:
+    """Ce qui sépare `value` (espaces XML normalisés) d'un code de la liste
+    lorsqu'elle n'en diffère que par son écriture ; None sinon."""
+    core = value.strip()
+    gaps = []
+    if core not in codes:
+        if core.upper() not in codes:
+            return None
+        gaps.append("les majuscules et les minuscules sont distinguées")
+    if core != value:
+        gaps.append("le code est accompagné d'une espace insécable ou d'un autre caractère d'espacement")
+    return " et ".join(gaps) if gaps else None
+
+
+def _code_violation(rule_id: str, text: str, codes: tuple, *, bt: str, field_name: str, xpath: str,
+                    line: Optional[int], intitule: str, liste: str, porteur: str) -> RuleError:
+    """Violation d'une règle de liste de codes : valeur lue, où, liste nommée par
+    son usage. La liste n'est pas énumérée et aucun code n'est suggéré."""
+    value = _normalize_space(text)
+    values = {"intitule": intitule, "liste": liste, "porteur": porteur}
+    gap = _writing_gap(value, codes) if value else None
+    if not value:
+        template = CII_CODE_LIST_EMPTY_TEMPLATE_ID
+    elif gap:
+        template = CII_CODE_LIST_WRITING_TEMPLATE_ID
+        values.update(code=value.strip(), ecart=gap)
+    else:
+        template = CII_CODE_LIST_TEMPLATE_ID
+        values["code"] = value
+    # Valeur lue : telle qu'elle est écrite ; aucune pour un code vide ou fait d'espaces (comme BR-02, BR-04, BR-05).
+    return _violation(rule_id, template=template, bt=bt, field_name=field_name, xpath=xpath, line=line,
+                      values=values, received=text if value else None)
+
+
+# BR-CL-01 — code de type de document (BT-3).
+
+def _scope_br_cl_01(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.all_document_type_codes else _NOT_APPLICABLE
+
+
+def check_br_cl_01(model: object) -> List[RuleError]:
+    """BR-CL-01 (ligne 993), contexte ligne 992 : chaque code de type de document
+    figure dans la liste recopiée (commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    return [
+        _code_violation("BR-CL-01", code.raw_text, CODE_LIST_BR_CL_01, bt="BT-3",
+                        field_name="Code de type de la facture",
+                        xpath=_path(code.location, _DOCUMENT + "/ram:TypeCode"), line=_line(code.location),
+                        intitule="Le code de type", liste="codes de type de facture", porteur="de la facture")
+        for code in invoice.all_document_type_codes if not _in_code_list(code.raw_text, CODE_LIST_BR_CL_01)]
+
+
+# BR-CL-03 — attribut de devise d'un total de TVA.
+
+def _vat_totals_with_currency(invoice: CiiInvoice) -> List[CiiAmount]:
+    """ram:TaxTotalAmount[@currencyID], où qu'il soit (bloc de totaux d'en-tête ou de ligne)."""
+    return [amount for amount in invoice.amounts
+            if amount.element == "ram:TaxTotalAmount" and amount.currency_id is not None]
+
+
+def _scope_br_cl_03(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if _vat_totals_with_currency(invoice) else _NOT_APPLICABLE
+
+
+def _vat_total_holder(invoice: CiiInvoice, amount: CiiAmount) -> str:
+    shown = _shown(amount.raw_text)
+    value = f" ({shown})" if shown else ""
+    if amount.parent_element == "ram:SpecifiedTradeSettlementLineMonetarySummation":
+        line = _enclosing_line(invoice, amount.location)
+        place = _line_label(line) if line is not None else "ligne de facture"
+        return f"indiqué pour le total de TVA de la {place}{value}"
+    return f"indiqué pour le montant total de TVA{value}"
+
+
+def check_br_cl_03(model: object) -> List[RuleError]:
+    """BR-CL-03 (ligne 996), contexte ligne 995 : l'attribut de devise de chaque
+    total de TVA qui en porte un figure dans la liste recopiée."""
+    invoice = _require_invoice(model)
+    return [
+        _code_violation("BR-CL-03", amount.currency_id, CODE_LIST_BR_CL_03, bt="",
+                        field_name="Code de devise du montant de TVA",
+                        xpath=_path(amount.location, "//ram:TaxTotalAmount") + "/@currencyID",
+                        line=_line(amount.location), intitule="Le code de devise", liste="codes de devise",
+                        porteur=_vat_total_holder(invoice, amount))
+        for amount in _vat_totals_with_currency(invoice) if not _in_code_list(amount.currency_id, CODE_LIST_BR_CL_03)]
+
+
+# BR-CL-04 — code de devise de la facture (BT-5).
+
+def _scope_br_cl_04(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.all_invoice_currency_codes else _NOT_APPLICABLE
+
+
+def check_br_cl_04(model: object) -> List[RuleError]:
+    """BR-CL-04 (ligne 999), contexte ligne 998 : chaque code de devise de la
+    facture figure dans la liste recopiée."""
+    invoice = _require_invoice(model)
+    return [
+        _code_violation("BR-CL-04", code.raw_text, CODE_LIST_BR_CL_04, bt="BT-5",
+                        field_name="Code de devise du document",
+                        xpath=_path(code.location, _SETTLEMENT + "/ram:InvoiceCurrencyCode"), line=_line(code.location),
+                        intitule="Le code de devise", liste="codes de devise", porteur="de la facture")
+        for code in invoice.all_invoice_currency_codes if not _in_code_list(code.raw_text, CODE_LIST_BR_CL_04)]
+
+
+# BR-CL-14 — code de pays. Termes métier : ceux que les assertions du fichier
+# source rattachent à l'adresse — BT-40 (BR-09, ligne 90), BT-55 (BR-11, ligne
+# 92), BT-69 (BR-20, ligne 165), BT-80 (BR-57, ligne 39) — pour la partie placée
+# dans l'accord ou la livraison de l'EN-TÊTE, comme dans ces assertions. Tout
+# autre code de pays (autre partie, même partie à un autre niveau, autre
+# élément) est désigné par le nom de l'élément qui le porte ; aucun terme n'est
+# publié.
+
+_ADDRESS_HOLDERS = {
+    ("ram:ApplicableHeaderTradeAgreement", "ram:SellerTradeParty"): ("l'adresse du vendeur", "BT-40"),
+    ("ram:ApplicableHeaderTradeAgreement", "ram:BuyerTradeParty"): ("l'adresse de l'acheteur", "BT-55"),
+    ("ram:ApplicableHeaderTradeAgreement", "ram:SellerTaxRepresentativeTradeParty"): (
+        "l'adresse du représentant fiscal du vendeur", "BT-69"),
+    ("ram:ApplicableHeaderTradeDelivery", "ram:ShipToTradeParty"): ("l'adresse de livraison", "BT-80"),
+}
+
+
+def _country_holder(code: CiiText) -> Tuple[str, str]:
+    """(désignation de ce qui porte le code de pays, terme métier ou '')."""
+    parents = _segments(code.location)[:-1]
+    if len(parents) >= 2 and parents[-1] == "ram:PostalTradeAddress":
+        known = _ADDRESS_HOLDERS.get(tuple(parents[-3:-1]))
+        if known is not None:
+            return known
+        return f"l'adresse de l'élément « {_local(parents[-2])} »", ""
+    parent = parents[-1] if parents else code.parent_element
+    return f"l'élément « {_local(parent)} »", ""
+
+
+def _scope_br_cl_14(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.country_ids else _NOT_APPLICABLE
+
+
+def check_br_cl_14(model: object) -> List[RuleError]:
+    """BR-CL-14 (ligne 1023), contexte ligne 1022 : chaque code de pays, où qu'il
+    soit, figure dans la liste recopiée."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for code in invoice.country_ids:
+        if _in_code_list(code.raw_text, CODE_LIST_BR_CL_14):
+            continue
+        holder, term = _country_holder(code)
+        errors.append(_code_violation(
+            "BR-CL-14", code.raw_text, CODE_LIST_BR_CL_14, bt=term, field_name="Code de pays",
+            xpath=_path(code.location, "//ram:CountryID"), line=_line(code.location),
+            intitule="Le code de pays", liste="codes de pays", porteur="indiqué pour " + holder))
+    return errors
+
+
+# BR-CL-16 — code du moyen de paiement (BT-81 : BR-49, ligne 154).
+
+def _payment_means_codes(invoice: CiiInvoice) -> List[Tuple[int, CiiText]]:
+    return [(rank, code) for rank, means in enumerate(invoice.payment_means, 1) for code in means.type_codes]
+
+
+def _scope_br_cl_16(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if _payment_means_codes(invoice) else _NOT_APPLICABLE
+
+
+def check_br_cl_16(model: object) -> List[RuleError]:
+    """BR-CL-16 (ligne 1029), contexte ligne 1028 : le code de chaque moyen de
+    paiement figure dans la liste recopiée."""
+    invoice = _require_invoice(model)
+    several = len(invoice.payment_means) > 1
+    return [
+        _code_violation("BR-CL-16", code.raw_text, CODE_LIST_BR_CL_16, bt="BT-81",
+                        field_name="Code du moyen de paiement",
+                        xpath=_path(code.location, "//ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode"),
+                        line=_line(code.location), intitule="Le code", liste="codes de moyen de paiement",
+                        porteur=f"du moyen de paiement n° {rank}" if several else "du moyen de paiement")
+        for rank, code in _payment_means_codes(invoice) if not _in_code_list(code.raw_text, CODE_LIST_BR_CL_16)]
+
+
+# BR-CL-17 et BR-CL-18 — code de catégorie de TVA d'un élément de taxe.
+# BR-CL-17 : ram:CategoryTradeTax (remise ou charge) ; BR-CL-18 :
+# ram:ApplicableTradeTax (ventilation de la facture, TVA d'une ligne). Termes
+# métier : BT-118 pour la ventilation de niveau document (BR-S-09, ligne 301),
+# BT-151 pour la ligne (BR-CO-04, ligne 119), BT-95 ou BT-102 pour
+# une remise ou une charge de niveau document selon son indicateur (BR-32,
+# ligne 43 ; BR-37, ligne 52) ; aucun pour les autres emplacements.
+
+def _category_codes(invoice: CiiInvoice, element: str) -> List[Tuple[CiiTradeTax, CiiText]]:
+    return [(tax, code) for tax in invoice.trade_taxes if tax.element == element for code in tax.category_codes]
+
+
+def _scope_br_cl_17(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if _category_codes(invoice, "ram:CategoryTradeTax") else _NOT_APPLICABLE
+
+
+def _scope_br_cl_18(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if _category_codes(invoice, "ram:ApplicableTradeTax") else _NOT_APPLICABLE
+
+
+def _allowance_charge_term(invoice: CiiInvoice, tax: CiiTradeTax) -> str:
+    """BT-95 (remise) ou BT-102 (charge) pour une remise ou charge du règlement de
+    la transaction dont l'indicateur est un booléen unique ; '' sinon."""
+    rank = _rank(invoice.root_settlement_allowance_charges, tax.location, inside=True)
+    if rank is None:
+        return ""
+    values = {_xs_boolean(text) for text in _indicator_texts(invoice.root_settlement_allowance_charges[rank - 1])}
+    if values == {False}:
+        return "BT-95"
+    if values == {True}:
+        return "BT-102"
+    return ""
+
+
+def check_br_cl_17(model: object) -> List[RuleError]:
+    """BR-CL-17 (ligne 1032), contexte ligne 1031 : le code de catégorie de TVA de
+    chaque remise ou charge figure dans la liste recopiée."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for tax, code in _category_codes(invoice, "ram:CategoryTradeTax"):
+        if _in_code_list(code.raw_text, CODE_LIST_BR_CL_17):
+            continue
+        holder = _allowance_charge_holder(invoice, tax) or f"l'élément de taxe « {_local(tax.element)} »"
+        errors.append(_code_violation(
+            "BR-CL-17", code.raw_text, CODE_LIST_BR_CL_17, bt=_allowance_charge_term(invoice, tax),
+            field_name="Code de catégorie de TVA",
+            xpath=_path(code.location, "//ram:CategoryTradeTax/ram:CategoryCode"), line=_line(code.location, tax.location),
+            intitule="Le code de catégorie de TVA", liste="codes de catégorie de TVA", porteur="indiqué pour " + holder))
+    return errors
+
+
+def _applicable_tax_holder(invoice: CiiInvoice, tax: CiiTradeTax) -> Tuple[str, str]:
+    """(désignation de l'élément de taxe qui porte le code, terme métier ou '')."""
+    if tax.parent_element == "ram:ApplicableHeaderTradeSettlement":
+        rank = _rank(invoice.header_trade_taxes, tax.location)
+        if rank is not None:
+            return "la " + _breakdown_label(invoice, rank), "BT-118"
+    elif tax.parent_element == "ram:SpecifiedLineTradeSettlement":
+        line = _enclosing_line(invoice, tax.location)
+        rank = _rank(line.trade_taxes, tax.location) if line is not None else None
+        if rank is not None:
+            several = f" (indication de TVA n° {rank})" if len(line.trade_taxes) > 1 else ""
+            return "la " + _line_label(line) + several, "BT-151"
+    return f"l'élément de taxe « {_local(tax.element)} »", ""
+
+
+def check_br_cl_18(model: object) -> List[RuleError]:
+    """BR-CL-18 (ligne 1035), contexte ligne 1034 : le code de catégorie de TVA de
+    chaque ventilation de la facture et de chaque ligne figure dans la liste
+    recopiée."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for tax, code in _category_codes(invoice, "ram:ApplicableTradeTax"):
+        if _in_code_list(code.raw_text, CODE_LIST_BR_CL_18):
+            continue
+        holder, term = _applicable_tax_holder(invoice, tax)
+        errors.append(_code_violation(
+            "BR-CL-18", code.raw_text, CODE_LIST_BR_CL_18, bt=term, field_name="Code de catégorie de TVA",
+            xpath=_path(code.location, "//ram:ApplicableTradeTax/ram:CategoryCode"), line=_line(code.location, tax.location),
+            intitule="Le code de catégorie de TVA", liste="codes de catégorie de TVA", porteur="indiqué pour " + holder))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
@@ -1755,8 +2492,8 @@ def check_br_co_15(model: object) -> List[RuleError]:
 # règles peuvent relever de la même : aucun double comptage) ou un complément
 # syntaxique (« SYN-CII-… », compté à part). Une garde de cardinalité n'en a pas
 # (None) : elle n'est comptée ni comme couverture métier, ni comme complément
-# (GUARD_RULE_IDS) ; aux lots suivants, une règle de liste de codes n'en aura
-# pas non plus.
+# (GUARD_RULE_IDS) ; une règle de liste de codes n'en a pas non plus
+# (CODE_LIST_RULE_IDS).
 
 IMPLEMENTATIONS = (
     # Lot 1 — compléments syntaxiques (préconditions), puis règles métier.
@@ -1799,6 +2536,18 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.BR-CO-13", "BR-CO-13", "COV-CII-10", check_br_co_13),
     ("EN16931-CII.BR-CO-14", "BR-CO-14", "COV-CII-11", check_br_co_14),
     ("EN16931-CII.BR-CO-15", "BR-CO-15", "COV-CII-12", check_br_co_15),
+    # Lot 5 — montant à payer, TVA des ventilations, puis listes de codes (ni couverture
+    # métier ni complément : None, comptées à part — CODE_LIST_RULE_IDS).
+    ("EN16931-CII.BR-CO-16", "BR-CO-16", "COV-CII-13", check_br_co_16),
+    ("EN16931-CII.BR-CO-17", "BR-CO-17", "COV-CII-14", check_br_co_17),
+    ("EN16931-CII.BR-S-09", "BR-S-09", "COV-CII-14", check_br_s_09),
+    ("EN16931-CII.BR-CL-01", "BR-CL-01", None, check_br_cl_01),
+    ("EN16931-CII.BR-CL-03", "BR-CL-03", None, check_br_cl_03),
+    ("EN16931-CII.BR-CL-04", "BR-CL-04", None, check_br_cl_04),
+    ("EN16931-CII.BR-CL-14", "BR-CL-14", None, check_br_cl_14),
+    ("EN16931-CII.BR-CL-16", "BR-CL-16", None, check_br_cl_16),
+    ("EN16931-CII.BR-CL-17", "BR-CL-17", None, check_br_cl_17),
+    ("EN16931-CII.BR-CL-18", "BR-CL-18", None, check_br_cl_18),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -1826,6 +2575,17 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-CO-13": _scope_br_co_13,
     "EN16931-CII.BR-CO-14": _scope_br_co_14,
     "EN16931-CII.BR-CO-15": _scope_br_co_15,
+    # Lot 5.
+    "EN16931-CII.BR-CO-16": _scope_br_co_16,
+    "EN16931-CII.BR-CO-17": _scope_br_co_17,
+    "EN16931-CII.BR-S-09": _scope_br_s_09,
+    "EN16931-CII.BR-CL-01": _scope_br_cl_01,
+    "EN16931-CII.BR-CL-03": _scope_br_cl_03,
+    "EN16931-CII.BR-CL-04": _scope_br_cl_04,
+    "EN16931-CII.BR-CL-14": _scope_br_cl_14,
+    "EN16931-CII.BR-CL-16": _scope_br_cl_16,
+    "EN16931-CII.BR-CL-17": _scope_br_cl_17,
+    "EN16931-CII.BR-CL-18": _scope_br_cl_18,
 }
 
 

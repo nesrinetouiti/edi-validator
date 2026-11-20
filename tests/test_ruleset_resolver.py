@@ -60,7 +60,17 @@ PEPPOL_INVOICE_CODE_LISTS = (
     "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
     "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",
 )
-ALL_CODE_LISTS = BASELINE_CODE_LISTS + CREDITNOTE_CODE_LISTS + PEPPOL_INVOICE_CODE_LISTS
+# R18, lot 5 — attendu actualisé (avant : ALL_CODE_LISTS = BASELINE_CODE_LISTS + CREDITNOTE_CODE_LISTS
+# + PEPPOL_INVOICE_CODE_LISTS) : listes de codes du ruleset EN16931_CORE_CII_INVOICE (assertions CEN BR-CL-01, 03, 04,
+# 14, 16, 17 et 18 du fichier de validation pour CII, identifiants propres) ; sans elles, ce ruleset n'est pas
+# exécutable (gate R8).
+CII_INVOICE_CODE_LISTS = (
+    "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+    "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+    "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+    "EN16931_CII_1_3_16_BR_CL_18_UNCL5305",
+)
+ALL_CODE_LISTS = BASELINE_CODE_LISTS + CREDITNOTE_CODE_LISTS + PEPPOL_INVOICE_CODE_LISTS + CII_INVOICE_CODE_LISTS
 FOUR_FIELDS = ("declared_rulesets", "executable_rulesets", "supported", "reason")
 
 
@@ -357,6 +367,12 @@ def test_real_fourteen_profiles_with_real_registry():
             with_cii_model = _resolve(profile, parser=parser, model_type="CiiInvoice", code_lists=ALL_CODE_LISTS)
             assert with_cii_model.executable_rulesets == ("EN16931_CORE_CII_INVOICE",)
             assert BASELINE not in with_cii_model.executable_rulesets
+            # R18, lot 5 — sans ses sept listes de codes (une seule manquante suffit), le ruleset n'est pas
+            # exécutable (gate R8).
+            for missing in CII_INVOICE_CODE_LISTS:
+                lists = tuple(name for name in ALL_CODE_LISTS if name != missing)
+                without_cii_list = _resolve(profile, parser=parser, model_type="CiiInvoice", code_lists=lists)
+                assert without_cii_list.executable_rulesets == () and without_cii_list.supported is False, missing
             # Un parser UBL ne donne jamais accès à ce ruleset.
             ubl_parser = _resolve(profile, parser=_parser("ubl_invoice_en16931"), model_type="CiiInvoice",
                                   code_lists=ALL_CODE_LISTS)

@@ -454,3 +454,10 @@ class CiiInvoice:
     root_settlement_allowance_charges: List[CiiAllowanceCharge] = field(default_factory=list)
     root_settlement_trade_taxes: List[CiiTradeTax] = field(default_factory=list)
     monetary_summation_line_items: List[List[CiiLineItem]] = field(default_factory=list)
+
+    # R18, lot 5 — ajouts (contextes relatifs des règles de listes de codes : tout nœud de
+    # ce nom, où qu'il soit) : CHAQUE rsm:ExchangedDocument/ram:TypeCode et CHAQUE
+    # ram:InvoiceCurrencyCode du document, dans l'ordre du document. `type_codes` et
+    # `invoice_currency_codes`, elles, ne portent que ceux des chemins absolus.
+    all_document_type_codes: List[CiiText] = field(default_factory=list)
+    all_invoice_currency_codes: List[CiiText] = field(default_factory=list)

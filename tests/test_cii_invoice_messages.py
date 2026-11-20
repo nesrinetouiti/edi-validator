@@ -19,6 +19,13 @@ R18, lot 4 — totaux de la facture (BR-12 à BR-15, BR-CO-10 à BR-CO-15) : dix
 gabarits de l'avoir et de la facture UBL sont repris tels quels, deux formulations
 sont propres à la facture CII (BR-15 ; BR-CO-15, devise écrite autrement). Chaque
 violation de calcul cite le total indiqué, la valeur calculée et ses opérandes.
+
+R18, lot 5 — montant à payer, TVA des ventilations, listes de codes (BR-CO-16, BR-CO-17,
+BR-S-09, BR-CL-01, 03, 04, 14, 16, 17, 18) : douze gabarits de l'avoir et de la facture
+UBL sont repris tels quels pour les trois calculs ; trois gabarits propres à la facture
+CII servent aux sept règles de listes de codes (code hors liste, code vide, code écrit
+autrement). Une violation de liste de codes cite le code lu, ce qui le porte et la liste
+attendue, nommée par son usage ; elle n'énumère pas la liste et ne suggère aucun code.
 """
 from __future__ import annotations
 
@@ -567,6 +574,288 @@ EXPECTED[F + "dt037_remises_et_autres_elements.xml"] = EXPECTED[F + "dt037_remis
                presence="qu'une remise est appliquée à l'ensemble de la facture")]
 LOT4_RULES = ("BR-12", "BR-13", "BR-14", "BR-15", "BR-CO-10", "BR-CO-11", "BR-CO-12", "BR-CO-13", "BR-CO-14", "BR-CO-15")
 
+# ================= LOT 5 — montant à payer, TVA des ventilations, listes de codes =================
+# Textes écrits à la main d'après les gabarits et le contenu des fixtures. Les lignes sont lues dans le fichier,
+# indépendamment du parser : n-ième ligne qui porte un texte, ou première ligne qui le porte après un repère.
+def nth(fixture, text, occurrence=1):
+    lines = (SYN / fixture).read_text(encoding="utf-8").split("\n")
+    return [number for number, line in enumerate(lines, start=1) if text in line][occurrence - 1]
+
+
+def after(fixture, anchor, text, occurrence=1):
+    """Première ligne qui porte `text` à partir de la n-ième ligne qui porte `anchor`."""
+    lines = (SYN / fixture).read_text(encoding="utf-8").split("\n")
+    start = [number for number, line in enumerate(lines, start=1) if anchor in line][occurrence - 1]
+    return [number for number, line in enumerate(lines, start=1) if number >= start and text in line][0]
+
+
+BREAKDOWN = SETTLEMENT + "/ram:ApplicableTradeTax"
+PAYABLE = ("BT-115", "Montant à payer")
+VAT_AMOUNT = ("BT-117", "Montant de TVA de la ventilation")
+CO_16_EQUAL_FIX = ("Vérifiez le montant total TTC et le montant à payer, puis corrigez la donnée erronée. Si un règlement "
+                   "a déjà été reçu, indiquez le montant déjà payé. " + THEN_RERUN)
+CO_16_PREPAID_FIX = ("Vérifiez le montant total TTC et le montant déjà payé, puis corrigez le montant à payer ou la "
+                     "donnée erronée. " + THEN_RERUN)
+CO_16_ROUNDING_FIX = ("Vérifiez le montant total TTC et l'arrondi, puis corrigez le montant à payer ou la donnée "
+                      "erronée. " + THEN_RERUN)
+CO_16_BOTH_FIX = ("Vérifiez le montant total TTC, le montant déjà payé et l'arrondi, puis corrigez le montant à payer "
+                  "ou la donnée erronée. " + THEN_RERUN)
+CO_17_FIX = ("Vérifiez la base imposable, le taux et le montant de TVA de cette ventilation, puis corrigez la donnée "
+             "erronée. " + THEN_RERUN)
+S_09_FIX = ("Recalculez le montant de TVA de cette ventilation (base imposable × taux), puis corrigez le montant ou la "
+            "donnée erronée. " + THEN_RERUN)
+CO_17_ZERO_RATE = ("que son taux de TVA est de 0 %",
+                   "Vérifiez le taux et le montant de TVA de cette ventilation, puis corrigez la donnée erronée. "
+                   + THEN_RERUN)
+CO_17_NO_RATE = ("qu'aucun taux de TVA n'est indiqué pour cette ventilation",
+                 "Indiquez le taux de TVA de cette ventilation ou corrigez son montant de TVA, " + RELANCER)
+CO_17_REGIME = ("que cette ventilation n'est pas rattachée au régime de la TVA ; son taux ne peut pas être pris en compte",
+                "Indiquez « VAT » comme régime de taxe de cette ventilation, " + RELANCER)
+COMPLETE_BREAKDOWN = "Complétez cette ventilation de TVA, " + RELANCER
+CASE_GAP = "les majuscules et les minuscules sont distinguées"
+SPACING_GAP = "le code est accompagné d'une espace insécable ou d'un autre caractère d'espacement"
+
+
+def co_16(fixture, received, wanted, message, recommendation):
+    """BR-CO-16, publiée à l'emplacement du montant à payer (ligne du montant, ou du bloc de totaux s'il manque)."""
+    line = in_totals(fixture, "DuePayableAmount") if received is not None else in_totals(fixture)
+    return ("BR-CO-16", *PAYABLE, line, SUMMATION + "/ram:DuePayableAmount", received, wanted, (message, recommendation))
+
+
+def co_16_equal(fixture, received, inclusive):
+    return co_16(fixture, received, inclusive,
+                 f"Le montant à payer indiqué ({received}) ne correspond pas au montant total TTC ({inclusive}), alors "
+                 "qu'aucun montant déjà payé ni arrondi n'est indiqué.", CO_16_EQUAL_FIX)
+
+
+def co_16_missing(fixture, received, missing):
+    return co_16(fixture, received, None, f"Le montant à payer ne peut pas être vérifié : {missing}.", COMPLETE_TOTALS)
+
+
+def vat_amount(fixture, rule, received, wanted, message, recommendation):
+    """BR-CO-17 ou BR-S-09, publiée à l'emplacement du montant de TVA de la ventilation de niveau document (ligne du
+    montant ; s'il manque, ligne de la ventilation — la seconde du fichier, après celle de la ligne de facture)."""
+    line = (nth(fixture, "<ram:CalculatedAmount") if received is not None
+            else nth(fixture, "<ram:ApplicableTradeTax>", 2))
+    return (rule, *VAT_AMOUNT, line, BREAKDOWN + "/ram:CalculatedAmount", received, wanted, (message, recommendation))
+
+
+def vat_gap(fixture, rule, received, wanted, basis, rate):
+    return vat_amount(fixture, rule, received, wanted,
+                      f"Le montant de TVA de la ventilation de TVA ({received}) ne correspond pas à sa base imposable "
+                      f"({basis}) multipliée par son taux ({rate} %), soit {wanted}.",
+                      CO_17_FIX if rule == "BR-CO-17" else S_09_FIX)
+
+
+def vat_missing(fixture, rule, received, missing):
+    return vat_amount(fixture, rule, received, None,
+                      f"Le montant de TVA de la ventilation de TVA ne peut pas être vérifié : {missing}.",
+                      COMPLETE_BREAKDOWN)
+
+
+def vat_not_zero(fixture, received, texts):
+    reason, recommendation = texts
+    return vat_amount(fixture, "BR-CO-17", received, None,
+                      f"Le montant de TVA de la ventilation de TVA ({received}) n'est pas nul, alors {reason}.",
+                      recommendation)
+
+
+def coded(rule, term, field_name, line, xml_path, received, title, holder, name, quoted=None, gap=None):
+    """Violation d'une règle de liste de codes : code hors liste, code vide (`received` None) ou code écrit
+    autrement (`gap` : ce qui le sépare du code de la liste ; `quoted` : le code cité, sans son espacement)."""
+    if received is None:
+        texts = (f"{title} {holder} est vide, alors qu'un code de la liste des {name} est attendu.",
+                 f"Indiquez un code de la liste des {name}, " + RELANCER)
+    elif gap is not None:
+        texts = (f"{title} « {quoted or received} » {holder} n'est pas écrit comme dans la liste des {name} : {gap}.",
+                 f"Écrivez ce code exactement comme dans la liste des {name}, " + RELANCER)
+    else:
+        texts = (f"{title} « {received} » {holder} ne figure pas dans la liste des {name} admis.",
+                 f"Remplacez-le par un code de la liste des {name}, " + RELANCER)
+    return (rule, term, field_name, line, xml_path, received, None, texts)
+
+
+def cl_01(fixture, received, **more):
+    return coded("BR-CL-01", "BT-3", "Code de type de la facture", nth(fixture, "<ram:TypeCode"),
+                 DOCUMENT + "/ram:TypeCode", received, "Le code de type", "de la facture", "codes de type de facture",
+                 **more)
+
+
+def cl_03(fixture, received, amount, occurrence=1, index="", **more):
+    return coded("BR-CL-03", "", "Code de devise du montant de TVA", in_totals(fixture, "TaxTotalAmount", occurrence),
+                 SUMMATION + "/ram:TaxTotalAmount" + index + "/@currencyID", received, "Le code de devise",
+                 f"indiqué pour le montant total de TVA ({amount})", "codes de devise", **more)
+
+
+def cl_04(fixture, received, **more):
+    return coded("BR-CL-04", "BT-5", "Code de devise du document", nth(fixture, "<ram:InvoiceCurrencyCode"),
+                 SETTLEMENT + "/ram:InvoiceCurrencyCode", received, "Le code de devise", "de la facture",
+                 "codes de devise", **more)
+
+
+AGREEMENT = TRANSACTION + "/ram:ApplicableHeaderTradeAgreement"
+# partie -> (terme métier, emplacement du code de pays, désignation, rang du code de pays dans le fichier)
+ADDRESSES = {
+    "seller": ("BT-40", AGREEMENT + "/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CountryID",
+               "l'adresse du vendeur", 1),
+    "buyer": ("BT-55", AGREEMENT + "/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CountryID",
+              "l'adresse de l'acheteur", 2),
+    "ship_to": ("BT-80", TRANSACTION + "/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress"
+                         "/ram:CountryID", "l'adresse de livraison", 3),
+}
+
+
+def cl_14(fixture, received, party, **more):
+    term, xml_path, holder, rank = ADDRESSES[party]
+    return coded("BR-CL-14", term, "Code de pays", nth(fixture, "<ram:CountryID", rank), xml_path, received,
+                 "Le code de pays", "indiqué pour " + holder, "codes de pays", **more)
+
+
+def cl_16(fixture, received, rank=None, **more):
+    """`rank` : rang du moyen de paiement lorsque la facture en porte plusieurs (None : un seul)."""
+    return coded("BR-CL-16", "BT-81", "Code du moyen de paiement",
+                 after(fixture, "<ram:SpecifiedTradeSettlementPaymentMeans>", "<ram:TypeCode", rank or 1),
+                 SETTLEMENT + "/ram:SpecifiedTradeSettlementPaymentMeans" + (f"[{rank}]" if rank else "") + "/ram:TypeCode",
+                 received, "Le code", "du moyen de paiement" + (f" n° {rank}" if rank else ""),
+                 "codes de moyen de paiement", **more)
+
+
+def cl_17(fixture, received, **more):
+    return coded("BR-CL-17", "BT-95", "Code de catégorie de TVA",
+                 after(fixture, "<ram:CategoryTradeTax>", "<ram:CategoryCode"),
+                 SETTLEMENT + "/ram:SpecifiedTradeAllowanceCharge/ram:CategoryTradeTax/ram:CategoryCode", received,
+                 "Le code de catégorie de TVA",
+                 "indiqué pour la remise ou charge n° 1 appliquée à l'ensemble de la facture",
+                 "codes de catégorie de TVA", **more)
+
+
+def cl_18(fixture, received, header, **more):
+    """Code de catégorie de la TVA de la ligne de facture (première indication de TVA du fichier), ou de la
+    ventilation de TVA de niveau document (la seconde)."""
+    if header:
+        term, xml_path, holder, rank = "BT-118", BREAKDOWN + "/ram:CategoryCode", "la ventilation de TVA", 2
+    else:
+        term, xml_path, holder, rank = ("BT-151", LINE_SETTLEMENT + "/ram:ApplicableTradeTax/ram:CategoryCode",
+                                        "la ligne de facture n° 1", 1)
+    return coded("BR-CL-18", term, "Code de catégorie de TVA",
+                 after(fixture, "<ram:ApplicableTradeTax>", "<ram:CategoryCode", rank), xml_path, received,
+                 "Le code de catégorie de TVA", "indiqué pour " + holder, "codes de catégorie de TVA", **more)
+
+
+EXPECTED.update({
+    # ---------------- BR-CO-16 : une formulation par branche ; la valeur attendue est le montant à payer calculé
+    F + "brco16_ecart.xml": [co_16_equal(F + "brco16_ecart.xml", "250.00", "240.00")],
+    F + "brco16_trois_decimales.xml": [co_16_equal(F + "brco16_trois_decimales.xml", "240.001", "240.00")],
+    F + "brco16_ecart_acompte.xml": [
+        co_16(F + "brco16_ecart_acompte.xml", "240.00", "200.00",
+              "Le montant à payer indiqué (240.00) ne correspond pas au total TTC (240.00) diminué du montant déjà payé "
+              "(40.00), soit 200.00.", CO_16_PREPAID_FIX)],
+    F + "brco16_ecart_arrondi.xml": [
+        co_16(F + "brco16_ecart_arrondi.xml", "240.00", "240.05",
+              "Le montant à payer indiqué (240.00), une fois l'arrondi (0.05) retiré, s'établit à 239.95 et ne "
+              "correspond pas au montant total TTC (240.00).", CO_16_ROUNDING_FIX)],
+    F + "brco16_ecart_acompte_et_arrondi.xml": [
+        co_16(F + "brco16_ecart_acompte_et_arrondi.xml", "200.00", "200.05",
+              "Le montant à payer indiqué (200.00), une fois l'arrondi (0.05) retiré, s'établit à 199.95 et ne "
+              "correspond pas au total TTC (240.00) diminué du montant déjà payé (40.00), soit 200.00.", CO_16_BOTH_FIX)],
+    # ---------------- BR-S-09 et BR-CO-17 sur la ventilation de catégorie S : même constat, deux recommandations
+    F + "brs09_ecart.xml": [
+        vat_gap(F + "brs09_ecart.xml", "BR-CO-17", "45.00", "40.00", "200.00", "20"),
+        vat_gap(F + "brs09_ecart.xml", "BR-S-09", "45.00", "40.00", "200.00", "20")],
+    F + "brs09_ecart_exactement_un.xml": [
+        vat_gap(F + "brs09_ecart_exactement_un.xml", "BR-S-09", "41.00", "40.00", "200.00", "20")],
+    F + "brs09_arrondi_et_borne.xml": [
+        vat_gap(F + "brs09_arrondi_et_borne.xml", "BR-S-09", "1.03", "0.03", "0.25", "10")],
+    F + "brs09_base_absente.xml": [
+        vat_missing(F + "brs09_base_absente.xml", "BR-CO-17", "40.00", "la base imposable est absente"),
+        vat_missing(F + "brs09_base_absente.xml", "BR-S-09", "40.00", "la base imposable est absente")],
+    F + "brs09_taux_absent.xml": [
+        vat_not_zero(F + "brs09_taux_absent.xml", "40.00", CO_17_NO_RATE),
+        vat_missing(F + "brs09_taux_absent.xml", "BR-S-09", "40.00", "le taux de TVA est absent")],
+    F + "brs09_montant_absent.xml": [
+        vat_missing(F + "brs09_montant_absent.xml", "BR-CO-17", None, "il est absent"),
+        vat_missing(F + "brs09_montant_absent.xml", "BR-S-09", None, "il est absent")],
+    F + "brs09_code_s_suivi_d_une_espace.xml": [
+        vat_gap(F + "brs09_code_s_suivi_d_une_espace.xml", "BR-CO-17", "45.00", "40.00", "200.00", "20")],
+    # ---------------- BR-CO-17 : taux nul, aucun taux, régime autre que la TVA
+    F + "brco17_taux_nul_montant_non_nul.xml": [
+        vat_not_zero(F + "brco17_taux_nul_montant_non_nul.xml", "5.00", CO_17_ZERO_RATE)],
+    F + "brco17_sans_taux_montant_non_nul.xml": [
+        vat_not_zero(F + "brco17_sans_taux_montant_non_nul.xml", "5.00", CO_17_NO_RATE)],
+    F + "brco17_categorie_o_autre_regime.xml": [
+        ("CII-DT-037", *TAX, ">GST<", HEADER_TAX_CODE, "GST", "VAT", dt_037("la ventilation de TVA n° 1", "GST")),
+        vat_not_zero(F + "brco17_categorie_o_autre_regime.xml", "5.00", CO_17_REGIME)],
+    # Ventilation captée par une règle antérieure : seule la règle du lot 1 sur le régime de taxe s'exprime.
+    F + "brco17_categorie_l_captee.xml": [
+        ("CII-DT-037", *TAX, ">vat<", HEADER_TAX_CODE, "vat", "VAT",
+         dt_037_writing("la ventilation de TVA n° 1", "vat", CASE_GAP))],
+    # ---------------- listes de codes : hors liste, vide, écrit autrement
+    F + "brcl01_type_hors_liste.xml": [cl_01(F + "brcl01_type_hors_liste.xml", "999")],
+    F + "brcl03_devise_tva_hors_liste.xml": [
+        cl_03(F + "brcl03_devise_tva_hors_liste.xml", "EUX", "43.20", occurrence=2, index="[2]")],
+    F + "brcl04_devise_hors_liste.xml": [
+        cl_03(F + "brcl04_devise_hors_liste.xml", "EUX", "40.00"), cl_04(F + "brcl04_devise_hors_liste.xml", "EUX")],
+    F + "brcl04_devise_hors_liste_sans_total_de_tva.xml": [
+        cl_04(F + "brcl04_devise_hors_liste_sans_total_de_tva.xml", "EUX")],
+    F + "brcl04_devise_minuscules.xml": [
+        cl_03(F + "brcl04_devise_minuscules.xml", "eur", "40.00", gap=CASE_GAP),
+        cl_04(F + "brcl04_devise_minuscules.xml", "eur", gap=CASE_GAP)],
+    F + "brcl14_pays_hors_liste.xml": [cl_14(F + "brcl14_pays_hors_liste.xml", "XX", "seller")],
+    F + "brcl14_pays_vide.xml": [cl_14(F + "brcl14_pays_vide.xml", None, "seller")],
+    F + "brcl14_pays_partout.xml": [
+        cl_14(F + "brcl14_pays_partout.xml", "fr", "seller", gap=CASE_GAP),
+        cl_14(F + "brcl14_pays_partout.xml", "FR ", "buyer", quoted="FR", gap=SPACING_GAP),
+        cl_14(F + "brcl14_pays_partout.xml", "ZZ", "ship_to")],
+    F + "brcl16_moyens_hors_liste.xml": [
+        cl_16(F + "brcl16_moyens_hors_liste.xml", "99", rank=1),
+        cl_16(F + "brcl16_moyens_hors_liste.xml", "zzz", rank=2, gap=CASE_GAP)],
+    F + "brcl17_categorie_remise_hors_liste.xml": [cl_17(F + "brcl17_categorie_remise_hors_liste.xml", "X")],
+    F + "brcl18_categories_hors_liste.xml": [
+        cl_18(F + "brcl18_categories_hors_liste.xml", "s", header=False, gap=CASE_GAP),
+        cl_18(F + "brcl18_categories_hors_liste.xml", "X", header=True)],
+    # ---------------- plusieurs erreurs : les dix règles du lot, dans l'ordre de la composition
+    F + "lot5_multi_erreurs.xml": [
+        co_16_equal(F + "lot5_multi_erreurs.xml", "300.00", "235.00"),
+        vat_gap(F + "lot5_multi_erreurs.xml", "BR-CO-17", "45.00", "38.00", "190.00", "20"),
+        vat_gap(F + "lot5_multi_erreurs.xml", "BR-S-09", "45.00", "38.00", "190.00", "20"),
+        cl_01(F + "lot5_multi_erreurs.xml", "999"),
+        cl_03(F + "lot5_multi_erreurs.xml", "EUX", "45.00"),
+        cl_04(F + "lot5_multi_erreurs.xml", "EUX"),
+        cl_14(F + "lot5_multi_erreurs.xml", "XX", "seller"),
+        cl_16(F + "lot5_multi_erreurs.xml", "99"),
+        cl_17(F + "lot5_multi_erreurs.xml", "X"),
+        cl_18(F + "lot5_multi_erreurs.xml", "Y", header=False)],
+    # ---------------- fixtures des lots 1 et 4 (non modifiées), sans violation avant le lot 5
+    # R18, lot 5 — attendu ajouté (avant : aucune violation) : la ventilation, au taux 20, porte un montant de TVA nul.
+    F + "brco15_ttc_egal_hors_tva.xml": [
+        vat_gap(F + "brco15_ttc_egal_hors_tva.xml", "BR-CO-17", "0.00", "40.00", "200.00", "20"),
+        vat_gap(F + "brco15_ttc_egal_hors_tva.xml", "BR-S-09", "0.00", "40.00", "200.00", "20")],
+    # R18, lot 5 — attendu ajouté (avant : aucune violation) : sans régime de taxe, le taux de la ventilation n'est pas lu.
+    F + "dt037_regime_absent.xml": [vat_not_zero(F + "dt037_regime_absent.xml", "40.00", CO_17_REGIME)],
+})
+# R18, lot 5 — attendus actualisés (avant : les listes ci-dessus, lots 1 et 4) : une violation du lot 5 s'ajoute à la suite.
+#   - code de type vide ou fait d'espaces : un code vide ne figure pas dans la liste (aucune valeur lue n'est publiée) ;
+#   - code de devise vide : même constat ;
+#   - montant à payer ou montant total TTC absent : le montant à payer ne peut pas être vérifié ;
+#   - ventilation au régime GST, ou au régime vide : son taux n'est pas lu, son montant de TVA devrait être nul.
+for _name, _added in (
+        (F + "br04_type_vide.xml", cl_01(F + "br04_type_vide.xml", None)),
+        (F + "br04_type_espaces.xml", cl_01(F + "br04_type_espaces.xml", None)),
+        (F + "br05_devise_vide.xml", cl_04(F + "br05_devise_vide.xml", None)),
+        (F + "br14_total_ttc_absent.xml",
+         co_16_missing(F + "br14_total_ttc_absent.xml", "240.00", "le montant total TTC est absent")),
+        (F + "br15_montant_a_payer_absent.xml", co_16_missing(F + "br15_montant_a_payer_absent.xml", None, "il est absent")),
+        (F + "lot4_multi_erreurs.xml", co_16_missing(F + "lot4_multi_erreurs.xml", None, "il est absent")),
+        (F + "totaux_bloc_vide.xml",
+         co_16_missing(F + "totaux_bloc_vide.xml", None, "il est absent, de même que le montant total TTC")),
+        (F + "dt037_regime_autre.xml", vat_not_zero(F + "dt037_regime_autre.xml", "40.00", CO_17_REGIME)),
+        (F + "dt037_regime_vide.xml", vat_not_zero(F + "dt037_regime_vide.xml", "40.00", CO_17_REGIME)),
+        (F + "lot1_multi_erreurs.xml", vat_not_zero(F + "lot1_multi_erreurs.xml", "40.00", CO_17_REGIME))):
+    EXPECTED[_name] = EXPECTED[_name] + [_added]
+LOT5_RULES = ("BR-CO-16", "BR-CO-17", "BR-S-09", "BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14", "BR-CL-16", "BR-CL-17",
+              "BR-CL-18")
+LIST_TEMPLATE_IDS = ("cii.liste.hors_liste", "cii.liste.vide", "cii.liste.ecriture")
+
 
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
@@ -614,8 +903,16 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
     # R18, lot 2 — attendu actualisé (avant : 13 formulations atteignables) : le gabarit commun des gardes s'ajoute.
     # R18, lot 4 — attendu actualisé (avant : 14 formulations atteignables) : 33, avec les dix-neuf formulations du lot 4, toutes
     # publiées par une fixture.
-    assert set(spy.rendered) == reachable and len(reachable) == 33
+    # R18, lot 5 — attendu actualisé (avant : 33 formulations atteignables) : 48, avec les quinze formulations du lot 5 (douze
+    # reprises, trois propres aux listes de codes), toutes publiées par une fixture.
+    assert set(spy.rendered) == reachable and len(reachable) == 48
     assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 49
+    # Lot 5 (ajout) : 59 violations du lot figées ci-dessus, dont 27 de listes de codes — 17 codes hors liste, 4 codes
+    # vides, 6 codes écrits autrement : chacun des trois gabarits de liste est rendu.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT5_RULES) == 59
+    assert sum(spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS) == sum(
+        1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 27
+    assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 4, 6]
     # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
     # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
@@ -643,6 +940,13 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         "en16931.BR-CO-12.ecart", "en16931.BR-CO-12.sans_charge", "en16931.BR-CO-12.operande",
         "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande", "en16931.BR-CO-14.ecart",
         "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
+        # R18, lot 5 — attendu actualisé (avant : « en16931.BR-CO-15.tva » était suivi de « en16931.BR-03 ») : douze gabarits
+        # de l'avoir et de la facture UBL repris tels quels pour le montant à payer et la TVA des ventilations.
+        "en16931.BR-CO-16.egalite", "en16931.BR-CO-16.acompte", "en16931.BR-CO-16.arrondi",
+        "en16931.BR-CO-16.acompte_arrondi", "en16931.BR-CO-16.operande",
+        "en16931.BR-CO-17.ecart", "en16931.BR-CO-17.taux_nul", "en16931.BR-CO-17.sans_taux",
+        "en16931.BR-CO-17.regime", "en16931.BR-CO-17.operande",
+        "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
         "en16931.BR-03", "en16931.BR-03.format", "en16931.BR-03.forme",
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
@@ -652,14 +956,35 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
         # neuf gardes de cardinalité du bloc de totaux.
         "cii.garde.total_unique",
+        # R18, lot 5 — attendu actualisé (avant : la liste s'arrêtait ici, trente-quatre gabarits) : trois gabarits communs
+        # aux sept règles de listes de codes.
+        "cii.liste.hors_liste", "cii.liste.vide", "cii.liste.ecriture",
     ]
     # R18, lot 4 — attendu actualisé (avant : 15 gabarits) : 34 — dix-sept repris et deux propres à la facture CII s'ajoutent.
-    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 34
+    # R18, lot 5 — attendu actualisé (avant : 34 gabarits) : 49 — douze repris et trois propres aux listes de codes s'ajoutent.
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 49
+    assert (templates.CII_CODE_LIST_TEMPLATE_ID, templates.CII_CODE_LIST_EMPTY_TEMPLATE_ID,
+            templates.CII_CODE_LIST_WRITING_TEMPLATE_ID) == LIST_TEMPLATE_IDS
+    placeholders = [templates.CII_INVOICE_REGISTRY.get_template(template_id).required_placeholders
+                    for template_id in LIST_TEMPLATE_IDS]
+    assert placeholders == [frozenset({"intitule", "code", "porteur", "liste"}),
+                            frozenset({"intitule", "porteur", "liste"}),
+                            frozenset({"intitule", "code", "porteur", "liste", "ecart"})]
+    for name in ("CII_CODE_LIST_TEMPLATE_ID", "CII_CODE_LIST_EMPTY_TEMPLATE_ID", "CII_CODE_LIST_WRITING_TEMPLATE_ID"):
+        assert name in templates.__all__
+    # Les textes Peppol des règles de listes de codes ne sont pas repris ; les registres existants ne reçoivent pas
+    # ceux de la facture CII.
+    assert not any(template_id.startswith("peppol.") or ".BR-CL-" in template_id for template_id in ids)
+    for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
+                     templates.PEPPOL_INVOICE_REGISTRY):
+        for template_id in LIST_TEMPLATE_IDS:
+            with pytest.raises(templates.TemplateRenderError):
+                registry.render(template_id, {})
     # Gabarits repris : même définition, même texte que dans leur registre d'origine (aucun texte réécrit) ; la
     # formulation « BR-CO-14, opérande » de la facture UBL n'est pas reprise (sans objet pour la facture CII).
     for origin, template_id in templates._CII_INVOICE_SHARED_TEMPLATES:
         assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
-    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 20
+    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 32                  # R18, lot 5 — avant : 20
     assert "en16931.BR-CO-14.operande" not in ids
     for registry in (templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY, templates.PEPPOL_INVOICE_REGISTRY):
         for template_id in ("en16931.BR-15", "en16931.BR-CO-15.ecriture"):
@@ -725,6 +1050,9 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Montant à payer",
         # R18, lot 4 (ajout) : titre de la carte du montant total de TVA (les autres totaux sont déjà cités).
         "Montant total de TVA",
+        # R18, lot 5 (ajout) : montant de TVA d'une ventilation ; codes contrôlés par une liste.
+        "Montant de TVA de la ventilation", "Code de devise du montant de TVA", "Code de pays",
+        "Code du moyen de paiement", "Code de catégorie de TVA",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title
@@ -736,3 +1064,29 @@ def test_same_defect_reported_by_two_rules_gets_two_different_sentences():
         (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[fixture]
         assert (rule_a, rule_b) == (first, second)
         assert texts_a[0] != texts_b[0] and texts_a[1] != texts_b[1]
+
+
+def test_lot_5_rules_on_the_same_data_and_what_their_sentences_say():
+    """Lot 5. Un code de type vide est signalé par BR-04 (donnée non renseignée) et par BR-CL-01 (code vide, hors
+    liste) : deux phrases différentes. BR-CO-17 et BR-S-09, elles, contrôlent le même calcul sur la même ventilation
+    et reprennent sans les modifier les gabarits de la facture UBL : le constat est dit par la même phrase, la
+    recommandation diffère — état repris tel quel, déclaré."""
+    for fixture, first, second in ((F + "br04_type_vide.xml", "BR-04", "BR-CL-01"),
+                                   (F + "br04_type_espaces.xml", "BR-04", "BR-CL-01")):
+        (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[fixture]
+        assert (rule_a, rule_b) == (first, second)
+        assert texts_a[0] != texts_b[0] and texts_a[1] != texts_b[1]
+    (_br05, _co15, cl04) = EXPECTED[F + "br05_devise_vide.xml"]
+    assert cl04[0] == "BR-CL-04" and cl04[-1][0] != BR_05[0] and cl04[-1][1] != BR_05[1]
+    (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[F + "brs09_ecart.xml"]
+    assert (rule_a, rule_b) == ("BR-CO-17", "BR-S-09")
+    assert texts_a[0] == texts_b[0] and texts_a[1] != texts_b[1]
+    for template_id in ("en16931.BR-CO-17.ecart", "en16931.BR-CO-17.operande"):
+        origin = templates.EN16931_INVOICE_REGISTRY.get_template(template_id)
+        other = templates.EN16931_REGISTRY.get_template(template_id.replace("BR-CO-17", "BR-S-09"))
+        assert origin.message_pattern == other.message_pattern                 # déjà ainsi dans les registres d'origine
+    # Une règle de liste de codes ne cite jamais la liste elle-même, ni son édition, ni un code à choisir.
+    for template_id in LIST_TEMPLATE_IDS:
+        template = templates.CII_INVOICE_REGISTRY.get_template(template_id)
+        for text in (template.message_pattern, template.recommendation_pattern):
+            assert "{liste}" in text and "UNTDID" not in text and "ISO" not in text and "380" not in text

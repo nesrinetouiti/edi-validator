@@ -509,4 +509,10 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
             invoice.country_ids.append(_text(node))
         elif qname.namespace == NS_UDT and qname.localname == "DateTimeString":
             invoice.date_time_strings.append(_date_time_string(node))
+        # R18, lot 5 (ajouts) : contextes relatifs des règles de listes de codes BR-CL-01 et
+        # BR-CL-04 — tout rsm:ExchangedDocument/ram:TypeCode, tout ram:InvoiceCurrencyCode.
+        elif qname.namespace == NS_RSM and qname.localname == "ExchangedDocument":
+            invoice.all_document_type_codes.extend(_texts(node, "TypeCode", "BT-3"))
+        elif qname.namespace == NS_RAM and qname.localname == "InvoiceCurrencyCode":
+            invoice.all_invoice_currency_codes.append(_text(node, "BT-5"))
     return invoice

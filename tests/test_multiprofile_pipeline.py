@@ -342,8 +342,9 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # R18, lot 2 — attendu actualisé (avant : sept liaisons de la facture CII, 19 + 30 + 38 + 40 + 7 en tout) : seize.
     # R18, lot 3 — attendu actualisé (avant : seize liaisons de la facture CII, 19 + 30 + 38 + 40 + 16 en tout) : vingt-cinq.
     # R18, lot 4 — attendu actualisé (avant : vingt-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 25 en tout) : trente-cinq.
-    assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(CII_INVOICE_RULE_IDS) == 35
-    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 35
+    # R18, lot 5 — attendu actualisé (avant : trente-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 35 en tout) : quarante-cinq.
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(CII_INVOICE_RULE_IDS) == 45
+    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 45
     for rule_id in CII_INVOICE_RULE_IDS:
         assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_cii_invoice'
     for rule_id in BASELINE_RULE_IDS:
@@ -373,7 +374,9 @@ def test_available_code_lists_are_the_executed_constants_only():
     assert available_code_list_ids()[5:9] == peppol_refs[:4] == (
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
         "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",)
-    assert available_code_list_ids()[9:] == tuple(
+    # R18, lot 5 — attendu actualisé (avant : « [9:] », ces sept listes fermaient la liste exposée ; 16 listes) : « [9:16] » —
+    # les sept listes du ruleset de la facture CII D16B (constantes propres, aucune n'est partagée) les suivent ; 23 listes.
+    assert available_code_list_ids()[9:16] == tuple(
         name for name in peppol_refs[4:] if name not in get_ruleset("EN16931_CORE_CREDITNOTE").code_list_refs) == (
         "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",
         "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
@@ -384,7 +387,13 @@ def test_available_code_lists_are_the_executed_constants_only():
     assert AVAILABLE_CODE_LISTS["ALLOWED_INVOICE_TYPES"] is business_rules.ALLOWED_INVOICE_TYPES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_RATES"] is business_rules.ALLOWED_TAX_RATES
     assert AVAILABLE_CODE_LISTS["ALLOWED_TAX_CATEGORIES"] is business_rules.ALLOWED_TAX_CATEGORIES
-    assert len(AVAILABLE_CODE_LISTS) == 16                                     # lot 5 — avant : 9 (lot 4 : 5)
+    cii_refs = tuple(get_ruleset("EN16931_CORE_CII_INVOICE").code_list_refs)
+    assert available_code_list_ids()[16:] == cii_refs == (
+        "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+        "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+        "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+        "EN16931_CII_1_3_16_BR_CL_18_UNCL5305",)
+    assert len(AVAILABLE_CODE_LISTS) == 23                                     # R18, lot 5 — avant : 16 (lot 5 de R16-b — avant : 9 ; lot 4 : 5)
     with pytest.raises(TypeError):
         AVAILABLE_CODE_LISTS["NEW_LIST"] = set()  # type: ignore[index]
 

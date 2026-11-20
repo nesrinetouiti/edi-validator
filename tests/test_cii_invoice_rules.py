@@ -54,6 +54,17 @@ chaque ligne modifiée porte la mention « R18, lot 4 » et sa valeur d'avant. S
 de R17 et des lots 1 à 3, non modifiées, reçoivent une violation, une règle sans objet ou
 une règle non évaluable du lot 4 (LOT4_ADDED, NOT_EVALUABLE_RULES). Tests propres au lot :
 section « Lot 4 », à la fin du fichier.
+
+R18, lot 5 — montant à payer, TVA des ventilations, listes de codes. Dix règles s'ajoutent,
+à la suite : BR-CO-16, BR-CO-17, BR-S-09 (règles métier), puis BR-CL-01, 03, 04, 14, 16, 17
+et 18 (listes de codes : ni couverture métier ni complément, comptées à part des gardes).
+Attendus actualisés : partout où un compteur photographiait la composition du lot 4 (35
+règles appelées), il vaut 45 ; chaque ligne modifiée porte la mention « R18, lot 5 » et sa
+valeur d'avant. BR-CL-17 a pour contexte le code de catégorie de TVA d'une remise ou d'une
+charge : elle est sans objet pour toute fixture qui n'en porte pas (la facture de référence
+comprise). Les fixtures existantes, non modifiées, qui reçoivent une violation, une règle
+sans objet ou une règle non évaluable du lot 5 sont listées à part (LOT5_ADDED,
+LOT5_NOT_EVALUABLE). Tests propres au lot : section « Lot 5 », à la fin du fichier.
 """
 from __future__ import annotations
 
@@ -136,6 +147,16 @@ SR492, SR493, SR494 = "CII-SR-492", "CII-SR-493", "CII-SR-494"
 BR12, BR13, BR14, BR15 = "BR-12", "BR-13", "BR-14", "BR-15"
 CO10, CO11, CO12 = "BR-CO-10", "BR-CO-11", "BR-CO-12"
 CO13, CO14, CO15 = "BR-CO-13", "BR-CO-14", "BR-CO-15"
+# Lot 5 (ajout) : montant à payer, TVA des ventilations, puis sept règles de listes de codes.
+CO16, CO17, S09 = "BR-CO-16", "BR-CO-17", "BR-S-09"
+CL01, CL03, CL04, CL14 = "BR-CL-01", "BR-CL-03", "BR-CL-04", "BR-CL-14"
+CL16, CL17, CL18 = "BR-CL-16", "BR-CL-17", "BR-CL-18"
+# Identifiants des sept listes de codes de la facture CII (écrits à la main), dans l'ordre des règles.
+CII_CODE_LIST_IDS = (
+    "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+    "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+    "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+    "EN16931_CII_1_3_16_BR_CL_18_UNCL5305")
 
 # Liste fermée des règles livrées, dans l'ordre d'exécution (écrite à la main).
 LOT1_RULE_IDS = (SR014, DT097, DT037, BR02, BR03, BR04, BR05)
@@ -146,7 +167,10 @@ GUARD_IDS = LOT2_RULE_IDS + LOT3_RULE_IDS                           # les dix-hu
 # R18, lot 3 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS, seize règles) : les neuf gardes du lot 3 suivent.
 LOT4_RULE_IDS = (BR12, BR13, BR14, BR15, CO10, CO11, CO12, CO13, CO14, CO15)
 # R18, lot 4 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS, vingt-cinq règles) : les dix règles du lot 4 suivent.
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS
+LOT5_CODE_LIST_RULE_IDS = (CL01, CL03, CL04, CL14, CL16, CL17, CL18)
+LOT5_RULE_IDS = (CO16, CO17, S09) + LOT5_CODE_LIST_RULE_IDS
+# R18, lot 5 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS, trente-cinq règles) : les dix règles du lot 5 suivent.
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS + LOT4_RULE_IDS + LOT5_RULE_IDS
 # R18, lot 2 — attendu actualisé (avant : les sept premiers identifiants seulement).
 LOT_IMPLEMENTATION_IDS = (
     "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
@@ -161,8 +185,12 @@ LOT_IMPLEMENTATION_IDS = (
     # R18, lot 4 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-494, vingt-cinq identifiants).
     "EN16931-CII.BR-12", "EN16931-CII.BR-13", "EN16931-CII.BR-14", "EN16931-CII.BR-15",
     "EN16931-CII.BR-CO-10", "EN16931-CII.BR-CO-11", "EN16931-CII.BR-CO-12",
-    "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15")
-LOT_SIZE = 35                                                       # R18, lot 4 — avant : 25 (lot 3 — avant : 16 ; lot 2 — avant : 7)
+    "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15",
+    # R18, lot 5 — attendu actualisé (avant : la liste s'arrêtait à BR-CO-15, trente-cinq identifiants).
+    "EN16931-CII.BR-CO-16", "EN16931-CII.BR-CO-17", "EN16931-CII.BR-S-09",
+    "EN16931-CII.BR-CL-01", "EN16931-CII.BR-CL-03", "EN16931-CII.BR-CL-04", "EN16931-CII.BR-CL-14",
+    "EN16931-CII.BR-CL-16", "EN16931-CII.BR-CL-17", "EN16931-CII.BR-CL-18")
+LOT_SIZE = 45                                                       # R18, lot 5 — avant : 35 (lot 4 — avant : 25 ; lot 3 — avant : 16 ; lot 2 — avant : 7)
 # Couverture métier (COV-CII-…) ou complément syntaxique (SYN-CII-…) du référentiel V1.2.5.
 LOT_COVERAGE = {
     SR014: "SYN-CII-03", DT097: "SYN-CII-04", DT037: "SYN-CII-05",
@@ -178,6 +206,10 @@ LOT_COVERAGE = {
     BR12: "COV-CII-07", BR13: "COV-CII-07", BR14: "COV-CII-07", BR15: "COV-CII-07",
     CO10: "COV-CII-08", CO11: "COV-CII-09", CO12: "COV-CII-09", CO13: "COV-CII-10",
     CO14: "COV-CII-11", CO15: "COV-CII-12",
+    # Lot 5 (ajout) : deux couvertures métier (BR-CO-17 et BR-S-09 relèvent de la même) ; une règle de liste de
+    # codes n'a ni couverture métier ni complément (None), comme une garde — elle est comptée à part.
+    CO16: "COV-CII-13", CO17: "COV-CII-14", S09: "COV-CII-14",
+    CL01: None, CL03: None, CL04: None, CL14: None, CL16: None, CL17: None, CL18: None,
 }
 # Règles du lot arrêtées en amont par la sélection du profil : jamais livrées, jamais évaluées.
 # règle -> (identifiant du référentiel, fixtures de preuve : l'assertion officielle y est fausse et la
@@ -281,6 +313,51 @@ OFFICIAL_ASSERTIONS.update({
            "     or     (     xs:decimal((" + TOTALS_PATH + "/ram:GrandTotalAmount)[1])     =     "
            "xs:decimal((" + TOTALS_PATH + "/ram:TaxBasisTotalAmount)[1])     )     )"),
 })
+
+# Lot 5 (ajout) : trois assertions du pattern « EN16931-CII-Model », recopiées à la main du fichier source.
+STANDARD_RATED_CONTEXT = "//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:CategoryCode[.='S']"   # ligne 299
+BREAKDOWN_CONTEXT = "//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax"                                # ligne 333
+VAT_RATE = ".[normalize-space(upper-case(ram:TypeCode)) = 'VAT']/xs:decimal(ram:RateApplicablePercent)"
+OFFICIAL_ASSERTIONS.update({
+    CO16: (69, 59, TOTALS_CONTEXT,
+           "(xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1]) - "
+           "xs:decimal(ram:TotalPrepaidAmount[1]) + xs:decimal(ram:RoundingAmount[1]))     "
+           "or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1]) + "
+           "xs:decimal(ram:RoundingAmount[1])) and not(ram:TotalPrepaidAmount))     "
+           "or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1]) - "
+           "xs:decimal(ram:TotalPrepaidAmount[1])) and not(ram:RoundingAmount))     "
+           "or ((xs:decimal(ram:DuePayableAmount[1]) = xs:decimal(ram:GrandTotalAmount[1])) "
+           "and not(ram:TotalPrepaidAmount) and not(ram:RoundingAmount))"),
+    S09: (301, 299, STANDARD_RATED_CONTEXT,
+          "(abs(xs:decimal(../ram:CalculatedAmount)) - 1 < round(abs(xs:decimal(../ram:BasisAmount)) * "
+          "../ram:RateApplicablePercent) div 100 ) and (abs(xs:decimal(../ram:CalculatedAmount)) + 1 > "
+          "round(abs(xs:decimal(../ram:BasisAmount)) * ../ram:RateApplicablePercent) div 100 )"),
+    CO17: (339, 333, BREAKDOWN_CONTEXT,
+           "(round(" + VAT_RATE + ") = 0 and (round(xs:decimal(ram:CalculatedAmount)) = 0)) "
+           "or (round(" + VAT_RATE + ") != 0 and ((abs(xs:decimal(ram:CalculatedAmount)) - 1 <= "
+           "round(abs(xs:decimal(ram:BasisAmount)) * (" + VAT_RATE + " div 100) * 10 * 10) div 100 ) "
+           "and (abs(xs:decimal(ram:CalculatedAmount)) + 1 >= round(abs(xs:decimal(ram:BasisAmount)) * "
+           "(" + VAT_RATE + " div 100) * 10 * 10) div 100 ))) "
+           "or (not(exists(.[normalize-space(upper-case(ram:TypeCode))='VAT']/xs:decimal(ram:RateApplicablePercent))) "
+           "and (round(xs:decimal(ram:CalculatedAmount)) = 0))"),
+})
+# Lot 5 (ajout) : sept assertions du pattern « EN16931-Codes », toutes de la même forme. La liste de chaque test
+# officiel est celle du module (cii.CODE_LISTS), dont le nombre de valeurs et l'empreinte sont figés à la main dans
+# la section « Lot 5 » (CODE_LIST_FACTS) ; quand le fichier source est présent, le test complet lui est comparé.
+CODE_LIST_FRAME = "((not(contains(normalize-space(%s), ' ')) and contains(' %s ', concat(' ', normalize-space(%s), ' '))))"
+# règle -> (ligne de l'assertion, ligne de sa règle de contexte, contexte, nœud lu, identifiant de la liste)
+CODE_LIST_RULES = {
+    CL01: (993, 992, "rsm:ExchangedDocument/ram:TypeCode", ".", CII_CODE_LIST_IDS[0]),
+    CL03: (996, 995, "ram:TaxTotalAmount[@currencyID]", "@currencyID", CII_CODE_LIST_IDS[1]),
+    CL04: (999, 998, "ram:InvoiceCurrencyCode", ".", CII_CODE_LIST_IDS[2]),
+    CL14: (1023, 1022, "ram:CountryID", ".", CII_CODE_LIST_IDS[3]),
+    CL16: (1029, 1028, "ram:SpecifiedTradeSettlementPaymentMeans/ram:TypeCode", ".", CII_CODE_LIST_IDS[4]),
+    CL17: (1032, 1031, "ram:CategoryTradeTax/ram:CategoryCode", ".", CII_CODE_LIST_IDS[5]),
+    CL18: (1035, 1034, "ram:ApplicableTradeTax/ram:CategoryCode", ".", CII_CODE_LIST_IDS[6]),
+}
+OFFICIAL_ASSERTIONS.update({
+    rule_id: (line, context_line, context, CODE_LIST_FRAME % (node, " ".join(cii.CODE_LISTS[list_id]), node))
+    for rule_id, (line, context_line, context, node, list_id) in CODE_LIST_RULES.items()})
 
 CHECKS = {rule_id: function for _impl, rule_id, _cov, function in cii.IMPLEMENTATIONS}
 IMPLEMENTATION_OF = {rule_id: implementation_id for implementation_id, rule_id, _c, _f in cii.IMPLEMENTATIONS}
@@ -474,6 +551,127 @@ NOT_EVALUABLE_RULES = {
     "cii_r18_gardes_dix_huit_erreurs.xml": [CO10, CO11, CO12, CO13, CO15],
 }
 MULTIPLE_TEXT = "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être évaluée sans ambiguïté"
+
+# ================= LOT 5 — montant à payer, TVA des ventilations, listes de codes =================
+# (écrit à la main d'après le texte des assertions, avant toute exécution du pipeline sur les fixtures du lot)
+# Fixtures du lot : (règles en violation ; règles sans objet, HORS BR-CL-17 — voir plus bas).
+FIXTURE_VIOLATIONS.update({
+    # ---- BR-CO-16 : montant à payer, quatre branches, égalités exactes
+    "cii_r18_brco16_ecart.xml": ([CO16], []),
+    "cii_r18_brco16_trois_decimales.xml": ([CO16], []),                    # 240.001 pour 240.00 : aucun arrondi
+    "cii_r18_brco16_acompte.xml": ([], []),
+    "cii_r18_brco16_ecart_acompte.xml": ([CO16], []),
+    "cii_r18_brco16_arrondi.xml": ([], []),
+    "cii_r18_brco16_ecart_arrondi.xml": ([CO16], []),
+    "cii_r18_brco16_acompte_et_arrondi.xml": ([], []),
+    "cii_r18_brco16_ecart_acompte_et_arrondi.xml": ([CO16], []),
+    "cii_r18_brco16_acompte_et_arrondi_nuls.xml": ([], []),                # présents et nuls : mêmes égalités
+    # ---- BR-S-09 (bornes strictes) et BR-CO-17 (bornes larges) sur la même ventilation de catégorie S
+    "cii_r18_brs09_ecart.xml": ([CO17, S09], []),
+    "cii_r18_brs09_ecart_exactement_un.xml": ([S09], []),                  # écart de 1 : admis par BR-CO-17 seule
+    "cii_r18_brs09_ecart_inferieur_a_un.xml": ([], []),
+    "cii_r18_brs09_arrondi_et_borne.xml": ([S09], []),                     # 0.25 × 10 -> 0.03 ; 1.03 à la borne
+    "cii_r18_brs09_montants_negatifs.xml": ([], []),
+    "cii_r18_brs09_base_absente.xml": ([CO17, S09], []),
+    "cii_r18_brs09_taux_absent.xml": ([CO17, S09], []),
+    "cii_r18_brs09_montant_absent.xml": ([CO17, S09], []),
+    "cii_r18_brs09_code_s_suivi_d_une_espace.xml": ([CO17], [S09]),        # « S » suivi d'une espace : hors contexte
+    # ---- BR-CO-17 : trois branches, ventilations captées par une règle antérieure
+    "cii_r18_brco17_deux_bases.xml": ([], []),                             # non évaluables (LOT5_NOT_EVALUABLE)
+    "cii_r18_brco17_taux_nul.xml": ([], [S09]),
+    "cii_r18_brco17_taux_nul_montant_non_nul.xml": ([CO17], [S09]),
+    "cii_r18_brco17_sans_taux.xml": ([], [S09]),
+    "cii_r18_brco17_sans_taux_montant_non_nul.xml": ([CO17], [S09]),
+    "cii_r18_brco17_categorie_o_captee.xml": ([], [CO17, S09]),            # catégorie O, régime VAT : captée
+    "cii_r18_brco17_categorie_l_captee.xml": ([DT037], [CO17, S09]),       # régime « vat » : captée (majuscules)
+    "cii_r18_brco17_categorie_o_autre_regime.xml": ([DT037, CO17], [S09]), # régime GST : non captée
+    "cii_r18_brco17_deux_ventilations_dont_une_captee.xml": ([], []),
+    # ---- listes de codes
+    "cii_r18_brcl01_type_hors_liste.xml": ([CL01], []),
+    "cii_r18_brcl03_devise_tva_hors_liste.xml": ([CL03], []),
+    "cii_r18_brcl04_devise_hors_liste.xml": ([CL03, CL04], []),            # le total de TVA reprend la devise
+    "cii_r18_brcl04_devise_hors_liste_sans_total_de_tva.xml": ([CL04], [CO14, S09, CL03]),
+    "cii_r18_brcl04_devise_minuscules.xml": ([CL03, CL04], []),
+    "cii_r18_brcl14_pays_hors_liste.xml": ([CL14], []),
+    "cii_r18_brcl14_pays_vide.xml": ([CL14], []),
+    "cii_r18_brcl14_pays_partout.xml": ([CL14] * 3, []),                   # vendeur, acheteur, livraison
+    "cii_r18_brcl16_moyens_hors_liste.xml": ([CL16] * 2, []),
+    "cii_r18_brcl17_categorie_remise_hors_liste.xml": ([CL17], []),
+    "cii_r18_brcl18_categories_hors_liste.xml": ([CL18] * 2, [S09]),       # ligne et ventilation
+    "cii_r18_brcl_codes_entoures_d_espaces.xml": ([], []),                 # espaces XML normalisés
+    # ---- plusieurs erreurs : les dix règles du lot, dans l'ordre de la composition
+    "cii_r18_lot5_multi_erreurs.xml": ([CO16, CO17, S09, CL01, CL03, CL04, CL14, CL16, CL17, CL18], []),
+})
+
+# R18, lot 5 — attendus actualisés de fixtures existantes (R17, lots 1 à 4 ; fichiers non modifiés). Avant : la
+# valeur des tables ci-dessus. Après : les violations du lot 5 s'ajoutent à la fin (ses règles s'exécutent en
+# dernier), ses règles sans objet à la suite des autres. fixture -> (violations ajoutées, règles sans objet
+# ajoutées, hors BR-CL-17).
+LOT5_ADDED = {
+    # Code de type : absent (BR-CL-01 sans objet), vide ou fait d'espaces (un code vide ne figure pas dans la liste).
+    "cii_r18_br04_type_absent.xml": ([], [CL01]),
+    "cii_r18_br04_type_vide.xml": ([CL01], []),
+    "cii_r18_br04_type_espaces.xml": ([CL01], []),
+    # Code de devise : absent (BR-CL-04 sans objet), vide.
+    "cii_r18_br05_devise_absente.xml": ([], [CL04]),
+    "cii_r18_br05_devise_vide.xml": ([CL04], []),
+    # Montant à payer ou montant total TTC absent : les quatre branches de BR-CO-16 sont fausses.
+    "cii_r18_br14_total_ttc_absent.xml": ([CO16], []),
+    "cii_r18_br15_montant_a_payer_absent.xml": ([CO16], []),
+    "cii_r18_lot4_multi_erreurs.xml": ([CO16], []),
+    "cii_r18_totaux_bloc_vide.xml": ([CO16], [CL03]),                      # aucun total de TVA : BR-CL-03 sans objet
+    "cii_r18_gardes_sans_bloc_de_totaux.xml": ([], [CO16, CL03]),          # aucun bloc de totaux
+    "cii_r18_brco14_total_sans_devise.xml": ([], [CL03]),                  # total de TVA sans attribut de devise
+    # Aucun total de TVA, ventilation au taux 20 dont le montant de TVA est nul : BR-CO-17 et BR-S-09 violées.
+    "cii_r18_brco15_ttc_egal_hors_tva.xml": ([CO17, S09], [CL03]),
+    # Aucun élément de taxe : ni ventilation, ni code de catégorie d'un élément ram:ApplicableTradeTax.
+    "cii_r18_dt037_aucun_element_de_taxe.xml": ([], [CO17, S09, CL18]),
+    # Ventilation sans régime « VAT » : son taux n'est pas lu, son montant de TVA (40.00) devrait être nul.
+    "cii_r18_dt037_regime_absent.xml": ([CO17], []),
+    "cii_r18_dt037_regime_autre.xml": ([CO17], []),
+    "cii_r18_dt037_regime_vide.xml": ([CO17], []),
+    "cii_r18_lot1_multi_erreurs.xml": ([CO17], [CL01, CL04]),              # régime GST ; type et devise absents
+}
+for _name, (_added, _not_applicable) in LOT5_ADDED.items():
+    FIXTURE_VIOLATIONS[_name] = (FIXTURE_VIOLATIONS[_name][0] + _added, FIXTURE_VIOLATIONS[_name][1] + _not_applicable)
+
+# BR-CL-17 a pour contexte le code de catégorie de TVA d'une remise ou d'une charge (ram:CategoryTradeTax) : elle
+# n'a d'objet que pour les fixtures ci-dessous, qui en portent une (écrit à la main) ; pour toutes les autres —
+# la facture de référence comprise — elle est sans objet. R18, lot 5 — attendu actualisé (avant : la liste des
+# règles sans objet de ces fixtures ne citait pas BR-CL-17). Les règles sans objet sont publiées dans l'ordre de
+# la composition : chaque liste est remise dans cet ordre.
+WITH_ALLOWANCE_TAX_CATEGORY = (
+    "cii_donnees_multi_lignes_taux_remises_charges.xml", "cii_r18_dt037_remises_et_autres_elements.xml",
+    "cii_r18_brco11_ecart.xml", "cii_r18_brco11_total_absent_avec_remise.xml",
+    "cii_r18_brco11_deux_remises_arrondi.xml", "cii_r18_brco11_remise_deux_montants.xml",
+    "cii_r18_brco11_12_indicateurs_ecrits_autrement.xml", "cii_r18_brco11_12_blocs_sans_indicateur.xml",
+    "cii_r18_brco12_ecart.xml", "cii_r18_brco12_total_absent_avec_charges.xml",
+    "cii_r18_brco13_remises_et_charges.xml", "cii_r18_brco13_ecart_remises_et_charges.xml",
+    "cii_r18_brco13_remises_seules.xml", "cii_r18_brco13_ecart_remises_seules.xml",
+    "cii_r18_brco13_charges_seules.xml", "cii_r18_lot4_multi_erreurs.xml",
+    "cii_r18_brcl17_categorie_remise_hors_liste.xml", "cii_r18_lot5_multi_erreurs.xml",
+)
+for _name, (_violations, _not_applicable) in FIXTURE_VIOLATIONS.items():
+    if _name not in WITH_ALLOWANCE_TAX_CATEGORY:
+        _not_applicable = _not_applicable + [CL17]
+    FIXTURE_VIOLATIONS[_name] = (_violations, sorted(_not_applicable, key=LOT_RULE_IDS.index))
+
+# R18, lot 5 (ajout) — règles NON ÉVALUABLES du lot (motif VALEURS_MULTIPLES), à la suite de celles du lot 4 :
+# BR-CO-16 lorsqu'un de ses quatre opérandes gardés (montant à payer, total TTC, montant déjà payé, arrondi) figure
+# plusieurs fois dans le bloc ; BR-CO-17 et BR-S-09 lorsqu'une ventilation porte plusieurs montants de TVA ou
+# plusieurs bases imposables. Les fichiers existants ne sont pas modifiés.
+LOT5_NOT_EVALUABLE = {
+    "cii_montants_repetes_ordre_a.xml": [CO16], "cii_montants_repetes_ordre_b.xml": [CO16],
+    "cii_r18_sr481_arrondi_en_double.xml": [CO16], "cii_r18_sr482_total_ttc_trois_fois.xml": [CO16],
+    "cii_r18_sr484_montant_paye_en_double.xml": [CO16],
+    "cii_r18_sr487_montant_a_payer_en_double.xml": [CO16], "cii_r18_sr487_montant_a_payer_deux_devises.xml": [CO16],
+    "cii_r18_gardes_multi_erreurs.xml": [CO16], "cii_r18_gardes_lot3_multi_erreurs.xml": [CO16],
+    "cii_r18_gardes_dix_huit_erreurs.xml": [CO16],
+    "cii_r18_brco14_ventilation_deux_montants.xml": [CO17, S09],          # 30.00 + 10.00 dans la même ventilation
+    "cii_r18_brco17_deux_bases.xml": [CO17, S09],
+}
+for _name, _rules in LOT5_NOT_EVALUABLE.items():
+    NOT_EVALUABLE_RULES[_name] = NOT_EVALUABLE_RULES.get(_name, []) + _rules
 # Occurrences multiples d'une donnée du lot : refusées par la structure D16B, avant toute règle.
 STOPPED_BY_STRUCTURE = (
     "cii_r18_br02_numero_en_double.xml", "cii_r18_br03_deux_dates_emission.xml",
@@ -519,7 +717,8 @@ def test_composition_is_closed_ordered_and_traceable():
     # R18, lot 2 — attendu actualisé (avant : 7 identifiants) : seize, les neuf gardes à la suite des sept règles du lot 1.
     # R18, lot 3 — attendu actualisé (avant : 16 identifiants) : vingt-cinq, les dix-huit gardes à la suite des sept règles du lot 1.
     # R18, lot 4 — attendu actualisé (avant : 25 identifiants) : trente-cinq, les dix règles du lot 4 à la suite des dix-huit gardes.
-    assert len(set(LOT_IMPLEMENTATION_IDS)) == len(LOT_IMPLEMENTATION_IDS) == LOT_SIZE == 35
+    # R18, lot 5 — attendu actualisé (avant : 35 identifiants) : quarante-cinq, les dix règles du lot 5 à la suite de celles du lot 4.
+    assert len(set(LOT_IMPLEMENTATION_IDS)) == len(LOT_IMPLEMENTATION_IDS) == LOT_SIZE == 45
     assert cii.IMPLEMENTATION_IDS[:7] == tuple("EN16931-CII." + rule for rule in LOT1_RULE_IDS)  # ordre du lot 1 conservé
     # Source : un seul fichier, celui de la validation CEN de EN 16931 pour CII.
     assert cii.RULESET_ID == RULESET and cii.SOURCE_SHA256 == SOURCE_SHA256
@@ -530,18 +729,24 @@ def test_composition_is_closed_ordered_and_traceable():
     # R18, lot 2 — attendu actualisé (avant : chaque règle portait un identifiant de référentiel) : une garde n'en a pas (None).
     coverages = {value for value in LOT_COVERAGE.values() if value and value.startswith("COV-CII-")}
     complements = {value for value in LOT_COVERAGE.values() if value and value.startswith("SYN-CII-")}
-    guards = tuple(rule for rule in LOT_RULE_IDS if LOT_COVERAGE[rule] is None)
+    # R18, lot 5 — attendu actualisé (avant : « guards = toute règle sans identifiant de référentiel ») : les sept règles de
+    # listes de codes n'en ont pas non plus ; gardes et listes de codes sont comptées à part, les unes des autres.
+    without = tuple(rule for rule in LOT_RULE_IDS if LOT_COVERAGE[rule] is None)
+    assert without == GUARD_IDS + LOT5_CODE_LIST_RULE_IDS == cii.GUARD_RULE_IDS + cii.CODE_LIST_RULE_IDS
+    guards = tuple(rule for rule in without if rule.startswith("CII-SR-"))
     # R18, lot 3 — attendu actualisé (avant : guards == LOT2_RULE_IDS, 9 gardes) : dix-huit, celles des lots 2 et 3.
     assert guards == GUARD_IDS == cii.GUARD_RULE_IDS and len(guards) == 18      # gardes : comptées à part
     # R18, lot 4 — attendu actualisé (avant : trois couvertures métier, COV-CII-02 à 04) : neuf, avec les six du lot 4.
+    # R18, lot 5 — attendu actualisé (avant : neuf couvertures métier, jusqu'à COV-CII-12) : onze, avec les deux du lot 5.
     assert coverages == {"COV-CII-02", "COV-CII-03", "COV-CII-04", "COV-CII-07", "COV-CII-08", "COV-CII-09",
-                         "COV-CII-10", "COV-CII-11", "COV-CII-12"}
+                         "COV-CII-10", "COV-CII-11", "COV-CII-12", "COV-CII-13", "COV-CII-14"}
     assert complements == {"SYN-CII-03", "SYN-CII-04", "SYN-CII-05"}
     # Registre : le ruleset commun CII porte la composition, activé, pour le modèle du parser CII.
     ruleset = get_ruleset(RULESET)
     assert ruleset.implementation_ids == LOT_IMPLEMENTATION_IDS and ruleset.enabled is True
     assert ruleset.required_model_types == ("CiiInvoice",) and ruleset.required_parser_ids == ("cii_invoice",)
-    assert ruleset.normative_source_refs == (cii.SOURCE_REF,) and ruleset.code_list_refs == ()
+    # R18, lot 5 — attendu actualisé (avant : « code_list_refs == () ») : les sept listes de codes de la facture CII.
+    assert ruleset.normative_source_refs == (cii.SOURCE_REF,) and ruleset.code_list_refs == CII_CODE_LIST_IDS
     assert ruleset.kind == "COMMON" and ruleset.compatible_profile_ids == (PROFILE_ID, "FACTURX_CII")
     # Les deux autres rulesets CII restent vides et désactivés ; Factur-X est inchangé.
     for other in ("CII_BASIC_STRUCTURE", "CII_D16B_INVOICE"):
@@ -585,13 +790,23 @@ def test_official_tests_are_copied_in_the_module_and_match_the_source_when_prese
     source_code = (PROJECT_ROOT / "rules" / "common" / "en16931_cii_invoice.py").read_text(encoding="utf-8")
     flat = _flat(source_code)
     for rule_id, (assert_line, context_line, context, test) in OFFICIAL_ASSERTIONS.items():
-        assert _flat(test) in flat, rule_id                                   # test officiel recopié dans le module
+        # R18, lot 5 — attendu actualisé (avant : « assert _flat(test) in flat » pour toute règle) : le test d'une règle de
+        # liste de codes est recopié dans le module par sa forme (liste remplacée par « <liste> ») et par sa liste,
+        # constante du module — le test complet est reconstitué ici à partir des deux.
+        if rule_id in CODE_LIST_RULES:
+            node, list_id = CODE_LIST_RULES[rule_id][3:]
+            assert _flat(CODE_LIST_FRAME % (".", "<liste>", ".")) in flat
+            assert node == "." or "normalize-space(" + node + ")" in source_code, rule_id
+            assert test == CODE_LIST_FRAME % (node, " ".join(cii.CODE_LISTS[list_id]), node)
+        else:
+            assert _flat(test) in flat, rule_id                               # test officiel recopié dans le module
         assert f"ligne {assert_line}" in source_code, rule_id                 # avec le numéro de ligne de l'assertion
         assert f"ligne {context_line}" in source_code or f"l.{context_line}" in source_code, rule_id
     # R18, lot 2 — attendu actualisé (avant : dix assertions) : dix-neuf, les neuf gardes comprises.
     # R18, lot 3 — attendu actualisé (avant : dix-neuf assertions) : vingt-huit, les neuf gardes du lot 3 comprises.
     # R18, lot 4 — attendu actualisé (avant : vingt-huit assertions) : trente-huit, les dix règles du lot 4 comprises.
-    assert set(OFFICIAL_ASSERTIONS) == set(LOT_RULE_IDS) | set(INTERCEPTED) and len(OFFICIAL_ASSERTIONS) == 38
+    # R18, lot 5 — attendu actualisé (avant : trente-huit assertions) : quarante-huit, les dix règles du lot 5 comprises.
+    assert set(OFFICIAL_ASSERTIONS) == set(LOT_RULE_IDS) | set(INTERCEPTED) and len(OFFICIAL_ASSERTIONS) == 48
     # Le fichier source n'est pas suivi par Git : il n'est relu que s'il est présent.
     if SOURCE.is_file():
         assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == SOURCE_SHA256
@@ -634,8 +849,12 @@ def test_reference_invoice_runs_the_composition_once_in_order(monkeypatch, tmp_p
     assert trace.rule_result.executed_rulesets == (RULESET,)
     assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
     assert trace.rule_result.errors == () and trace.ruleset_used == (RULESET,)
-    assert trace.rule_scope.called == LOT_RULE_IDS and trace.rule_scope.evaluated == LOT_RULE_IDS
-    assert trace.rule_scope.not_applicable == () and trace.rule_scope.not_evaluable == ()
+    # R18, lot 5 — attendu actualisé (avant : « evaluated == LOT_RULE_IDS » et « not_applicable == () ») : la facture de
+    # référence ne porte ni remise ni charge — BR-CL-17 (code de catégorie de TVA d'une remise ou d'une charge) y est
+    # sans objet ; les quarante-quatre autres règles sont évaluées.
+    assert trace.rule_scope.called == LOT_RULE_IDS
+    assert trace.rule_scope.evaluated == tuple(rule for rule in LOT_RULE_IDS if rule != CL17)
+    assert trace.rule_scope.not_applicable == ((CL17, "CONTEXTE_ABSENT"),) and trace.rule_scope.not_evaluable == ()
     assert trace.validation_level is ValidationLevel.SEMANTIC_RULES and trace.stop_reason is None
     assert report["ruleset_used"] == [RULESET] and report["sources_validation"] == {
         "xsd": "CrossIndustryInvoice_100pD16B.xsd", "regles_metier": "Rulesets exécutés : " + RULESET}
@@ -648,10 +867,13 @@ def test_reference_invoice_runs_the_composition_once_in_order(monkeypatch, tmp_p
         # R18, lot 2 — attendu actualisé (avant : « (7 règle(s) évaluée(s)) » et 7 aux quatre compteurs ci-dessous) : 16.
         # R18, lot 3 — attendu actualisé (avant : « (16 règle(s) évaluée(s)) » et 16 aux trois compteurs ci-dessous) : 25.
         # R18, lot 4 — attendu actualisé (avant : « (25 règle(s) évaluée(s)) » et 25 aux trois compteurs ci-dessous) : 35.
-        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (35 règle(s) "
+        # R18, lot 5 — attendu actualisé (avant : « (35 règle(s) évaluée(s)) », 35 aux trois compteurs, aucune règle non
+        # évaluée, détail vide) : 45 règles appelées, 44 applicables et évaluées, BR-CL-17 sans objet.
+        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (44 règle(s) "
                     "évaluée(s)). La conformité complète à EN 16931 (CII D16B) n'a pas été établie."),
-        "regles_appelees": 35, "regles_applicables": 35, "regles_evaluees": 35, "regles_non_evaluees": 0,
-        "regles_en_violation": 0, "violations": 0, "detail_non_evaluees": [],
+        "regles_appelees": 45, "regles_applicables": 44, "regles_evaluees": 44, "regles_non_evaluees": 1,
+        "regles_en_violation": 0, "violations": 0,
+        "detail_non_evaluees": [{"regle": CL17, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT}],
     }
     assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
 
@@ -701,33 +923,57 @@ def test_fixture_table_covers_every_lot_fixture():
     # R18, lot 2 — attendu actualisé (avant : 31 fixtures « cii_r18_ ») : 45, les 14 fixtures du lot 2 comprises.
     # R18, lot 3 — attendu actualisé (avant : 45 fixtures « cii_r18_ ») : 59, les 14 fixtures du lot 3 comprises.
     # R18, lot 4 — attendu actualisé (avant : 59 fixtures « cii_r18_ ») : 106, les 47 fixtures du lot 4 comprises.
-    assert on_disk == listed and len(on_disk) == 106
+    # R18, lot 5 — attendu actualisé (avant : 106 fixtures « cii_r18_ ») : 146, les 40 fixtures du lot 5 comprises.
+    assert on_disk == listed and len(on_disk) == 146
     # Chaque règle livrée a au moins une fixture qui la viole seule, et la fixture multi-erreurs les viole toutes.
     for rule_id in LOT_RULE_IDS:
         # R18, lot 4 — attendu actualisé (avant : seule exception, CII-SR-014) : BR-12, BR-13 et BR-14 non plus ne peuvent pas être violées
         # seules — le total qui manque rend fausse au moins une égalité qui le lit (BR-CO-10, BR-CO-13, BR-CO-15).
+        # R18, lot 5 — attendu actualisé (avant : exceptions CII-SR-014, BR-12, BR-13, BR-14) : BR-04 et BR-15 non plus ne peuvent
+        # plus être violées seules — un code de type vide viole aussi BR-CL-01 (il ne figure pas dans la liste), un
+        # montant à payer absent rend fausses les quatre branches de BR-CO-16.
         alone = any(set(v) == {rule_id} for v, _na in FIXTURE_VIOLATIONS.values())
-        assert alone is (rule_id not in (SR014, BR12, BR13, BR14)), rule_id
+        assert alone is (rule_id not in (SR014, BR04, BR12, BR13, BR14, BR15)), rule_id
     # R18, lot 2 — attendu actualisé (avant : « == set(LOT_RULE_IDS) », qui ne comptait que le lot 1) : une fixture
     # multi-erreurs par lot.
-    assert set(FIXTURE_VIOLATIONS["cii_r18_lot1_multi_erreurs.xml"][0]) == set(LOT1_RULE_IDS)
+    # R18, lot 5 — attendu actualisé (avant : « == set(LOT1_RULE_IDS) ») : la ventilation au régime GST de cette fixture viole
+    # aussi BR-CO-17 (lot 5).
+    assert set(FIXTURE_VIOLATIONS["cii_r18_lot1_multi_erreurs.xml"][0]) == set(LOT1_RULE_IDS) | {CO17}
     assert FIXTURE_VIOLATIONS["cii_r18_gardes_multi_erreurs.xml"][0] == list(LOT2_RULE_IDS)
     # Lot 3 (ajout) : une fixture multi-erreurs pour le lot, une pour les dix-huit gardes.
     assert FIXTURE_VIOLATIONS["cii_r18_gardes_lot3_multi_erreurs.xml"][0] == list(LOT3_RULE_IDS)
     assert FIXTURE_VIOLATIONS["cii_r18_gardes_dix_huit_erreurs.xml"][0] == list(GUARD_IDS)
     # Lot 4 (ajout) : deux fixtures multi-erreurs se partagent les dix règles (un total absent ne peut pas, en
     # même temps, être en écart) ; chaque fixture citée dans les tables existe.
+    # R18, lot 5 — attendus actualisés (avant : « == set(LOT4_RULE_IDS) » ; règles non évaluables parmi BR-CO-10, 11, 12, 13
+    # et 15) : ces deux fixtures violent aussi BR-CO-16 (lot 5) ; BR-CO-16, BR-CO-17 et BR-S-09 peuvent être non évaluables.
     assert (set(FIXTURE_VIOLATIONS["cii_r18_lot4_multi_erreurs.xml"][0])
-            | set(FIXTURE_VIOLATIONS["cii_r18_totaux_bloc_vide.xml"][0])) == set(LOT4_RULE_IDS)
+            | set(FIXTURE_VIOLATIONS["cii_r18_totaux_bloc_vide.xml"][0])) == set(LOT4_RULE_IDS) | {CO16}
     assert set(NOT_EVALUABLE_RULES) | set(LOT4_ADDED) <= set(FIXTURE_VIOLATIONS)
-    assert all(set(rules) <= {CO10, CO11, CO12, CO13, CO15} for rules in NOT_EVALUABLE_RULES.values())
+    assert all(set(rules) <= {CO10, CO11, CO12, CO13, CO15, CO16, CO17, S09} for rules in NOT_EVALUABLE_RULES.values())
+    # Lot 5 (ajout) : une fixture multi-erreurs viole les dix règles du lot, dans l'ordre de la composition ; chaque
+    # fixture citée dans les tables du lot existe ; BR-CL-17 a un objet pour dix-huit fixtures.
+    assert FIXTURE_VIOLATIONS["cii_r18_lot5_multi_erreurs.xml"][0] == list(LOT5_RULE_IDS)
+    assert set(LOT5_ADDED) | set(LOT5_NOT_EVALUABLE) | set(WITH_ALLOWANCE_TAX_CATEGORY) <= set(FIXTURE_VIOLATIONS)
+    assert len(set(WITH_ALLOWANCE_TAX_CATEGORY)) == len(WITH_ALLOWANCE_TAX_CATEGORY) == 18
+    assert [name for name, (_v, na) in FIXTURE_VIOLATIONS.items() if CL17 not in na] == [
+        name for name in FIXTURE_VIOLATIONS if name in WITH_ALLOWANCE_TAX_CATEGORY]
+
+
+# Lot 5 (ajout) : règles sans objet de chaque exemple officiel lu, dans l'ordre de la composition (les exemples
+# absents de la table n'en ont aucune).
+OFFICIAL_NOT_APPLICABLE = {
+    "CII_example1.xml": [CL17], "CII_example4.xml": [CL17], "CII_example8.xml": [CL17], "CII_example9.xml": [CL17],
+    "huf_example_cii.xml": [CL17], "CII_example6.xml": [CL16, CL17],
+    "CII_example7.xml": [CO14, CO17, S09, CL03, CL17], "XRechnung-O.xml": [CO14, CO17, S09, CL03],
+}
 
 
 @pytest.mark.parametrize("name", OFFICIAL_READ)
 def test_official_cen_examples_pass_the_lot_without_any_violation(tmp_path, name):
     """Les exemples officiels CEN qui atteignent les règles (spécification exacte, valides au schéma D16B)
-    passent les trente-cinq règles (sept du lot 1, dix-huit gardes, dix règles de totaux du lot 4) sans aucune
-    violation."""
+    passent les quarante-cinq règles (sept du lot 1, dix-huit gardes, dix règles de totaux du lot 4, dix règles du
+    lot 5) sans aucune violation."""
     report = _run(OFFICIAL / name, tmp_path, service_context=TARGET).report
     assert report["xsd_status"] == "PASSED" and report["ruleset_used"] == [RULESET]
     assert report["erreurs"] == [] and report["compliance_status"] == "COMPLIANT" and report["code_statut"] == 250
@@ -737,11 +983,19 @@ def test_official_cen_examples_pass_the_lot_without_any_violation(tmp_path, name
     # R18, lot 4 — attendu actualisé (avant : 25 règles appelées, 25 évaluées pour chaque exemple) : 35 appelées ; 35 évaluées, sauf
     # pour les deux exemples sans montant total de TVA (montant total TTC égal au montant total hors TVA) : BR-CO-14
     # y est sans objet, BR-CO-15 y est satisfaite par sa seconde branche.
-    without_vat_total = name in ("CII_example7.xml", "XRechnung-O.xml")
-    assert scope["regles_appelees"] == 35 and scope["violations"] == 0
-    assert scope["regles_evaluees"] == (34 if without_vat_total else 35)
-    assert scope["detail_non_evaluees"] == ([{"regle": CO14, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT",
-                                              "explication": MOTIF_TEXT}] if without_vat_total else [])
+    # R18, lot 5 — attendu actualisé (avant : 35 règles appelées ; 35 évaluées, 34 pour les deux exemples sans montant total
+    # de TVA, où seule BR-CO-14 était sans objet) : 45 appelées ; règles sans objet de chaque exemple, écrites à la main —
+    #   - sans remise ni charge portant une catégorie de TVA : BR-CL-17 ;
+    #   - sans moyen de paiement (exemple 6) : BR-CL-16 ;
+    #   - sans montant total de TVA (exemple 7, XRechnung-O) : BR-CO-14 et BR-CL-03 ; leur seule ventilation, de
+    #     catégorie O au régime VAT, est captée par une règle antérieure du fichier source (BR-CO-17 sans objet) et
+    #     n'est pas de catégorie S (BR-S-09 sans objet).
+    not_applicable = OFFICIAL_NOT_APPLICABLE.get(name, [])
+    assert scope["regles_appelees"] == 45 and scope["violations"] == 0
+    assert scope["regles_evaluees"] == 45 - len(not_applicable)
+    assert scope["detail_non_evaluees"] == [
+        {"regle": rule, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT}
+        for rule in not_applicable]
 
 
 def test_official_examples_are_all_accounted_for():
@@ -853,7 +1107,8 @@ def test_every_document_that_reaches_the_rules_satisfies_the_intercepted_asserti
     # R18, lot 2 — attendu actualisé (avant : 52 documents) : 65, les 13 fixtures du lot 2 qui atteignent les règles comprises.
     # R18, lot 3 — attendu actualisé (avant : 65 documents) : 78, les 13 fixtures du lot 3 qui atteignent les règles comprises.
     # R18, lot 4 — attendu actualisé (avant : 78 documents) : 125, les 47 fixtures du lot 4 comprises (toutes atteignent les règles).
-    assert reached == len(FIXTURE_VIOLATIONS) + len(OFFICIAL_READ) == 125
+    # R18, lot 5 — attendu actualisé (avant : 125 documents) : 165, les 40 fixtures du lot 5 comprises (toutes atteignent les règles).
+    assert reached == len(FIXTURE_VIOLATIONS) + len(OFFICIAL_READ) == 165
 
 
 def test_second_document_context_is_stopped_by_the_structure(monkeypatch, tmp_path):
@@ -954,7 +1209,9 @@ def test_reference_model_satisfies_every_rule_and_scope():
     invoice = _reference()
     for implementation_id, _rule_id, _coverage, function in cii.IMPLEMENTATIONS:
         assert function(invoice) == []
-        assert cii.evaluation_scope(implementation_id, invoice) == EVALUATED
+        # R18, lot 5 — attendu actualisé (avant : « == EVALUATED » pour toute règle) : sans remise ni charge, BR-CL-17 est sans objet.
+        assert cii.evaluation_scope(implementation_id, invoice) == (
+            NOT_APPLICABLE if _rule_id == CL17 else EVALUATED)
 
 
 @pytest.mark.parametrize("rule_id, attribute, field_name, bt", [
@@ -1171,18 +1428,22 @@ def test_not_evaluable_rule_is_published_and_never_counted_as_evaluated(monkeypa
     trace, report = result.trace, result.report
     assert trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS and _rules(report) == []
     assert trace.rule_scope.called == LOT_RULE_IDS
-    assert trace.rule_scope.evaluated == tuple(r for r in LOT_RULE_IDS if r != BR02)
+    # R18, lot 5 — attendu actualisé (avant : évaluées = toutes sauf BR-02) : BR-CL-17 est sans objet pour la facture de référence.
+    assert trace.rule_scope.evaluated == tuple(r for r in LOT_RULE_IDS if r not in (BR02, CL17))
+    assert trace.rule_scope.not_applicable == ((CL17, "CONTEXTE_ABSENT"),)
     assert trace.rule_scope.not_evaluable == ((BR02, "VALEURS_MULTIPLES"),)
     scope = report["portee_validation"]
     # R18, lot 2 — attendu actualisé (avant : 7 appelées, 6 évaluées, 7 applicables, « (6 règle(s) évaluée(s)) ») : 16, 15, 16.
     # R18, lot 3 — attendu actualisé (avant : 16 appelées, 15 évaluées, 16 applicables, « (15 règle(s) évaluée(s)) ») : 25, 24, 25.
     # R18, lot 4 — attendu actualisé (avant : 25 appelées, 24 évaluées, 25 applicables, « (24 règle(s) évaluée(s)) ») : 35, 34, 35.
-    assert scope["regles_appelees"] == 35 and scope["regles_evaluees"] == 34 and scope["regles_non_evaluees"] == 1
-    assert scope["regles_applicables"] == 35 and scope["violations"] == 0
-    assert scope["detail_non_evaluees"] == [{
+    # R18, lot 5 — attendu actualisé (avant : 35 appelées, 34 évaluées, 1 non évaluée, 35 applicables, « (34 règle(s) évaluée(s)) »,
+    # détail réduit à BR-02) : 45, 43, 2, 44 — BR-CL-17, sans objet, précède BR-02 dans le détail (sans objet, puis non évaluables).
+    assert scope["regles_appelees"] == 45 and scope["regles_evaluees"] == 43 and scope["regles_non_evaluees"] == 2
+    assert scope["regles_applicables"] == 44 and scope["violations"] == 0
+    assert scope["detail_non_evaluees"] == [{"regle": CL17, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT}, {
         "regle": BR02, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
         "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être évaluée sans ambiguïté"}]
-    assert "(34 règle(s) évaluée(s))" in scope["mention"]
+    assert "(43 règle(s) évaluée(s))" in scope["mention"]
     assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
 
 
@@ -1196,7 +1457,9 @@ def test_scope_summary_on_the_model_for_each_not_evaluable_rule():
         summary = dispatcher.summarize_rule_scope(invoice, result)
         assert result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS and result.errors == ()
         assert summary.not_evaluable == ((rule_id, "VALEURS_MULTIPLES"),) and rule_id not in summary.evaluated
-        assert len(summary.evaluated) == LOT_SIZE - 1 and summary.violation_count == 0   # R18, lot 2 — avant : 6
+        # R18, lot 5 — attendu actualisé (avant : « LOT_SIZE - 1 ») : BR-CL-17, sans objet pour la facture de référence, n'est pas évaluée non plus.
+        assert len(summary.evaluated) == LOT_SIZE - 2 and summary.violation_count == 0   # R18, lot 2 — avant : 6
+        assert summary.not_applicable == ((CL17, "CONTEXTE_ABSENT"),)
 
 
 # ============================================================
@@ -1334,11 +1597,14 @@ def test_guards_are_a_closed_list_counted_apart_from_coverages_and_complements()
     # Compteurs cumulés du profil après le lot 3 : 3 couvertures métier, 3 compléments, 18 gardes, 0 liste de codes,
     # 25 règles exécutées, 3 interceptées.
     identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
-    assert len({c for c in identifiers if c and c.startswith("COV-CII-")}) == 9         # R18, lot 4 — avant : 3
+    assert len({c for c in identifiers if c and c.startswith("COV-CII-")}) == 11        # R18, lot 5 — avant : 9 (lot 4 — avant : 3)
     assert len({c for c in identifiers if c and c.startswith("SYN-CII-")}) == 3
     # R18, lot 3 — attendu actualisé (avant : 9 gardes, 16 règles exécutées) : 18 et 25.
     # R18, lot 4 — attendu actualisé (avant : 25 règles exécutées, 3 couvertures métier) : 35 et 9 ; toujours 18 gardes, 3 compléments.
-    assert identifiers.count(None) == 18 and len(cii.IMPLEMENTATIONS) == 35 and len(cii.INTERCEPTED_UPSTREAM) == 3
+    # R18, lot 5 — attendu actualisé (avant : 18 règles sans identifiant de référentiel, 35 règles exécutées) : 25 (18 gardes et
+    # 7 règles de listes de codes) et 45 ; toujours 18 gardes, 3 compléments, 3 règles interceptées.
+    assert identifiers.count(None) == 25 and len(cii.IMPLEMENTATIONS) == 45 and len(cii.INTERCEPTED_UPSTREAM) == 3
+    assert len(cii.GUARD_RULE_IDS) == 18 and len(cii.CODE_LIST_RULE_IDS) == 7
     # Termes métier : ceux du fichier source, les mêmes que ceux que le parser attache aux montants lus.
     from parsers.cii_parser import _HEADER_SUMMATION_BT
     for rule_id, (_line, name, term) in GUARDS.items():
@@ -1496,9 +1762,11 @@ def test_guards_run_after_the_preconditions_of_lot_1(tmp_path):
     path = tmp_path / "lot1_et_gardes.xml"
     path.write_bytes(source.replace(grand, grand * 2).replace(basis, basis * 2).encode("utf-8"))
     result = _run(path, tmp_path / "rapports", service_context=TARGET)
-    assert _rules(result.report) == list(LOT1_RULE_IDS) + [SR480, SR482]
+    # R18, lot 5 — attendu actualisé (avant : « … + [SR480, SR482] », 9 règles en violation) : la ventilation au régime GST de
+    # la fixture viole aussi BR-CO-17 (lot 5), publiée après les gardes.
+    assert _rules(result.report) == list(LOT1_RULE_IDS) + [SR480, SR482, CO17]
     assert result.trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
-    assert result.report["portee_validation"]["regles_en_violation"] == 9
+    assert result.report["portee_validation"]["regles_en_violation"] == 10
 
 
 def test_parser_keeps_every_header_totals_block_of_the_settlement(tmp_path):
@@ -1599,20 +1867,25 @@ def test_cumulative_counters_of_the_profile_after_lot_3():
     3 compléments syntaxiques, 0 liste de codes. Une garde n'est ni une couverture ni un complément."""
     identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
     # R18, lot 4 — attendu actualisé (avant : 25 règles et 25 fonctions) : 35 et 35 (compteurs du lot 4 : test dédié, section « Lot 4 »).
-    assert len(cii.IMPLEMENTATIONS) == len(set(cii.IMPLEMENTATION_IDS)) == 35
-    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 35          # fonctions distinctes
+    # R18, lot 5 — attendu actualisé (avant : 35 règles et 35 fonctions) : 45 et 45 (compteurs du lot 5 : test dédié, section « Lot 5 »).
+    assert len(cii.IMPLEMENTATIONS) == len(set(cii.IMPLEMENTATION_IDS)) == 45
+    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 45          # fonctions distinctes
     assert len(cii.INTERCEPTED_UPSTREAM) == 3
     # R18, lot 4 — attendu actualisé (avant : trois couvertures métier) : neuf.
     assert sorted({c for c in identifiers if c and c.startswith("COV-CII-")}) == [
         "COV-CII-02", "COV-CII-03", "COV-CII-04", "COV-CII-07", "COV-CII-08", "COV-CII-09", "COV-CII-10",
-        "COV-CII-11", "COV-CII-12"]
+        "COV-CII-11", "COV-CII-12", "COV-CII-13", "COV-CII-14"]       # R18, lot 5 — avant : la liste s'arrêtait à COV-CII-12
     assert sorted({c for c in identifiers if c and c.startswith("SYN-CII-")}) == [
         "SYN-CII-03", "SYN-CII-04", "SYN-CII-05"]
-    assert identifiers.count(None) == len(cii.GUARD_RULE_IDS) == 18
-    assert [rule for _i, rule, coverage, _f in cii.IMPLEMENTATIONS if coverage is None] == list(GUARD_IDS)
-    # Aucune règle de liste de codes : le ruleset n'en référence aucune ; hors gardes, sept règles (lot 1).
-    assert get_ruleset(RULESET).code_list_refs == ()
-    assert len(identifiers) - identifiers.count(None) == 17                    # R18, lot 4 — avant : 7 (lot 1 seul)
+    # R18, lot 5 — attendu actualisé (avant : « identifiers.count(None) == len(cii.GUARD_RULE_IDS) == 18 ») : les sept règles de
+    # listes de codes n'ont pas non plus d'identifiant de référentiel.
+    assert identifiers.count(None) - len(cii.CODE_LIST_RULE_IDS) == len(cii.GUARD_RULE_IDS) == 18
+    # R18, lot 5 — attendu actualisé (avant : « == list(GUARD_IDS) » ; « aucune règle de liste de codes : le ruleset n'en
+    # référence aucune ») : les sept règles de listes de codes suivent les gardes ; le ruleset référence leurs sept listes.
+    assert [rule for _i, rule, coverage, _f in cii.IMPLEMENTATIONS if coverage is None] == list(
+        GUARD_IDS + LOT5_CODE_LIST_RULE_IDS)
+    assert get_ruleset(RULESET).code_list_refs == CII_CODE_LIST_IDS          # R18, lot 5 — avant : « == () »
+    assert len(identifiers) - identifiers.count(None) == 20                    # R18, lot 5 — avant : 17 (lot 4 — avant : 7)
 
 
 def test_lot_3_amounts_are_named_without_any_invented_business_term():
@@ -1653,10 +1926,12 @@ def test_guards_of_lots_2_and_3_run_in_source_order_after_the_preconditions(tmp_
     path.write_bytes(source.replace(due, due * 2 + net * 2).replace(grand, grand * 2).encode("utf-8"))
     result = _run(path, tmp_path / "rapports", service_context=TARGET)
     assert result.report["xsd_status"] == "PASSED"
-    assert _rules(result.report) == list(LOT1_RULE_IDS) + [SR482, SR487, SR493]
+    # R18, lot 5 — attendu actualisé (avant : « … + [SR482, SR487, SR493] », 35 règles appelées, 10 en violation) : BR-CO-17
+    # (ventilation au régime GST) s'ajoute après les gardes ; 45 règles appelées, 11 en violation.
+    assert _rules(result.report) == list(LOT1_RULE_IDS) + [SR482, SR487, SR493, CO17]
     assert result.trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
-    assert result.report["portee_validation"]["regles_appelees"] == 35         # R18, lot 4 — avant : 25
-    assert result.report["portee_validation"]["regles_en_violation"] == 10
+    assert result.report["portee_validation"]["regles_appelees"] == 45
+    assert result.report["portee_validation"]["regles_en_violation"] == 11
 
 
 # ============================================================
@@ -1767,24 +2042,28 @@ def _passes(rule_id, invoice):
 def test_lot_4_rules_follow_the_guards_with_their_closed_list_coverages():
     """Compteurs cumulés du profil après le lot 4 : 35 règles exécutées (7 + 18 gardes + 10), 3 interceptées,
     9 couvertures métier, 3 compléments syntaxiques, 18 gardes, 0 liste de codes."""
-    assert cii.IMPLEMENTATION_IDS[25:] == tuple("EN16931-CII." + rule for rule in LOT4_RULE_IDS)
-    assert get_ruleset(RULESET).implementation_ids == cii.IMPLEMENTATION_IDS and len(cii.IMPLEMENTATION_IDS) == 35
-    assert [(rule, coverage) for _i, rule, coverage, _f in cii.IMPLEMENTATIONS[25:]] == [
+    # R18, lot 5 — attendu actualisé (avant : tranches « [25:] », les règles du lot 4 fermaient la composition ; 35 identifiants) :
+    # « [25:35] », dix règles les suivent ; 45 identifiants.
+    assert cii.IMPLEMENTATION_IDS[25:35] == tuple("EN16931-CII." + rule for rule in LOT4_RULE_IDS)
+    assert get_ruleset(RULESET).implementation_ids == cii.IMPLEMENTATION_IDS and len(cii.IMPLEMENTATION_IDS) == 45
+    assert [(rule, coverage) for _i, rule, coverage, _f in cii.IMPLEMENTATIONS[25:35]] == [
         (BR12, "COV-CII-07"), (BR13, "COV-CII-07"), (BR14, "COV-CII-07"), (BR15, "COV-CII-07"),
         (CO10, "COV-CII-08"), (CO11, "COV-CII-09"), (CO12, "COV-CII-09"), (CO13, "COV-CII-10"),
         (CO14, "COV-CII-11"), (CO15, "COV-CII-12")]
-    for implementation_id, rule_id, _coverage, function in cii.IMPLEMENTATIONS[25:]:
+    for implementation_id, rule_id, _coverage, function in cii.IMPLEMENTATIONS[25:35]:
         assert dispatcher.IMPLEMENTATION_BINDINGS[implementation_id] is function
         assert function.__name__ == "check_" + rule_id.lower().replace("-", "_")
     identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
-    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 35
+    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 45
     assert sorted({c for c in identifiers if c and c.startswith("COV-CII-")}) == [
         "COV-CII-02", "COV-CII-03", "COV-CII-04", "COV-CII-07", "COV-CII-08", "COV-CII-09", "COV-CII-10",
-        "COV-CII-11", "COV-CII-12"]
+        "COV-CII-11", "COV-CII-12", "COV-CII-13", "COV-CII-14"]       # R18, lot 5 — avant : la liste s'arrêtait à COV-CII-12
     assert sorted({c for c in identifiers if c and c.startswith("SYN-CII-")}) == [
         "SYN-CII-03", "SYN-CII-04", "SYN-CII-05"]
-    assert identifiers.count(None) == len(cii.GUARD_RULE_IDS) == 18 and len(cii.INTERCEPTED_UPSTREAM) == 3
-    assert get_ruleset(RULESET).code_list_refs == ()
+    # R18, lot 5 — attendu actualisé (avant : « identifiers.count(None) == len(cii.GUARD_RULE_IDS) == 18 ») : les sept règles de
+    # listes de codes n'ont pas non plus d'identifiant de référentiel.
+    assert identifiers.count(None) - len(cii.CODE_LIST_RULE_IDS) == len(cii.GUARD_RULE_IDS) == 18 and len(cii.INTERCEPTED_UPSTREAM) == 3
+    assert get_ruleset(RULESET).code_list_refs == CII_CODE_LIST_IDS          # R18, lot 5 — avant : « == () »
     # Aucune des dix règles n'est interceptée ; chacune a son test officiel recopié et ses lignes citées.
     assert not set(INTERCEPTED) & set(LOT4_RULE_IDS)
     for rule_id in LOT4_RULE_IDS:
@@ -2399,16 +2678,22 @@ def test_guards_run_before_the_calculations_through_the_real_pipeline(tmp_path):
     path = tmp_path / "garde_puis_calcul.xml"
     path.write_bytes(source.replace(due, due * 2).encode("utf-8"))
     result = _run(path, tmp_path / "a", service_context=TARGET)
-    assert _rules(result.report) == [SR487, CO14] and result.trace.rule_scope.not_evaluable == ()
+    # R18, lot 5 — attendu actualisé (avant : « not_evaluable == () ») : BR-CO-16 lit le montant à payer, répété — non évaluable.
+    assert _rules(result.report) == [SR487, CO14]
+    assert result.trace.rule_scope.not_evaluable == ((CO16, "VALEURS_MULTIPLES"),)
     assert result.trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
     path.write_bytes(source.replace(due, due * 2).replace(grand, grand * 2).encode("utf-8"))
     result = _run(path, tmp_path / "b", service_context=TARGET)
     assert _rules(result.report) == [SR482, SR487, CO14]
-    assert result.trace.rule_scope.not_evaluable == ((CO15, "VALEURS_MULTIPLES"),)
+    # R18, lot 5 — attendu actualisé (avant : BR-CO-15 seule non évaluable ; compteurs (35, 34, 1) ; détail réduit à BR-CO-15) :
+    # BR-CO-16 l'est aussi (montant à payer et montant total TTC répétés) ; BR-CL-17 est sans objet ; (45, 42, 3).
+    assert result.trace.rule_scope.not_evaluable == ((CO15, "VALEURS_MULTIPLES"), (CO16, "VALEURS_MULTIPLES"))
     scope = result.report["portee_validation"]
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (35, 34, 1)
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (45, 42, 3)
     assert scope["detail_non_evaluees"] == [
-        {"regle": CO15, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES", "explication": MULTIPLE_TEXT}]
+        {"regle": CL17, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT},
+        {"regle": CO15, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES", "explication": MULTIPLE_TEXT},
+        {"regle": CO16, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES", "explication": MULTIPLE_TEXT}]
 
 
 def test_second_branch_of_br_co_15_is_an_exact_equality_and_a_repeated_total_is_never_read():
@@ -2424,3 +2709,784 @@ def test_second_branch_of_br_co_15_is_an_exact_equality_and_a_repeated_total_is_
         cii._only(repeated, "LineTotalAmount")
     assert failure.value.args == ("GUARDED_TOTAL_REPEATED",)
     assert cii._only(_totals(), "LineTotalAmount").raw_text == "200.00" and cii._only(_totals(), "RoundingAmount") is None
+
+
+# ============================================================
+# Lot 5 — montant à payer (BR-CO-16), TVA des ventilations (BR-CO-17, BR-S-09), listes de codes (BR-CL-…)
+# ============================================================
+# Le vrai pipeline est exercé par la table des fixtures (plus haut) et par tests/test_cii_invoice_messages.py.
+# Ci-dessous : la composition et ses compteurs, les faits du schéma, les listes de codes (nombre de valeurs,
+# empreinte, comparaison au fichier source), puis chaque règle sur le modèle — branches, bornes, opérandes absents
+# ou répétés, cas que le schéma n'admet pas.
+
+import dataclasses  # noqa: E402
+
+from models.cii_invoice import CiiNumeric  # noqa: E402
+
+XSD_QDT = XSD_RAM.parent / "CrossIndustryInvoice_QualifiedDataType_100pD16B.xsd"
+BREAKDOWN_PATH = SETTLEMENT_PATH + "/ram:ApplicableTradeTax"
+TRANSACTION_PATH = "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction"
+AGREEMENT_PATH = TRANSACTION_PATH + "/ram:ApplicableHeaderTradeAgreement"
+VAT_AMOUNT_TITLE = "Montant de TVA de la ventilation"
+COMPLETE_BREAKDOWN = "Complétez cette ventilation de TVA, " + RELANCER_TEXT
+# Opérandes GARDÉS de BR-CO-16 (écrit à la main d'après le texte de l'assertion : les quatre montants lus « [1] »).
+CO16_OPERANDS = ("DuePayableAmount", "GrandTotalAmount", "TotalPrepaidAmount", "RoundingAmount")
+
+# règle -> (identifiant de la liste, nombre de valeurs, empreinte SHA-256 du texte de la liste — valeurs séparées
+# par une espace, dans l'ordre du test officiel —, calculée hors dépôt sur le fichier source ; nom de la liste dans
+# les phrases ; un code de la liste). Écrit à la main ; les lignes et les contextes sont dans CODE_LIST_RULES.
+CODE_LIST_FACTS = {
+    CL01: ("EN16931_CII_1_3_16_BR_CL_01_UNCL1001", 62,
+           "372862b1c155338decb23acfeeee373e7d55b1add1344666450dced79f8f25f0", "codes de type de facture", "380"),
+    CL03: ("EN16931_CII_1_3_16_BR_CL_03_ISO4217", 178,
+           "086abfb711a1527cc1466715dfed6bf1eb58650e32e2ad4c738feb7736fe7254", "codes de devise", "EUR"),
+    CL04: ("EN16931_CII_1_3_16_BR_CL_04_ISO4217", 178,
+           "086abfb711a1527cc1466715dfed6bf1eb58650e32e2ad4c738feb7736fe7254", "codes de devise", "EUR"),
+    CL14: ("EN16931_CII_1_3_16_BR_CL_14_ISO3166", 251,
+           "2835c3967d0e6e3298360572ba142ffd8ec2d69ea872e5ffef0ae9308ecfd157", "codes de pays", "FR"),
+    CL16: ("EN16931_CII_1_3_16_BR_CL_16_UNCL4461", 84,
+           "7ebecf886eeeaf9264d3133bf1d75a8588b1a7d15b7c63aa5f7ead83eb6b49f2", "codes de moyen de paiement", "ZZZ"),
+    CL17: ("EN16931_CII_1_3_16_BR_CL_17_UNCL5305", 10,
+           "145b2d2a5c5f5dc2ebc7bab5982b6929429495aa9f1570b9137851030e7c7695", "codes de catégorie de TVA", "AE"),
+    CL18: ("EN16931_CII_1_3_16_BR_CL_18_UNCL5305", 10,
+           "145b2d2a5c5f5dc2ebc7bab5982b6929429495aa9f1570b9137851030e7c7695", "codes de catégorie de TVA", "AE"),
+}
+
+
+def _texts(element, values, path=None, line=None):
+    """Textes du modèle : None -> aucun élément ; une chaîne -> un élément ; un tuple -> plusieurs."""
+    if values is None:
+        return []
+    values = values if isinstance(values, tuple) else (values,)
+    return [CiiText(element=element, raw_text=value, location=CiiLocation(path, line) if path else None)
+            for value in values]
+
+
+def _several(name, values):
+    if values is None:
+        return []
+    return [_m(name, value) for value in (values if isinstance(values, tuple) else (values,))]
+
+
+def _vat(category="S", basis="200.00", rate="20", amount="40.00", regime="VAT", path=BREAKDOWN_PATH, line=None):
+    """Une ventilation de TVA du modèle (None retire l'élément ; un tuple en porte plusieurs)."""
+    rates = [] if rate is None else [
+        CiiNumeric(element="ram:RateApplicablePercent", raw_text=text, value=_dec(text))
+        for text in (rate if isinstance(rate, tuple) else (rate,))]
+    return CiiTradeTax(
+        element="ram:ApplicableTradeTax", parent_element="ram:ApplicableHeaderTradeSettlement",
+        calculated_amounts=_several("CalculatedAmount", amount), basis_amounts=_several("BasisAmount", basis),
+        type_codes=_texts("ram:TypeCode", regime), category_codes=_texts("ram:CategoryCode", category),
+        rate_applicable_percents=rates, location=CiiLocation(path, line) if path else None)
+
+
+def _with_vat(*taxes):
+    """Facture du modèle dont les ventilations de TVA de niveau document sont `taxes`."""
+    invoice = _facture(taxes=taxes)
+    invoice.header_trade_taxes = list(taxes)
+    invoice.trade_taxes = list(taxes)
+    return invoice
+
+
+def _payable(due="240.00", grand="240.00", prepaid=None, rounding=None, extra=()):
+    """Facture du modèle : montant à payer, total TTC et, s'ils sont donnés, montant déjà payé et arrondi."""
+    more = [_m(name, value) for name, value in (("TotalPrepaidAmount", prepaid), ("RoundingAmount", rounding))
+            if value is not None]
+    return _facture(_totals(grand=grand, due=due, extra=more + list(extra)))
+
+
+def _digest(values):
+    return hashlib.sha256(" ".join(values).encode("utf-8")).hexdigest()
+
+
+def test_lot_5_rules_follow_lot_4_with_their_closed_list_counters():
+    """Compteurs cumulés du profil après le lot 5 : 45 règles exécutées (7 + 18 gardes + 10 + 10), 3 interceptées,
+    11 couvertures métier, 3 compléments syntaxiques, 18 gardes, 7 règles de listes de codes, 45 fonctions."""
+    assert cii.IMPLEMENTATION_IDS[35:] == tuple("EN16931-CII." + rule for rule in LOT5_RULE_IDS)
+    assert get_ruleset(RULESET).implementation_ids == cii.IMPLEMENTATION_IDS and len(cii.IMPLEMENTATION_IDS) == 45
+    assert [(rule, coverage) for _i, rule, coverage, _f in cii.IMPLEMENTATIONS[35:]] == [
+        (CO16, "COV-CII-13"), (CO17, "COV-CII-14"), (S09, "COV-CII-14"),
+        (CL01, None), (CL03, None), (CL04, None), (CL14, None), (CL16, None), (CL17, None), (CL18, None)]
+    for implementation_id, rule_id, _coverage, function in cii.IMPLEMENTATIONS[35:]:
+        assert dispatcher.IMPLEMENTATION_BINDINGS[implementation_id] is function
+        assert function.__name__ == "check_" + rule_id.lower().replace("-", "_")
+    identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
+    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 45
+    assert sorted({c for c in identifiers if c and c.startswith("COV-CII-")}) == [
+        "COV-CII-02", "COV-CII-03", "COV-CII-04", "COV-CII-07", "COV-CII-08", "COV-CII-09", "COV-CII-10",
+        "COV-CII-11", "COV-CII-12", "COV-CII-13", "COV-CII-14"]
+    assert sorted({c for c in identifiers if c and c.startswith("SYN-CII-")}) == [
+        "SYN-CII-03", "SYN-CII-04", "SYN-CII-05"]
+    # Sans identifiant de référentiel : les dix-huit gardes et les sept règles de listes de codes, comptées à part.
+    assert cii.CODE_LIST_RULE_IDS == LOT5_CODE_LIST_RULE_IDS and len(cii.GUARD_RULE_IDS) == 18
+    assert not set(cii.GUARD_RULE_IDS) & set(cii.CODE_LIST_RULE_IDS)
+    assert identifiers.count(None) == 18 + 7 and len(cii.INTERCEPTED_UPSTREAM) == 3
+    assert len(identifiers) - identifiers.count(None) == 20          # 17 avant ce lot : BR-CO-16, BR-CO-17, BR-S-09
+    # Aucune des dix règles n'est interceptée ; chacune a ses lignes citées dans sa documentation.
+    assert not set(INTERCEPTED) & set(LOT5_RULE_IDS)
+    for rule_id in LOT5_RULE_IDS:
+        line, context_line, _context, _test = OFFICIAL_ASSERTIONS[rule_id]
+        assert f"{rule_id} (ligne {line}), contexte ligne {context_line}" in CHECKS[rule_id].__doc__
+    # Ordre à l'intérieur du lot : les trois calculs, puis les listes de codes par numéro croissant.
+    assert [int(rule[-2:]) for rule in LOT5_CODE_LIST_RULE_IDS] == [1, 3, 4, 14, 16, 17, 18]
+
+
+def test_schema_leaves_every_lot_5_rule_violable():
+    """Faits du schéma D16B (variante non couplée, lus dans la copie du schéma) sur lesquels reposent les règles :
+    les montants de BR-CO-16 sont facultatifs et répétables ; une ventilation porte au plus un régime, une catégorie
+    et un taux, mais plusieurs montants et plusieurs bases ; les codes sont des jetons sans énumération."""
+    xs = "{http://www.w3.org/2001/XMLSchema}"
+    types = {node.get("name"): node for node in etree.parse(str(XSD_RAM)).getroot().findall(xs + "complexType")}
+
+    def declared(type_name):
+        return {e.get("name"): (e.get("type"), e.get("minOccurs", "1"), e.get("maxOccurs", "1"))
+                for e in types[type_name].iter(xs + "element")}
+
+    block = declared("TradeSettlementHeaderMonetarySummationType")
+    for name in CO16_OPERANDS + ("TaxTotalAmount",):
+        assert block[name] == ("udt:AmountType", "0", "unbounded"), name
+    assert declared("TradeSettlementLineMonetarySummationType")["TaxTotalAmount"] == ("udt:AmountType", "0", "unbounded")
+    tax = declared("TradeTaxType")
+    assert tax["CalculatedAmount"] == tax["BasisAmount"] == ("udt:AmountType", "0", "unbounded")
+    assert tax["TypeCode"] == ("qdt:TaxTypeCodeType", "0", "1")
+    assert tax["CategoryCode"] == ("qdt:TaxCategoryCodeType", "0", "1")
+    assert tax["RateApplicablePercent"] == ("udt:PercentType", "0", "1")
+    settlement = declared("HeaderTradeSettlementType")
+    assert settlement["ApplicableTradeTax"] == ("ram:TradeTaxType", "0", "unbounded")
+    assert settlement["InvoiceCurrencyCode"] == ("qdt:CurrencyCodeType", "0", "1")
+    assert settlement["SpecifiedTradeSettlementPaymentMeans"] == ("ram:TradeSettlementPaymentMeansType", "0", "unbounded")
+    assert declared("TradeSettlementPaymentMeansType")["TypeCode"] == ("qdt:PaymentMeansCodeType", "0", "1")
+    assert declared("ExchangedDocumentType")["TypeCode"] == ("qdt:DocumentCodeType", "0", "1")
+    assert declared("TradeAddressType")["CountryID"] == ("qdt:CountryIDType", "0", "1")
+    assert declared("TradeAllowanceChargeType")["CategoryTradeTax"] == ("ram:TradeTaxType", "0", "unbounded")
+    # Chaque type de code étend un type de contenu qui restreint xsd:token sans aucune énumération : le contrôle de
+    # structure laisse passer toute valeur — aucune règle de liste de codes n'est interceptée.
+    qdt = etree.parse(str(XSD_QDT)).getroot()
+    complex_types = {node.get("name"): node for node in qdt.findall(xs + "complexType")}
+    simple_types = {node.get("name"): node for node in qdt.findall(xs + "simpleType")}
+    for name in ("DocumentCodeType", "CurrencyCodeType", "CountryIDType", "PaymentMeansCodeType", "TaxCategoryCodeType"):
+        base = complex_types[name].find(xs + "simpleContent/" + xs + "extension").get("base")
+        assert base == "qdt:" + name[:-4] + "ContentType", name
+        restriction = simple_types[base[4:]].find(xs + "restriction")
+        assert restriction.get("base") == "xsd:token" and len(restriction) == 0, name
+    udt = {node.get("name"): node for node in etree.parse(str(XSD_UDT)).getroot().findall(xs + "complexType")}
+    attributes = {a.get("name"): a.get("type") for a in udt["AmountType"].iter(xs + "attribute")}
+    assert attributes["currencyID"] == "xsd:token"
+    assert udt["PercentType"].find(xs + "simpleContent/" + xs + "extension").get("base") == "xsd:decimal"
+
+
+# ---------------- Listes de codes : constantes ----------------
+
+def test_code_lists_are_frozen_by_count_and_digest_and_declared_in_the_registry():
+    """Les sept listes : identifiant, nombre de valeurs, empreinte du texte de la liste (celle du fichier source,
+    calculée hors dépôt) — sans lire aucun fichier source. L'égalité au fichier source, valeur par valeur, est
+    contrôlée par test_official_tests_are_copied_in_the_module_and_match_the_source_when_present quand il est présent."""
+    assert tuple(CODE_LIST_FACTS) == tuple(CODE_LIST_RULES) == LOT5_CODE_LIST_RULE_IDS == cii.CODE_LIST_RULE_IDS
+    assert tuple(cii.CODE_LISTS) == CII_CODE_LIST_IDS == tuple(fact[0] for fact in CODE_LIST_FACTS.values())
+    for rule_id, (list_id, count, digest, _name, sample) in CODE_LIST_FACTS.items():
+        values = cii.CODE_LISTS[list_id]
+        constant = "CODE_LIST_" + rule_id.replace("-", "_")
+        assert getattr(cii, constant + "_ID") == list_id and getattr(cii, constant) is values
+        assert isinstance(values, tuple) and len(values) == len(set(values)) == count, rule_id
+        assert _digest(values) == digest, rule_id                     # mêmes valeurs, même ordre que le test officiel
+        assert all(isinstance(code, str) and code and code == code.strip() and " " not in code for code in values)
+        assert sample in values and dispatcher.AVAILABLE_CODE_LISTS[list_id] is values
+        assert list_id.startswith("EN16931_CII_1_3_16_" + rule_id.replace("-", "_") + "_")
+    # Quelques faits lus dans le fichier source (écrits à la main).
+    assert cii.CODE_LIST_BR_CL_17 == cii.CODE_LIST_BR_CL_18 == ("AE", "L", "M", "E", "S", "Z", "G", "O", "K", "B")
+    assert cii.CODE_LIST_BR_CL_03 == cii.CODE_LIST_BR_CL_04 and cii.CODE_LIST_BR_CL_03 is not cii.CODE_LIST_BR_CL_04
+    assert cii.CODE_LIST_BR_CL_17 is not cii.CODE_LIST_BR_CL_18
+    assert cii.CODE_LIST_BR_CL_01[0] == "71" and cii.CODE_LIST_BR_CL_01[-1] == "935" and "999" not in cii.CODE_LIST_BR_CL_01
+    assert {"380", "381", "384", "389", "751"} <= set(cii.CODE_LIST_BR_CL_01)
+    assert {"EUR", "USD", "HUF", "XXX"} <= set(cii.CODE_LIST_BR_CL_04) and "EUX" not in cii.CODE_LIST_BR_CL_04
+    assert all(len(code) == 3 and code.isalnum() and code == code.upper() for code in cii.CODE_LIST_BR_CL_04)
+    assert {"FR", "DE", "1A", "XI"} <= set(cii.CODE_LIST_BR_CL_14) and not {"XX", "ZZ"} & set(cii.CODE_LIST_BR_CL_14)
+    assert all(len(code) == 2 and code == code.upper() for code in cii.CODE_LIST_BR_CL_14)
+    assert {"1", "30", "58", "70", "74", "98", "ZZZ"} <= set(cii.CODE_LIST_BR_CL_16)
+    assert not {"0", "71", "72", "73", "99"} & set(cii.CODE_LIST_BR_CL_16)
+    # Registre et dispatcher : les sept listes, à la suite de celles des autres profils, sans rien d'autre.
+    assert get_ruleset(RULESET).code_list_refs == CII_CODE_LIST_IDS
+    assert dispatcher.available_code_list_ids()[-7:] == CII_CODE_LIST_IDS
+    assert len(dispatcher.AVAILABLE_CODE_LISTS) == 23 == len(set(dispatcher.available_code_list_ids()))
+    # Aucune constante partagée avec les listes des autres profils : ni identifiant, ni objet.
+    others = {**cn_rules.CODE_LISTS, **peppol.CODE_LISTS}
+    assert not set(cii.CODE_LISTS) & set(others)
+    assert not any(values is other for values in cii.CODE_LISTS.values() for other in others.values())
+    assert dispatcher.available_code_list_ids()[:16] == (
+        "ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES") + tuple(cn_rules.CODE_LISTS) + tuple(
+        name for name in peppol.CODE_LISTS if name not in cn_rules.CODE_LISTS)
+
+
+def test_code_lists_equal_the_lists_of_the_source_file_when_it_is_present(record_property):
+    """Comparaison directe au fichier source (lu, jamais exécuté) : pour chaque règle, la liste du module est celle
+    du test officiel — mêmes valeurs, même ordre, même nombre. Sans le fichier (clone : docs/ n'est pas suivi), le
+    test passe et dit ce qu'il n'a pas vérifié ; les empreintes, elles, restent contrôlées par le test précédent."""
+    if not SOURCE.is_file() or hashlib.sha256(SOURCE.read_bytes()).hexdigest() != SOURCE_SHA256:
+        record_property("non_verifie", "égalité des listes du module et des listes du fichier CEN : fichier absent "
+                                       "de ce poste ou d'une autre version")
+        return
+    namespace = "{http://purl.oclc.org/dsdl/schematron}"
+    found = {}
+    for assertion in etree.parse(str(SOURCE)).getroot().iter(namespace + "assert"):
+        if assertion.get("id") in CODE_LIST_RULES:
+            match = re.fullmatch(
+                r"\(\(not\(contains\(normalize-space\((\.|@currencyID)\), ' '\)\) and contains\(' (.*) ', "
+                r"concat\(' ', normalize-space\((\.|@currencyID)\), ' '\)\)\)\)", assertion.get("test"))
+            assert match and match.group(1) == match.group(3), assertion.get("id")
+            found[assertion.get("id")] = (assertion.sourceline, match.group(1), tuple(match.group(2).split(" ")))
+    assert tuple(found) == LOT5_CODE_LIST_RULE_IDS
+    for rule_id, (line, node, values) in found.items():
+        list_id, count, digest, _name, _sample = CODE_LIST_FACTS[rule_id]
+        assert (line, node) == (CODE_LIST_RULES[rule_id][0], CODE_LIST_RULES[rule_id][3]), rule_id
+        assert values == cii.CODE_LISTS[list_id] and len(values) == count and _digest(values) == digest, rule_id
+    record_property("verifie", "les sept listes du module sont celles du fichier CEN, valeur par valeur")
+
+
+# ---------------- BR-CO-16 : montant à payer ----------------
+
+@pytest.mark.parametrize("prepaid, rounding, due, expected, message", [
+    # aucun des deux : BT-115 = BT-112
+    (None, None, "240.00", None, None),
+    (None, None, "240.01", "240.00",
+     "Le montant à payer indiqué (240.01) ne correspond pas au montant total TTC (240.00), alors qu'aucun montant "
+     "déjà payé ni arrondi n'est indiqué."),
+    # déjà payé seul : BT-115 = BT-112 − BT-113
+    ("40.00", None, "200.00", None, None),
+    ("40.00", None, "240.00", "200.00",
+     "Le montant à payer indiqué (240.00) ne correspond pas au total TTC (240.00) diminué du montant déjà payé "
+     "(40.00), soit 200.00."),
+    # arrondi seul : BT-115 = BT-112 + BT-114
+    (None, "0.05", "240.05", None, None),
+    (None, "0.05", "240.00", "240.05",
+     "Le montant à payer indiqué (240.00), une fois l'arrondi (0.05) retiré, s'établit à 239.95 et ne correspond "
+     "pas au montant total TTC (240.00)."),
+    # les deux : BT-115 = BT-112 − BT-113 + BT-114
+    ("40.00", "-0.05", "199.95", None, None),
+    ("40.00", "-0.05", "200.00", "199.95",
+     "Le montant à payer indiqué (200.00), une fois l'arrondi (-0.05) retiré, s'établit à 200.05 et ne correspond "
+     "pas au total TTC (240.00) diminué du montant déjà payé (40.00), soit 200.00."),
+    # présents et nuls : mêmes branches, mêmes égalités
+    ("0.00", "0", "240.00", None, None),
+    ("0.00", None, "240.00", None, None),
+    (None, "0.00", "240.00", None, None),
+    # le montant déjà payé ne s'ajoute pas, l'arrondi ne se retranche pas
+    ("40.00", None, "280.00", "200.00", None),
+    (None, "0.05", "239.95", "240.05", None),
+    ("40.00", "0.05", "199.95", "200.05", None),
+])
+def test_br_co_16_follows_the_four_branches_of_the_assertion(prepaid, rounding, due, expected, message):
+    invoice = _payable(due=due, prepaid=prepaid, rounding=rounding)
+    if expected is None:
+        assert _passes(CO16, invoice)
+        return
+    error = _one(CO16, invoice)
+    assert (error.bt, error.field_name, error.line) == ("BT-115", "Montant à payer", 90)
+    assert error.xml_tag == TOTALS_PATH + "/ram:DuePayableAmount"
+    assert (error.received_value, error.expected_value) == (due, expected)
+    if message is not None:
+        assert error.message == message
+    assert error.recommendation.endswith("Relancez ensuite la validation.")
+
+
+def test_br_co_16_is_an_exact_equality_without_any_rounding():
+    """Aucune branche n'arrondit : 240.004 n'égale pas 240.00 ; l'égalité est numérique (240.000 égale 240.00)."""
+    assert _one(CO16, _payable(due="240.004")).expected_value == "240.00"
+    assert _one(CO16, _payable(due="239.996")).expected_value == "240.00"
+    assert _passes(CO16, _payable(due="240.000"))
+    assert _passes(CO16, _payable(due=" 240.0\n", grand="+240.00"))
+    assert _one(CO16, _payable(due="200.005", prepaid="40.00")).expected_value == "200.00"
+    assert _passes(CO16, _payable(due="200.005", prepaid="40.00", rounding="0.005"))
+    assert _passes(CO16, _payable(due="-240.00", grand="-240.00"))
+    assert _passes(CO16, _payable(due="0.00", grand="240.00", prepaid="240.00"))
+
+
+def test_br_co_16_missing_operand_is_a_violation_that_says_what_is_missing():
+    cases = (
+        (dict(due=None), None, "Le montant à payer ne peut pas être vérifié : il est absent."),
+        (dict(grand=None), "240.00", "Le montant à payer ne peut pas être vérifié : le montant total TTC est absent."),
+        (dict(due=None, grand=None), None,
+         "Le montant à payer ne peut pas être vérifié : il est absent, de même que le montant total TTC."),
+        (dict(due=None, prepaid="40.00", rounding="0.05"), None,
+         "Le montant à payer ne peut pas être vérifié : il est absent."),
+    )
+    for arguments, received, message in cases:
+        error = _one(CO16, _payable(**arguments))
+        assert (error.message, error.recommendation) == (
+            message, "Complétez les totaux de la facture, " + RELANCER_TEXT)
+        assert (error.received_value, error.expected_value, error.bt) == (received, None, "BT-115")
+        assert error.xml_tag == TOTALS_PATH + "/ram:DuePayableAmount"
+
+
+@pytest.mark.parametrize("name", CO16_OPERANDS)
+def test_br_co_16_is_not_evaluable_when_a_guarded_operand_is_repeated(name):
+    """Écart déclaré : l'assertion lit « [1] » ; un opérande gardé porté plusieurs fois rend la règle NON ÉVALUABLE,
+    dans un ordre comme dans l'autre — aucune occurrence n'est choisie, pas même la première."""
+    assert name in cii.GUARDED_HEADER_TOTALS
+    first, second = _m(name, "240.00"), _m(name, "999.00")
+    for extra in ([first, second], [second, first], [first, first]):
+        base = {"DuePayableAmount": dict(due=None), "GrandTotalAmount": dict(grand=None)}.get(name, {})
+        invoice = _payable(extra=extra, **base)
+        assert _scope(CO16, invoice) == MULTIPLE_VALUES and CHECKS[CO16](invoice) == []
+        assert CHECKS[cii.GUARDED_HEADER_TOTALS[name]](invoice) != []            # la garde, elle, est violée
+    # Un montant non lu par la règle, répété, ne la rend pas non évaluable.
+    invoice = _payable(extra=[_m("LineTotalAmount", "1.00"), _m("ChargeTotalAmount", "1.00"), _m("ChargeTotalAmount", "2.00")])
+    assert _passes(CO16, invoice)
+
+
+def test_br_co_16_scope_blocks_and_unreadable_values():
+    assert _scope(CO16, _facture(blocks=[])) == NOT_APPLICABLE and CHECKS[CO16](_facture(blocks=[])) == []
+    for name in CO16_OPERANDS:
+        base = {"DuePayableAmount": dict(due=None), "GrandTotalAmount": dict(grand=None)}.get(name, {})
+        invoice = _payable(extra=[_m(name, "abc")], **base)
+        assert _scope(CO16, invoice) == UNREADABLE and CHECKS[CO16](invoice) == []
+    # Contexte « où qu'il soit » : un bloc placé ailleurs que dans le règlement de la transaction est contrôlé ;
+    # avec plusieurs blocs, chacun l'est — une violation par bloc en défaut.
+    elsewhere = _facture(_totals(due="250.00"), absolute=False)
+    assert _one(CO16, elsewhere).expected_value == "240.00"
+    two = _facture([_totals(due="250.00", line=90), _totals(), _totals(grand="100.00", due="90.00", line=120)])
+    assert [(e.line, e.received_value, e.expected_value) for e in CHECKS[CO16](two)] == [
+        (90, "250.00", "240.00"), (120, "90.00", "100.00")]
+
+
+# ---------------- BR-S-09 : ventilation de catégorie « S » ----------------
+
+@pytest.mark.parametrize("basis, rate, amount, violated", [
+    ("200.00", "20", "40.00", False),
+    ("200.00", "20", "40.99", False), ("200.00", "20", "41.00", True),       # bornes strictes : un écart de 1 viole
+    ("200.00", "20", "39.01", False), ("200.00", "20", "39.00", True),
+    ("200.00", "20", "-40.50", False), ("200.00", "20", "-41.00", True),     # valeur absolue du montant
+    ("-200.00", "20", "-40.00", False), ("-200.00", "20", "40.00", False),   # valeur absolue de la base
+    # round() arrondit à l'entier le produit base × taux (en pourcentage), demis vers +infini : 0.25 × 10 = 2.5 -> 3
+    ("0.25", "10", "1.02", False), ("0.25", "10", "1.03", True),
+    ("0.24", "10", "1.01", False), ("0.24", "10", "1.02", True),             # 2.4 -> 2
+    ("0.25", "-10", "0.975", False), ("0.25", "-10", "0.98", True),          # -2.5 -> -2 (demi vers +infini)
+    ("200.00", "0", "0.99", False), ("200.00", "0", "1.00", True),
+    ("1000000000.00", "20", "200000000.99", False), ("1000000000.00", "20", "200000001.00", True),
+])
+def test_br_s_09_strict_bounds_absolute_values_and_integer_rounding(basis, rate, amount, violated):
+    invoice = _with_vat(_vat(basis=basis, rate=rate, amount=amount, line=79))
+    if not violated:
+        assert _passes(S09, invoice)
+        return
+    error = _one(S09, invoice)
+    assert (error.bt, error.field_name, error.line) == ("BT-117", VAT_AMOUNT_TITLE, 79)
+    assert error.xml_tag == BREAKDOWN_PATH + "/ram:CalculatedAmount" and error.received_value == amount
+    assert error.recommendation == ("Recalculez le montant de TVA de cette ventilation (base imposable × taux), puis "
+                                    "corrigez le montant ou la donnée erronée. Relancez ensuite la validation.")
+
+
+def test_br_s_09_message_names_the_breakdown_and_its_operands():
+    error = _one(S09, _with_vat(_vat(amount="45.00")))
+    assert error.message == ("Le montant de TVA de la ventilation de TVA (45.00) ne correspond pas à sa base imposable "
+                             "(200.00) multipliée par son taux (20 %), soit 40.00.")
+    assert (error.received_value, error.expected_value) == ("45.00", "40.00")
+    # Plusieurs ventilations : chacune est désignée par son rang ; une violation par ventilation en défaut.
+    errors = CHECKS[S09](_with_vat(_vat(), _vat(basis="100.00", rate="10", amount="20.00"), _vat(category="E"),
+                                   _vat(basis="50.00", rate="5.5", amount="9.00")))
+    assert [(e.expected_value, e.message.split(" (")[0]) for e in errors] == [
+        ("10.00", "Le montant de TVA de la ventilation de TVA n° 2"),
+        ("2.75", "Le montant de TVA de la ventilation de TVA n° 4")]
+
+
+def test_br_s_09_context_is_the_exact_category_code_whatever_the_tax_regime():
+    """Contexte : code de catégorie valant exactement « S » — ni retrait d'espaces, ni changement de casse — et
+    sans condition sur le régime de taxe ; toute ventilation de niveau document, où que soit le règlement."""
+    wrong = dict(amount="45.00")
+    for category in ("S ", " S", "s", "S\n", "", "SS", "Z", "E", None):
+        invoice = _with_vat(_vat(category=category, **wrong))
+        assert _scope(S09, invoice) == NOT_APPLICABLE and CHECKS[S09](invoice) == [], category
+    for regime in ("VAT", "vat", "GST", "", None):
+        assert _one(S09, _with_vat(_vat(regime=regime, **wrong))).expected_value == "40.00"
+    elsewhere = "/rsm:CrossIndustryInvoice/rsm:Autre/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax"
+    assert _one(S09, _with_vat(_vat(path=elsewhere, **wrong))).xml_tag == elsewhere + "/ram:CalculatedAmount"
+    assert _one(S09, _with_vat(_vat(path=None, **wrong))).xml_tag == BREAKDOWN_PATH + "/ram:CalculatedAmount"
+    assert _scope(S09, _with_vat()) == NOT_APPLICABLE
+    # Une ventilation de ligne n'est pas un nœud de contexte.
+    invoice = _with_vat()
+    invoice.trade_taxes = [_vat(**wrong)]
+    assert _scope(S09, invoice) == NOT_APPLICABLE and CHECKS[S09](invoice) == []
+
+
+def test_br_s_09_missing_multiple_and_unreadable_operands():
+    cases = ((dict(amount=None), None, "il est absent"),
+             (dict(basis=None), "40.00", "la base imposable est absente"),
+             (dict(rate=None), "40.00", "le taux de TVA est absent"))
+    for arguments, received, missing in cases:
+        error = _one(S09, _with_vat(_vat(line=78, **arguments)))
+        assert error.message == "Le montant de TVA de la ventilation de TVA ne peut pas être vérifié : " + missing + "."
+        assert (error.recommendation, error.received_value, error.expected_value) == (COMPLETE_BREAKDOWN, received, None)
+        assert (error.line, error.xml_tag) == (78, BREAKDOWN_PATH + "/ram:CalculatedAmount")
+    error = _one(S09, _with_vat(_vat(amount=None, basis=None, rate=None)))
+    assert error.message.startswith("Le montant de TVA de la ventilation de TVA ne peut pas être vérifié : il est absent, ")
+    # Opérande porté plusieurs fois : erreur de type à la lettre — NON ÉVALUABLE, dans un ordre comme dans l'autre.
+    for arguments in (dict(amount=("40.00", "1.00")), dict(amount=("1.00", "40.00")), dict(basis=("200.00", "1.00")),
+                      dict(basis=("1.00", "200.00")), dict(rate=("20", "10")), dict(rate=("10", "20"))):
+        invoice = _with_vat(_vat(**arguments))
+        assert _scope(S09, invoice) == MULTIPLE_VALUES and CHECKS[S09](invoice) == [], arguments
+    # Une seule ventilation « S » ambiguë suffit ; une ventilation d'une autre catégorie, ambiguë, ne compte pas.
+    assert _scope(S09, _with_vat(_vat(), _vat(amount=("40.00", "1.00")))) == MULTIPLE_VALUES
+    assert _passes(S09, _with_vat(_vat(), _vat(category="E", amount=("40.00", "1.00"))))
+    for arguments in (dict(amount="abc"), dict(basis=""), dict(rate="vingt")):
+        invoice = _with_vat(_vat(**arguments))
+        assert _scope(S09, invoice) == UNREADABLE and CHECKS[S09](invoice) == [], arguments
+    with pytest.raises(ValueError) as failure:
+        cii._single([1, 2])
+    assert failure.value.args == ("OPERAND_REPEATED",)
+    assert cii._single([]) is None and cii._single(["a"]) == "a"
+
+
+# ---------------- BR-CO-17 : montant de TVA d'une ventilation ----------------
+
+@pytest.mark.parametrize("basis, rate, amount, violated", [
+    ("200.00", "20", "40.00", False),
+    ("200.00", "20", "41.00", False), ("200.00", "20", "41.01", True),       # bornes larges : un écart de 1 est admis
+    ("200.00", "20", "39.00", False), ("200.00", "20", "38.99", True),
+    ("200.00", "20", "-41.00", False), ("200.00", "20", "-41.01", True),
+    ("-200.00", "20", "40.00", False),
+    # arrondi au centime du produit base × taux ÷ 100, demis vers +infini : 0.25 × 10 % = 0.025 -> 0.03
+    ("0.25", "10", "1.03", False), ("0.25", "10", "1.031", True),
+    ("0.24", "10", "1.02", False), ("0.24", "10", "1.021", True),            # 0.024 -> 0.02
+    ("0.25", "-10", "0.98", False), ("0.25", "-10", "0.981", True),          # -0.025 -> -0.02
+    # taux arrondi à l'entier non nul : 0.5 -> 1 ; la branche du calcul s'applique avec le taux écrit
+    ("200.00", "0.5", "0.00", False), ("200.00", "0.5", "2.00", False), ("200.00", "0.5", "2.01", True),
+    # taux négatif arrondi à −1 : la valeur attendue est négative (−1.02) — aucun montant ne la satisfait
+    ("200.00", "-0.51", "0.00", True), ("200.00", "-0.51", "1.02", True),
+])
+def test_br_co_17_inclusive_bounds_and_rounding_to_the_cent(basis, rate, amount, violated):
+    invoice = _with_vat(_vat(basis=basis, rate=rate, amount=amount, line=79))
+    if not violated:
+        assert _passes(CO17, invoice)
+        return
+    error = _one(CO17, invoice)
+    assert (error.bt, error.field_name, error.line) == ("BT-117", VAT_AMOUNT_TITLE, 79)
+    assert error.xml_tag == BREAKDOWN_PATH + "/ram:CalculatedAmount" and error.received_value == amount
+    assert " ne correspond pas à sa base imposable (" + basis + ") multipliée par son taux (" + rate + " %), soit " in error.message
+    assert error.recommendation == ("Vérifiez la base imposable, le taux et le montant de TVA de cette ventilation, puis "
+                                    "corrigez la donnée erronée. Relancez ensuite la validation.")
+
+
+@pytest.mark.parametrize("rate, amount, violated", [
+    # taux nul à l'entier (de −0.5 inclus à 0.5 exclu) : le montant de TVA doit s'arrondir à zéro
+    ("0", "0.00", False), ("0", "0.49", False), ("0", "0.50", True), ("0", "-0.50", False), ("0", "-0.51", True),
+    ("0.4", "0.00", False), ("0.49", "5.00", True), ("-0.5", "0.00", False), ("-0.5", "5.00", True),
+    ("0.00", "40.00", True),
+])
+def test_br_co_17_zero_rate_branch_requires_a_tax_amount_rounding_to_zero(rate, amount, violated):
+    invoice = _with_vat(_vat(category="Z", rate=rate, amount=amount))
+    if not violated:
+        assert _passes(CO17, invoice)
+        return
+    error = _one(CO17, invoice)
+    assert error.message == (f"Le montant de TVA de la ventilation de TVA ({amount}) n'est pas nul, alors que son taux "
+                             f"de TVA est de {rate} %.")
+    assert (error.received_value, error.expected_value) == (amount, None)
+    assert error.recommendation == ("Vérifiez le taux et le montant de TVA de cette ventilation, puis corrigez la donnée "
+                                    "erronée. Relancez ensuite la validation.")
+
+
+def test_br_co_17_reads_the_rate_only_under_the_vat_regime():
+    """Le taux n'est lu que si le régime, mis en majuscules et espaces normalisés, vaut « VAT » ; sinon, comme
+    lorsqu'il est absent, le montant de TVA doit s'arrondir à zéro."""
+    for regime in ("VAT", "vat", " VAT ", "Vat\n"):
+        assert _passes(CO17, _with_vat(_vat(regime=regime)))                       # 200.00 × 20 % = 40.00
+        assert _one(CO17, _with_vat(_vat(regime=regime, amount="45.00"))).expected_value == "40.00"
+    for regime in ("GST", "", "V A T", "VAT ", None):
+        error = _one(CO17, _with_vat(_vat(regime=regime)))                           # le taux 20 n'est pas lu
+        assert error.message == ("Le montant de TVA de la ventilation de TVA (40.00) n'est pas nul, alors que cette "
+                                 "ventilation n'est pas rattachée au régime de la TVA ; son taux ne peut pas être "
+                                 "pris en compte.")
+        assert error.recommendation == "Indiquez « VAT » comme régime de taxe de cette ventilation, " + RELANCER_TEXT
+        assert error.expected_value is None
+        assert _passes(CO17, _with_vat(_vat(regime=regime, amount="0.00")))
+        assert _passes(CO17, _with_vat(_vat(regime=regime, amount="0.49", rate="abc")))  # taux non lu : jamais illisible
+    # Régime de la TVA, aucun taux : même exigence, autre formulation.
+    error = _one(CO17, _with_vat(_vat(category="E", rate=None, amount="5.00")))
+    assert error.message == ("Le montant de TVA de la ventilation de TVA (5.00) n'est pas nul, alors qu'aucun taux de "
+                             "TVA n'est indiqué pour cette ventilation.")
+    assert error.recommendation == ("Indiquez le taux de TVA de cette ventilation ou corrigez son montant de TVA, "
+                                    + RELANCER_TEXT)
+    assert _passes(CO17, _with_vat(_vat(category="E", rate=None, amount="0.00")))
+    assert _passes(CO17, _with_vat(_vat(category="E", rate=None, amount="-0.50", basis=None)))  # base non lue
+
+
+def test_br_co_17_missing_multiple_and_unreadable_operands():
+    cases = ((dict(amount=None), None, "il est absent"),
+             (dict(amount=None, rate=None), None, "il est absent"),
+             (dict(amount=None, rate="0"), None, "il est absent"),
+             (dict(amount=None, regime="GST"), None, "il est absent"),
+             (dict(basis=None), "40.00", "la base imposable est absente"),
+             (dict(amount=None, basis=None), None, "il est absent, de même que la base imposable"))
+    for arguments, received, missing in cases:
+        error = _one(CO17, _with_vat(_vat(line=78, **arguments)))
+        assert error.message == "Le montant de TVA de la ventilation de TVA ne peut pas être vérifié : " + missing + "."
+        assert (error.recommendation, error.received_value, error.expected_value) == (COMPLETE_BREAKDOWN, received, None)
+        assert (error.line, error.xml_tag, error.bt) == (78, BREAKDOWN_PATH + "/ram:CalculatedAmount", "BT-117")
+    assert _passes(CO17, _with_vat(_vat(basis=None, rate="0", amount="0.00")))      # la base n'est lue que par le calcul
+    for arguments in (dict(amount=("40.00", "1.00")), dict(amount=("1.00", "40.00")), dict(basis=("200.00", "1.00")),
+                      dict(basis=("1.00", "200.00")), dict(rate=("20", "10")), dict(regime=("VAT", "VAT")),
+                      dict(regime=("GST", "VAT"))):
+        invoice = _with_vat(_vat(**arguments))
+        assert _scope(CO17, invoice) == MULTIPLE_VALUES and CHECKS[CO17](invoice) == [], arguments
+    assert _scope(CO17, _with_vat(_vat(), _vat(category="E", basis=("1.00", "2.00")))) == MULTIPLE_VALUES
+    for arguments in (dict(amount="abc"), dict(basis=""), dict(rate="vingt")):
+        invoice = _with_vat(_vat(**arguments))
+        assert _scope(CO17, invoice) == UNREADABLE and CHECKS[CO17](invoice) == [], arguments
+    assert _scope(CO17, _with_vat()) == NOT_APPLICABLE and CHECKS[CO17](_with_vat()) == []
+
+
+@pytest.mark.parametrize("category", ["L", "M", "O"])
+def test_br_co_17_does_not_apply_to_a_breakdown_captured_by_an_earlier_rule(category):
+    """Première règle du pattern : une ventilation du règlement de la transaction dont la catégorie vaut exactement
+    « L », « M » ou « O » et dont le régime, mis en majuscules, vaut exactement « VAT » est le contexte d'une règle
+    antérieure (lignes 191, 208, 278) — BR-CO-17 n'y est pas évaluée, quel que soit son montant."""
+    wrong = dict(category=category, rate=None, amount="5.00")
+    for regime in ("VAT", "vat", "Vat"):
+        for path in (BREAKDOWN_PATH, BREAKDOWN_PATH + "[2]", None):
+            invoice = _with_vat(_vat(regime=regime, path=path, **wrong))
+            assert _scope(CO17, invoice) == NOT_APPLICABLE and CHECKS[CO17](invoice) == [], (regime, path)
+    # Non captée : régime qui n'égale pas « VAT » au caractère près une fois en majuscules (BR-CO-17, elle, normalise
+    # les espaces), régime absent ou porté deux fois, catégorie écrite autrement, règlement hors de la transaction.
+    assert "aucun taux de TVA n'est indiqué" in _one(CO17, _with_vat(_vat(regime=" VAT ", **wrong))).message
+    for regime in ("GST", "", None):
+        assert "n'est pas rattachée au régime de la TVA" in _one(CO17, _with_vat(_vat(regime=regime, **wrong))).message
+    assert _scope(CO17, _with_vat(_vat(regime=("VAT", "VAT"), **wrong))) == MULTIPLE_VALUES
+    for other in (category.lower(), category + " ", "E", "AE", "S", "Z", "G", "K", None):
+        arguments = dict(wrong, category=other)
+        assert len(CHECKS[CO17](_with_vat(_vat(**arguments)))) == 1, other
+    elsewhere = "/rsm:CrossIndustryInvoice/rsm:Autre/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax"
+    assert _one(CO17, _with_vat(_vat(path=elsewhere, **wrong))).xml_tag == elsewhere + "/ram:CalculatedAmount"
+    # Une ventilation captée et une autre : seule la seconde est contrôlée, désignée par son rang dans le document.
+    invoice = _with_vat(_vat(**wrong), _vat(amount="45.00"))
+    (error,) = CHECKS[CO17](invoice)
+    assert error.message.startswith("Le montant de TVA de la ventilation de TVA n° 2 (45.00) ne correspond pas ")
+    assert _scope(CO17, invoice) == EVALUATED
+    # BR-S-09 n'est pas concernée par cette capture : son contexte est le code de catégorie « S ».
+    assert cii._CAPTURING_CATEGORIES == ("L", "M", "O")
+
+
+# ---------------- Listes de codes : sémantique de l'assertion ----------------
+
+def _coded(rule_id, value):
+    """Une facture lue par le parser, dont le premier code visé par `rule_id` reçoit `value` (BR-CL-17 : la facture
+    de référence ne porte ni remise ni charge — une fixture du lot 4 qui porte une remise est lue)."""
+    if rule_id == CL17:
+        invoice = parse_cii_invoice(str(SYN / "cii_r18_brco11_ecart.xml"))
+    else:
+        invoice = _reference()
+    # Les textes et les montants du modèle sont immuables : l'élément est remplacé dans la liste que la règle lit.
+    if rule_id == CL03:
+        (position,) = [index for index, amount in enumerate(invoice.amounts) if amount.element == "ram:TaxTotalAmount"]
+        invoice.amounts[position] = dataclasses.replace(invoice.amounts[position], currency_id=value)
+        return invoice
+    if rule_id in (CL17, CL18):
+        element = "ram:CategoryTradeTax" if rule_id == CL17 else "ram:ApplicableTradeTax"
+        codes = [tax for tax in invoice.trade_taxes if tax.element == element][0].category_codes
+    else:
+        codes = {CL01: invoice.all_document_type_codes, CL04: invoice.all_invoice_currency_codes,
+                 CL14: invoice.country_ids, CL16: invoice.payment_means[0].type_codes}[rule_id]
+    codes[0] = dataclasses.replace(codes[0], raw_text=value)
+    return invoice
+
+
+def _split(rule_id, good):
+    """Un code de la liste de `rule_id` (le code `good` s'il a deux caractères au moins) coupé en deux par une
+    espace : « E UR » pour « EUR »."""
+    code = good if len(good) > 1 else next(code for code in cii.CODE_LISTS[CODE_LIST_FACTS[rule_id][0]] if len(code) > 1)
+    return code[:1] + " " + code[1:]
+
+
+def test_br_cl_04_checks_every_invoice_currency_code_of_the_model():
+    """Revue du lot 5 — contexte relatif « ram:InvoiceCurrencyCode » : chaque code de devise du modèle est contrôlé,
+    pas seulement le premier. (Le schéma D16B n'en admet qu'un par document : seul un modèle construit en porte
+    deux ; la règle n'en suppose pas moins aucun rang.)"""
+    invoice = _reference()
+    (first,) = invoice.all_invoice_currency_codes
+    invoice.all_invoice_currency_codes.append(dataclasses.replace(first, raw_text="EUX"))
+    (error,) = CHECKS[CL04](invoice)
+    assert error.rule_id == CL04 and error.received_value == "EUX" and "« EUX »" in error.message
+    invoice.all_invoice_currency_codes[0] = dataclasses.replace(first, raw_text="EUY")
+    assert [error.received_value for error in CHECKS[CL04](invoice)] == ["EUY", "EUX"]
+
+
+@pytest.mark.parametrize("rule_id", LOT5_CODE_LIST_RULE_IDS)
+def test_code_list_rule_semantics_spaces_case_and_membership(rule_id):
+    """Sémantique de l'assertion : la valeur, espaces XML normalisés, ne contient aucune espace et figure dans la
+    liste, au caractère près. Une valeur vide, une autre casse, une espace insécable, deux codes accolés ou un
+    fragment de code violent la règle ; les espaces XML autour d'un code sont normalisés."""
+    list_id, _count, _digest_value, name, good = CODE_LIST_FACTS[rule_id]
+    check = CHECKS[rule_id]
+    for value in (good, " " + good, good + "\n", "\t " + good + " \r\n"):
+        invoice = _coded(rule_id, value)
+        assert check(invoice) == [] and _scope(rule_id, invoice) == EVALUATED, repr(value)
+    # Chaque valeur de la liste est admise.
+    for value in cii.CODE_LISTS[list_id]:
+        assert check(_coded(rule_id, value)) == [], value
+    hors_liste = " ne figure pas dans la liste des " + name + " admis."
+    replace = "Remplacez-le par un code de la liste des " + name + ", " + RELANCER_TEXT
+    ecriture = " n'est pas écrit comme dans la liste des " + name + " : "
+    rewrite = "Écrivez ce code exactement comme dans la liste des " + name + ", " + RELANCER_TEXT
+    cases = [
+        # (valeur, valeur citée, fin du message, recommandation)
+        ("QQ9", "QQ9", hors_liste, replace),
+        (good + " " + good, good + " " + good, hors_liste, replace),            # deux codes de la liste, accolés
+        # Revue du lot 5 — un code de la liste coupé par une espace interne (un xsd:token l'admet) : la valeur contient
+        # une espace, la règle est violée, même si le code se retrouve une fois l'espace retirée.
+        (_split(rule_id, good), _split(rule_id, good), hors_liste, replace),
+        (good[:-1] if len(good) > 1 else "X", good[:-1] if len(good) > 1 else "X", hors_liste, replace),  # fragment
+        (good + " ", good, ecriture + "le code est accompagné d'une espace insécable ou d'un autre caractère "
+                                           "d'espacement.", rewrite),
+    ]
+    if good.lower() != good:
+        cases.append((good.lower(), good.lower(), ecriture + "les majuscules et les minuscules sont distinguées.", rewrite))
+        cases.append((" " + good.lower(), good.lower(),
+                      ecriture + "les majuscules et les minuscules sont distinguées et le code est accompagné d'une "
+                                 "espace insécable ou d'un autre caractère d'espacement.", rewrite))
+    for value, quoted, ending, recommendation in cases:
+        (error,) = check(_coded(rule_id, value))
+        assert (error.rule_id, error.code, error.received_value, error.expected_value) == (rule_id, "REJ_SEMAN", value, None)
+        assert "« " + quoted + " »" in error.message and error.message.endswith(ending), repr(value)
+        assert error.recommendation == recommendation
+    for value in ("", " ", " \n\t "):
+        (error,) = check(_coded(rule_id, value))
+        assert error.message.endswith(" est vide, alors qu'un code de la liste des " + name + " est attendu.")
+        assert error.recommendation == "Indiquez un code de la liste des " + name + ", " + RELANCER_TEXT
+        assert error.received_value is None and "«" not in error.message          # aucune valeur lue n'est publiée
+    # Fonctions internes : appartenance et écart d'écriture.
+    codes = cii.CODE_LISTS[list_id]
+    assert cii._in_code_list(good, codes) and cii._in_code_list(" " + good + " ", codes)
+    assert not cii._in_code_list(None, codes) and not cii._in_code_list("", codes)
+    assert not cii._in_code_list(good + " " + good, codes) and not cii._in_code_list(good + " ", codes)
+    assert cii._writing_gap("QQ9", codes) is None and cii._writing_gap(good, codes) is None
+
+
+def test_code_list_rules_are_not_applicable_without_their_context_node():
+    empty = CiiInvoice()
+    for rule_id in LOT5_CODE_LIST_RULE_IDS:
+        assert _scope(rule_id, empty) == NOT_APPLICABLE and CHECKS[rule_id](empty) == [], rule_id
+    reference = _reference()
+    for rule_id in LOT5_CODE_LIST_RULE_IDS:
+        assert _scope(rule_id, reference) == (NOT_APPLICABLE if rule_id == CL17 else EVALUATED), rule_id
+    # BR-CL-03 ne vise qu'un total de TVA qui porte l'attribut de devise ; un attribut vide est un code vide.
+    assert _scope(CL03, _coded(CL03, None)) == NOT_APPLICABLE and CHECKS[CL03](_coded(CL03, None)) == []
+    (error,) = CHECKS[CL03](_coded(CL03, ""))
+    assert error.message == ("Le code de devise indiqué pour le montant total de TVA (40.00) est vide, alors qu'un code "
+                             "de la liste des codes de devise est attendu.")
+    assert error.bt == "" and error.field_name == "Code de devise du montant de TVA"
+    assert error.xml_tag == TOTALS_PATH + "/ram:TaxTotalAmount/@currencyID" and error.received_value is None
+    # Un autre montant du bloc, même avec une devise hors liste, n'est pas visé ; le total de TVA d'une ligne l'est.
+    invoice = _reference()
+    invoice.amounts = [amount if amount.element == "ram:TaxTotalAmount" else dataclasses.replace(amount, currency_id="EUX")
+                       for amount in invoice.amounts]
+    assert len(invoice.amounts) > 5 and CHECKS[CL03](invoice) == []
+    line_total = CiiAmount(element="ram:TaxTotalAmount", raw_text="1.00", value=Decimal("1.00"), currency_id="EUX",
+                           parent_element=LINE_SUMMATION_ELEMENT)
+    invoice = CiiInvoice(amounts=[line_total])
+    (error,) = CHECKS[CL03](invoice)
+    assert error.message == ("Le code de devise « EUX » indiqué pour le total de TVA de la ligne de facture (1.00) ne "
+                             "figure pas dans la liste des codes de devise admis.")
+    assert error.xml_tag == "//ram:TaxTotalAmount/@currencyID" and error.line is None      # sans emplacement connu
+
+
+@pytest.mark.parametrize("path, holder, term", [
+    (AGREEMENT_PATH + "/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CountryID", "l'adresse du vendeur", "BT-40"),
+    (AGREEMENT_PATH + "/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CountryID", "l'adresse de l'acheteur", "BT-55"),
+    (AGREEMENT_PATH + "/ram:SellerTaxRepresentativeTradeParty/ram:PostalTradeAddress/ram:CountryID",
+     "l'adresse du représentant fiscal du vendeur", "BT-69"),
+    (TRANSACTION_PATH + "/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CountryID",
+     "l'adresse de livraison", "BT-80"),
+    # Tout autre code de pays est désigné par le nom de l'élément qui le porte, sans terme métier prêté.
+    (SETTLEMENT_PATH + "/ram:PayeeTradeParty/ram:PostalTradeAddress/ram:CountryID",
+     "l'adresse de l'élément « PayeeTradeParty »", ""),
+    # Même nom d'élément, autre niveau (livraison d'une ligne) : ce n'est pas l'adresse de livraison de la facture.
+    (TRANSACTION_PATH + "/ram:IncludedSupplyChainTradeLineItem[2]/ram:SpecifiedLineTradeDelivery/ram:ShipToTradeParty[1]"
+     "/ram:PostalTradeAddress/ram:CountryID", "l'adresse de l'élément « ShipToTradeParty »", ""),
+    (TRANSACTION_PATH + "/ram:ApplicableHeaderTradeDelivery/ram:UltimateShipToTradeParty/ram:PostalTradeAddress"
+     "/ram:CountryID", "l'adresse de l'élément « UltimateShipToTradeParty »", ""),
+    (SETTLEMENT_PATH + "/ram:ApplicableTradeTax/ram:ServiceSupplyTradeCountry/ram:CountryID",
+     "l'élément « ServiceSupplyTradeCountry »", ""),
+])
+def test_br_cl_14_names_the_holder_of_each_country_code(path, holder, term):
+    code = CiiText(element="ram:CountryID", raw_text="XX", parent_element="ram:" + path.split("/ram:")[-2].split("[")[0],
+                   location=CiiLocation(path, 53))
+    invoice = CiiInvoice(country_ids=[CiiText(element="ram:CountryID", raw_text="FR"), code])
+    (error,) = _one_of(CL14, invoice)
+    assert (error.bt, error.field_name, error.line, error.xml_tag) == (term, "Code de pays", 53, path)
+    assert error.message == ("Le code de pays « XX » indiqué pour " + holder + " ne figure pas dans la liste des codes "
+                             "de pays admis.")
+
+
+def _one_of(rule_id, invoice):
+    errors = CHECKS[rule_id](invoice)
+    assert all(error.rule_id == rule_id and error.code == "REJ_SEMAN" for error in errors)
+    return errors
+
+
+def test_code_list_rules_report_one_violation_per_faulty_node_with_its_holder_and_term():
+    # BR-CL-14 : un code de pays sans emplacement connu est désigné par son élément parent.
+    lone = CiiInvoice(country_ids=[CiiText(element="ram:CountryID", raw_text="XX", parent_element="ram:PostalTradeAddress")])
+    (error,) = CHECKS[CL14](lone)
+    assert "indiqué pour l'élément « PostalTradeAddress »" in error.message and error.bt == ""
+    assert error.xml_tag == "//ram:CountryID" and error.line is None
+    # BR-CL-16 : un moyen de paiement, ou plusieurs (désignés par leur rang).
+    invoice = _coded(CL16, "99")
+    (error,) = CHECKS[CL16](invoice)
+    assert error.message == ("Le code « 99 » du moyen de paiement ne figure pas dans la liste des codes de moyen de "
+                             "paiement admis.")
+    assert (error.bt, error.field_name) == ("BT-81", "Code du moyen de paiement")
+    invoice.payment_means = invoice.payment_means + [copy.deepcopy(invoice.payment_means[0])]
+    assert [e.message.split(" ne figure")[0] for e in CHECKS[CL16](invoice)] == [
+        "Le code « 99 » du moyen de paiement n° 1", "Le code « 99 » du moyen de paiement n° 2"]
+    # BR-CL-17 : remise (BT-95) ou charge (BT-102) de niveau document ; remise ou charge d'une ligne : aucun terme.
+    invoice = parse_cii_invoice(str(SYN / "cii_r18_dt037_remises_et_autres_elements.xml"))
+    for tax in invoice.trade_taxes:
+        tax.category_codes[:] = [dataclasses.replace(code, raw_text="X") for code in tax.category_codes]
+    errors = CHECKS[CL17](invoice)
+    assert [(e.bt, e.message.split(" indiqué pour ")[1].split(" ne figure")[0]) for e in errors] == [
+        ("", "la remise ou charge n° 1 de la ligne de facture n° 1"),
+        ("BT-95", "la remise ou charge n° 1 appliquée à l'ensemble de la facture")]
+    assert all(e.field_name == "Code de catégorie de TVA" and e.received_value == "X" for e in errors)
+    charges = parse_cii_invoice(str(SYN / "cii_r18_brco12_ecart.xml"))
+    for tax in charges.trade_taxes:
+        tax.category_codes[:] = [dataclasses.replace(code, raw_text="X") for code in tax.category_codes]
+    assert {e.bt for e in CHECKS[CL17](charges)} == {"BT-102"}
+    # BR-CL-18 : TVA d'une ligne (BT-151), ventilation de la facture (BT-118) ; BR-CL-17 et BR-CL-18 ne se
+    # recouvrent pas — chacune ne lit que les éléments de taxe de son nom.
+    errors = CHECKS[CL18](invoice)
+    assert {e.bt for e in errors} == {"BT-151", "BT-118"}
+    assert len(errors) + len(CHECKS[CL17](invoice)) == sum(
+        len(tax.category_codes) for tax in invoice.trade_taxes
+        if tax.element in ("ram:ApplicableTradeTax", "ram:CategoryTradeTax"))
+    assert not {e.xml_tag for e in errors} & {e.xml_tag for e in CHECKS[CL17](invoice)}
+    # Un élément de taxe d'un autre nom n'est visé par aucune des deux règles.
+    other = CiiInvoice(trade_taxes=[CiiTradeTax(element="ram:SubtotalCalculatedTradeTax",
+                                                category_codes=_texts("ram:CategoryCode", "X"))])
+    assert CHECKS[CL17](other) == [] == CHECKS[CL18](other)
+    assert _scope(CL17, other) == NOT_APPLICABLE == _scope(CL18, other)
+
+
+def test_parser_collects_every_document_type_code_and_every_invoice_currency_code(tmp_path):
+    """Ajouts du parser (lot 5) : les contextes de BR-CL-01 et de BR-CL-04 sont relatifs — tout code de type d'un
+    rsm:ExchangedDocument, tout ram:InvoiceCurrencyCode, où qu'ils soient. Le schéma n'en admet qu'un de chaque :
+    le cas est rejoué par un document que le parser lit directement."""
+    reference = _reference()
+    assert [code.raw_text for code in reference.all_document_type_codes] == [code.raw_text for code in reference.type_codes]
+    assert [code.raw_text for code in reference.all_invoice_currency_codes] == ["EUR"]
+    assert len(reference.all_document_type_codes) == 1 and reference.payment_means[0].type_codes     # autre parent
+    assert reference.all_document_type_codes[0].location.path == "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:TypeCode"
+    tree = etree.parse(str(REFERENCE))
+    root = tree.getroot()
+    (document,) = root.findall("{%s}ExchangedDocument" % NS_RSM)
+    second = copy.deepcopy(document)
+    second.find("{%s}TypeCode" % NS_RAM).text = "999"
+    (delivery,) = root.iter("{%s}ApplicableHeaderTradeDelivery" % NS_RAM)
+    delivery.append(second)                                                    # un second document, placé ailleurs
+    currency = etree.SubElement(delivery, "{%s}InvoiceCurrencyCode" % NS_RAM)
+    currency.text = "QQQ"
+    path = tmp_path / "codes_ailleurs.xml"
+    tree.write(str(path), xml_declaration=True, encoding="UTF-8")
+    invoice = parse_cii_invoice(str(path))
+    assert [code.raw_text for code in invoice.all_document_type_codes] == ["380", "999"]
+    assert [code.raw_text for code in invoice.all_invoice_currency_codes] == ["QQQ", "EUR"]   # ordre du document
+    assert [code.raw_text for code in invoice.invoice_currency_codes] == ["EUR"]            # chemin absolu : inchangé
+    assert [(e.received_value, e.line is not None) for e in CHECKS[CL01](invoice)] == [("999", True)]
+    assert [e.received_value for e in CHECKS[CL04](invoice)] == ["QQQ"]

@@ -199,6 +199,11 @@ AVAILABLE_CODE_LISTS: Mapping[str, Collection] = MappingProxyType({
     # identifiants, mêmes objets — elles ne sont exposées qu'une fois, à leur
     # place d'origine (aucun identifiant en double).
     **peppol_bis_invoice.CODE_LISTS,
+    # R18, lot 5 — listes des assertions BR-CL-01, 03, 04, 14, 16, 17 et 18 du
+    # fichier de validation CEN pour CII (artefacts 1.3.16), réellement exécutées
+    # par rules/common/en16931_cii_invoice.py. Identifiants propres à la facture
+    # CII (« EN16931_CII_… ») : aucune liste n'est partagée avec les profils UBL.
+    **en16931_cii_invoice.CODE_LISTS,
 })
 
 

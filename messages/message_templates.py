@@ -70,6 +70,7 @@ __all__ = [
     "build_cii_invoice_registry",
     "CII_INVOICE_REGISTRY",
     "CII_TOTAL_GUARD_TEMPLATE_ID",
+    "CII_CODE_LIST_TEMPLATE_ID", "CII_CODE_LIST_EMPTY_TEMPLATE_ID", "CII_CODE_LIST_WRITING_TEMPLATE_ID",
 ]
 
 
@@ -1332,6 +1333,17 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     devise de la facture et celui du montant total de TVA désignent la même
 #     devise mais ne sont pas écrits de la même façon (`currency`), alors que
 #     la règle les compare au caractère près.
+#
+# Lot 5 — montant à payer, TVA des ventilations, listes de codes :
+#   - BR-CO-16, BR-CO-17 : templates de la facture UBL repris tels quels (une
+#     formulation par branche de l'assertion) ; BR-S-09 : templates de l'avoir
+#     repris tels quels ;
+#   - BR-CL-01, 03, 04, 14, 16, 17, 18 : trois gabarits propres à la facture CII,
+#     communs aux sept règles (code hors liste ; code vide ; code qui ne diffère
+#     d'un code de la liste que par son écriture). La liste est nommée par son
+#     usage ; elle n'est pas énumérée, aucun code n'est suggéré et aucune édition
+#     de liste n'est affirmée. Les textes « BR-CL-… » du registre Peppol ne sont
+#     pas repris.
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
@@ -1356,6 +1368,19 @@ _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
     (EN16931_REGISTRY, "en16931.BR-CO-15.ecart"),
     (EN16931_REGISTRY, "en16931.BR-CO-15.operande"),
     (EN16931_REGISTRY, "en16931.BR-CO-15.tva"),
+    # Lot 5 — montant à payer, TVA des ventilations.
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-16.egalite"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-16.acompte"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-16.arrondi"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-16.acompte_arrondi"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-16.operande"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.ecart"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.taux_nul"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.sans_taux"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.regime"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.operande"),
+    (EN16931_REGISTRY, "en16931.BR-S-09.ecart"),
+    (EN16931_REGISTRY, "en16931.BR-S-09.operande"),
 )
 
 _CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
@@ -1416,11 +1441,27 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
 
 # Lot 2 — gabarits communs à plusieurs règles : (identifiant, message, recommandation).
 CII_TOTAL_GUARD_TEMPLATE_ID = "cii.garde.total_unique"
+CII_CODE_LIST_TEMPLATE_ID = "cii.liste.hors_liste"
+CII_CODE_LIST_EMPTY_TEMPLATE_ID = "cii.liste.vide"
+CII_CODE_LIST_WRITING_TEMPLATE_ID = "cii.liste.ecriture"
 _CII_INVOICE_COMMON_TEXTS: tuple[tuple[str, str, str], ...] = (
     (CII_TOTAL_GUARD_TEMPLATE_ID,
      "{montant} figure {count} fois dans les totaux {de_document} ({valeurs}), alors qu'il ne peut y figurer "
      "qu'une fois.",
      "Conservez une seule fois ce montant dans les totaux {de_document}, " + _RELANCER),
+    # Lot 5 — listes de codes : trois gabarits communs aux sept règles (BR-CL-01, 03, 04, 14,
+    # 16, 17, 18). `intitule` : « Le code de pays »… ; `porteur` : où le code a été lu ;
+    # `liste` : la liste, nommée par son usage (« codes de pays »). La liste n'est pas
+    # énumérée et aucun code n'est suggéré.
+    (CII_CODE_LIST_TEMPLATE_ID,
+     "{intitule} « {code} » {porteur} ne figure pas dans la liste des {liste} admis.",
+     "Remplacez-le par un code de la liste des {liste}, " + _RELANCER),
+    (CII_CODE_LIST_EMPTY_TEMPLATE_ID,
+     "{intitule} {porteur} est vide, alors qu'un code de la liste des {liste} est attendu.",
+     "Indiquez un code de la liste des {liste}, " + _RELANCER),
+    (CII_CODE_LIST_WRITING_TEMPLATE_ID,
+     "{intitule} « {code} » {porteur} n'est pas écrit comme dans la liste des {liste} : {ecart}.",
+     "Écrivez ce code exactement comme dans la liste des {liste}, " + _RELANCER),
 )
 
 

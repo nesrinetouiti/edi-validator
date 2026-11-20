@@ -916,7 +916,9 @@ def test_dispatcher_bindings_unchanged():
     # neuf liaisons des gardes du lot 3 à la suite.
     # R18, lot 4 — attendu actualisé (avant : vingt-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 25 en tout) : trente-cinq,
     # les dix liaisons des règles de totaux du lot 4 à la suite.
-    assert len(peppol_ids) == 40 and len(cii_ids) == 35 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 35
+    # R18, lot 5 — attendu actualisé (avant : trente-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 35 en tout) : quarante-cinq,
+    # les dix liaisons des règles du lot 5 à la suite.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 45 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 45
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
@@ -930,7 +932,9 @@ def test_dispatcher_bindings_unchanged():
     # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à « …BR_CL_24_MIME ») : s'y ajoutent, à la suite, les
     # sept listes nouvelles des règles du lot 5 ; les listes de BR-CL-16 et de BR-CL-18, que la facture Peppol lit aussi,
     # sont celles de l'avoir — exposées une seule fois, à leur place d'origine.
-    assert dispatcher.available_code_list_ids()[3:] == (
+    # R18, lot 5 — attendu actualisé (avant : « [3:] », ces treize listes fermaient la liste exposée) : « [3:16] » — les
+    # sept listes de codes de la facture CII D16B (autre ruleset, constantes propres) les suivent.
+    assert dispatcher.available_code_list_ids()[3:16] == (
         "EN16931_1_3_16_BR_CL_16_UNCL4461", "EN16931_1_3_16_BR_CL_18_UNCL5305",
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
         "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
@@ -938,6 +942,12 @@ def test_dispatcher_bindings_unchanged():
         "EN16931_1_3_16_BR_CL_04_ISO4217", "EN16931_1_3_16_BR_CL_14_ISO3166",
         "EN16931_1_3_16_BR_CL_17_UNCL5305", "EN16931_1_3_16_BR_CL_22_VATEX",
         "EN16931_1_3_16_BR_CL_23_UNECE_REC20_REC21",
+    )
+    assert dispatcher.available_code_list_ids()[16:] == (
+        "EN16931_CII_1_3_16_BR_CL_01_UNCL1001", "EN16931_CII_1_3_16_BR_CL_03_ISO4217",
+        "EN16931_CII_1_3_16_BR_CL_04_ISO4217", "EN16931_CII_1_3_16_BR_CL_14_ISO3166",
+        "EN16931_CII_1_3_16_BR_CL_16_UNCL4461", "EN16931_CII_1_3_16_BR_CL_17_UNCL5305",
+        "EN16931_CII_1_3_16_BR_CL_18_UNCL5305",
     )
 
 

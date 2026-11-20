@@ -1574,7 +1574,9 @@ def test_code_lists_are_the_values_of_the_official_assertions():
     # R16-b, lot 5 — attendu actualisé (avant : la liste s'arrêtait à « …BR_CL_24_MIME ») : les sept listes nouvelles des
     # règles de listes de codes du noyau CEN de la facture Peppol suivent ; les deux listes de l'avoir, que ces règles
     # lisent aussi, ne sont exposées qu'une fois, à leur place.
-    assert dispatcher.available_code_list_ids()[5:] == (
+    # R18, lot 5 — attendu actualisé (avant : « [5:] », ces onze listes fermaient la liste exposée) : « [5:16] » — les sept
+    # listes de codes de la facture CII D16B (autre ruleset, constantes propres) les suivent.
+    assert dispatcher.available_code_list_ids()[5:16] == (
         "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
         "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
         "EN16931_1_3_16_BR_CL_01_UNCL1001_INVOICE", "EN16931_1_3_16_BR_CL_03_ISO4217",

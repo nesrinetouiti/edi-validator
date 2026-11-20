@@ -1103,7 +1103,8 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     # R18, lot 2 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 7, compteur global) : seize liaisons de la facture CII.
     # R18, lot 3 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 16, compteur global) : vingt-cinq liaisons de la facture CII.
     # R18, lot 4 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 25, compteur global) : trente-cinq liaisons de la facture CII.
-    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 35   # lot 5 — avant : 19 + 30 + 38 + 31
+    # R18, lot 5 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 35, compteur global) : quarante-cinq liaisons de la facture CII.
+    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 45   # lot 5 — avant : 19 + 30 + 38 + 31
     # R16-b, lot 5 — attendu actualisé (avant : « official_ids = facture EN 16931 ∪ avoir ; not official_ids & LOT_RULE_IDS ») :
     # aucune règle de la composition d'une facture Peppol ne porte deux fois le même identifiant officiel (facture
     # EN 16931 et règles Peppol : disjoints) ; BR-CL-16 et BR-CL-18, règles du noyau CEN, sont livrées aussi pour l'avoir —
@@ -4466,7 +4467,9 @@ def test_code_lists_are_frozen_by_count_and_digest_and_declared_in_the_registry(
     assert dispatcher.available_code_list_ids()[5:9] == tuple(peppol.CODE_LISTS)[:4]
     assert dispatcher.available_code_list_ids()[:5] == (
         "ALLOWED_INVOICE_TYPES", "ALLOWED_TAX_RATES", "ALLOWED_TAX_CATEGORIES") + tuple(cn_rules.CODE_LISTS)
-    assert len(dispatcher.AVAILABLE_CODE_LISTS) == 16 == len(set(dispatcher.available_code_list_ids()))
+    # R18, lot 5 — attendu actualisé (avant : 16 listes exposées, compteur global) : 23 — les sept listes de codes de la facture
+    # CII D16B (autre ruleset, constantes propres) suivent les seize listes de l'avoir et de la facture Peppol.
+    assert len(dispatcher.AVAILABLE_CODE_LISTS) == 23 == len(set(dispatcher.available_code_list_ids()))
     # Les quatre listes du lot 4 et celles de l'avoir sont des objets distincts ; seules les listes de BR-CL-16 et de
     # BR-CL-18 (lot 5) sont communes au module Peppol et à l'avoir.
     assert not set(tuple(peppol.CODE_LISTS)[:4]) & set(cn_rules.CODE_LISTS)
@@ -5412,8 +5415,11 @@ def test_lot5_code_lists_are_frozen_by_count_and_digest_and_declared_in_the_regi
     # Le dispatcher expose chaque identifiant une fois : les deux listes de l'avoir gardent leur place d'origine ; les
     # sept autres listes du lot 5 suivent celles du lot 4.
     exposed = dispatcher.available_code_list_ids()
-    assert len(exposed) == len(set(exposed)) == 16
-    assert exposed[9:] == tuple(list_id for rule_id, (list_id, *_rest) in L5_LISTS.items() if rule_id not in (CL16, CL18))
+    # R18, lot 5 — attendu actualisé (avant : 16 identifiants exposés ; « exposed[9:] », ces sept listes fermaient la liste) : 23 ;
+    # « exposed[9:16] » — les sept listes de codes de la facture CII D16B les suivent, sous leurs propres identifiants.
+    assert len(exposed) == len(set(exposed)) == 23
+    assert exposed[9:16] == tuple(list_id for rule_id, (list_id, *_rest) in L5_LISTS.items() if rule_id not in (CL16, CL18))
+    assert all(list_id.startswith("EN16931_CII_") for list_id in exposed[16:])
     # Ce que chaque liste contient, dit sans l'énumérer : trois lettres majuscules pour une devise, deux caractères
     # pour un pays (ce que disent les recommandations) ; les codes VATEX sont écrits en majuscules.
     assert all(len(code) == 3 and code.isalpha() and code.isupper() for code in peppol.CODE_LIST_BR_CL_03)
