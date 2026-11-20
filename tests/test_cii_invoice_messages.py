@@ -26,6 +26,12 @@ UBL sont repris tels quels pour les trois calculs ; trois gabarits propres à la
 CII servent aux sept règles de listes de codes (code hors liste, code vide, code écrit
 autrement). Une violation de liste de codes cite le code lu, ce qui le porte et la liste
 attendue, nommée par son usage ; elle n'énumère pas la liste et ne suggère aucun code.
+
+R18, lot 6 — parties de la facture, données des ventilations de TVA (BR-06 à BR-11, BR-45
+à BR-48) : dix gabarits de l'avoir et de la facture UBL sont repris tels quels ; deux
+formulations sont propres à la facture CII (BR-46 ; BR-48, taux absent). La ventilation est
+désignée par son rang lorsqu'il y en a plusieurs, puis par sa catégorie et son taux tels
+qu'ils sont écrits.
 """
 from __future__ import annotations
 
@@ -857,6 +863,197 @@ LOT5_RULES = ("BR-CO-16", "BR-CO-17", "BR-S-09", "BR-CL-01", "BR-CL-03", "BR-CL-
 LIST_TEMPLATE_IDS = ("cii.liste.hors_liste", "cii.liste.vide", "cii.liste.ecriture")
 
 
+# ================= LOT 6 — parties de la facture, données des ventilations de TVA =================
+# Textes écrits à la main d'après les gabarits et le contenu des fixtures ; lignes lues dans le fichier (repères).
+SELLER = AGREEMENT + "/ram:SellerTradeParty"
+BUYER = AGREEMENT + "/ram:BuyerTradeParty"
+# règle -> (terme métier, titre de la carte, emplacement XML, (message, recommandation)) — gabarits repris de l'avoir
+# (BR-06 à BR-10) et de la facture UBL (BR-11), tels quels.
+PARTY_TEXTS = {
+    "BR-06": ("BT-27", "Nom du vendeur", SELLER + "/ram:Name",
+              ("Le nom du vendeur n'est pas renseigné.", "Indiquez le nom du vendeur (sa raison sociale), " + RELANCER)),
+    "BR-07": ("BT-44", "Nom de l'acheteur", BUYER + "/ram:Name",
+              ("Le nom de l'acheteur n'est pas renseigné.",
+               "Indiquez le nom de l'acheteur (sa raison sociale), " + RELANCER)),
+    "BR-08": ("BG-5", "Adresse postale du vendeur", SELLER + "/ram:PostalTradeAddress",
+              ("L'adresse postale du vendeur est absente.", "Ajoutez l'adresse postale du vendeur, " + RELANCER)),
+    "BR-09": ("BT-40", "Code pays du vendeur", SELLER + "/ram:PostalTradeAddress/ram:CountryID",
+              ("Le pays du vendeur n'est pas renseigné dans son adresse.",
+               "Renseignez le code du pays dans l'adresse du vendeur, " + RELANCER)),
+    "BR-10": ("BG-8", "Adresse postale de l'acheteur", BUYER + "/ram:PostalTradeAddress",
+              ("L'adresse postale de l'acheteur est absente.", "Ajoutez l'adresse postale de l'acheteur, " + RELANCER)),
+    "BR-11": ("BT-55", "Code pays de l'acheteur", BUYER + "/ram:PostalTradeAddress/ram:CountryID",
+              ("Le pays de l'acheteur n'est pas renseigné dans son adresse.",
+               "Renseignez le code du pays dans l'adresse de l'acheteur, " + RELANCER)),
+}
+
+
+def party(rule, line):
+    term, title, xml_path, texts = PARTY_TEXTS[rule]
+    return (rule, term, title, line, xml_path, None, None, texts)
+
+
+def seller(fixture):
+    return nth(fixture, "<ram:SellerTradeParty>")
+
+
+def buyer(fixture):
+    return nth(fixture, "<ram:BuyerTradeParty>")
+
+
+def agreement(fixture):
+    return nth(fixture, "<ram:ApplicableHeaderTradeAgreement>")
+
+
+# Ventilations : (terme métier, titre de la carte, élément) par règle.
+BREAKDOWN_FIELDS = {
+    "BR-45": ("BT-116", "Base imposable de la ventilation de TVA", "ram:BasisAmount"),
+    "BR-46": ("BT-117", "Montant de TVA de la ventilation", "ram:CalculatedAmount"),
+    "BR-47": ("BT-118", "Code de catégorie de TVA de la ventilation", "ram:CategoryCode"),
+    "BR-48": ("BT-119", "Taux de TVA de la ventilation", "ram:RateApplicablePercent"),
+}
+REGIME_FIX = "Indiquez « VAT » comme régime de taxe de cette ventilation, " + RELANCER
+BREAKDOWN_TEXTS = {
+    "BR-45": ("La base imposable est absente de la {}.", "Ajoutez la base imposable de cette ventilation de TVA, " + RELANCER),
+    "BR-46": ("Le montant de TVA est absent de la {}.", "Ajoutez le montant de TVA de cette ventilation de TVA, " + RELANCER),
+    "BR-47": ("La catégorie de TVA n'est pas indiquée dans la {}.",
+              "Indiquez le code de la catégorie de TVA de cette ventilation, " + RELANCER),
+    "BR-48": ("Le taux de TVA est absent de la {}.",
+              "Indiquez le taux de TVA de cette ventilation (seule une ventilation de catégorie O, « hors champ de la "
+              "TVA », en est dispensée), " + RELANCER),
+}
+REGIME_TEXTS = {
+    "BR-47": "La {} n'est pas rattachée au régime de la TVA.",
+    "BR-48": "La {} n'est pas rattachée au régime de la TVA ; son taux ne peut pas être pris en compte.",
+}
+
+
+def breakdown(fixture, rule, occurrence, rank=1, regime=False, received=None, present=False):
+    """Violation d'une règle des ventilations. `rank` : rang de la ventilation de niveau document (la première
+    indication de TVA du fichier est celle de la ligne) ; `regime` : formulation « régime » ; `present` : la donnée
+    figure (la règle est publiée à son emplacement) — sinon à celui de la ventilation."""
+    term, title, element = BREAKDOWN_FIELDS[rule]
+    xml_path = BREAKDOWN + (f"[{rank}]" if rank > 1 else "") + "/" + element
+    line = (after(fixture, "<ram:ApplicableTradeTax>", "<" + element, rank + 1) if present
+            else nth(fixture, "<ram:ApplicableTradeTax>", rank + 1))
+    if regime:
+        texts = (REGIME_TEXTS[rule].format(occurrence), REGIME_FIX)
+    else:
+        message, recommendation = BREAKDOWN_TEXTS[rule]
+        texts = (message.format(occurrence), recommendation)
+    return (rule, term, title, line, xml_path, received, None, texts)
+
+
+def not_vat(fixture, occurrence, received):
+    """BR-47 et BR-48 sur une ventilation dont le régime n'est pas retenu comme TVA (catégorie et taux présents)."""
+    return [breakdown(fixture, "BR-47", occurrence, regime=True, received=received, present=True),
+            breakdown(fixture, "BR-48", occurrence, regime=True, received=received, present=True)]
+
+
+S20 = "ventilation de TVA (catégorie « S », taux de 20 %)"
+Z0 = "ventilation de TVA (catégorie « Z », taux de 0 %)"
+EXPECTED.update({
+    # ---------------- BR-06, BR-07 : nom non renseigné (ligne du nom, ou de la partie s'il manque)
+    F + "br06_nom_vendeur_absent.xml": [party("BR-06", seller(F + "br06_nom_vendeur_absent.xml"))],
+    F + "br06_nom_vendeur_vide.xml": [party("BR-06", after(F + "br06_nom_vendeur_vide.xml", "<ram:SellerTradeParty>",
+                                                           "<ram:Name"))],
+    F + "br06_nom_vendeur_espaces.xml": [party("BR-06", after(F + "br06_nom_vendeur_espaces.xml",
+                                                              "<ram:SellerTradeParty>", "<ram:Name"))],
+    F + "br06_nom_vendeur_commentaire_seul.xml": [party("BR-06", after(F + "br06_nom_vendeur_commentaire_seul.xml",
+                                                                       "<ram:SellerTradeParty>", "<ram:Name"))],
+    F + "br07_nom_acheteur_absent.xml": [party("BR-07", buyer(F + "br07_nom_acheteur_absent.xml"))],
+    F + "br07_nom_acheteur_vide.xml": [party("BR-07", after(F + "br07_nom_acheteur_vide.xml", "<ram:BuyerTradeParty>",
+                                                            "<ram:Name"))],
+    # ---------------- BR-08 à BR-11 : adresse absente (ligne de la partie), code de pays absent ou vide
+    F + "br08_adresse_vendeur_absente.xml": [party("BR-08", seller(F + "br08_adresse_vendeur_absente.xml")),
+                                             party("BR-09", seller(F + "br08_adresse_vendeur_absente.xml"))],
+    F + "br08_adresse_vendeur_vide.xml": [party("BR-09", after(F + "br08_adresse_vendeur_vide.xml",
+                                                               "<ram:SellerTradeParty>", "<ram:PostalTradeAddress"))],
+    F + "br08_adresse_du_representant_fiscal_seule.xml": [
+        party("BR-08", seller(F + "br08_adresse_du_representant_fiscal_seule.xml")),
+        party("BR-09", seller(F + "br08_adresse_du_representant_fiscal_seule.xml"))],
+    F + "br09_pays_vendeur_absent.xml": [party("BR-09", after(F + "br09_pays_vendeur_absent.xml",
+                                                              "<ram:SellerTradeParty>", "<ram:PostalTradeAddress"))],
+    # Code vide : BR-CL-14 (code vide, liste des codes de pays) puis BR-09 (pays non renseigné) — deux phrases.
+    F + "br09_pays_vendeur_espaces.xml": [cl_14(F + "br09_pays_vendeur_espaces.xml", None, "seller"),
+                                          party("BR-09", nth(F + "br09_pays_vendeur_espaces.xml", "<ram:CountryID"))],
+    F + "br10_adresse_acheteur_absente.xml": [party("BR-10", buyer(F + "br10_adresse_acheteur_absente.xml")),
+                                              party("BR-11", buyer(F + "br10_adresse_acheteur_absente.xml"))],
+    F + "br10_adresse_de_livraison_seule.xml": [party("BR-10", buyer(F + "br10_adresse_de_livraison_seule.xml")),
+                                                party("BR-11", buyer(F + "br10_adresse_de_livraison_seule.xml"))],
+    F + "br11_pays_acheteur_absent.xml": [party("BR-11", after(F + "br11_pays_acheteur_absent.xml",
+                                                               "<ram:BuyerTradeParty>", "<ram:PostalTradeAddress"))],
+    F + "br11_pays_acheteur_vide.xml": [cl_14(F + "br11_pays_acheteur_vide.xml", None, "buyer"),
+                                        party("BR-11", nth(F + "br11_pays_acheteur_vide.xml", "<ram:CountryID", 2))],
+    # Partie absente : ses trois règles, à la ligne de l'accord commercial.
+    F + "br06_08_09_vendeur_absent.xml": [party(rule, agreement(F + "br06_08_09_vendeur_absent.xml"))
+                                          for rule in ("BR-06", "BR-08", "BR-09")],
+    F + "br07_10_11_acheteur_absent.xml": [party(rule, agreement(F + "br07_10_11_acheteur_absent.xml"))
+                                           for rule in ("BR-07", "BR-10", "BR-11")],
+    # ---------------- BR-45 à BR-48 : la ventilation est désignée par son rang, sa catégorie et son taux
+    F + "br45_base_absente.xml": [breakdown(F + "br45_base_absente.xml", "BR-45", Z0)],
+    F + "br46_montant_absent.xml": [vat_missing(F + "br46_montant_absent.xml", "BR-CO-17", None, "il est absent"),
+                                    breakdown(F + "br46_montant_absent.xml", "BR-46", Z0)],
+    F + "br46_montant_absent_deux_bases.xml": [breakdown(F + "br46_montant_absent_deux_bases.xml", "BR-46", S20)],
+    F + "br47_categorie_absente.xml": [breakdown(F + "br47_categorie_absente.xml", "BR-47",
+                                                 "ventilation de TVA (taux de 20 %)")],
+    F + "br47_48_regime_minuscules_admis.xml": [
+        ("CII-DT-037", *TAX, ">vat<", HEADER_TAX_CODE, "vat", "VAT",
+         dt_037_writing("la ventilation de TVA n° 1", "vat", CASE_GAP))],
+    F + "br47_48_deux_ventilations.xml": [
+        breakdown(F + "br47_48_deux_ventilations.xml", "BR-47", "ventilation de TVA n° 2", rank=2),
+        breakdown(F + "br47_48_deux_ventilations.xml", "BR-48", "ventilation de TVA n° 2", rank=2)],
+    F + "br48_taux_absent_categorie_o_espace.xml": [
+        breakdown(F + "br48_taux_absent_categorie_o_espace.xml", "BR-48",
+                  "ventilation de TVA (catégorie « O » accompagnée d'espaces)")],
+    F + "br48_taux_absent_categorie_o_minuscule.xml": [
+        cl_18(F + "br48_taux_absent_categorie_o_minuscule.xml", "o", header=True, gap=CASE_GAP),
+        breakdown(F + "br48_taux_absent_categorie_o_minuscule.xml", "BR-48", "ventilation de TVA (catégorie « o »)")],
+    # ---------------- plusieurs erreurs : les dix règles du lot, après BR-CO-17 (montant de TVA absent)
+    F + "lot6_multi_erreurs.xml": [
+        vat_missing(F + "lot6_multi_erreurs.xml", "BR-CO-17", None, "il est absent"),
+        party("BR-06", seller(F + "lot6_multi_erreurs.xml")),
+        party("BR-07", after(F + "lot6_multi_erreurs.xml", "<ram:BuyerTradeParty>", "<ram:Name")),
+        party("BR-08", seller(F + "lot6_multi_erreurs.xml")), party("BR-09", seller(F + "lot6_multi_erreurs.xml")),
+        party("BR-10", buyer(F + "lot6_multi_erreurs.xml")), party("BR-11", buyer(F + "lot6_multi_erreurs.xml")),
+        breakdown(F + "lot6_multi_erreurs.xml", "BR-45", Z0), breakdown(F + "lot6_multi_erreurs.xml", "BR-46", Z0),
+        *not_vat(F + "lot6_multi_erreurs.xml", Z0, None)],
+    # ---------------- fixture du lot 5 (non modifiée), sans violation avant le lot 6
+    # R18, lot 6 — attendu ajouté (avant : aucune violation) : ventilation de catégorie E sans taux.
+    F + "brco17_sans_taux.xml": [breakdown(F + "brco17_sans_taux.xml", "BR-48", "ventilation de TVA (catégorie « E »)")],
+})
+# R18, lot 6 — attendus actualisés (avant : les listes ci-dessus, lots 1 et 5) : une ou deux violations du lot 6
+# s'ajoutent à la suite.
+#   - code de pays du vendeur vide : BR-09, après BR-CL-14 ;
+#   - ventilation sans base, sans montant de TVA ou sans taux : BR-45, BR-46 ou BR-48 ;
+#   - ventilation au régime GST, absent, vide ou « VAT » entouré d'espaces : BR-47 et BR-48 (formulation « régime »),
+#     la valeur lue telle qu'elle est écrite.
+for _name, _added in (
+        (F + "brcl14_pays_vide.xml", [party("BR-09", nth(F + "brcl14_pays_vide.xml", "<ram:CountryID"))]),
+        (F + "brs09_base_absente.xml", [breakdown(F + "brs09_base_absente.xml", "BR-45", S20)]),
+        (F + "brs09_montant_absent.xml", [breakdown(F + "brs09_montant_absent.xml", "BR-46", S20)]),
+        (F + "brs09_taux_absent.xml", [breakdown(F + "brs09_taux_absent.xml", "BR-48",
+                                                 "ventilation de TVA (catégorie « S »)")]),
+        (F + "brco17_sans_taux_montant_non_nul.xml", [breakdown(F + "brco17_sans_taux_montant_non_nul.xml", "BR-48",
+                                                                "ventilation de TVA (catégorie « E »)")]),
+        (F + "brco17_categorie_o_autre_regime.xml", [
+            breakdown(F + "brco17_categorie_o_autre_regime.xml", "BR-47", "ventilation de TVA (catégorie « O »)",
+                      regime=True, received="GST", present=True),
+            breakdown(F + "brco17_categorie_o_autre_regime.xml", "BR-48", "ventilation de TVA (catégorie « O »)",
+                      regime=True, received="GST")]),
+        (F + "dt037_regime_absent.xml", not_vat(F + "dt037_regime_absent.xml", S20, None)),
+        (F + "dt037_regime_autre.xml", not_vat(F + "dt037_regime_autre.xml", S20, "GST")),
+        (F + "dt037_regime_espaces.xml", not_vat(F + "dt037_regime_espaces.xml", S20, " VAT ")),
+        (F + "dt037_regime_vide.xml", not_vat(F + "dt037_regime_vide.xml", S20, None)),
+        (F + "lot1_multi_erreurs.xml", not_vat(F + "lot1_multi_erreurs.xml", S20, "GST"))):
+    EXPECTED[_name] = EXPECTED[_name] + _added
+LOT6_RULES = ("BR-06", "BR-07", "BR-08", "BR-09", "BR-10", "BR-11", "BR-45", "BR-46", "BR-47", "BR-48")
+LOT6_TEMPLATE_IDS = (
+    "en16931.BR-06", "en16931.BR-07", "en16931.BR-08", "en16931.BR-09", "en16931.BR-10", "en16931.BR-11",
+    "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime", "en16931.BR-48.regime",
+    "en16931.BR-46", "en16931.BR-48.sans_taux")
+
+
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
     path = SYN / fixture
@@ -905,14 +1102,22 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
     # publiées par une fixture.
     # R18, lot 5 — attendu actualisé (avant : 33 formulations atteignables) : 48, avec les quinze formulations du lot 5 (douze
     # reprises, trois propres aux listes de codes), toutes publiées par une fixture.
-    assert set(spy.rendered) == reachable and len(reachable) == 48
+    # R18, lot 6 — attendu actualisé (avant : 48 formulations atteignables) : 60, avec les douze formulations du lot 6 (dix
+    # reprises, deux propres à la facture CII), toutes publiées par une fixture.
+    assert set(spy.rendered) == reachable and len(reachable) == 60
+    assert set(LOT6_TEMPLATE_IDS) <= set(spy.rendered)
     assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 49
     # Lot 5 (ajout) : 59 violations du lot figées ci-dessus, dont 27 de listes de codes — 17 codes hors liste, 4 codes
     # vides, 6 codes écrits autrement : chacun des trois gabarits de liste est rendu.
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT5_RULES) == 59
+    # R18, lot 6 — attendus actualisés (avant : 59 violations du lot 5, dont 27 de listes de codes — 17, 4, 6) : les fixtures
+    # du lot 6 en publient cinq de plus — trois de listes de codes (deux codes de pays vides, une catégorie écrite en
+    # minuscule) et deux de BR-CO-17 (montant de TVA absent) : 64, dont 30 de listes de codes — 17, 6, 7.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT5_RULES) == 64
     assert sum(spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS) == sum(
-        1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 27
-    assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 4, 6]
+        1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 30
+    assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 6, 7]
+    # Lot 6 (ajout) : 61 violations du lot figées ci-dessus — 44 sur les fixtures du lot, 17 sur douze fixtures existantes.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT6_RULES) == 61
     # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
     # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
@@ -947,12 +1152,18 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         "en16931.BR-CO-17.ecart", "en16931.BR-CO-17.taux_nul", "en16931.BR-CO-17.sans_taux",
         "en16931.BR-CO-17.regime", "en16931.BR-CO-17.operande",
         "en16931.BR-S-09.ecart", "en16931.BR-S-09.operande",
+        # R18, lot 6 — attendu actualisé (avant : « en16931.BR-S-09.operande » était suivi de « en16931.BR-03 ») : dix
+        # gabarits de l'avoir et de la facture UBL repris tels quels pour les parties et les ventilations de TVA.
+        "en16931.BR-06", "en16931.BR-07", "en16931.BR-08", "en16931.BR-09", "en16931.BR-10", "en16931.BR-11",
+        "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime", "en16931.BR-48.regime",
         "en16931.BR-03", "en16931.BR-03.format", "en16931.BR-03.forme",
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
         "cii.CII-DT-037", "cii.CII-DT-037.ecriture", "cii.CII-DT-037.vide",
         # R18, lot 4 (ajout) : deux formulations propres à la facture CII.
         "en16931.BR-15", "en16931.BR-CO-15.ecriture",
+        # R18, lot 6 (ajout) : deux formulations propres à la facture CII.
+        "en16931.BR-46", "en16931.BR-48.sans_taux",
         # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
         # neuf gardes de cardinalité du bloc de totaux.
         "cii.garde.total_unique",
@@ -962,7 +1173,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     ]
     # R18, lot 4 — attendu actualisé (avant : 15 gabarits) : 34 — dix-sept repris et deux propres à la facture CII s'ajoutent.
     # R18, lot 5 — attendu actualisé (avant : 34 gabarits) : 49 — douze repris et trois propres aux listes de codes s'ajoutent.
-    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 49
+    # R18, lot 6 — attendu actualisé (avant : 49 gabarits) : 61 — dix repris et deux propres à la facture CII s'ajoutent.
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 61
     assert (templates.CII_CODE_LIST_TEMPLATE_ID, templates.CII_CODE_LIST_EMPTY_TEMPLATE_ID,
             templates.CII_CODE_LIST_WRITING_TEMPLATE_ID) == LIST_TEMPLATE_IDS
     placeholders = [templates.CII_INVOICE_REGISTRY.get_template(template_id).required_placeholders
@@ -984,7 +1196,7 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     # formulation « BR-CO-14, opérande » de la facture UBL n'est pas reprise (sans objet pour la facture CII).
     for origin, template_id in templates._CII_INVOICE_SHARED_TEMPLATES:
         assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
-    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 32                  # R18, lot 5 — avant : 20
+    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 42                  # R18, lot 6 — avant : 32 (lot 5 — avant : 20)
     assert "en16931.BR-CO-14.operande" not in ids
     for registry in (templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY, templates.PEPPOL_INVOICE_REGISTRY):
         for template_id in ("en16931.BR-15", "en16931.BR-CO-15.ecriture"):
@@ -1008,7 +1220,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         templates.EN16931_INVOICE_REGISTRY.get_template("en16931.BR-05.feminin"))
     assert [rule_id for rule_id, _variant, _m, _r in templates._CII_INVOICE_TEXTS] == (
         ["BR-03"] * 3 + ["CII-SR-014"] * 2 + ["CII-DT-097"] * 3 + ["CII-DT-037"] * 3
-        + ["BR-15", "BR-CO-15"])                                              # R18, lot 4 (ajout)
+        + ["BR-15", "BR-CO-15"]                                               # R18, lot 4 (ajout)
+        + ["BR-46", "BR-48"])                                                 # R18, lot 6 (ajout)
     # Les registres existants ne reçoivent aucun template de la facture CII.
     for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
                      templates.PEPPOL_INVOICE_REGISTRY):
@@ -1053,6 +1266,10 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         # R18, lot 5 (ajout) : montant de TVA d'une ventilation ; codes contrôlés par une liste.
         "Montant de TVA de la ventilation", "Code de devise du montant de TVA", "Code de pays",
         "Code du moyen de paiement", "Code de catégorie de TVA",
+        # R18, lot 6 (ajout) : parties de la facture ; données d'une ventilation de TVA (le montant de TVA est déjà cité).
+        "Nom du vendeur", "Nom de l'acheteur", "Adresse postale du vendeur", "Code pays du vendeur",
+        "Adresse postale de l'acheteur", "Code pays de l'acheteur", "Base imposable de la ventilation de TVA",
+        "Code de catégorie de TVA de la ventilation", "Taux de TVA de la ventilation",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title
@@ -1090,3 +1307,40 @@ def test_lot_5_rules_on_the_same_data_and_what_their_sentences_say():
         template = templates.CII_INVOICE_REGISTRY.get_template(template_id)
         for text in (template.message_pattern, template.recommendation_pattern):
             assert "{liste}" in text and "UNTDID" not in text and "ISO" not in text and "380" not in text
+
+
+def test_lot_6_rules_on_the_same_data_and_what_their_sentences_say():
+    """Lot 6. Un code de pays vide est signalé par BR-CL-14 (code vide, liste des codes de pays) et par BR-09 ou
+    BR-11 (pays non renseigné) : deux phrases différentes. Une ventilation au régime GST est signalée par CII-DT-037
+    (régime écrit autrement que « VAT »), BR-CO-17 (montant de TVA non nul), BR-47 (ventilation non rattachée au
+    régime de la TVA) et BR-48 (son taux ne peut pas être pris en compte) : quatre phrases différentes, quatre
+    recommandations dont deux identiques (corriger le régime). Les gabarits repris sont ceux de leur registre
+    d'origine, à l'identique ; les deux propres à la facture CII ne figurent dans aucun autre registre."""
+    for fixture in (F + "brcl14_pays_vide.xml", F + "br09_pays_vendeur_espaces.xml", F + "br11_pays_acheteur_vide.xml"):
+        (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[fixture]
+        assert (rule_a, rule_b) in (("BR-CL-14", "BR-09"), ("BR-CL-14", "BR-11"))
+        assert texts_a[0] != texts_b[0] and texts_a[1] != texts_b[1]
+    rules = [violation[0] for violation in EXPECTED[F + "dt037_regime_autre.xml"]]
+    texts = [violation[-1] for violation in EXPECTED[F + "dt037_regime_autre.xml"]]
+    assert rules == ["CII-DT-037", "BR-CO-17", "BR-47", "BR-48"]
+    assert len({message for message, _r in texts}) == 4
+    assert texts[2][1] == texts[3][1] == "Indiquez « VAT » comme régime de taxe de cette ventilation, " + RELANCER
+    # BR-48 « taux absent » : même message que la formulation « absent » de l'avoir ; la recommandation de l'avoir
+    # se termine par une phrase placée après « puis relancez la validation. », celle de la facture CII non.
+    origin = templates.EN16931_REGISTRY.get_template("en16931.BR-48.absent")
+    own = templates.CII_INVOICE_REGISTRY.get_template("en16931.BR-48.sans_taux")
+    assert own.message_pattern == origin.message_pattern and own.recommendation_pattern != origin.recommendation_pattern
+    assert not origin.recommendation_pattern.endswith(RELANCER) and own.recommendation_pattern.endswith(RELANCER)
+    for template_id in LOT6_TEMPLATE_IDS[:10]:
+        origin = (templates.EN16931_INVOICE_REGISTRY if template_id == "en16931.BR-11" else templates.EN16931_REGISTRY)
+        assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
+    for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
+                     templates.PEPPOL_INVOICE_REGISTRY):
+        for template_id in LOT6_TEMPLATE_IDS[10:]:
+            with pytest.raises(templates.TemplateRenderError):
+                registry.render(template_id, {})
+    # La ventilation est désignée, jamais par un nom de balise : rang, catégorie et taux tels qu'ils sont écrits.
+    for fixture, violations in EXPECTED.items():
+        for violation in violations:
+            if violation[0] in ("BR-45", "BR-46", "BR-47", "BR-48"):
+                assert "ventilation de TVA" in violation[-1][0] and "ram:" not in violation[-1][0], fixture

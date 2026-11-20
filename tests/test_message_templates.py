@@ -918,7 +918,9 @@ def test_dispatcher_bindings_unchanged():
     # les dix liaisons des règles de totaux du lot 4 à la suite.
     # R18, lot 5 — attendu actualisé (avant : trente-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 35 en tout) : quarante-cinq,
     # les dix liaisons des règles du lot 5 à la suite.
-    assert len(peppol_ids) == 40 and len(cii_ids) == 45 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 45
+    # R18, lot 6 — attendu actualisé (avant : quarante-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 45 en tout) :
+    # cinquante-cinq, les dix liaisons des règles du lot 6 à la suite.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 55 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 55
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

@@ -442,6 +442,7 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
             _party(party, None, None, "BT-63")                                         # BR-S-02
             for party in _children(agreement, "SellerTaxRepresentativeTradeParty")
         )
+        invoice.header_agreement_locations.append(_location(agreement))              # R18, lot 6 (ajout)
 
     # ---- Règlement de niveau document -----------------------------------------
     for settlement in root.xpath(_SETTLEMENT, namespaces=NS):

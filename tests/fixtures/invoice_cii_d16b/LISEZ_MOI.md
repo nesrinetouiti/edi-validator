@@ -13,7 +13,8 @@ premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : nive
 gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 ») ; le lot 3, les neuf gardes des
 autres montants du même bloc (voir « Règles, R18, lot 3 ») ; le lot 4, dix règles sur les totaux de la facture —
 présence et calculs (voir « Règles, R18, lot 4 ») ; le lot 5, le montant à payer, la TVA des ventilations et sept
-règles de listes de codes (voir « Règles, R18, lot 5 ») : quarante-cinq règles exécutées.
+règles de listes de codes (voir « Règles, R18, lot 5 ») ; le lot 6, les parties de la facture et les données de
+chaque ventilation de TVA (voir « Règles, R18, lot 6 ») : cinquante-cinq règles exécutées.
 
 ## Sélection du profil
 
@@ -37,7 +38,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 180 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, et 40 à R18, lot 5 (`cii_r18_*.xml`, 146 fichiers) | projet |
+| `synthetique/` | 216 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, 40 à R18, lot 5, et 36 à R18, lot 6 (`cii_r18_*.xml`, 182 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -333,6 +334,63 @@ violation. Règles non applicables : `BR-CL-17` pour cinq exemples sans remise n
 TVA (exemples 1, 4, 8, 9 et `huf_example_cii.xml`) ; `BR-CL-16` et `BR-CL-17` pour l'exemple 6 (aucun moyen de
 paiement) ; `BR-CO-14`, `BR-CO-17`, `BR-S-09` et `BR-CL-03` pour `CII_example7.xml` (et `BR-CL-17`) et pour
 `XRechnung-O.xml`, sans total de TVA, dont l'unique ventilation est de catégorie `O`.
+
+## Règles, R18, lot 6 — parties de la facture, données des ventilations de TVA
+
+Dix règles métier s'ajoutent à la suite (même source, pattern « EN16931-CII-Model »). Six ont pour contexte la
+racine (ligne 81) : `BR-06` (ligne 87, nom du vendeur), `BR-07` (ligne 88, nom de l'acheteur), `BR-08` (ligne 89,
+adresse postale du vendeur), `BR-09` (ligne 90, code de pays de cette adresse), `BR-10` (ligne 91, adresse postale
+de l'acheteur) et `BR-11` (ligne 92, code de pays de cette adresse). Quatre ont pour contexte chaque ventilation de
+TVA de niveau document (ligne 333, celui de `BR-CO-17`) : `BR-45` (ligne 334, base imposable), `BR-46` (ligne 335,
+montant de TVA), `BR-47` (ligne 336, code de catégorie) et `BR-48` (ligne 337, taux, sauf catégorie `O`).
+
+Cinquante-cinq règles sont exécutées. Aucune des dix n'est arrêtée par le contrôle de structure : le schéma D16B
+laisse facultatifs le vendeur, l'acheteur, leur nom, leur adresse, le code de pays, et, dans une ventilation, la
+base, le montant, le régime, la catégorie et le taux. Il n'admet en revanche qu'un vendeur, un acheteur, un nom,
+une adresse, un code de pays, un régime, une catégorie et un taux : plusieurs occurrences sont refusées avant toute
+règle (sept fichiers du lot le montrent) — une règle de ce lot n'est jamais non évaluable sur un document lu.
+
+Sémantique : un nom ou un code de pays vide, fait d'espaces XML ou d'un seul commentaire n'est pas renseigné ; une
+espace insécable est du contenu ; un commentaire ne coupe pas la valeur. Une adresse présente, même vide, satisfait
+`BR-08` et `BR-10` (le code de pays manque alors : `BR-09` ou `BR-11`) ; une partie absente viole ses trois
+règles ; l'adresse d'une autre partie (représentant fiscal, livraison) ne compte pas. `BR-45` et `BR-46` testent
+la seule présence d'une base et d'un montant (plusieurs : satisfaites). `BR-47` et `BR-48` ne retiennent une
+ventilation que si son régime, mis en majuscules sans retrait d'espaces, vaut `VAT` : `vat` est admis, `VAT`
+entouré d'espaces ne l'est pas (`BR-CO-17`, elle, normalise les espaces). La dispense de taux de `BR-48` suppose
+un code de catégorie valant exactement `O`. Comme pour `BR-CO-17`, une ventilation de catégorie `L`, `M` ou `O` au
+régime `VAT` (en majuscules) est le contexte d'une règle placée avant dans le fichier source : `BR-45` à `BR-48`
+ne s'y appliquent pas — dans un document de structure correcte, la dispense de `BR-48` n'est donc jamais celle
+qui satisfait l'assertion.
+
+Les 36 fixtures du lot (`synthetique/cii_r18_br06_*.xml` à `cii_r18_br11_*.xml`, `cii_r18_br45_*.xml` à
+`cii_r18_br48_*.xml`, `cii_r18_lot6_multi_erreurs.xml`) sont dérivées de `cii_valide_reference.xml` ; 29 atteignent
+les règles (famille « regles R18 lot 6 » du catalogue), 7 sont arrêtées par la structure (famille « structure D16B
+invalide »). Leur en-tête indique « R18 - facture CII D16B - lot 6 ». Aucune ne se termine par une espace : le
+`.gitattributes` local n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_br06_*.xml`, `cii_r18_br07_*.xml` (12) | nom absent, vide, fait d'espaces XML, réduit à un commentaire ; espace insécable et nom coupé par un commentaire (aucune violation) ; vendeur ou acheteur absent (trois règles) ; deux noms, deux acheteurs (structure) |
+| `cii_r18_br08_*.xml` à `cii_r18_br11_*.xml` (11) | adresse absente, vide, portée par une autre partie (représentant fiscal, livraison) ; code de pays absent, vide, fait d'espaces ; deux adresses, deux codes de pays (structure) |
+| `cii_r18_br45_*.xml`, `cii_r18_br46_*.xml` (4) | base absente ; montant de TVA absent (avec `BR-CO-17`, ou seul lorsque la ventilation porte deux bases et que `BR-CO-17` est non évaluable) ; ventilation de catégorie `O` incomplète mais captée (les quatre règles non applicables) |
+| `cii_r18_br47_*.xml`, `cii_r18_br48_*.xml` (8) | catégorie absente ; régime écrit `vat` (admis) ; seconde ventilation sans catégorie ni taux ; taux absent pour une catégorie `O ` (suivie d'une espace) et `o` ; deux régimes, taux vide, deux taux (structure) |
+| `cii_r18_lot6_multi_erreurs.xml` | les dix règles du lot en violation, avec `BR-CO-17` (montant de TVA absent) |
+
+Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
+
+- douze reçoivent une ou deux violations : `cii_r18_brcl14_pays_vide.xml` (`BR-09`) ;
+  `cii_r18_brs09_base_absente.xml` (`BR-45`), `cii_r18_brs09_montant_absent.xml` (`BR-46`),
+  `cii_r18_brs09_taux_absent.xml`, `cii_r18_brco17_sans_taux.xml` et `cii_r18_brco17_sans_taux_montant_non_nul.xml`
+  (`BR-48`) ; `cii_r18_brco17_categorie_o_autre_regime.xml`, `cii_r18_dt037_regime_absent.xml`,
+  `cii_r18_dt037_regime_autre.xml`, `cii_r18_dt037_regime_espaces.xml`, `cii_r18_dt037_regime_vide.xml` et
+  `cii_r18_lot1_multi_erreurs.xml` (`BR-47` et `BR-48` : la ventilation n'est pas rattachée au régime de la TVA) ;
+- `BR-45` à `BR-48` sont non applicables pour `cii_r18_dt037_aucun_element_de_taxe.xml` (aucune ventilation) et
+  pour les deux fixtures dont l'unique ventilation est captée (`cii_r18_brco17_categorie_o_captee.xml`,
+  `cii_r18_brco17_categorie_l_captee.xml`).
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les cinquante-cinq règles sans aucune
+violation ; `BR-45` à `BR-48` sont non applicables pour `CII_example7.xml` et `XRechnung-O.xml`, dont l'unique
+ventilation, de catégorie `O` au régime `VAT`, est captée.
 
 ## Vecteurs de détection du référentiel
 

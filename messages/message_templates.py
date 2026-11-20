@@ -1344,6 +1344,23 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     usage ; elle n'est pas énumérée, aucun code n'est suggéré et aucune édition
 #     de liste n'est affirmée. Les textes « BR-CL-… » du registre Peppol ne sont
 #     pas repris.
+#
+# Lot 6 — parties de la facture, données des ventilations de TVA (BR-06 à BR-11,
+# BR-45 à BR-48) :
+#   - BR-06 à BR-10 (templates de l'avoir) et BR-11 (template de la facture UBL) :
+#     repris tels quels — nom, adresse postale ou code de pays du vendeur ou de
+#     l'acheteur non renseigné ;
+#   - BR-45, BR-47 (« absent », « regime ») et BR-48 (« regime ») : templates de
+#     l'avoir repris tels quels ; la ventilation (`occurrence`) est désignée par
+#     la règle — son rang s'il y en a plusieurs, puis sa catégorie et son taux
+#     tels qu'ils sont écrits ;
+#   - BR-46 (montant de TVA absent) : règle livrée pour la facture CII seulement
+#     (pour la facture et l'avoir UBL, le schéma impose ce montant) ; même forme
+#     que BR-45 ;
+#   - BR-48, variante « sans_taux », propre à la facture CII : même message que
+#     la formulation « absent » de l'avoir, dont la recommandation se termine
+#     par une phrase placée après « puis relancez la validation. » ; ici, la
+#     même indication précède la fin de la recommandation.
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
@@ -1381,6 +1398,17 @@ _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
     (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-17.operande"),
     (EN16931_REGISTRY, "en16931.BR-S-09.ecart"),
     (EN16931_REGISTRY, "en16931.BR-S-09.operande"),
+    # Lot 6 — parties de la facture, puis données des ventilations de TVA.
+    (EN16931_REGISTRY, "en16931.BR-06"),
+    (EN16931_REGISTRY, "en16931.BR-07"),
+    (EN16931_REGISTRY, "en16931.BR-08"),
+    (EN16931_REGISTRY, "en16931.BR-09"),
+    (EN16931_REGISTRY, "en16931.BR-10"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-11"),
+    (EN16931_REGISTRY, "en16931.BR-45"),
+    (EN16931_REGISTRY, "en16931.BR-47.absent"),
+    (EN16931_REGISTRY, "en16931.BR-47.regime"),
+    (EN16931_REGISTRY, "en16931.BR-48.regime"),
 )
 
 _CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
@@ -1436,6 +1464,14 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "TVA désignent la même devise ({currency}) mais ne sont pas écrits de la même façon, alors qu'ils doivent "
      "être identiques au caractère près.",
      "Écrivez ces deux codes de devise exactement de la même façon, sans espace ni retour à la ligne, " + _RELANCER),
+    # ---- Lot 6 — ventilations de TVA (formulations propres à la facture CII)
+    ("BR-46", None,
+     "Le montant de TVA est absent de la {occurrence}.",
+     "Ajoutez le montant de TVA de cette ventilation de TVA, " + _RELANCER),
+    ("BR-48", "sans_taux",
+     "Le taux de TVA est absent de la {occurrence}.",
+     "Indiquez le taux de TVA de cette ventilation (seule une ventilation de catégorie O, « hors champ de la "
+     "TVA », en est dispensée), " + _RELANCER),
 )
 
 

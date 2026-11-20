@@ -73,6 +73,16 @@
 # source (CODE_LISTS). BR-CO-17 ne s'applique pas à une ventilation que capte
 # une règle antérieure du pattern (catégories « L », « M », « O »).
 #
+# Lot 6 — dix règles métier livrées, à la suite : parties de la facture (BR-06
+# à BR-11 : nom, adresse postale et code de pays du vendeur, puis de
+# l'acheteur ; contexte : la racine), puis présence des données de chaque
+# ventilation de TVA de niveau document (BR-45 à BR-48 : base imposable,
+# montant de TVA, code de catégorie, taux ; contexte : celui de BR-CO-17, mêmes
+# ventilations captées par une règle antérieure du pattern). Aucune n'est
+# interceptée par le schéma. Texte des assertions, contextes et portée :
+# sections « Parties de la facture » et « Ventilations de TVA de niveau
+# document », plus bas.
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -163,6 +173,8 @@ from models.cii_invoice import (
     CiiLineItem,
     CiiLocation,
     CiiMonetarySummation,
+    CiiParty,            # lot 6
+    CiiPostalAddress,    # lot 6
     CiiText,
     CiiTradeTax,
 )
@@ -2485,6 +2497,374 @@ def check_br_cl_18(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Parties de la facture (lot 6), pattern « EN16931-CII-Model », contexte « /rsm:CrossIndustryInvoice »
+# ============================================================
+# Règle de contexte (ligne 81) : la racine du document — même règle que BR-02 à
+# BR-05 (lot 1) ; aucune des huit règles qui la précèdent dans le pattern
+# (lignes 25 à 59) ne peut désigner la racine. Les chemins partent de la racine
+# et lisent CHAQUE élément qu'ils désignent (toutes les transactions, tous les
+# accords commerciaux, toutes les parties : `seller_parties`, `buyer_parties`).
+# Assertions (texte officiel) :
+#   BR-06 (ligne 87) :
+#     normalize-space(rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Name) != ''
+#   BR-07 (ligne 88) :
+#     normalize-space(rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:Name) != ''
+#   BR-08 (ligne 89) :
+#     rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress
+#   BR-09 (ligne 90) :
+#     normalize-space(rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:PostalTradeAddress/ram:CountryID) != ''
+#   BR-10 (ligne 91) :
+#     rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress
+#   BR-11 (ligne 92) :
+#     normalize-space(rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CountryID) != ''
+# Deux formes :
+#   - normalize-space(<chemin>) != '' (BR-06, BR-07, BR-09, BR-11) : même
+#     sémantique que BR-02 à BR-05 — aucun élément : '' (fausse) ; un élément :
+#     sa valeur, espaces XML normalisés (vide, espaces XML seuls ou commentaire
+#     seul : fausse ; une espace insécable est du contenu : vraie) ; plusieurs
+#     éléments : erreur de type XPath 2.0 — NON ÉVALUABLE, jamais la première ;
+#   - <chemin> (BR-08, BR-10) : valeur booléenne d'une séquence de nœuds — test
+#     d'EXISTENCE : une adresse présente, même vide, la satisfait ; plusieurs
+#     adresses aussi. Aucune erreur de type possible : toujours évaluée.
+# Partie absente : le chemin ne désigne rien — les trois assertions de la partie
+# sont fausses (nom, adresse et code de pays manquent tous trois).
+# Schéma D16B (copie du dépôt, variante non couplée) : rsm:SupplyChainTradeTransaction
+# 1..1 ; ram:ApplicableHeaderTradeAgreement 1..1 ; ram:SellerTradeParty et
+# ram:BuyerTradeParty 0..1 ; ram:Name 0..1 (udt:TextType, xsd:string : peut être
+# vide) ; ram:PostalTradeAddress 0..1 ; ram:CountryID 0..1 (qdt:CountryIDType,
+# xsd:token : peut être vide). Chaque assertion reste donc violable par un
+# document de structure correcte (partie, nom, adresse ou code absents ; nom ou
+# code vides) : aucune n'est interceptée. Plusieurs nœuds ne se rencontrent
+# qu'avec un modèle construit sans le schéma (NON ÉVALUABLE).
+# Recouvrement : BR-CL-14 (lot 5) contrôle le CONTENU d'un code de pays présent
+# (liste des codes de pays) ; BR-09 et BR-11 ne disent que son absence — un code
+# vide est signalé par les deux règles, en deux phrases différentes.
+
+_AGREEMENT = _ROOT + "/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement"
+
+
+def _agreement_location(invoice: CiiInvoice) -> Optional[CiiLocation]:
+    """Emplacement de l'accord commercial de niveau document s'il n'y en a qu'un."""
+    locations = invoice.header_agreement_locations
+    return locations[0] if len(locations) == 1 else None
+
+
+def _only_location(items: list) -> Optional[CiiLocation]:
+    """Emplacement de l'unique élément de la liste ; None s'il y en a zéro ou plusieurs."""
+    return items[0].location if len(items) == 1 else None
+
+
+def _party_names(parties: List[CiiParty]) -> List[CiiText]:
+    return [name for party in parties for name in party.names]
+
+
+def _party_addresses(parties: List[CiiParty]) -> List[CiiPostalAddress]:
+    return [address for party in parties for address in party.postal_addresses]
+
+
+def _party_country_ids(parties: List[CiiParty]) -> List[CiiText]:
+    return [code for address in _party_addresses(parties) for code in address.country_ids]
+
+
+def _seller_parties(invoice: CiiInvoice) -> List[CiiParty]:
+    return invoice.seller_parties
+
+
+def _buyer_parties(invoice: CiiInvoice) -> List[CiiParty]:
+    return invoice.buyer_parties
+
+
+def _scope_seller_name(invoice: CiiInvoice) -> Scope:
+    return _single_node_scope(_party_names(invoice.seller_parties))
+
+
+def _scope_buyer_name(invoice: CiiInvoice) -> Scope:
+    return _single_node_scope(_party_names(invoice.buyer_parties))
+
+
+def _scope_party_address(invoice: CiiInvoice) -> Scope:
+    """BR-08, BR-10 : test d'existence, contexte la racine — toujours évaluée."""
+    return _EVALUATED
+
+
+def _scope_seller_country(invoice: CiiInvoice) -> Scope:
+    return _single_node_scope(_party_country_ids(invoice.seller_parties))
+
+
+def _scope_buyer_country(invoice: CiiInvoice) -> Scope:
+    return _single_node_scope(_party_country_ids(invoice.buyer_parties))
+
+
+def _check_party_name(model: object, rule_id: str, bt: str, field_name: str, role: str,
+                      parties_of: Callable[[CiiInvoice], List[CiiParty]]) -> List[RuleError]:
+    """BR-06, BR-07 : normalize-space(…/<partie>/ram:Name) != ''."""
+    invoice = _require_invoice(model)
+    parties = parties_of(invoice)
+    names = _party_names(parties)
+    if _single_node_scope(names)[0] != SCOPE_EVALUATED:
+        return []
+    if names and not _blank(names[0].raw_text):
+        return []
+    location = names[0].location if names else None
+    party = _only_location(parties)
+    return [_violation(
+        rule_id, bt=bt, field_name=field_name,
+        xpath=_path(location, _path(party, _AGREEMENT + "/" + role) + "/ram:Name"),
+        line=_line(location, party, _agreement_location(invoice), invoice.root_location),
+    )]
+
+
+def _check_party_address(model: object, rule_id: str, bt: str, field_name: str, role: str,
+                         parties_of: Callable[[CiiInvoice], List[CiiParty]]) -> List[RuleError]:
+    """BR-08, BR-10 : …/<partie>/ram:PostalTradeAddress existe (même vide)."""
+    invoice = _require_invoice(model)
+    parties = parties_of(invoice)
+    if _party_addresses(parties):
+        return []
+    party = _only_location(parties)
+    return [_violation(
+        rule_id, bt=bt, field_name=field_name,
+        xpath=_path(party, _AGREEMENT + "/" + role) + "/ram:PostalTradeAddress",
+        line=_line(party, _agreement_location(invoice), invoice.root_location),
+    )]
+
+
+def _check_party_country(model: object, rule_id: str, bt: str, field_name: str, role: str,
+                         parties_of: Callable[[CiiInvoice], List[CiiParty]]) -> List[RuleError]:
+    """BR-09, BR-11 : normalize-space(…/<partie>/ram:PostalTradeAddress/ram:CountryID) != ''."""
+    invoice = _require_invoice(model)
+    parties = parties_of(invoice)
+    codes = _party_country_ids(parties)
+    if _single_node_scope(codes)[0] != SCOPE_EVALUATED:
+        return []
+    if codes and not _blank(codes[0].raw_text):
+        return []
+    location = codes[0].location if codes else None
+    address, party = _only_location(_party_addresses(parties)), _only_location(parties)
+    default = _path(address, _path(party, _AGREEMENT + "/" + role) + "/ram:PostalTradeAddress") + "/ram:CountryID"
+    return [_violation(
+        rule_id, bt=bt, field_name=field_name, xpath=_path(location, default),
+        line=_line(location, address, party, _agreement_location(invoice), invoice.root_location),
+    )]
+
+
+def check_br_06(model: object) -> List[RuleError]:
+    """BR-06 (ligne 87), contexte ligne 81 : le nom du vendeur (BT-27) n'est pas
+    vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_party_name(model, "BR-06", "BT-27", "Nom du vendeur", "ram:SellerTradeParty", _seller_parties)
+
+
+def check_br_07(model: object) -> List[RuleError]:
+    """BR-07 (ligne 88), contexte ligne 81 : le nom de l'acheteur (BT-44) n'est pas
+    vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_party_name(model, "BR-07", "BT-44", "Nom de l'acheteur", "ram:BuyerTradeParty", _buyer_parties)
+
+
+def check_br_08(model: object) -> List[RuleError]:
+    """BR-08 (ligne 89), contexte ligne 81 : le vendeur a une adresse postale
+    (BG-5), même vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_party_address(model, "BR-08", "BG-5", "Adresse postale du vendeur", "ram:SellerTradeParty",
+                                _seller_parties)
+
+
+def check_br_09(model: object) -> List[RuleError]:
+    """BR-09 (ligne 90), contexte ligne 81 : le code de pays de l'adresse du
+    vendeur (BT-40) n'est pas vide (texte de l'assertion et portée :
+    commentaires ci-dessus)."""
+    return _check_party_country(model, "BR-09", "BT-40", "Code pays du vendeur", "ram:SellerTradeParty",
+                                _seller_parties)
+
+
+def check_br_10(model: object) -> List[RuleError]:
+    """BR-10 (ligne 91), contexte ligne 81 : l'acheteur a une adresse postale
+    (BG-8), même vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    return _check_party_address(model, "BR-10", "BG-8", "Adresse postale de l'acheteur", "ram:BuyerTradeParty",
+                                _buyer_parties)
+
+
+def check_br_11(model: object) -> List[RuleError]:
+    """BR-11 (ligne 92), contexte ligne 81 : le code de pays de l'adresse de
+    l'acheteur (BT-55) n'est pas vide (texte de l'assertion et portée :
+    commentaires ci-dessus)."""
+    return _check_party_country(model, "BR-11", "BT-55", "Code pays de l'acheteur", "ram:BuyerTradeParty",
+                                _buyer_parties)
+
+
+# ============================================================
+# Ventilations de TVA de niveau document (lot 6), pattern « EN16931-CII-Model »
+# ============================================================
+# Règle de contexte ligne 333 (celle de BR-CO-17, lot 5) :
+#   //ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax
+# Assertions (texte officiel) :
+#   BR-45 (ligne 334) : (ram:BasisAmount)
+#   BR-46 (ligne 335) : (ram:CalculatedAmount)
+#   BR-47 (ligne 336) : (.[upper-case(ram:TypeCode) = 'VAT']/ram:CategoryCode)
+#   BR-48 (ligne 337) : (.[upper-case(ram:TypeCode) = 'VAT']/ram:RateApplicablePercent) or (.[upper-case(ram:TypeCode) = 'VAT']/ram:CategoryCode = 'O')
+# PREMIÈRE RÈGLE DU PATTERN — mêmes nœuds de contexte que BR-CO-17, par la même
+# mécanique (`_br_co_17_nodes`, `_captured_by_category_rule`, lot 5) : une
+# ventilation du règlement de la transaction de catégorie exactement « L », « M »
+# ou « O » dont le régime, mis en majuscules, vaut « VAT » est captée par la
+# règle de la ligne 191, 208 ou 278 ; BR-45 à BR-48 ne s'y appliquent pas. Sans
+# ventilation, ou si toutes sont captées : NON APPLICABLE.
+# Sémantique :
+#   - BR-45, BR-46 : tests d'EXISTENCE — au moins une base imposable (BT-116), au
+#     moins un montant de TVA (BT-117) dans la ventilation ; plusieurs : vraie
+#     (aucune erreur de type) ;
+#   - « .[upper-case(ram:TypeCode) = 'VAT'] » (BR-47, BR-48) : la ventilation
+#     elle-même si son régime de taxe, mis en majuscules SANS retrait d'espaces,
+#     vaut exactement « VAT » (« vat » : oui ; « VAT » entouré d'espaces : non —
+#     BR-CO-17, elle, normalise les espaces) ; sans régime, upper-case(()) vaut ''
+#     — la ventilation n'est pas retenue. Plusieurs régimes : erreur de type —
+#     NON ÉVALUABLE (le schéma n'en admet qu'un) ;
+#   - BR-47 : la ventilation retenue porte un code de catégorie (BT-118),
+#     présent même vide (son contenu relève de BR-CL-18, lot 5). Régime autre
+#     que la TVA, ou absent : violée ;
+#   - BR-48 : la ventilation retenue porte un taux (BT-119), ou son code de
+#     catégorie vaut « O » (comparaison générale, au caractère près : il suffit
+#     qu'un code vaille « O »). Régime autre que la TVA, ou absent : violée.
+#     Une ventilation de catégorie « O » au régime « VAT » (en majuscules) du
+#     règlement de la transaction est captée par la règle de la ligne 278 : dans
+#     un document de structure correcte, la seconde branche n'est jamais celle
+#     qui satisfait l'assertion (elle est écrite à la lettre, pour un modèle
+#     construit sans le schéma).
+# Schéma D16B : ram:ApplicableTradeTax 0..n dans le règlement, qui n'existe que
+# dans la transaction ; ram:BasisAmount et ram:CalculatedAmount 0..n ;
+# ram:TypeCode, ram:CategoryCode et ram:RateApplicablePercent 0..1
+# (udt:PercentType : un décimal — un taux vide est arrêté par le contrôle de
+# structure). Chaque assertion reste violable (base, montant, régime, catégorie
+# ou taux absents ; régime autre que « VAT ») : aucune n'est interceptée.
+# Recouvrements : CII-DT-037 (lot 1) dit qu'un régime n'est pas écrit « VAT » ;
+# BR-CO-17 et BR-S-09 (lot 5) contrôlent le calcul ; BR-CL-18 (lot 5) le contenu
+# du code de catégorie. Ici, seule compte la présence des données.
+
+def _vat_regime_upper(tax: CiiTradeTax) -> bool:
+    """upper-case(ram:TypeCode) = 'VAT' (faux sans régime ; n'est appelé qu'après
+    le contrôle de portée : un régime au plus)."""
+    return len(tax.type_codes) == 1 and tax.type_codes[0].raw_text.upper() == "VAT"
+
+
+def _breakdown_designation(invoice: CiiInvoice, rank: int, tax: CiiTradeTax) -> str:
+    """« ventilation de TVA n° 2 (catégorie « S », taux de 20 %) » : la ventilation,
+    suivie de sa catégorie et de son taux, lorsque chacun figure une fois et
+    n'est pas vide. Une catégorie entourée d'espaces XML est citée sans eux, et
+    cela est dit (« catégorie « O » accompagnée d'espaces ») : BR-48 et la
+    capture par une règle antérieure la comparent au caractère près."""
+    details = []
+    if len(tax.category_codes) == 1 and not _blank(tax.category_codes[0].raw_text):
+        code = tax.category_codes[0].raw_text
+        details.append(f"catégorie « {_shown(code)} »" + (" accompagnée d'espaces" if code != _shown(code) else ""))
+    if len(tax.rate_applicable_percents) == 1 and not _blank(tax.rate_applicable_percents[0].raw_text):
+        details.append(f"taux de {_shown(tax.rate_applicable_percents[0].raw_text)} %")
+    label = _breakdown_label(invoice, rank)
+    return label + (" (" + ", ".join(details) + ")" if details else "")
+
+
+def _breakdown_place(tax: CiiTradeTax, element: str, nodes: list) -> dict:
+    """Emplacement publié : la donnée si elle figure une fois, sinon l'endroit où
+    l'ajouter dans la ventilation."""
+    location = nodes[0].location if len(nodes) == 1 else None
+    base = _path(tax.location, _SETTLEMENT + "/ram:ApplicableTradeTax")
+    return dict(xpath=_path(location, base + "/" + element), line=_line(location, tax.location))
+
+
+def _regime_read(tax: CiiTradeTax) -> Optional[str]:
+    """Régime de taxe lu, tel qu'il est écrit (cité dans les champs techniques, comme
+    pour CII-DT-037 : ses espaces éventuels comptent ici) ; None s'il est absent ou vide."""
+    if len(tax.type_codes) != 1 or _blank(tax.type_codes[0].raw_text):
+        return None
+    return tax.type_codes[0].raw_text
+
+
+def _scope_breakdown_presence(invoice: CiiInvoice) -> Scope:
+    """BR-45, BR-46 : tests d'existence — évaluées dès qu'une ventilation est un nœud de contexte."""
+    return _EVALUATED if _br_co_17_nodes(invoice) else _NOT_APPLICABLE
+
+
+def _scope_breakdown_regime(invoice: CiiInvoice) -> Scope:
+    """BR-47, BR-48 : upper-case n'admet qu'un régime par ventilation."""
+    nodes = _br_co_17_nodes(invoice)
+    if not nodes:
+        return _NOT_APPLICABLE
+    if any(len(tax.type_codes) > 1 for _rank, tax in nodes):
+        return _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def check_br_45(model: object) -> List[RuleError]:
+    """BR-45 (ligne 334), contexte ligne 333 : chaque ventilation de TVA de niveau
+    document que ne capte aucune règle antérieure porte une base imposable
+    (BT-116) (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_breakdown_presence(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    return [_violation(
+        "BR-45", bt="BT-116", field_name="Base imposable de la ventilation de TVA",
+        values={"occurrence": _breakdown_designation(invoice, rank, tax)},
+        **_breakdown_place(tax, "ram:BasisAmount", tax.basis_amounts))
+        for rank, tax in _br_co_17_nodes(invoice) if not tax.basis_amounts]
+
+
+def check_br_46(model: object) -> List[RuleError]:
+    """BR-46 (ligne 335), contexte ligne 333 : chaque ventilation de TVA de niveau
+    document que ne capte aucune règle antérieure porte un montant de TVA
+    (BT-117) (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_breakdown_presence(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    return [_violation(
+        "BR-46", bt="BT-117", field_name="Montant de TVA de la ventilation",
+        values={"occurrence": _breakdown_designation(invoice, rank, tax)},
+        **_breakdown_place(tax, "ram:CalculatedAmount", tax.calculated_amounts))
+        for rank, tax in _br_co_17_nodes(invoice) if not tax.calculated_amounts]
+
+
+def check_br_47(model: object) -> List[RuleError]:
+    """BR-47 (ligne 336), contexte ligne 333 : chaque ventilation de TVA de niveau
+    document que ne capte aucune règle antérieure est rattachée au régime de la
+    TVA et porte un code de catégorie (BT-118) (texte de l'assertion et portée :
+    commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_breakdown_regime(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, tax in _br_co_17_nodes(invoice):
+        if not _vat_regime_upper(tax):
+            variant, received = "regime", _regime_read(tax)
+        elif tax.category_codes:
+            continue
+        else:
+            variant, received = "absent", None
+        errors.append(_violation(
+            "BR-47", bt="BT-118", field_name="Code de catégorie de TVA de la ventilation", variant=variant,
+            values={"occurrence": _breakdown_designation(invoice, rank, tax)}, received=received,
+            **_breakdown_place(tax, "ram:CategoryCode", tax.category_codes)))
+    return errors
+
+
+def check_br_48(model: object) -> List[RuleError]:
+    """BR-48 (ligne 337), contexte ligne 333 : chaque ventilation de TVA de niveau
+    document que ne capte aucune règle antérieure est rattachée au régime de la
+    TVA et porte un taux (BT-119), sauf si sa catégorie est « O » (texte de
+    l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_breakdown_regime(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for rank, tax in _br_co_17_nodes(invoice):
+        if not _vat_regime_upper(tax):
+            variant, received = "regime", _regime_read(tax)
+        elif tax.rate_applicable_percents or any(code.raw_text == "O" for code in tax.category_codes):
+            continue
+        else:
+            variant, received = "sans_taux", None
+        errors.append(_violation(
+            "BR-48", bt="BT-119", field_name="Taux de TVA de la ventilation", variant=variant,
+            values={"occurrence": _breakdown_designation(invoice, rank, tax)}, received=received,
+            **_breakdown_place(tax, "ram:RateApplicablePercent", tax.rate_applicable_percents)))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
@@ -2548,6 +2928,18 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.BR-CL-16", "BR-CL-16", None, check_br_cl_16),
     ("EN16931-CII.BR-CL-17", "BR-CL-17", None, check_br_cl_17),
     ("EN16931-CII.BR-CL-18", "BR-CL-18", None, check_br_cl_18),
+    # Lot 6 — parties de la facture (vendeur, acheteur), puis présence des données de chaque
+    # ventilation de TVA de niveau document.
+    ("EN16931-CII.BR-06", "BR-06", "COV-CII-05", check_br_06),
+    ("EN16931-CII.BR-07", "BR-07", "COV-CII-06", check_br_07),
+    ("EN16931-CII.BR-08", "BR-08", "COV-CII-05", check_br_08),
+    ("EN16931-CII.BR-09", "BR-09", "COV-CII-05", check_br_09),
+    ("EN16931-CII.BR-10", "BR-10", "COV-CII-06", check_br_10),
+    ("EN16931-CII.BR-11", "BR-11", "COV-CII-06", check_br_11),
+    ("EN16931-CII.BR-45", "BR-45", "COV-CII-15", check_br_45),
+    ("EN16931-CII.BR-46", "BR-46", "COV-CII-15", check_br_46),
+    ("EN16931-CII.BR-47", "BR-47", "COV-CII-15", check_br_47),
+    ("EN16931-CII.BR-48", "BR-48", "COV-CII-15", check_br_48),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -2586,6 +2978,17 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-CL-16": _scope_br_cl_16,
     "EN16931-CII.BR-CL-17": _scope_br_cl_17,
     "EN16931-CII.BR-CL-18": _scope_br_cl_18,
+    # Lot 6.
+    "EN16931-CII.BR-06": _scope_seller_name,
+    "EN16931-CII.BR-07": _scope_buyer_name,
+    "EN16931-CII.BR-08": _scope_party_address,
+    "EN16931-CII.BR-09": _scope_seller_country,
+    "EN16931-CII.BR-10": _scope_party_address,
+    "EN16931-CII.BR-11": _scope_buyer_country,
+    "EN16931-CII.BR-45": _scope_breakdown_presence,
+    "EN16931-CII.BR-46": _scope_breakdown_presence,
+    "EN16931-CII.BR-47": _scope_breakdown_regime,
+    "EN16931-CII.BR-48": _scope_breakdown_regime,
 }
 
 

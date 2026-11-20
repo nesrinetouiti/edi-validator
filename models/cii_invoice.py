@@ -461,3 +461,9 @@ class CiiInvoice:
     # `invoice_currency_codes`, elles, ne portent que ceux des chemins absolus.
     all_document_type_codes: List[CiiText] = field(default_factory=list)
     all_invoice_currency_codes: List[CiiText] = field(default_factory=list)
+
+    # R18, lot 6 — ajout (emplacement de l'accord commercial de niveau document) : emplacement de
+    # CHAQUE rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement depuis la racine
+    # (chemin des parties lues par BR-06 à BR-11), dans l'ordre du document. Aucune donnée
+    # ci-dessus n'est lue autrement.
+    header_agreement_locations: List[CiiLocation] = field(default_factory=list)

@@ -197,8 +197,13 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "EN16931-CII.BR-CO-16", "EN16931-CII.BR-CO-17", "EN16931-CII.BR-S-09",
                 "EN16931-CII.BR-CL-01", "EN16931-CII.BR-CL-03", "EN16931-CII.BR-CL-04", "EN16931-CII.BR-CL-14",
                 "EN16931-CII.BR-CL-16", "EN16931-CII.BR-CL-17", "EN16931-CII.BR-CL-18",
+                # R18, lot 6 — attendu actualisé (avant : la liste s'arrêtait à BR-CL-18, quarante-cinq implémentations) :
+                # parties de la facture, puis données des ventilations de TVA.
+                "EN16931-CII.BR-06", "EN16931-CII.BR-07", "EN16931-CII.BR-08", "EN16931-CII.BR-09",
+                "EN16931-CII.BR-10", "EN16931-CII.BR-11",
+                "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48",
             )
-            assert len(ruleset.implementation_ids) == 45                       # R18, lot 5 — avant : 35 (lot 4 — avant : 25 ; lot 3 — avant : 16)
+            assert len(ruleset.implementation_ids) == 55                       # R18, lot 6 — avant : 45 (lot 5 — avant : 35 ; lot 4 — avant : 25 ; lot 3 — avant : 16)
             assert ruleset.syntaxes == (models.SyntaxType.CII,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("CII_D16B_INVOICE", "FACTURX_CII")
@@ -225,7 +230,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R18, lot 3 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 16 identifiants) : vingt-cinq identifiants de la facture CII.
     # R18, lot 4 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 25 identifiants) : trente-cinq identifiants de la facture CII.
     # R18, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 35 identifiants) : quarante-cinq identifiants de la facture CII.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 45  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R18, lot 6 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 45 identifiants) : cinquante-cinq identifiants de la facture CII.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 55  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():
