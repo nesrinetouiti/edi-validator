@@ -1,0 +1,19 @@
+# Zone de validation manuelle de la facture CII D16B : copies a l'octet du corpus
+# tests/fixtures/invoice_cii_d16b/ (exemples officiels CEN, mutations du referentiel, fixtures synthetiques) et
+# copie de sa licence EUPL 1.2 ; meme protection que le .gitattributes de ce corpus : aucune conversion de fins de
+# ligne.
+*.xml -text
+# Licence EUPL 1.2 copiee a l'octet (fins de ligne CRLF d'origine) : ni conversion ni controle des espaces.
+LICENSE.txt -text -whitespace
+# Fixture dont la donnee testee est un numero compose d'espaces et d'un retour a la ligne : l'espace de fin de
+# ligne y est voulue ; le controle des espaces de fin de ligne est desactive pour ce seul fichier.
+06_cas_limites/cii_r18_br02_numero_espaces.xml -text -whitespace
+# Exemples officiels CEN dont des lignes se terminent par des espaces : octets officiels, jamais retouches ; le
+# controle des espaces de fin de ligne est desactive pour ces seules copies.
+01_valides/cii_cen_CII_business_example_01.xml -text -whitespace
+01_valides/cii_cen_CII_example1.xml -text -whitespace
+01_valides/cii_cen_CII_example5.xml -text -whitespace
+01_valides/cii_cen_CII_example8.xml -text -whitespace
+01_valides/cii_cen_CII_example9.xml -text -whitespace
+01_valides/cii_cen_XRechnung-O.xml -text -whitespace
+05_profils_versions/cii_cen_CII_business_example_02.xml -text -whitespace
