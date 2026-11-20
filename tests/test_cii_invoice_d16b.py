@@ -42,6 +42,12 @@ ruleset (seize règles appelées) et le corpus passe de 88 à 102 fichiers
 (14 fixtures « cii_r18_ » de plus, 45 en tout). Deux fixtures de R17,
 cii_montants_repetes_ordre_a.xml et _b.xml, non modifiées, violent désormais
 deux gardes : leur attendu vient du catalogue.
+
+R18, lot 3 — attendus actualisés dans ce fichier (mention « R18, lot 3 — attendu
+actualisé » et valeur d'avant) : neuf gardes de cardinalité de plus (vingt-cinq
+règles appelées) et le corpus passe de 102 à 116 fichiers (14 fixtures
+« cii_r18_ » de plus, 59 en tout). Les deux fixtures de R17 citées ci-dessus
+violent une troisième garde (montant à payer) : attendu du catalogue.
 """
 from __future__ import annotations
 
@@ -285,7 +291,12 @@ CII_IMPLEMENTATION_IDS = (
     # gardes de cardinalité du bloc de totaux suivent.
     "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
     "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
-    "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485")
+    "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485",
+    # R18, lot 3 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-485, seize implémentations) : les neuf gardes
+    # de cardinalité suivantes du même bloc de totaux.
+    "EN16931-CII.CII-SR-486", "EN16931-CII.CII-SR-487", "EN16931-CII.CII-SR-488",
+    "EN16931-CII.CII-SR-489", "EN16931-CII.CII-SR-490", "EN16931-CII.CII-SR-491",
+    "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494")
 STRUCTURE_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS if row["famille"] == "structure D16B invalide"]
 REFUSED_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS
                     if row["resultat_cible_d16b"].startswith("traitement=UNSUPPORTED_PROFILE ; niveau=DETECTION_ONLY")]
@@ -317,7 +328,7 @@ def test_profile_replaces_d22b_in_both_registries():
         ruleset = rulesets[ruleset_id]
         assert PROFILE_ID in ruleset.compatible_profile_ids and "CII_D22B_INVOICE" not in ruleset.compatible_profile_ids
         # R18, lot 1 — attendu actualisé (avant : les trois rulesets désactivés et vides, « aucun n'est exécutable
-        # à cette étape ») : le ruleset commun porte les règles livrées (sept au lot 1, seize depuis le lot 2) ;
+        # à cette étape ») : le ruleset commun porte les règles livrées (sept au lot 1, seize au lot 2, vingt-cinq depuis le lot 3) ;
         # les deux autres restent vides.
         if ruleset_id == CII_RULESET:
             assert ruleset.enabled is True and ruleset.implementation_ids == CII_IMPLEMENTATION_IDS
@@ -327,7 +338,7 @@ def test_profile_replaces_d22b_in_both_registries():
         assert ruleset.required_model_types == ("CiiInvoice",)                 # R18, lot 1 (avant : « Invoice »)
     assert rulesets["EN16931_CORE_CII_INVOICE"].compatible_profile_ids == (PROFILE_ID, "FACTURX_CII")
     # R18, lot 1 — attendu actualisé (avant : aucune liaison « CII… » ni « EN16931-CII… ») : les seules liaisons
-    # de la facture CII sont les implémentations livrées (sept au lot 1, seize depuis le lot 2).
+    # de la facture CII sont les implémentations livrées (sept au lot 1, seize au lot 2, vingt-cinq depuis le lot 3).
     assert not any(key.upper().startswith("CII") for key in dispatcher.IMPLEMENTATION_BINDINGS)
     assert tuple(key for key in dispatcher.IMPLEMENTATION_BINDINGS
                  if key.upper().startswith("EN16931-CII")) == CII_IMPLEMENTATION_IDS
@@ -669,7 +680,8 @@ def test_cii_pipeline(monkeypatch, tmp_path):
     assert report["portee_validation"]["couverture"] == "PARTIELLE"
     assert report["portee_validation"]["referentiel"] == "EN 16931 (CII D16B)"
     # R18, lot 2 — attendu actualisé (avant : 7 règles appelées) : 16, avec les neuf gardes de cardinalité.
-    assert report["portee_validation"]["regles_appelees"] == 16 and report["portee_validation"]["violations"] == 0
+    # R18, lot 3 — attendu actualisé (avant : 16 règles appelées) : 25, avec les dix-huit gardes de cardinalité.
+    assert report["portee_validation"]["regles_appelees"] == 25 and report["portee_validation"]["violations"] == 0
     # Le JSON écrit est le rapport en mémoire (hors chemin du fichier, jamais écrit).
     written = _written(report)
     assert written == {key: value for key, value in report.items() if key != "_filepath"}
@@ -1613,13 +1625,15 @@ def test_catalogue_lists_every_fixture_once_with_its_family_and_hash():
     # s'ajoutent au dossier synthétique ; les 57 fichiers de R17 sont inchangés (empreintes ci-dessous).
     # R18, lot 2 — attendus actualisés (avant : 88 fichiers, dont 65 synthétiques et 31 « cii_r18_ ») : 14 fixtures
     # du lot 2 s'ajoutent ; les 88 fichiers précédents sont inchangés (empreintes ci-dessous).
-    assert sorted(names) == on_disk and len(set(names)) == len(names) == 102
+    # R18, lot 3 — attendus actualisés (avant : 102 fichiers, dont 79 synthétiques et 45 « cii_r18_ ») : 14 fixtures
+    # du lot 3 s'ajoutent ; les 102 fichiers précédents sont inchangés (empreintes ci-dessous).
+    assert sorted(names) == on_disk and len(set(names)) == len(names) == 116
     by_folder = {}
     for name in names:
         by_folder[name.split("/")[0]] = by_folder.get(name.split("/")[0], 0) + 1
-    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 79}
+    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 93}
     lot_1 = [name for name in names if name.startswith("synthetique/cii_r18_")]
-    assert len(lot_1) == 45 and len(names) - len(lot_1) == 57      # fixtures « cii_r18_ » des lots 1 (31) et 2 (14)
+    assert len(lot_1) == 59 and len(names) - len(lot_1) == 57      # fixtures « cii_r18_ » des lots 1 (31), 2 (14) et 3 (14)
     for row in CATALOGUE_ROWS:
         assert _sha(FIX / row["fixture"]) == row["sha256"], row["fixture"]
         folder = row["fixture"].split("/")[0]

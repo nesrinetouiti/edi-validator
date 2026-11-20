@@ -1499,8 +1499,13 @@ def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_clo
         # gardes de cardinalité s'exécutent à leur suite.
         "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
         "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
-        "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485"}
-    assert len(called) == 16 and set(called.values()) == {4}
+        "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485",
+        # R18, lot 3 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-485, « len(called) == 16 ») : les neuf gardes
+        # de cardinalité suivantes s'exécutent à leur suite.
+        "EN16931-CII.CII-SR-486", "EN16931-CII.CII-SR-487", "EN16931-CII.CII-SR-488",
+        "EN16931-CII.CII-SR-489", "EN16931-CII.CII-SR-490", "EN16931-CII.CII-SR-491",
+        "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494"}
+    assert len(called) == 25 and set(called.values()) == {4}
     # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
     refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
     assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
@@ -1527,7 +1532,8 @@ def test_a10_prototype_script_only_requests_cii_for_a_confirmed_cii_file():
 _CII_PARTIAL_CENTER = ("Aucune anomalie détectée dans le périmètre contrôlé — contrôle partiel : "
                        "la conformité complète à EN 16931 (CII D16B) n'est pas établie")
 # R18, lot 2 — attendu actualisé (avant : « … (CII D16B) (7) … ») : seize règles appelées.
-_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (16) &nbsp;&rarr;&nbsp;"
+# R18, lot 3 — attendu actualisé (avant : « … (CII D16B) (16) … ») : vingt-cinq règles appelées.
+_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (25) &nbsp;&rarr;&nbsp;"
 
 
 @pytest.mark.parametrize("name, banner, center, profile, line", [

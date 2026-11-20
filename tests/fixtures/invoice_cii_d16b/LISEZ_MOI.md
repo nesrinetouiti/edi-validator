@@ -10,7 +10,8 @@ empreinte SHA-256, résultat attendu sans cible et sous la cible `CII_D16B_INVOI
 contrôle s'arrêtait (niveau `PARSED`, conformité non évaluée). Depuis R18, lot 1, un tel document exécute un
 premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : niveau `SEMANTIC_RULES`, conformité
 évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`). Le lot 2 y ajoute neuf
-gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 »).
+gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 ») ; le lot 3, les neuf gardes des
+autres montants du même bloc (voir « Règles, R18, lot 3 ») : vingt-cinq règles exécutées.
 
 ## Sélection du profil
 
@@ -34,7 +35,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 79 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, et 14 à R18, lot 2 (`cii_r18_*.xml`, 45 fichiers) | projet |
+| `synthetique/` | 93 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, et 14 à R18, lot 3 (`cii_r18_*.xml`, 59 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -153,6 +154,46 @@ dans cet ordre quel que soit l'ordre des montants dans le document). `cii_plusie
 `_b.xml` ne changent pas : le seul montant qu'elles répètent est le total de TVA, sans garde.
 
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les seize règles sans aucune violation.
+
+## Règles, R18, lot 3 — gardes de cardinalité des totaux, suite
+
+Neuf gardes s'ajoutent à la suite des neuf du lot 2, dans cet ordre : `CII-SR-486` à `CII-SR-494` (même source,
+lignes 845 à 853 ; même contexte, ligne 825). Même vérification — le montant ne figure pas plus d'une fois dans le
+bloc de totaux, quelle que soit sa devise — pour : `TotalAllowanceChargeAmount` (`486`), montant à payer
+(`DuePayableAmount`, `487`), `RetailValueExcludingTaxInformationAmount` (`488`),
+`TotalDepositFeeInformationAmount` (`489`), `ProductValueExcludingTobaccoTaxInformationAmount` (`490`),
+`TotalRetailValueInformationAmount` (`491`), `GrossLineTotalAmount` (`492`), `NetLineTotalAmount` (`493`),
+`NetIncludingTaxesLineTotalAmount` (`494`). Seul le montant à payer a un terme métier dans la source (BT-115) ;
+les huit autres, que EN 16931 n'utilise pas, sont désignés par le nom de leur élément, sans libellé métier.
+
+Après ce lot, les dix-huit montants gardés du bloc de totaux ont chacun leur garde ; le total de TVA
+(`TaxTotalAmount`) reste le seul montant sans garde. Vingt-cinq règles sont exécutées : les sept du lot 1, puis
+les dix-huit gardes. Le schéma D16B admet plusieurs occurrences de chacun des dix-neuf montants du bloc : aucune
+garde n'est arrêtée par le contrôle de structure. Sans bloc de totaux, les dix-huit gardes sont non applicables
+(`cii_r18_gardes_sans_bloc_de_totaux.xml`, fixture du lot 2 inchangée).
+
+Les 14 fixtures du lot (famille « regles R18 lot 3 » du catalogue, sauf celle arrêtée à la structure) sont
+dérivées de `cii_valide_reference.xml`. Leur en-tête indique « R18 - facture CII D16B - lot 3 ». Aucune ne se
+termine par une espace : le `.gitattributes` local n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_sr486_montant_en_double.xml`, `cii_r18_sr488_montant_en_double.xml`, `cii_r18_sr490_montant_en_double.xml`, `cii_r18_sr492_montant_en_double.xml`, `cii_r18_sr493_montant_en_double.xml`, `cii_r18_sr494_montant_en_double.xml` | le montant de la garde porté deux fois : cette garde, seule |
+| `cii_r18_sr487_montant_a_payer_en_double.xml`, `cii_r18_sr487_montant_a_payer_deux_devises.xml` | montant à payer porté deux fois, avec deux valeurs, puis dans deux devises : `CII-SR-487` dans les deux cas |
+| `cii_r18_sr489_montant_meme_devise.xml` | le montant porté deux fois, même valeur et même devise : `CII-SR-489` |
+| `cii_r18_sr491_montant_trois_fois.xml` | le montant porté trois fois : une seule violation, qui cite les trois valeurs |
+| `cii_r18_gardes_lot3_multi_erreurs.xml` | les neuf montants du lot portés deux fois : neuf violations, dans l'ordre de la composition |
+| `cii_r18_gardes_dix_huit_erreurs.xml` | les dix-huit montants gardés portés deux fois, deux totaux de TVA : dix-huit violations, dans l'ordre de la composition ; aucune pour le total de TVA |
+| `cii_r18_gardes_dix_huit_montants_uniques.xml` | chacun des dix-huit montants une seule fois, total de TVA dans deux devises : aucune violation |
+| `cii_r18_gardes_montant_a_payer_vide.xml` | un montant à payer vide et un renseigné : arrêt à la structure ; ce cas est contrôlé sur le modèle |
+
+Fixtures de R17 dont l'attendu du catalogue change (elles ne sont pas modifiées) :
+`synthetique/cii_montants_repetes_ordre_a.xml` et `cii_montants_repetes_ordre_b.xml` portent aussi deux fois le
+montant à payer : elles violent désormais `CII-SR-477`, `CII-SR-482` et `CII-SR-487` (trois constats chacune).
+Aucune autre fixture ne change de résultat.
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les vingt-cinq règles sans aucune
+violation.
 
 ## Vecteurs de détection du référentiel
 

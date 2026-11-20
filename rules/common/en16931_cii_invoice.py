@@ -46,6 +46,14 @@
 # comptée à part (GUARD_RULE_IDS). Contexte, schéma et portée : section
 # « Gardes de cardinalité », plus bas. Aucune n'est interceptée par le schéma.
 #
+# Lot 3 — gardes de cardinalité, suite (neuf règles livrées, à la suite des
+# neuf du lot 2, dans l'ordre du fichier source) : CII-SR-486 à CII-SR-494 —
+# même règle de contexte, même forme d'assertion, même mécanique (la table
+# `_HEADER_TOTAL_GUARDS`) : les dix-huit montants gardés du bloc de totaux y
+# figurent chacun au plus une fois. Les dix-huit gardes s'exécutent après les
+# préconditions du lot 1 et avant tout calcul. Aucune n'est interceptée par le
+# schéma. Seul ram:TaxTotalAmount n'a pas de garde.
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -738,7 +746,7 @@ def check_br_05(model: object) -> List[RuleError]:
 
 
 # ============================================================
-# Gardes de cardinalité — pattern « EN16931-CII-Syntax » (lot 2)
+# Gardes de cardinalité — pattern « EN16931-CII-Syntax » (lots 2 et 3)
 # ============================================================
 # Règle de contexte (ligne 825) :
 #   /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation
@@ -752,6 +760,16 @@ def check_br_05(model: object) -> List[RuleError]:
 #   CII-SR-483 (ligne 842) : count(ram:InformationAmount) <= 1
 #   CII-SR-484 (ligne 843) : count(ram:TotalPrepaidAmount) <= 1
 #   CII-SR-485 (ligne 844) : count(ram:TotalDiscountAmount) <= 1
+# Lot 3 — mêmes règle de contexte et forme, assertions suivantes (texte officiel) :
+#   CII-SR-486 (ligne 845) : count(ram:TotalAllowanceChargeAmount) <= 1
+#   CII-SR-487 (ligne 846) : count(ram:DuePayableAmount) <= 1
+#   CII-SR-488 (ligne 847) : count(ram:RetailValueExcludingTaxInformationAmount) <= 1
+#   CII-SR-489 (ligne 848) : count(ram:TotalDepositFeeInformationAmount) <= 1
+#   CII-SR-490 (ligne 849) : count(ram:ProductValueExcludingTobaccoTaxInformationAmount) <= 1
+#   CII-SR-491 (ligne 850) : count(ram:TotalRetailValueInformationAmount) <= 1
+#   CII-SR-492 (ligne 851) : count(ram:GrossLineTotalAmount) <= 1
+#   CII-SR-493 (ligne 852) : count(ram:NetLineTotalAmount) <= 1
+#   CII-SR-494 (ligne 853) : count(ram:NetIncludingTaxesLineTotalAmount) <= 1
 # Contexte : chemin ABSOLU — chaque bloc de totaux enfant du règlement de niveau
 # document, lui-même enfant de la transaction de la racine (un bloc de ce nom
 # placé ailleurs n'est pas visé ; le modèle porte ces blocs dans
@@ -762,12 +780,15 @@ def check_br_05(model: object) -> List[RuleError]:
 # non, quelle que soit leur devise : deux montants de même nom exprimés dans
 # deux devises violent la garde, comme deux montants identiques.
 # ram:TaxTotalAmount n'a pas de garde (EN 16931 l'admet dans deux devises) :
-# aucune n'est créée ; ram:DuePayableAmount et les autres montants du bloc
-# relèvent des gardes CII-SR-486 à 494 (lot suivant).
+# aucune n'est créée. Les dix-huit autres montants du bloc ont chacun la leur :
+# CII-SR-477 à 485 (lot 2), CII-SR-486 à 494 (lot 3, dont ram:DuePayableAmount).
 # Schéma D16B : le bloc est 0..1 dans ram:ApplicableHeaderTradeSettlement
 # (HeaderTradeSettlementType), et chacun de ses montants est 0..n
 # (TradeSettlementHeaderMonetarySummationType : maxOccurs="unbounded" pour les
-# neuf) — aucune de ces gardes n'est interceptée par le contrôle de structure.
+# dix-neuf montants du bloc) — aucune des dix-huit gardes n'est interceptée par
+# le contrôle de structure. L'ordre des montants dans le bloc est celui de la
+# séquence du schéma, qui est aussi l'ordre des gardes, ram:TaxTotalAmount mis
+# à part (placé entre ram:TaxBasisTotalAmount et ram:RoundingAmount).
 # Un montant vide, lui, est refusé par le schéma (udt:AmountType est un
 # xsd:decimal) ; il serait compté de la même façon.
 # Portée : sans bloc de totaux, la garde est NON APPLICABLE ; sinon elle est
@@ -775,9 +796,13 @@ def check_br_05(model: object) -> List[RuleError]:
 # Termes métier : ceux que les assertions du fichier source rattachent à ces
 # montants — BT-106 (BR-12, ligne 60), BT-107 (BR-DEC-10, ligne 71), BT-108
 # (BR-DEC-11, ligne 72), BT-109 (BR-13, ligne 61), BT-112 (BR-14, ligne 62),
-# BT-113 (BR-DEC-16, ligne 77), BT-114 (BR-DEC-17, ligne 78). Le fichier source
-# n'en rattache aucun à ram:InformationAmount ni à ram:TotalDiscountAmount :
-# ils sont désignés par le nom de leur élément, aucun terme n'est publié.
+# BT-113 (BR-DEC-16, ligne 77), BT-114 (BR-DEC-17, ligne 78), BT-115 (BR-15,
+# ligne 63 ; BR-DEC-18, ligne 79). Le fichier source n'en rattache aucun à
+# ram:InformationAmount, à ram:TotalDiscountAmount ni aux huit montants du lot 3
+# autres que ram:DuePayableAmount (EN 16931 ne les utilise pas : assertions
+# « should not be present », lignes 826 à 835) : ils sont désignés par le nom
+# de leur élément, aucun terme n'est publié, aucun libellé métier ne leur est
+# prêté.
 
 _SUMMATION = _SETTLEMENT + "/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
 
@@ -793,6 +818,21 @@ _HEADER_TOTAL_GUARDS: tuple[tuple[str, str, str, str, str], ...] = (
     ("CII-SR-483", "InformationAmount", "Le montant « InformationAmount »", "", "Montant"),
     ("CII-SR-484", "TotalPrepaidAmount", "Le montant déjà payé", "BT-113", "Montant déjà payé"),
     ("CII-SR-485", "TotalDiscountAmount", "Le montant « TotalDiscountAmount »", "", "Montant"),
+    # Lot 3.
+    ("CII-SR-486", "TotalAllowanceChargeAmount", "Le montant « TotalAllowanceChargeAmount »", "", "Montant"),
+    ("CII-SR-487", "DuePayableAmount", "Le montant à payer", "BT-115", "Montant à payer"),
+    ("CII-SR-488", "RetailValueExcludingTaxInformationAmount",
+     "Le montant « RetailValueExcludingTaxInformationAmount »", "", "Montant"),
+    ("CII-SR-489", "TotalDepositFeeInformationAmount", "Le montant « TotalDepositFeeInformationAmount »", "",
+     "Montant"),
+    ("CII-SR-490", "ProductValueExcludingTobaccoTaxInformationAmount",
+     "Le montant « ProductValueExcludingTobaccoTaxInformationAmount »", "", "Montant"),
+    ("CII-SR-491", "TotalRetailValueInformationAmount", "Le montant « TotalRetailValueInformationAmount »", "",
+     "Montant"),
+    ("CII-SR-492", "GrossLineTotalAmount", "Le montant « GrossLineTotalAmount »", "", "Montant"),
+    ("CII-SR-493", "NetLineTotalAmount", "Le montant « NetLineTotalAmount »", "", "Montant"),
+    ("CII-SR-494", "NetIncludingTaxesLineTotalAmount", "Le montant « NetIncludingTaxesLineTotalAmount »", "",
+     "Montant"),
 )
 _GUARD_BY_RULE = {entry[0]: entry[1:] for entry in _HEADER_TOTAL_GUARDS}
 
@@ -901,6 +941,51 @@ def check_cii_sr_485(model: object) -> List[RuleError]:
     return _check_header_total_guard(model, "CII-SR-485")
 
 
+def check_cii_sr_486(model: object) -> List[RuleError]:
+    """CII-SR-486 (ligne 845), contexte ligne 825 : count(ram:TotalAllowanceChargeAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-486")
+
+
+def check_cii_sr_487(model: object) -> List[RuleError]:
+    """CII-SR-487 (ligne 846), contexte ligne 825 : count(ram:DuePayableAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-487")
+
+
+def check_cii_sr_488(model: object) -> List[RuleError]:
+    """CII-SR-488 (ligne 847), contexte ligne 825 : count(ram:RetailValueExcludingTaxInformationAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-488")
+
+
+def check_cii_sr_489(model: object) -> List[RuleError]:
+    """CII-SR-489 (ligne 848), contexte ligne 825 : count(ram:TotalDepositFeeInformationAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-489")
+
+
+def check_cii_sr_490(model: object) -> List[RuleError]:
+    """CII-SR-490 (ligne 849), contexte ligne 825 : count(ram:ProductValueExcludingTobaccoTaxInformationAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-490")
+
+
+def check_cii_sr_491(model: object) -> List[RuleError]:
+    """CII-SR-491 (ligne 850), contexte ligne 825 : count(ram:TotalRetailValueInformationAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-491")
+
+
+def check_cii_sr_492(model: object) -> List[RuleError]:
+    """CII-SR-492 (ligne 851), contexte ligne 825 : count(ram:GrossLineTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-492")
+
+
+def check_cii_sr_493(model: object) -> List[RuleError]:
+    """CII-SR-493 (ligne 852), contexte ligne 825 : count(ram:NetLineTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-493")
+
+
+def check_cii_sr_494(model: object) -> List[RuleError]:
+    """CII-SR-494 (ligne 853), contexte ligne 825 : count(ram:NetIncludingTaxesLineTotalAmount) <= 1."""
+    return _check_header_total_guard(model, "CII-SR-494")
+
+
 # ============================================================
 # Composition, traçabilité et portée
 # ============================================================
@@ -931,6 +1016,16 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.CII-SR-483", "CII-SR-483", None, check_cii_sr_483),
     ("EN16931-CII.CII-SR-484", "CII-SR-484", None, check_cii_sr_484),
     ("EN16931-CII.CII-SR-485", "CII-SR-485", None, check_cii_sr_485),
+    # Lot 3 — gardes de cardinalité, suite (même bloc, toujours avant tout calcul monétaire).
+    ("EN16931-CII.CII-SR-486", "CII-SR-486", None, check_cii_sr_486),
+    ("EN16931-CII.CII-SR-487", "CII-SR-487", None, check_cii_sr_487),
+    ("EN16931-CII.CII-SR-488", "CII-SR-488", None, check_cii_sr_488),
+    ("EN16931-CII.CII-SR-489", "CII-SR-489", None, check_cii_sr_489),
+    ("EN16931-CII.CII-SR-490", "CII-SR-490", None, check_cii_sr_490),
+    ("EN16931-CII.CII-SR-491", "CII-SR-491", None, check_cii_sr_491),
+    ("EN16931-CII.CII-SR-492", "CII-SR-492", None, check_cii_sr_492),
+    ("EN16931-CII.CII-SR-493", "CII-SR-493", None, check_cii_sr_493),
+    ("EN16931-CII.CII-SR-494", "CII-SR-494", None, check_cii_sr_494),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -948,7 +1043,7 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-03": _scope_br_03,
     "EN16931-CII.BR-04": _scope_br_04,
     "EN16931-CII.BR-05": _scope_br_05,
-    # Lot 2 — gardes : même contexte pour les neuf (le bloc de totaux de l'en-tête).
+    # Lots 2 et 3 — gardes : même contexte pour les dix-huit (le bloc de totaux de l'en-tête).
     **{"EN16931-CII." + rule_id: _scope_header_total_guard for rule_id in GUARD_RULE_IDS},
 }
 

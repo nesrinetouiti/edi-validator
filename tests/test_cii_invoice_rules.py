@@ -32,6 +32,17 @@ appelées, 7 évaluées), il vaut désormais 16 ; chaque ligne modifiée porte l
 et _b), qui portent deux fois le total des lignes et le montant total TTC, reçoivent
 deux violations (CII-SR-477, CII-SR-482) ; les attendus des fixtures du lot 1 ne
 changent pas. Tests propres au lot : section « Lot 2 », à la fin du fichier.
+
+R18, lot 3 — gardes de cardinalité, suite. Neuf règles s'ajoutent, à la suite : CII-SR-486
+à CII-SR-494 (même règle de contexte, même forme, même mécanique) : les dix-huit montants
+gardés du bloc de totaux y figurent chacun au plus une fois ; seul le total de TVA n'a pas
+de garde. Attendus actualisés dans ce fichier : partout où un compteur photographiait la
+composition du lot 2 (16 règles appelées, 9 gardes), il vaut désormais 25 et 18 ; chaque
+ligne modifiée porte la mention « R18, lot 3 » et sa valeur d'avant. Les deux fixtures de
+R17 cii_montants_repetes_ordre_a et _b, qui portent aussi deux fois le montant à payer,
+reçoivent une troisième violation (CII-SR-487) ; le montant à payer n'est plus « sans
+garde ». Les tests paramétrés du lot 2 portent désormais sur les dix-huit gardes ; tests
+propres au lot : section « Lot 3 », à la fin du fichier.
 """
 from __future__ import annotations
 
@@ -106,20 +117,31 @@ BR02, BR03, BR04, BR05 = "BR-02", "BR-03", "BR-04", "BR-05"
 SR477, SR478, SR479 = "CII-SR-477", "CII-SR-478", "CII-SR-479"
 SR480, SR481, SR482 = "CII-SR-480", "CII-SR-481", "CII-SR-482"
 SR483, SR484, SR485 = "CII-SR-483", "CII-SR-484", "CII-SR-485"
+# Lot 3 (ajout) : gardes de cardinalité, suite (même bloc de totaux).
+SR486, SR487, SR488 = "CII-SR-486", "CII-SR-487", "CII-SR-488"
+SR489, SR490, SR491 = "CII-SR-489", "CII-SR-490", "CII-SR-491"
+SR492, SR493, SR494 = "CII-SR-492", "CII-SR-493", "CII-SR-494"
 
 # Liste fermée des règles livrées, dans l'ordre d'exécution (écrite à la main).
 LOT1_RULE_IDS = (SR014, DT097, DT037, BR02, BR03, BR04, BR05)
 LOT2_RULE_IDS = (SR477, SR478, SR479, SR480, SR481, SR482, SR483, SR484, SR485)
 # R18, lot 2 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS, sept règles) : les neuf gardes suivent.
-LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
+LOT3_RULE_IDS = (SR486, SR487, SR488, SR489, SR490, SR491, SR492, SR493, SR494)
+GUARD_IDS = LOT2_RULE_IDS + LOT3_RULE_IDS                           # les dix-huit gardes, ordre du fichier source
+# R18, lot 3 — attendu actualisé (avant : LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS, seize règles) : les neuf gardes du lot 3 suivent.
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS + LOT3_RULE_IDS
 # R18, lot 2 — attendu actualisé (avant : les sept premiers identifiants seulement).
 LOT_IMPLEMENTATION_IDS = (
     "EN16931-CII.CII-SR-014", "EN16931-CII.CII-DT-097", "EN16931-CII.CII-DT-037",
     "EN16931-CII.BR-02", "EN16931-CII.BR-03", "EN16931-CII.BR-04", "EN16931-CII.BR-05",
     "EN16931-CII.CII-SR-477", "EN16931-CII.CII-SR-478", "EN16931-CII.CII-SR-479",
     "EN16931-CII.CII-SR-480", "EN16931-CII.CII-SR-481", "EN16931-CII.CII-SR-482",
-    "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485")
-LOT_SIZE = 16                                                       # R18, lot 2 — avant : 7 règles appelées
+    "EN16931-CII.CII-SR-483", "EN16931-CII.CII-SR-484", "EN16931-CII.CII-SR-485",
+    # R18, lot 3 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-485, seize identifiants).
+    "EN16931-CII.CII-SR-486", "EN16931-CII.CII-SR-487", "EN16931-CII.CII-SR-488",
+    "EN16931-CII.CII-SR-489", "EN16931-CII.CII-SR-490", "EN16931-CII.CII-SR-491",
+    "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494")
+LOT_SIZE = 25                                                       # R18, lot 3 — avant : 16 (lot 2 — avant : 7 règles appelées)
 # Couverture métier (COV-CII-…) ou complément syntaxique (SYN-CII-…) du référentiel V1.2.5.
 LOT_COVERAGE = {
     SR014: "SYN-CII-03", DT097: "SYN-CII-04", DT037: "SYN-CII-05",
@@ -127,6 +149,9 @@ LOT_COVERAGE = {
     # Lot 2 (ajout) : une garde de cardinalité n'a ni couverture métier ni complément.
     SR477: None, SR478: None, SR479: None, SR480: None, SR481: None, SR482: None, SR483: None, SR484: None,
     SR485: None,
+    # Lot 3 (ajout) : neuf gardes de plus, sans couverture métier ni complément.
+    SR486: None, SR487: None, SR488: None, SR489: None, SR490: None, SR491: None, SR492: None, SR493: None,
+    SR494: None,
 }
 # Règles du lot arrêtées en amont par la sélection du profil : jamais livrées, jamais évaluées.
 # règle -> (identifiant du référentiel, fixtures de preuve : l'assertion officielle y est fausse et la
@@ -175,6 +200,13 @@ GUARDS = {
     SR481: (840, "RoundingAmount", "BT-114"), SR482: (841, "GrandTotalAmount", "BT-112"),
     SR483: (842, "InformationAmount", ""), SR484: (843, "TotalPrepaidAmount", "BT-113"),
     SR485: (844, "TotalDiscountAmount", ""),
+    # Lot 3 (ajout) : lignes 845 à 853 ; seul le montant à payer a un terme métier établi par le fichier source.
+    SR486: (845, "TotalAllowanceChargeAmount", ""), SR487: (846, "DuePayableAmount", "BT-115"),
+    SR488: (847, "RetailValueExcludingTaxInformationAmount", ""),
+    SR489: (848, "TotalDepositFeeInformationAmount", ""),
+    SR490: (849, "ProductValueExcludingTobaccoTaxInformationAmount", ""),
+    SR491: (850, "TotalRetailValueInformationAmount", ""), SR492: (851, "GrossLineTotalAmount", ""),
+    SR493: (852, "NetLineTotalAmount", ""), SR494: (853, "NetIncludingTaxesLineTotalAmount", ""),
 }
 OFFICIAL_ASSERTIONS.update({
     rule_id: (line, 825, SUMMATION_CONTEXT, "count(ram:%s) <= 1" % name) for rule_id, (line, name, _bt) in GUARDS.items()})
@@ -244,7 +276,22 @@ FIXTURE_VIOLATIONS = {
     "cii_r18_sr485_total_remise_en_double.xml": ([SR485], []),
     "cii_r18_gardes_montants_uniques.xml": ([], []),                    # les neuf montants une fois ; TVA en deux devises
     "cii_r18_gardes_multi_erreurs.xml": (list(LOT2_RULE_IDS), []),      # les neuf gardes, dans l'ordre de la composition
-    "cii_r18_gardes_sans_bloc_de_totaux.xml": ([], list(LOT2_RULE_IDS)),   # aucun bloc de totaux : gardes sans objet
+    # R18, lot 3 — attendu actualisé (avant : ([], list(LOT2_RULE_IDS)), neuf gardes sans objet) : les dix-huit gardes.
+    "cii_r18_gardes_sans_bloc_de_totaux.xml": ([], list(GUARD_IDS)),       # aucun bloc de totaux : gardes sans objet
+    # ================= LOT 3 — gardes de cardinalité, suite (écrit à la main d'après le texte des assertions) =================
+    "cii_r18_sr486_montant_en_double.xml": ([SR486], []),
+    "cii_r18_sr487_montant_a_payer_en_double.xml": ([SR487], []),       # deux valeurs différentes
+    "cii_r18_sr487_montant_a_payer_deux_devises.xml": ([SR487], []),    # deux devises : deux éléments, garde violée
+    "cii_r18_sr488_montant_en_double.xml": ([SR488], []),
+    "cii_r18_sr489_montant_meme_devise.xml": ([SR489], []),             # deux fois la même valeur, même devise
+    "cii_r18_sr490_montant_en_double.xml": ([SR490], []),
+    "cii_r18_sr491_montant_trois_fois.xml": ([SR491], []),              # trois occurrences : une seule violation
+    "cii_r18_sr492_montant_en_double.xml": ([SR492], []),
+    "cii_r18_sr493_montant_en_double.xml": ([SR493], []),
+    "cii_r18_sr494_montant_en_double.xml": ([SR494], []),
+    "cii_r18_gardes_lot3_multi_erreurs.xml": (list(LOT3_RULE_IDS), []), # les neuf gardes du lot, dans l'ordre de la composition
+    "cii_r18_gardes_dix_huit_erreurs.xml": (list(GUARD_IDS), []),       # les dix-huit gardes ; TVA en deux devises, sans garde
+    "cii_r18_gardes_dix_huit_montants_uniques.xml": ([], []),           # les dix-huit montants une fois ; TVA en deux devises
     # ---- fixtures de R17 qui atteignent désormais les règles
     "cii_valide_reference.xml": ([], []),
     "cii_donnees_multi_lignes_taux_remises_charges.xml": ([], []),
@@ -252,8 +299,10 @@ FIXTURE_VIOLATIONS = {
     "cii_marqueur_processus_et_specification.xml": ([], []),
     # R18, lot 2 — attendus actualisés (avant : ([], []) pour les deux) : ces fixtures portent deux fois le total
     # des lignes et le montant total TTC (et deux fois le montant à payer, dont la garde n'est pas de ce lot).
-    "cii_montants_repetes_ordre_a.xml": ([SR477, SR482], []),
-    "cii_montants_repetes_ordre_b.xml": ([SR477, SR482], []),
+    # R18, lot 3 — attendu actualisé (avant : ([SR477, SR482], []) pour les deux) : la garde du montant à payer, porté deux fois
+    # lui aussi, est livrée — CII-SR-487 s'ajoute ; les fichiers ne sont pas modifiés.
+    "cii_montants_repetes_ordre_a.xml": ([SR477, SR482, SR487], []),
+    "cii_montants_repetes_ordre_b.xml": ([SR477, SR482, SR487], []),
     # Deux totaux de TVA en deux devises : ce montant n'a pas de garde — aucune violation, à ce lot comme avant.
     "cii_plusieurs_devises_ordre_a.xml": ([], []),
     "cii_plusieurs_devises_ordre_b.xml": ([], []),
@@ -267,6 +316,8 @@ STOPPED_BY_STRUCTURE = (
     "cii_r18_br05_devise_en_double.xml", "cii_structure_type_en_double.xml",
     # Lot 2 (ajout) : un montant vide n'est pas un décimal — refusé par la structure avant toute garde.
     "cii_r18_gardes_montant_vide.xml",
+    # Lot 3 (ajout) : même cas sur le montant à payer.
+    "cii_r18_gardes_montant_a_payer_vide.xml",
 )
 
 MOTIF_TEXT = "l'élément concerné par la règle est absent du document"
@@ -302,7 +353,8 @@ def test_composition_is_closed_ordered_and_traceable():
     assert {entry[1]: entry[2] for entry in cii.IMPLEMENTATIONS} == LOT_COVERAGE
     assert cii.RULE_ID_BY_IMPLEMENTATION == dict(zip(LOT_IMPLEMENTATION_IDS, LOT_RULE_IDS))
     # R18, lot 2 — attendu actualisé (avant : 7 identifiants) : seize, les neuf gardes à la suite des sept règles du lot 1.
-    assert len(set(LOT_IMPLEMENTATION_IDS)) == len(LOT_IMPLEMENTATION_IDS) == LOT_SIZE == 16
+    # R18, lot 3 — attendu actualisé (avant : 16 identifiants) : vingt-cinq, les dix-huit gardes à la suite des sept règles du lot 1.
+    assert len(set(LOT_IMPLEMENTATION_IDS)) == len(LOT_IMPLEMENTATION_IDS) == LOT_SIZE == 25
     assert cii.IMPLEMENTATION_IDS[:7] == tuple("EN16931-CII." + rule for rule in LOT1_RULE_IDS)  # ordre du lot 1 conservé
     # Source : un seul fichier, celui de la validation CEN de EN 16931 pour CII.
     assert cii.RULESET_ID == RULESET and cii.SOURCE_SHA256 == SOURCE_SHA256
@@ -314,7 +366,8 @@ def test_composition_is_closed_ordered_and_traceable():
     coverages = {value for value in LOT_COVERAGE.values() if value and value.startswith("COV-CII-")}
     complements = {value for value in LOT_COVERAGE.values() if value and value.startswith("SYN-CII-")}
     guards = tuple(rule for rule in LOT_RULE_IDS if LOT_COVERAGE[rule] is None)
-    assert guards == LOT2_RULE_IDS == cii.GUARD_RULE_IDS and len(guards) == 9   # gardes : comptées à part
+    # R18, lot 3 — attendu actualisé (avant : guards == LOT2_RULE_IDS, 9 gardes) : dix-huit, celles des lots 2 et 3.
+    assert guards == GUARD_IDS == cii.GUARD_RULE_IDS and len(guards) == 18      # gardes : comptées à part
     assert coverages == {"COV-CII-02", "COV-CII-03", "COV-CII-04"}
     assert complements == {"SYN-CII-03", "SYN-CII-04", "SYN-CII-05"}
     # Registre : le ruleset commun CII porte la composition, activé, pour le modèle du parser CII.
@@ -369,7 +422,8 @@ def test_official_tests_are_copied_in_the_module_and_match_the_source_when_prese
         assert f"ligne {assert_line}" in source_code, rule_id                 # avec le numéro de ligne de l'assertion
         assert f"ligne {context_line}" in source_code or f"l.{context_line}" in source_code, rule_id
     # R18, lot 2 — attendu actualisé (avant : dix assertions) : dix-neuf, les neuf gardes comprises.
-    assert set(OFFICIAL_ASSERTIONS) == set(LOT_RULE_IDS) | set(INTERCEPTED) and len(OFFICIAL_ASSERTIONS) == 19
+    # R18, lot 3 — attendu actualisé (avant : dix-neuf assertions) : vingt-huit, les neuf gardes du lot 3 comprises.
+    assert set(OFFICIAL_ASSERTIONS) == set(LOT_RULE_IDS) | set(INTERCEPTED) and len(OFFICIAL_ASSERTIONS) == 28
     # Le fichier source n'est pas suivi par Git : il n'est relu que s'il est présent.
     if SOURCE.is_file():
         assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == SOURCE_SHA256
@@ -424,9 +478,10 @@ def test_reference_invoice_runs_the_composition_once_in_order(monkeypatch, tmp_p
     assert report["portee_validation"] == {
         "couverture": "PARTIELLE", "referentiel": REFERENTIAL,
         # R18, lot 2 — attendu actualisé (avant : « (7 règle(s) évaluée(s)) » et 7 aux quatre compteurs ci-dessous) : 16.
-        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (16 règle(s) "
+        # R18, lot 3 — attendu actualisé (avant : « (16 règle(s) évaluée(s)) » et 16 aux trois compteurs ci-dessous) : 25.
+        "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (25 règle(s) "
                     "évaluée(s)). La conformité complète à EN 16931 (CII D16B) n'a pas été établie."),
-        "regles_appelees": 16, "regles_applicables": 16, "regles_evaluees": 16, "regles_non_evaluees": 0,
+        "regles_appelees": 25, "regles_applicables": 25, "regles_evaluees": 25, "regles_non_evaluees": 0,
         "regles_en_violation": 0, "violations": 0, "detail_non_evaluees": [],
     }
     assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
@@ -468,7 +523,8 @@ def test_fixture_table_covers_every_lot_fixture():
     on_disk = sorted(path.name for path in SYN.glob("cii_r18_*.xml"))
     listed = sorted(name for name in list(FIXTURE_VIOLATIONS) + list(STOPPED_BY_STRUCTURE) if name.startswith("cii_r18_"))
     # R18, lot 2 — attendu actualisé (avant : 31 fixtures « cii_r18_ ») : 45, les 14 fixtures du lot 2 comprises.
-    assert on_disk == listed and len(on_disk) == 45
+    # R18, lot 3 — attendu actualisé (avant : 45 fixtures « cii_r18_ ») : 59, les 14 fixtures du lot 3 comprises.
+    assert on_disk == listed and len(on_disk) == 59
     # Chaque règle livrée a au moins une fixture qui la viole seule, et la fixture multi-erreurs les viole toutes.
     for rule_id in LOT_RULE_IDS:
         assert any(set(v) == {rule_id} for v, _na in FIXTURE_VIOLATIONS.values()) or rule_id == SR014, rule_id
@@ -476,18 +532,22 @@ def test_fixture_table_covers_every_lot_fixture():
     # multi-erreurs par lot.
     assert set(FIXTURE_VIOLATIONS["cii_r18_lot1_multi_erreurs.xml"][0]) == set(LOT1_RULE_IDS)
     assert FIXTURE_VIOLATIONS["cii_r18_gardes_multi_erreurs.xml"][0] == list(LOT2_RULE_IDS)
+    # Lot 3 (ajout) : une fixture multi-erreurs pour le lot, une pour les dix-huit gardes.
+    assert FIXTURE_VIOLATIONS["cii_r18_gardes_lot3_multi_erreurs.xml"][0] == list(LOT3_RULE_IDS)
+    assert FIXTURE_VIOLATIONS["cii_r18_gardes_dix_huit_erreurs.xml"][0] == list(GUARD_IDS)
 
 
 @pytest.mark.parametrize("name", OFFICIAL_READ)
 def test_official_cen_examples_pass_the_lot_without_any_violation(tmp_path, name):
     """Les exemples officiels CEN qui atteignent les règles (spécification exacte, valides au schéma D16B)
-    passent les seize règles (sept du lot 1, neuf gardes du lot 2) sans aucune violation."""
+    passent les vingt-cinq règles (sept du lot 1, dix-huit gardes des lots 2 et 3) sans aucune violation."""
     report = _run(OFFICIAL / name, tmp_path, service_context=TARGET).report
     assert report["xsd_status"] == "PASSED" and report["ruleset_used"] == [RULESET]
     assert report["erreurs"] == [] and report["compliance_status"] == "COMPLIANT" and report["code_statut"] == 250
     scope = report["portee_validation"]
     # R18, lot 2 — attendu actualisé (avant : 7 règles appelées, 7 évaluées) : 16 et 16 — chaque exemple officiel lu porte un bloc de totaux.
-    assert scope["regles_appelees"] == 16 and scope["regles_evaluees"] == 16 and scope["violations"] == 0
+    # R18, lot 3 — attendu actualisé (avant : 16 règles appelées, 16 évaluées) : 25 et 25.
+    assert scope["regles_appelees"] == 25 and scope["regles_evaluees"] == 25 and scope["violations"] == 0
 
 
 def test_official_examples_are_all_accounted_for():
@@ -525,6 +585,8 @@ def test_intercepted_rules_are_a_closed_list_never_delivered():
     assert len(LOT1_RULE_IDS) + len(INTERCEPTED) == 10
     # Lot 2 : aucune des neuf gardes n'est interceptée (le schéma admet chaque montant plusieurs fois).
     assert not set(INTERCEPTED) & set(LOT2_RULE_IDS)
+    # Lot 3 : aucune des neuf gardes suivantes ne l'est non plus.
+    assert not set(INTERCEPTED) & set(LOT3_RULE_IDS)
 
 
 def _spec_assertions(parameter_ids):
@@ -595,7 +657,8 @@ def test_every_document_that_reaches_the_rules_satisfies_the_intercepted_asserti
         assert report["portee_validation"]["regles_appelees"] == LOT_SIZE          # R18, lot 2 — avant : 7
         assert not set(_rules(report)) & set(INTERCEPTED)
     # R18, lot 2 — attendu actualisé (avant : 52 documents) : 65, les 13 fixtures du lot 2 qui atteignent les règles comprises.
-    assert reached == len(FIXTURE_VIOLATIONS) + len(OFFICIAL_READ) == 65
+    # R18, lot 3 — attendu actualisé (avant : 65 documents) : 78, les 13 fixtures du lot 3 qui atteignent les règles comprises.
+    assert reached == len(FIXTURE_VIOLATIONS) + len(OFFICIAL_READ) == 78
 
 
 def test_second_document_context_is_stopped_by_the_structure(monkeypatch, tmp_path):
@@ -917,12 +980,13 @@ def test_not_evaluable_rule_is_published_and_never_counted_as_evaluated(monkeypa
     assert trace.rule_scope.not_evaluable == ((BR02, "VALEURS_MULTIPLES"),)
     scope = report["portee_validation"]
     # R18, lot 2 — attendu actualisé (avant : 7 appelées, 6 évaluées, 7 applicables, « (6 règle(s) évaluée(s)) ») : 16, 15, 16.
-    assert scope["regles_appelees"] == 16 and scope["regles_evaluees"] == 15 and scope["regles_non_evaluees"] == 1
-    assert scope["regles_applicables"] == 16 and scope["violations"] == 0
+    # R18, lot 3 — attendu actualisé (avant : 16 appelées, 15 évaluées, 16 applicables, « (15 règle(s) évaluée(s)) ») : 25, 24, 25.
+    assert scope["regles_appelees"] == 25 and scope["regles_evaluees"] == 24 and scope["regles_non_evaluees"] == 1
+    assert scope["regles_applicables"] == 25 and scope["violations"] == 0
     assert scope["detail_non_evaluees"] == [{
         "regle": BR02, "statut": "NON_EVALUABLE", "motif": "VALEURS_MULTIPLES",
         "explication": "plusieurs valeurs sont déclarées : la règle officielle ne peut pas être évaluée sans ambiguïté"}]
-    assert "(15 règle(s) évaluée(s))" in scope["mention"]
+    assert "(24 règle(s) évaluée(s))" in scope["mention"]
     assert _written(report) == {key: value for key, value in report.items() if key != "_filepath"}
 
 
@@ -1033,10 +1097,12 @@ def test_trade_tax_designations(tmp_path):
 XSD_RAM = (PROJECT_ROOT / "schemas" / "cii_d16b_scrdm_uncoupled" / "uncefact" / "data" / "standard"
            / "CrossIndustryInvoice_ReusableAggregateBusinessInformationEntity_100pD16B.xsd")
 SUMMATION_ELEMENT = "ram:SpecifiedTradeSettlementHeaderMonetarySummation"
-GUARD_FUNCTIONS = {rule_id: CHECKS[rule_id] for rule_id in LOT2_RULE_IDS}
-# Montants du bloc de totaux sans garde livrée : le total de TVA n'en a aucune (EN 16931 l'admet dans deux
-# devises) ; le montant à payer relève d'une garde d'un lot suivant.
-UNGUARDED = ("TaxTotalAmount", "DuePayableAmount")
+# R18, lot 3 — attendu actualisé (avant : les neuf gardes du lot 2) : les dix-huit gardes.
+GUARD_FUNCTIONS = {rule_id: CHECKS[rule_id] for rule_id in GUARD_IDS}
+# Montant du bloc de totaux sans garde : le total de TVA n'en a aucune (EN 16931 l'admet dans deux devises).
+# R18, lot 3 — attendu actualisé (avant : UNGUARDED = ("TaxTotalAmount", "DuePayableAmount"), le montant à payer relevant
+# d'une garde d'un lot suivant) : sa garde, CII-SR-487, est livrée — il n'est plus « sans garde ».
+UNGUARDED = ("TaxTotalAmount",)
 
 
 def _amount(name, value, currency=None, line=None):
@@ -1057,21 +1123,24 @@ def _with_totals(*blocks):
 
 
 def test_guards_are_a_closed_list_counted_apart_from_coverages_and_complements():
-    assert cii.GUARD_RULE_IDS == LOT2_RULE_IDS and len(LOT2_RULE_IDS) == 9
+    # R18, lot 3 — attendu actualisé (avant : cii.GUARD_RULE_IDS == LOT2_RULE_IDS, neuf gardes) : dix-huit, lots 2 et 3.
+    assert cii.GUARD_RULE_IDS == GUARD_IDS and len(LOT2_RULE_IDS) == len(LOT3_RULE_IDS) == 9 and len(GUARD_IDS) == 18
     assert cii.GUARDED_HEADER_TOTALS == {name: rule_id for rule_id, (_line, name, _bt) in GUARDS.items()}
     # Place dans la composition : à la suite des sept règles du lot 1, dans l'ordre du fichier source.
-    assert cii.IMPLEMENTATION_IDS[7:] == tuple("EN16931-CII." + rule for rule in LOT2_RULE_IDS)
+    assert cii.IMPLEMENTATION_IDS[7:] == tuple("EN16931-CII." + rule for rule in GUARD_IDS)   # lot 3 — avant : LOT2_RULE_IDS
     assert get_ruleset(RULESET).implementation_ids[7:] == cii.IMPLEMENTATION_IDS[7:]
     for implementation_id, rule_id, coverage, function in cii.IMPLEMENTATIONS[7:]:
         assert coverage is None and rule_id in GUARDS                        # ni couverture métier, ni complément
         assert dispatcher.IMPLEMENTATION_BINDINGS[implementation_id] is function
         assert function.__name__ == "check_cii_sr_" + rule_id[-3:]
-    assert len({function for function in GUARD_FUNCTIONS.values()}) == 9     # neuf fonctions distinctes
-    # Compteurs cumulés du profil après ce lot : 3 couvertures métier, 3 compléments, 9 gardes, 0 liste de codes.
+    assert len({function for function in GUARD_FUNCTIONS.values()}) == 18    # lot 3 — avant : 9 ; dix-huit fonctions distinctes
+    # Compteurs cumulés du profil après le lot 3 : 3 couvertures métier, 3 compléments, 18 gardes, 0 liste de codes,
+    # 25 règles exécutées, 3 interceptées.
     identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
     assert len({c for c in identifiers if c and c.startswith("COV-CII-")}) == 3
     assert len({c for c in identifiers if c and c.startswith("SYN-CII-")}) == 3
-    assert identifiers.count(None) == 9 and len(cii.IMPLEMENTATIONS) == 16 and len(cii.INTERCEPTED_UPSTREAM) == 3
+    # R18, lot 3 — attendu actualisé (avant : 9 gardes, 16 règles exécutées) : 18 et 25.
+    assert identifiers.count(None) == 18 and len(cii.IMPLEMENTATIONS) == 25 and len(cii.INTERCEPTED_UPSTREAM) == 3
     # Termes métier : ceux du fichier source, les mêmes que ceux que le parser attache aux montants lus.
     from parsers.cii_parser import _HEADER_SUMMATION_BT
     for rule_id, (_line, name, term) in GUARDS.items():
@@ -1083,8 +1152,8 @@ def test_guards_are_a_closed_list_counted_apart_from_coverages_and_complements()
 
 
 def test_schema_admits_several_occurrences_of_each_guarded_amount():
-    """Aucune des neuf gardes n'est interceptée par le contrôle de structure : dans la copie du schéma D16B,
-    chacun des neuf montants est déclaré 0..n dans le bloc de totaux, lui-même 0..1 dans le règlement."""
+    """Aucune des dix-huit gardes n'est interceptée par le contrôle de structure : dans la copie du schéma D16B,
+    chacun des dix-huit montants est déclaré 0..n dans le bloc de totaux, lui-même 0..1 dans le règlement."""
     xs = "{http://www.w3.org/2001/XMLSchema}"
     types = {node.get("name"): node for node in etree.parse(str(XSD_RAM)).getroot().findall(xs + "complexType")}
     declared = {element.get("name"): element
@@ -1097,7 +1166,8 @@ def test_schema_admits_several_occurrences_of_each_guarded_amount():
     assert block.get("minOccurs") == "0" and block.get("maxOccurs") is None      # le bloc : zéro ou un
 
 
-@pytest.mark.parametrize("rule_id", LOT2_RULE_IDS)
+# R18, lot 3 — attendu actualisé (avant : paramétré sur LOT2_RULE_IDS, neuf gardes) : les dix-huit gardes.
+@pytest.mark.parametrize("rule_id", GUARD_IDS)
 def test_guard_counts_the_occurrences_of_its_amount_in_the_header_totals_block(rule_id):
     check, implementation_id = GUARD_FUNCTIONS[rule_id], IMPLEMENTATION_OF[rule_id]
     line, name, term = GUARDS[rule_id]
@@ -1153,10 +1223,10 @@ def test_guard_is_evaluated_block_by_block_and_only_on_the_header_path():
     assert error.xml_tag == SUMMATION_CONTEXT + "[2]/ram:GrandTotalAmount"
     assert len(cii.check_cii_sr_482(_with_totals(twice, twice))) == 2
     # Contexte en chemin absolu : un bloc de ce nom placé ailleurs (porté par `monetary_summations` seulement)
-    # n'est pas visé ; sans bloc dans l'en-tête, les neuf gardes sont sans objet.
+    # n'est pas visé ; sans bloc dans l'en-tête, les dix-huit gardes sont sans objet (lot 3 — avant : neuf).
     invoice = _with_totals()
     invoice.monetary_summations = [CiiMonetarySummation(element=SUMMATION_ELEMENT, amounts=twice * 2)]
-    for rule_id in LOT2_RULE_IDS:
+    for rule_id in GUARD_IDS:
         assert GUARD_FUNCTIONS[rule_id](invoice) == []
         assert cii.evaluation_scope(IMPLEMENTATION_OF[rule_id], invoice) == NOT_APPLICABLE
 
@@ -1178,8 +1248,15 @@ def test_parser_reads_the_header_totals_block_on_its_absolute_path():
                 ("ram:" + etree.QName(child).localname, child.text or "", child.get("currencyID"), child.sourceline)
                 for child in node]
     (summation,) = parse_cii_invoice(str(SYN / "cii_r18_gardes_multi_erreurs.xml")).header_monetary_summations
-    assert [len(summation.occurrences(name)) for _l, name, _t in GUARDS.values()] == [2] * 9
-    assert [len(summation.occurrences(name)) for name in UNGUARDED] == [1, 1]
+    # R18, lot 3 — attendu actualisé (avant : « == [2] * 9 » sur les neuf montants gardés du lot 2, et « == [1, 1] » pour le total de
+    # TVA et le montant à payer) : dans cette fixture du lot 2, les neuf montants du lot 2 figurent deux fois, le
+    # montant à payer (désormais gardé) une fois, les huit autres montants du lot 3 jamais ; le total de TVA une fois.
+    assert [len(summation.occurrences(name)) for _l, name, _t in GUARDS.values()] == [2] * 9 + [0, 1] + [0] * 7
+    assert [len(summation.occurrences(name)) for name in UNGUARDED] == [1]
+    # Lot 3 (ajout) : la fixture des dix-huit gardes porte chaque montant gardé deux fois, et deux totaux de TVA.
+    (summation,) = parse_cii_invoice(str(SYN / "cii_r18_gardes_dix_huit_erreurs.xml")).header_monetary_summations
+    assert [len(summation.occurrences(name)) for _l, name, _t in GUARDS.values()] == [2] * 18
+    assert [len(summation.occurrences(name)) for name in UNGUARDED] == [2]
 
 
 def test_header_total_guard_scope_tells_a_calculation_rule_whether_its_operand_is_unique():
@@ -1190,6 +1267,11 @@ def test_header_total_guard_scope_tells_a_calculation_rule_whether_its_operand_i
     assert cii.header_total_guard_scope(repeated, "LineTotalAmount") == MULTIPLE_VALUES
     assert cii.header_total_guard_scope(repeated, "GrandTotalAmount") == MULTIPLE_VALUES
     assert cii.header_total_guard_scope(repeated, "TaxBasisTotalAmount") == EVALUATED
+    # R18, lot 3 (ajout) : le montant à payer, porté deux fois dans cette fixture, est désormais un montant gardé.
+    assert cii.header_total_guard_scope(repeated, "DuePayableAmount") == MULTIPLE_VALUES
+    assert cii.header_total_guard_scope(reference, "DuePayableAmount") == EVALUATED
+    assert set(cii.GUARDED_HEADER_TOTALS) == {name for _l, name, _t in GUARDS.values()}
+    assert len(cii.GUARDED_HEADER_TOTALS) == 18
     for _line, name, _term in GUARDS.values():
         assert cii.header_total_guard_scope(reference, name) == EVALUATED            # présent une fois, ou absent
         # Le résultat est celui de la garde elle-même : non évaluable si et seulement si elle est violée.
@@ -1198,7 +1280,8 @@ def test_header_total_guard_scope_tells_a_calculation_rule_whether_its_operand_i
             (summation,) = invoice.header_monetary_summations
             violated = bool(CHECKS[cii.GUARDED_HEADER_TOTALS[name]](invoice))
             assert (cii.header_total_guard_scope(summation, name) == MULTIPLE_VALUES) is violated is (count > 1)
-    # Un montant sans garde livrée est refusé, jamais tenu pour unique.
+    # Un montant sans garde est refusé, jamais tenu pour unique (lot 3 — avant : le montant à payer en faisait
+    # partie ; il est désormais accepté, voir plus haut ; le total de TVA reste refusé).
     for name in UNGUARDED + ("ram:LineTotalAmount", "", "Autre"):
         with pytest.raises(KeyError) as error:
             cii.header_total_guard_scope(repeated, name)
@@ -1242,7 +1325,8 @@ def test_parser_keeps_every_header_totals_block_of_the_settlement(tmp_path):
     assert (first.received_value, last.received_value) == ("3", "2")
     assert [first.line, last.line] == [node.findall("{%s}GrandTotalAmount" % NS_RAM)[1].sourceline for node in nodes]
     assert first.xml_tag != last.xml_tag and first.xml_tag.endswith("/ram:GrandTotalAmount")
-    assert [len(check(invoice)) for rule_id, check in GUARD_FUNCTIONS.items() if rule_id != SR482] == [0] * 8
+    # R18, lot 3 — attendu actualisé (avant : « == [0] * 8 », les huit autres gardes du lot 2) : les dix-sept autres gardes.
+    assert [len(check(invoice)) for rule_id, check in GUARD_FUNCTIONS.items() if rule_id != SR482] == [0] * 17
 
 
 def test_parser_keeps_only_the_direct_child_blocks_as_header_totals(tmp_path):
@@ -1266,4 +1350,109 @@ def test_parser_keeps_only_the_direct_child_blocks_as_header_totals(tmp_path):
     assert len(invoice.header_monetary_summations) == 1 and len(invoice.monetary_summations) == 2
     assert [len(s.occurrences("GrandTotalAmount")) for s in invoice.header_monetary_summations] == [1]
     assert sorted(len(s.occurrences("GrandTotalAmount")) for s in invoice.monetary_summations) == [1, 2]
-    assert [len(check(invoice)) for check in GUARD_FUNCTIONS.values()] == [0] * 9
+    # R18, lot 3 — attendu actualisé (avant : « == [0] * 9 », les neuf gardes du lot 2) : aucune des dix-huit gardes ne lit le bloc imbriqué.
+    assert [len(check(invoice)) for check in GUARD_FUNCTIONS.values()] == [0] * 18
+
+
+# ============================================================
+# Lot 3 — gardes de cardinalité, suite (CII-SR-486 à CII-SR-494)
+# ============================================================
+# Les tests paramétrés de la section « Lot 2 » portent désormais sur les dix-huit gardes (GUARD_IDS) :
+# dénombrement, portée, bloc par bloc, chemin absolu, aide exposée. Ci-dessous : ce qui est propre au lot.
+
+# Les dix-neuf montants du bloc de totaux, dans l'ordre de la séquence du schéma D16B (écrit à la main).
+SCHEMA_TOTALS = (
+    "LineTotalAmount", "ChargeTotalAmount", "AllowanceTotalAmount", "TaxBasisTotalAmount", "TaxTotalAmount",
+    "RoundingAmount", "GrandTotalAmount", "InformationAmount", "TotalPrepaidAmount", "TotalDiscountAmount",
+    "TotalAllowanceChargeAmount", "DuePayableAmount", "RetailValueExcludingTaxInformationAmount",
+    "TotalDepositFeeInformationAmount", "ProductValueExcludingTobaccoTaxInformationAmount",
+    "TotalRetailValueInformationAmount", "GrossLineTotalAmount", "NetLineTotalAmount",
+    "NetIncludingTaxesLineTotalAmount")
+
+
+def test_the_eighteen_guards_cover_every_amount_of_the_totals_block_except_the_tax_total():
+    xs = "{http://www.w3.org/2001/XMLSchema}"
+    types = {node.get("name"): node for node in etree.parse(str(XSD_RAM)).getroot().findall(xs + "complexType")}
+    declared = [element.get("name")
+                for element in types["TradeSettlementHeaderMonetarySummationType"].iter(xs + "element")]
+    assert tuple(declared) == SCHEMA_TOTALS and len(declared) == 19
+    guarded = tuple(name for _l, name, _t in GUARDS.values())
+    # Dix-huit montants gardés, dans l'ordre du schéma ; le seul montant sans garde est le total de TVA.
+    assert guarded == tuple(name for name in SCHEMA_TOTALS if name != "TaxTotalAmount") and len(guarded) == 18
+    assert tuple(cii.GUARDED_HEADER_TOTALS) == guarded and UNGUARDED == ("TaxTotalAmount",)
+    assert [cii.GUARDED_HEADER_TOTALS[name] for name in guarded] == list(GUARD_IDS)
+    # Lignes du fichier source : 836 à 853, sans trou, dans l'ordre des gardes.
+    assert [GUARDS[rule_id][0] for rule_id in GUARD_IDS] == list(range(836, 854))
+    # Place des gardes : toutes après les sept préconditions du lot 1 ; rien d'autre n'est livré à ce lot.
+    assert cii.IMPLEMENTATION_IDS[:7] == tuple("EN16931-CII." + rule for rule in LOT1_RULE_IDS)
+    assert cii.IMPLEMENTATION_IDS[7:16] == tuple("EN16931-CII." + rule for rule in LOT2_RULE_IDS)
+    assert cii.IMPLEMENTATION_IDS[16:] == tuple("EN16931-CII." + rule for rule in LOT3_RULE_IDS)
+    assert get_ruleset(RULESET).implementation_ids == cii.IMPLEMENTATION_IDS
+    # L'aide exposée aux règles de calcul accepte les dix-huit montants gardés et refuse le total de TVA.
+    (reference,) = _reference().header_monetary_summations
+    assert [cii.header_total_guard_scope(reference, name) for name in guarded] == [EVALUATED] * 18
+    with pytest.raises(KeyError) as error:
+        cii.header_total_guard_scope(reference, "TaxTotalAmount")
+    assert error.value.args == ("HEADER_TOTAL_WITHOUT_GUARD",)
+
+
+def test_cumulative_counters_of_the_profile_after_lot_3():
+    """Compteurs cumulés : 25 règles exécutées (7 + 18 gardes), 3 interceptées, 3 couvertures métier,
+    3 compléments syntaxiques, 0 liste de codes. Une garde n'est ni une couverture ni un complément."""
+    identifiers = [coverage for _i, _r, coverage, _f in cii.IMPLEMENTATIONS]
+    assert len(cii.IMPLEMENTATIONS) == len(set(cii.IMPLEMENTATION_IDS)) == 25
+    assert len({function for _i, _r, _c, function in cii.IMPLEMENTATIONS}) == 25          # fonctions distinctes
+    assert len(cii.INTERCEPTED_UPSTREAM) == 3
+    assert sorted({c for c in identifiers if c and c.startswith("COV-CII-")}) == [
+        "COV-CII-02", "COV-CII-03", "COV-CII-04"]
+    assert sorted({c for c in identifiers if c and c.startswith("SYN-CII-")}) == [
+        "SYN-CII-03", "SYN-CII-04", "SYN-CII-05"]
+    assert identifiers.count(None) == len(cii.GUARD_RULE_IDS) == 18
+    assert [rule for _i, rule, coverage, _f in cii.IMPLEMENTATIONS if coverage is None] == list(GUARD_IDS)
+    # Aucune règle de liste de codes : le ruleset n'en référence aucune ; hors gardes, sept règles (lot 1).
+    assert get_ruleset(RULESET).code_list_refs == ()
+    assert len(identifiers) - identifiers.count(None) == 7
+
+
+def test_lot_3_amounts_are_named_without_any_invented_business_term():
+    """Seul le montant à payer a un terme métier établi par le fichier source (BT-115, assertions BR-15 et
+    BR-DEC-18) ; les huit autres montants du lot sont désignés par le nom de leur élément, sans terme métier
+    ni libellé prêté."""
+    assert cii._GUARD_BY_RULE[SR487] == ("DuePayableAmount", "Le montant à payer", "BT-115", "Montant à payer")
+    assert [rule_id for rule_id in LOT3_RULE_IDS if GUARDS[rule_id][2]] == [SR487]
+    for rule_id in LOT3_RULE_IDS:
+        _line, name, term = GUARDS[rule_id]
+        (error,) = CHECKS[rule_id](_with_totals([_amount(name, "1.00", "EUR", 95), _amount(name, "2.00", None, 96)]))
+        assert (error.rule_id, error.code, error.bt, error.line) == (rule_id, "REJ_SEMAN", term, 96)
+        assert error.xml_tag == SUMMATION_CONTEXT + "/ram:" + name
+        assert (error.received_value, error.expected_value) == ("2", "1 au plus")
+        if rule_id == SR487:
+            assert error.field_name == "Montant à payer"
+            assert error.message == ("Le montant à payer figure 2 fois dans les totaux de la facture (1.00 EUR et "
+                                     "2.00), alors qu'il ne peut y figurer qu'une fois.")
+        else:
+            assert term == "" and error.field_name == "Montant"
+            assert cii._GUARD_BY_RULE[rule_id] == (name, "Le montant « " + name + " »", "", "Montant")
+            assert error.message == ("Le montant « " + name + " » figure 2 fois dans les totaux de la facture "
+                                     "(1.00 EUR et 2.00), alors qu'il ne peut y figurer qu'une fois.")
+        assert error.recommendation == ("Conservez une seule fois ce montant dans les totaux de la facture, "
+                                        "puis relancez la validation.")
+
+
+def test_guards_of_lots_2_and_3_run_in_source_order_after_the_preconditions(tmp_path):
+    """Ordre de la composition, par le vrai pipeline : un document qui viole les sept règles du lot 1, une garde
+    du lot 2 et deux gardes du lot 3 publie d'abord les violations du lot 1, puis celles des gardes dans l'ordre
+    du fichier source — quel que soit l'ordre dans lequel les défauts sont introduits."""
+    source = (SYN / "cii_r18_lot1_multi_erreurs.xml").read_bytes().decode("utf-8")
+    grand = "        <ram:GrandTotalAmount>240.00</ram:GrandTotalAmount>\n"
+    due = "        <ram:DuePayableAmount>240.00</ram:DuePayableAmount>\n"
+    net = "        <ram:NetLineTotalAmount>200.00</ram:NetLineTotalAmount>\n"
+    assert source.count(grand) == 1 and source.count(due) == 1 and source.count(net) == 0
+    path = tmp_path / "lot1_et_gardes_des_lots_2_et_3.xml"
+    path.write_bytes(source.replace(due, due * 2 + net * 2).replace(grand, grand * 2).encode("utf-8"))
+    result = _run(path, tmp_path / "rapports", service_context=TARGET)
+    assert result.report["xsd_status"] == "PASSED"
+    assert _rules(result.report) == list(LOT1_RULE_IDS) + [SR482, SR487, SR493]
+    assert result.trace.rule_result.executed_implementation_ids == LOT_IMPLEMENTATION_IDS
+    assert result.report["portee_validation"]["regles_appelees"] == 25
+    assert result.report["portee_validation"]["regles_en_violation"] == 10

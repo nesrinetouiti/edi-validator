@@ -1306,8 +1306,9 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     variante « ecriture » lorsque la valeur ne diffère de « VAT » que par son
 #     écriture (`ecart`) ; variante « vide ».
 #
-# Lot 2 — gardes de cardinalité du bloc de totaux (CII-SR-477 à CII-SR-485) : un
-# seul gabarit, commun aux neuf (CII_TOTAL_GUARD_TEMPLATE_ID) — la phrase ne
+# Lots 2 et 3 — gardes de cardinalité du bloc de totaux (CII-SR-477 à CII-SR-485,
+# puis CII-SR-486 à CII-SR-494 : aucun gabarit ajouté au lot 3) : un seul
+# gabarit, commun aux dix-huit (CII_TOTAL_GUARD_TEMPLATE_ID) — la phrase ne
 # diffère que par le montant, désigné par la règle (`montant` : son libellé
 # métier, ou le nom de son élément lorsque la source ne lui en donne pas). Elle
 # dit combien de fois le montant figure (`count`) et cite chaque valeur lue,

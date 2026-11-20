@@ -233,6 +233,22 @@ GUARD_AMOUNTS = {
     "CII-SR-483": ("Le montant « InformationAmount »", "", "Montant", "InformationAmount"),
     "CII-SR-484": ("Le montant déjà payé", "BT-113", "Montant déjà payé", "TotalPrepaidAmount"),
     "CII-SR-485": ("Le montant « TotalDiscountAmount »", "", "Montant", "TotalDiscountAmount"),
+    # R18, lot 3 (ajout) : seul le montant à payer a un terme métier ; les autres sont désignés par le nom de leur
+    # élément, sans libellé métier.
+    "CII-SR-486": ("Le montant « TotalAllowanceChargeAmount »", "", "Montant", "TotalAllowanceChargeAmount"),
+    "CII-SR-487": ("Le montant à payer", "BT-115", "Montant à payer", "DuePayableAmount"),
+    "CII-SR-488": ("Le montant « RetailValueExcludingTaxInformationAmount »", "", "Montant",
+                   "RetailValueExcludingTaxInformationAmount"),
+    "CII-SR-489": ("Le montant « TotalDepositFeeInformationAmount »", "", "Montant",
+                   "TotalDepositFeeInformationAmount"),
+    "CII-SR-490": ("Le montant « ProductValueExcludingTobaccoTaxInformationAmount »", "", "Montant",
+                   "ProductValueExcludingTobaccoTaxInformationAmount"),
+    "CII-SR-491": ("Le montant « TotalRetailValueInformationAmount »", "", "Montant",
+                   "TotalRetailValueInformationAmount"),
+    "CII-SR-492": ("Le montant « GrossLineTotalAmount »", "", "Montant", "GrossLineTotalAmount"),
+    "CII-SR-493": ("Le montant « NetLineTotalAmount »", "", "Montant", "NetLineTotalAmount"),
+    "CII-SR-494": ("Le montant « NetIncludingTaxesLineTotalAmount »", "", "Montant",
+                   "NetIncludingTaxesLineTotalAmount"),
 }
 
 
@@ -264,10 +280,45 @@ EXPECTED.update({
         guard("CII-SR-485", 109, "0.00 et 0.00")],
     # Fixtures de R17 (non modifiées) qui violent désormais deux gardes : mêmes montants, dans les deux ordres —
     # les valeurs sont citées dans l'ordre du document, aucune n'est choisie.
+    # R18, lot 3 — attendu actualisé (avant : deux violations chacune, CII-SR-477 et CII-SR-482) : le montant à payer, porté deux
+    # fois lui aussi (lignes 97 et 98), reçoit CII-SR-487 ; les fichiers ne sont pas modifiés.
     "cii_montants_repetes_ordre_a.xml": [
-        guard("CII-SR-477", 92, "200.00 et -5.00"), guard("CII-SR-482", 96, "240.00 et 999.99")],
+        guard("CII-SR-477", 92, "200.00 et -5.00"), guard("CII-SR-482", 96, "240.00 et 999.99"),
+        guard("CII-SR-487", 98, "240.00 et 0.01")],
     "cii_montants_repetes_ordre_b.xml": [
-        guard("CII-SR-477", 92, "-5.00 et 200.00"), guard("CII-SR-482", 96, "999.99 et 240.00")],
+        guard("CII-SR-477", 92, "-5.00 et 200.00"), guard("CII-SR-482", 96, "999.99 et 240.00"),
+        guard("CII-SR-487", 98, "0.01 et 240.00")],
+})
+
+# ================= LOT 3 — gardes de cardinalité, suite (CII-SR-486 à CII-SR-494) =================
+# Même gabarit. Lignes comptées à la main : le bloc de totaux s'ouvre à la ligne 90, ses montants suivent dans
+# l'ordre du schéma (total des lignes 91, total hors TVA 92, total de TVA 93, total TTC 94, puis les montants
+# ajoutés ; le montant à payer vient après « TotalAllowanceChargeAmount » et avant les sept autres du lot).
+ZERO = "0.00 et 0.00"
+EXPECTED.update({
+    "cii_r18_sr486_montant_en_double.xml": [guard("CII-SR-486", 96, "0.00 et 5.00")],
+    "cii_r18_sr487_montant_a_payer_en_double.xml": [guard("CII-SR-487", 96, "240.00 et 250.00")],
+    "cii_r18_sr487_montant_a_payer_deux_devises.xml": [guard("CII-SR-487", 96, "240.00 EUR et 259.20 USD")],
+    "cii_r18_sr488_montant_en_double.xml": [guard("CII-SR-488", 97, "1.00 et 2.00")],
+    "cii_r18_sr489_montant_meme_devise.xml": [guard("CII-SR-489", 97, "3.00 EUR et 3.00 EUR")],
+    "cii_r18_sr490_montant_en_double.xml": [guard("CII-SR-490", 97, "4.00 et 4.50")],
+    "cii_r18_sr491_montant_trois_fois.xml": [guard("CII-SR-491", 97, "6.00, 6.00 et 7.00", count=3)],
+    "cii_r18_sr492_montant_en_double.xml": [guard("CII-SR-492", 97, "200.00 et 201.00")],
+    "cii_r18_sr493_montant_en_double.xml": [guard("CII-SR-493", 97, "200.00 et -1.00")],
+    "cii_r18_sr494_montant_en_double.xml": [guard("CII-SR-494", 97, "240.00 et 241.00")],
+    "cii_r18_gardes_lot3_multi_erreurs.xml": [
+        guard("CII-SR-486", 96, ZERO), guard("CII-SR-487", 98, "240.00 et 240.00"), guard("CII-SR-488", 100, ZERO),
+        guard("CII-SR-489", 102, ZERO), guard("CII-SR-490", 104, ZERO), guard("CII-SR-491", 106, ZERO),
+        guard("CII-SR-492", 108, ZERO), guard("CII-SR-493", 110, ZERO), guard("CII-SR-494", 112, ZERO)],
+    # Les dix-huit gardes, dans l'ordre du fichier source ; les deux totaux de TVA (lignes 99 et 100) n'en ont pas.
+    "cii_r18_gardes_dix_huit_erreurs.xml": [
+        guard("CII-SR-477", 92, "200.00 et 200.00"), guard("CII-SR-478", 94, ZERO), guard("CII-SR-479", 96, ZERO),
+        guard("CII-SR-480", 98, "200.00 et 200.00"), guard("CII-SR-481", 102, ZERO),
+        guard("CII-SR-482", 104, "240.00 et 240.00"), guard("CII-SR-483", 106, ZERO), guard("CII-SR-484", 108, ZERO),
+        guard("CII-SR-485", 110, ZERO), guard("CII-SR-486", 112, ZERO), guard("CII-SR-487", 114, "240.00 et 240.00"),
+        guard("CII-SR-488", 116, ZERO), guard("CII-SR-489", 118, ZERO), guard("CII-SR-490", 120, ZERO),
+        guard("CII-SR-491", 122, ZERO), guard("CII-SR-492", 124, ZERO), guard("CII-SR-493", 126, ZERO),
+        guard("CII-SR-494", 128, ZERO)],
 })
 
 
@@ -316,8 +367,10 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
     reachable = {template.template_id for template in templates.CII_INVOICE_TEMPLATES} - {"cii.CII-SR-014.plusieurs"}
     # R18, lot 2 — attendu actualisé (avant : 13 formulations atteignables) : le gabarit commun des gardes s'ajoute.
     assert set(spy.rendered) == reachable and len(reachable) == 14
+    # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
+    # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
-        1 for violations in EXPECTED.values() for violation in violations if violation[0] in GUARD_AMOUNTS) == 23
+        1 for violations in EXPECTED.values() for violation in violations if violation[0] in GUARD_AMOUNTS) == 62
     monkeypatch.undo()
     invoice = parse_cii_invoice(str(SYN / "cii_valide_reference.xml"))
     (block,) = invoice.exchanged_document_blocks
@@ -397,6 +450,8 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Somme des montants nets de lignes", "Total des charges de niveau document",
         "Total des remises de niveau document", "Montant total hors TVA", "Montant d'arrondi", "Montant total TTC",
         "Montant déjà payé", "Montant",
+        # R18, lot 3 (ajout) : titre de la carte de la garde du montant à payer.
+        "Montant à payer",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title
