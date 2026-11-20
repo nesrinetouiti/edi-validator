@@ -1356,12 +1356,20 @@ def is_invoice_of_another_recognised_profile(path: str) -> bool:
 # indique bien la spécification attendue, puis contrôle sa structure.
 CII_D16B_PROFILE_ID = "CII_D16B_INVOICE"
 CII_CONFIRMATION_LABEL = "Contrôler ce document comme une facture CII D16B (EN 16931)"
+# Avenant A4 du 20/11/2026 : la case n'est plus nécessaire lorsque le moteur
+# choisit lui-même le profil de validation par compatibilité structurelle — le
+# document indique la spécification EN 16931 et sa structure est compatible avec
+# le format CII D16B (la version du document reste non établie). Un fichier CII
+# est donc confié d'office au moteur multiprofil, sans demande. La case reste
+# proposée comme demande explicite : elle donne le détail des écarts de structure
+# d'un document dont la structure n'est pas compatible.
 CII_CONFIRMATION_HELP = (
-    "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
-    "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
-    "Option décochée : le document n'est pas contrôlé. "
-    "Option cochée : la structure du document est contrôlée selon le format CII D16B, "
-    "puis une partie de ses règles métier (contrôle partiel)."
+    "Ce fichier est une facture au format CII. La version de ce format utilisée par l'émetteur "
+    "ne peut pas être établie à partir du fichier. "
+    "Option décochée : si le document indique la norme EN 16931 et que sa structure est compatible "
+    "avec le format CII D16B, il est contrôlé selon ce format ; sinon il n'est pas contrôlé. "
+    "Option cochée : vous demandez son contrôle selon le format CII D16B, ce qui détaille les "
+    "écarts de structure éventuels. Dans les deux cas, le contrôle des règles métier est partiel."
 )
 
 
@@ -1545,6 +1553,13 @@ def credit_note_presentation(rapport: dict, credit_note: bool = False, auto_invo
         label = "Non pris en charge"
         line = (f"Profil indiqué par le document : {name} (identifiant technique : {profile_id}) — "
                 "ce profil n'a pas été appliqué : voir le message ci-dessous.")
+    elif rapport.get("processing_status") == "TECHNICAL_FAILURE":
+        # Avenant A4 du 20/11/2026 : un incident technique survenu avant tout choix
+        # de profil (compatibilité structurelle non établie) n'est jamais présenté
+        # comme un profil « non reconnu ».
+        label = "Non déterminé"
+        line = ("Profil : non déterminé — un incident technique a interrompu le contrôle avant le choix "
+                "du profil : voir le message ci-dessous.")
     else:
         label = "Non reconnu"
         line = "Profil : non reconnu — aucun profil pris en charge n'a été identifié dans le document."
@@ -1737,8 +1752,13 @@ if uploaded_file is not None:
         # Un avoir reste présenté comme un avoir, que l'option soit cochée ou non.
         # Une facture d'un profil reconnu autre qu'AIFE (Peppol BIS) est confiée
         # d'office au moteur multiprofil, option cochée ou non.
+        # Avenant A4 du 20/11/2026 : un fichier CII est lui aussi confié d'office
+        # au moteur multiprofil, option cochée ou non ; c'est le moteur qui choisit
+        # le profil de validation par compatibilité structurelle, ou n'en choisit
+        # aucun.
         st.session_state.detection_auto = (
             bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)
+            or is_cii_document(tmp_path)
         ) and not st.session_state.avoir
         # R17 : la confirmation ne vaut que pour le fichier CII réellement validé.
         st.session_state.cible_cii = bool(cii_confirme) and is_cii_document(tmp_path)

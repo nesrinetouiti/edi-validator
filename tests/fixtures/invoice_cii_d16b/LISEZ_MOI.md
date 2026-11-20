@@ -35,6 +35,16 @@ n'est donc jamais reconnu automatiquement. Il s'applique seulement si les quatre
 
 Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconnu, rien n'est contrôlé.
 
+**Avenant A4 du 20/11/2026** (`docs/multiprofile/AVENANT_A4_SELECTION_CII_PAR_COMPATIBILITE_2026-11-20.md`,
+prévaut sur la phrase précédente, conservée comme trace de R17). Sans cible, lorsque les conditions 1 et 2 sont
+réunies, le schéma D16B est exécuté une fois à titre d'observation de compatibilité structurelle (exception R9-A4) :
+compatible → le profil de validation `CII_D16B_INVOICE` est choisi par compatibilité structurelle et le document est
+contrôlé comme sous cible explicite ; non compatible → aucun profil, rien n'est publié comme exécuté ; ressource ou
+schéma indisponible → aucun profil, défaillance technique. La détection n'identifie toujours ni profil ni version, et
+le rapport dit, avec ou sans cible, que la version du format CII utilisée par l'émetteur ne peut pas être établie.
+Le catalogue et la table des vecteurs rejoués portent une colonne `note_avenant_a4` (attendu d'avant de chaque ligne
+actualisée ; vecteur de bordure Factur-X « sans cible » : non rejouable, attendu du référentiel conservé).
+
 ## Trois dossiers
 
 | Dossier | Fichiers | Origine | Licence |

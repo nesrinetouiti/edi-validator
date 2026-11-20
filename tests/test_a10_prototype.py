@@ -1324,6 +1324,12 @@ def test_a10_prototype_peppol_scope_lists_a_rule_that_could_not_be_evaluated():
 
 _CII = _ROOT / "tests" / "fixtures" / "invoice_cii_d16b"
 _CII_VALID = _CII / "synthetique" / "cii_valide_reference.xml"
+# Avenant A4 du 20/11/2026 (clause C12) — phrases du rapport, textes exacts de l'avenant, écrits à la main.
+_CII_VERSION_SENTENCE = (
+    "La version du format CII utilisée par l'émetteur ne peut pas être établie à partir du document.")
+_CII_COMPATIBILITY_SENTENCE = (
+    "Ce document se réclame de la norme EN 16931 et sa structure est compatible avec le format CII D16B ; il a "
+    "été contrôlé selon ce format.")
 _CII_PROFILE = "CII_D16B_INVOICE"
 _CII_NAMES = ("CII_D16B_PROFILE_ID", "CII_CONFIRMATION_LABEL", "CII_CONFIRMATION_HELP", "is_cii_document",
               "is_cii_upload", "is_ubl_credit_note", "run_validation")
@@ -1353,14 +1359,19 @@ def test_a10_prototype_cii_confirmation_texts_are_plain_french():
     namespace = _cii_functions()
     assert namespace["CII_D16B_PROFILE_ID"] == "CII_D16B_INVOICE"
     assert namespace["CII_CONFIRMATION_LABEL"] == "Contrôler ce document comme une facture CII D16B (EN 16931)"
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : « Ce fichier est une facture au format CII. La
+    # version de ce format (D16B ou D22B) ne peut pas être lue dans le fichier : c'est à vous de l'indiquer.
+    # Option décochée : le document n'est pas contrôlé. Option cochée : la structure du document est contrôlée
+    # selon le format CII D16B, puis une partie de ses règles métier (contrôle partiel). »). La case n'est plus
+    # nécessaire lorsque le moteur choisit le profil de validation par compatibilité structurelle ; elle reste
+    # une demande explicite (détail des écarts de structure) ; la version du document n'est jamais établie.
     assert namespace["CII_CONFIRMATION_HELP"] == (
-        "Ce fichier est une facture au format CII. La version de ce format (D16B ou D22B) "
-        "ne peut pas être lue dans le fichier : c'est à vous de l'indiquer. "
-        "Option décochée : le document n'est pas contrôlé. "
-        # R18, lot 1 — attendu actualisé (avant : « … selon le format CII D16B ; ses règles métier ne sont pas
-        # encore contrôlées. ») : un premier lot de règles est contrôlé.
-        "Option cochée : la structure du document est contrôlée selon le format CII D16B, "
-        "puis une partie de ses règles métier (contrôle partiel).")
+        "Ce fichier est une facture au format CII. La version de ce format utilisée par l'émetteur "
+        "ne peut pas être établie à partir du fichier. "
+        "Option décochée : si le document indique la norme EN 16931 et que sa structure est compatible "
+        "avec le format CII D16B, il est contrôlé selon ce format ; sinon il n'est pas contrôlé. "
+        "Option cochée : vous demandez son contrôle selon le format CII D16B, ce qui détaille les "
+        "écarts de structure éventuels. Dans les deux cas, le contrôle des règles métier est partiel.")
     for text in (namespace["CII_CONFIRMATION_LABEL"], namespace["CII_CONFIRMATION_HELP"]):
         for jargon in ("CII_D16B", "profile", "XSD", "namespace", "PARSED", "ruleset", "cible"):
             assert jargon not in text, jargon
@@ -1429,10 +1440,26 @@ def test_a10_prototype_cii_file_without_confirmation_keeps_its_previous_route(mo
         assert default["erreurs"][0]["message"] == (
             "Format 'CII D22B' détecté. Seul UBL 2.1 est supporté en Phase 1. CII D22B et Factur-X seront "
             "ajoutés en Phase 2.")
-        # Option générale cochée : le moteur ne reconnaît pas le profil, rien n'est contrôlé.
+        # Document confié au moteur sans demande de profil (option générale cochée ; depuis l'avenant A4, c'est
+        # aussi le parcours d'office d'un fichier CII à l'écran).
+        # Avenant A4 du 20/11/2026 — attendus actualisés (avant : « Option générale cochée : le moteur ne
+        # reconnaît pas le profil, rien n'est contrôlé », `auto["profile_id"] is None and auto["xsd_used"] is None
+        # and auto["format_detecte"] == "CII D22B"` pour les trois fichiers) : le moteur choisit le profil de
+        # validation, par compatibilité structurelle, pour les deux documents qui indiquent la spécification
+        # EN 16931 et dont la structure est compatible avec le format CII D16B ; le troisième (structure non
+        # compatible) n'est toujours pas contrôlé, et son message le dit.
         auto = run(str(path), tempfile.mkdtemp(), auto_detection=True)
         assert _neutral(auto) == _neutral(validate_document(str(path), output_dir=tempfile.mkdtemp()).report)
-        assert auto["profile_id"] is None and auto["xsd_used"] is None and auto["format_detecte"] == "CII D22B"
+        if path.name == "valid_cii.xml":
+            assert auto["profile_id"] is None and auto["xsd_used"] is None and auto["format_detecte"] == "CII D22B"
+            assert [e["code"] for e in auto["erreurs"]] == ["UNKNOWN_PROFILE"]
+            assert "sa structure n'est pas celle du format CII D16B" in auto["erreurs"][0]["message"]
+            assert _CII_VERSION_SENTENCE in auto["erreurs"][0]["message"]
+        else:
+            assert auto["profile_id"] == "CII_D16B_INVOICE" and auto["format_detecte"] == "CII D16B"
+            assert auto["xsd_used"] == "CrossIndustryInvoice_100pD16B.xsd" and auto["xsd_status"] == "PASSED"
+            assert auto["portee_validation"]["mention"].startswith(_CII_COMPATIBILITY_SENTENCE)
+            assert auto["portee_validation"]["mention"].endswith(_CII_VERSION_SENTENCE)
         explicit_false = run(str(path), tempfile.mkdtemp(), cii_d16b=False)             # même parcours
         assert _neutral(explicit_false) == _neutral(default)
     # Sans confirmation, aucune demande de profil n'est transmise au moteur, hors le service historique.
@@ -1732,3 +1759,68 @@ def test_a10_prototype_incident_on_a_confirmed_cii_invoice_is_contained_and_name
     source = _PROTOTYPE.read_text(encoding="utf-8")
     assert ("st.session_state.avoir or st.session_state.detection_auto or st.session_state.cible_cii, runner)"
             in source)
+
+
+# ============================================================
+# Avenant A4 du 20/11/2026 — un fichier CII est confié d'office au moteur ;
+# la case reste une demande explicite
+# ============================================================
+
+def test_a10_prototype_cii_file_is_sent_to_the_engine_without_the_checkbox():
+    """La case de confirmation n'est plus nécessaire : l'écran confie d'office tout fichier CII au moteur
+    multiprofil, sans demande de profil ; c'est le moteur qui choisit le profil de validation par compatibilité
+    structurelle, ou n'en choisit aucun. La case reste une demande explicite (cible), inchangée, pour le seul
+    fichier CII réellement validé ; la route par défaut de la fonction de routage (service historique) et la
+    présentation d'un avoir ne changent pas."""
+    source = _PROTOTYPE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    expression = (
+        "        st.session_state.detection_auto = (\n"
+        "            bool(detection_auto) or is_invoice_of_another_recognised_profile(tmp_path)\n"
+        "            or is_cii_document(tmp_path)\n"
+        "        ) and not st.session_state.avoir\n")
+    assert source.count(expression) == 1
+    assert source.count("is_cii_document(tmp_path)") == 2                  # parcours d'office, demande explicite
+    assert source.count("st.session_state.cible_cii = bool(cii_confirme) and is_cii_document(tmp_path)") == 1
+    assert source.count("ValidationTargetContext(profile_id=CII_D16B_PROFILE_ID) if cii_d16b else None") == 1
+    # La demande explicite garde la priorité sur le parcours d'office (détail des écarts de structure).
+    assert source.index("if st.session_state.cible_cii:") < source.index("elif st.session_state.detection_auto:")
+    assert "    return validate_invoice(tmp_path, output_dir=output_dir)\n" in source
+    # Le parcours d'office est celui du moteur sans demande : même rapport que validate_document sans cible.
+    run = _cii_functions()["run_validation"]
+    for path in (_CII_VALID, _CII / "synthetique" / "cii_bordure_d22b_element_propre_a_d22b.xml"):
+        office = run(str(path), tempfile.mkdtemp(), auto_detection=True)
+        assert _neutral(office) == _neutral(validate_document(str(path), output_dir=tempfile.mkdtemp()).report)
+        requested = run(str(path), tempfile.mkdtemp(), cii_d16b=True)
+        assert requested["profile_id"] == "CII_D16B_INVOICE"                # demande explicite : cible
+    assert office["profile_id"] is None and office["xsd_used"] is None      # structure non compatible
+    assert requested["xsd_status"] == "FAILED" and requested["nb_erreurs"] >= 1   # écarts détaillés sur demande
+
+
+def test_a10_prototype_cii_invoice_chosen_by_compatibility_is_shown_with_both_sentences():
+    report = validate_document(str(_CII_VALID), output_dir=tempfile.mkdtemp()).report
+    assert report["profile_id"] == "CII_D16B_INVOICE" and report["code_statut"] == 250
+    page = _render(report, auto_invoice=True)
+    assert _html.escape(report["portee_validation"]["mention"]) in page
+    assert _html.escape(_CII_COMPATIBILITY_SENTENCE) in page and _html.escape(_CII_VERSION_SENTENCE) in page
+    # Le profil est « appliqué », jamais « demandé » ni « indiqué par le document ».
+    assert "Profil appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE" in page
+    assert "Profil demandé" not in page and "Profil indiqué par le document" not in page
+
+
+def test_a10_prototype_cii_compatibility_not_established_is_a_technical_incident_never_an_unknown_profile(
+        monkeypatch):
+    real = _validator.resolve_schema
+
+    def unavailable(detection, profiles, inventory, *args, **kwargs):
+        if kwargs.get("resolution_context") is not None:
+            raise OSError("ressource illisible")
+        return real(detection, profiles, inventory, *args, **kwargs)
+
+    monkeypatch.setattr(_validator, "resolve_schema", unavailable)
+    report = validate_document(str(_CII_VALID), output_dir=tempfile.mkdtemp()).report
+    monkeypatch.undo()
+    assert report["processing_status"] == "TECHNICAL_FAILURE" and report["profile_id"] is None
+    page = _visible(_render(report, auto_invoice=True))
+    assert "Contrôle interrompu</div>" in page
+    assert "Profil : non déterminé — un incident technique a interrompu le contrôle avant le choix du profil" in page
+    assert "non reconnu" not in page

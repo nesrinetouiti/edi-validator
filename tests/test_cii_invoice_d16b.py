@@ -82,6 +82,21 @@ document, moyens de paiement, base au taux normal ; soixante-quatorze règles ap
 et le corpus passe de 293 à 362 fichiers (69 fixtures « cii_r18_ » de plus, 305 en
 tout). Vingt et une fixtures des lots 1, 4, 5 et 7, non modifiées, reçoivent une ou
 deux violations du lot 8 : attendu du catalogue.
+
+Avenant A4 du 20/11/2026 (docs/multiprofile/AVENANT_A4_SELECTION_CII_PAR_
+COMPATIBILITE_2026-11-20.md) — attendus actualisés dans ce fichier (mention
+« Avenant A4 du 20/11/2026 — attendu actualisé (avant : …) »). Sans cible, le
+profil de validation CII_D16B_INVOICE est choisi par compatibilité structurelle
+lorsque la spécification est exacte et unique et que le schéma D16B valide le
+document (exception R9-A4 : une seule exécution du schéma, résultat réutilisé) ;
+spécification exacte mais structure non compatible : aucun profil, schéma exécuté
+une fois sans rien publier, message dédié. La détection n'identifie toujours ni
+profil ni version. Rapport (clause C12) : la phrase « La version du format CII
+utilisée par l'émetteur ne peut pas être établie à partir du document. » figure,
+avec ou sans cible, dans la mention de portée ou dans le message publié. Les
+noms des tests de R17 sont conservés (clause C5), leur sens est précisé dans
+leur docstring. Colonne `resultat_sans_cible` du catalogue et attendus des
+vecteurs rejoués : colonne `note_avenant_a4` (valeur d'avant).
 """
 from __future__ import annotations
 
@@ -137,7 +152,10 @@ from profiles.resolution_context import (
     CII_SPECIFICATION_MULTIPLE,
     EXPLICIT_TARGET_REQUIRED_PROFILE_IDS,
     INTERNAL_TARGET_CONTEXT_PROFILE_IDS,
+    STRUCTURAL_COMPATIBILITY_COMPATIBLE,
+    STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE,
     TARGET_PROVENANCE_EXPLICIT_REQUIRED,
+    TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY,
     UBL_VERSION_POLICY_PROFILE_IDS,
     CiiSpecificationDeclaration,
     ValidationTargetContext,
@@ -194,6 +212,21 @@ UNKNOWN_PROFILE_MESSAGE = (
 LEGACY_CII_MESSAGE = (
     "Format 'CII D22B' détecté. Seul UBL 2.1 est supporté en Phase 1. CII D22B et Factur-X seront ajoutés en "
     "Phase 2.")
+# Avenant A4 du 20/11/2026, clause C12 — phrase exacte de l'avenant (§ 2, point 7).
+CII_VERSION_SENTENCE = (
+    "La version du format CII utilisée par l'émetteur ne peut pas être établie à partir du document.")
+CII_COMPATIBILITY_SENTENCE = (
+    "Ce document se réclame de la norme EN 16931 et sa structure est compatible avec le format CII D16B ; il a "
+    "été contrôlé selon ce format.")
+# Avenant A4 du 20/11/2026 — attendu actualisé (avant : UNKNOWN_PROFILE_MESSAGE seul, pour un document CII sans
+# cible) : le message du refus « profil non reconnu » d'un document CII porte la phrase de la clause C12.
+UNKNOWN_CII_MESSAGE = UNKNOWN_PROFILE_MESSAGE + " " + CII_VERSION_SENTENCE
+# Avenant A4 du 20/11/2026 : spécification exacte, structure non compatible avec le format CII D16B.
+NOT_COMPATIBLE_MESSAGE = (
+    "Ce document indique la spécification EN 16931, mais sa structure n'est pas celle du format CII D16B : aucun "
+    "profil de facturation ne lui a été appliqué et le document n'a donc pas été contrôlé. "
+    + CII_VERSION_SENTENCE
+    + " Pour obtenir le détail des écarts de structure, demandez explicitement son contrôle comme facture CII D16B.")
 
 
 # ============================================================
@@ -656,18 +689,53 @@ def test_ubl_documents_carry_no_cii_declaration_and_their_detection_is_unchanged
 
 
 # ============================================================
-# Sans cible : jamais D16B, rien n'est exécuté
+# Sans cible : jamais de version identifiée ; profil de validation choisi seulement par compatibilité
+# (Avenant A4 du 20/11/2026 — intitulé actualisé, avant : « Sans cible : jamais D16B, rien n'est exécuté »)
 # ============================================================
 
 @pytest.mark.parametrize("fixture", CII_ROOT_FIXTURES + ["__oracle__"])
 def test_cii_version_requires_explicit_target(monkeypatch, tmp_path, fixture):
+    """Nom de test de R17 conservé (clause C5 de l'avenant A4) ; sens précisé : AUCUNE VERSION n'est jamais
+    détectée ni demandée sans cible (profil identifié nul, version UNKNOWN, aucune cible) ; sans cible, le
+    profil de validation n'est choisi QUE par compatibilité structurelle (spécification exacte et unique, schéma
+    D16B valide) ; un document propre à D22B ou de structure non compatible n'est jamais choisi.
+
+    Avenant A4 du 20/11/2026 — attendus actualisés (avant : pour tout document, `trace.selected_profile_id is
+    None`, `spies.nothing_was_executed()`, `spies.steps["resolve_schema"] == 1`, message UNKNOWN_PROFILE_MESSAGE
+    et « D16B » absent du rapport écrit). Les attendus d'un document non compatible ou de spécification non
+    exacte sont ceux d'avant, à ceci près : spécification exacte → le schéma D16B est exécuté une fois pour
+    l'observation, sans rien publier, message NOT_COMPATIBLE_MESSAGE ; et le message porte la phrase C12."""
     path = ORACLE_CII if fixture == "__oracle__" else FIX / fixture
+    row = next((r for r in CATALOGUE_ROWS if r["fixture"] == fixture), None)
+    # Document de l'oracle V3 (hors catalogue) : spécification exacte, structure non compatible avec D16B.
+    specification_exact = row is None or row["declaration_specification"] == CII_SPECIFICATION_CONFIRMED
+    compatible = row is not None and "structure=PASSED" in row["resultat_cible_d16b"]
     spies = _Spies(monkeypatch)
     result = _run(path, tmp_path)
     trace, report = result.trace, result.report
-    assert trace.selected_profile_id is None and trace.profile is None and trace.requested_target is None
+    # Jamais de version détectée ni demandée, pour aucun document.
+    assert trace.requested_target is None and trace.detected_profile_id is None
+    assert trace.detection.syntax_version is SyntaxVersion.UNKNOWN and trace.detection.resolved_profile_id is None
+    if compatible:
+        assert trace.selected_profile_id == PROFILE_ID and trace.profile.profile_id == PROFILE_ID
+        assert trace.profile_source == validator.PROFILE_SOURCE_STRUCTURAL_COMPATIBILITY
+        assert trace.target_provenance == TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY
+        assert trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_COMPATIBLE
+        assert trace.cii_specification_policy.classification == CII_SPECIFICATION_CONFIRMED
+        assert spies.schemas == [XSD_NAME] and spies.steps["resolve_schema"] == 1      # une seule exécution
+        assert report["profile_id"] == PROFILE_ID and report["format_detecte"] == "CII D16B"
+        assert report["xsd_status"] == "PASSED" and report["syntax_version"] == "CII_D16B"
+        mention = report["portee_validation"]["mention"]
+        assert mention.startswith(CII_COMPATIBILITY_SENTENCE) and mention.endswith(CII_VERSION_SENTENCE)
+        return
+    assert trace.selected_profile_id is None and trace.profile is None
     assert trace.profile_source == validator.PROFILE_SOURCE_NONE and trace.cii_specification_policy is None
-    assert spies.nothing_was_executed() and spies.steps["resolve_schema"] == 1
+    assert trace.target_provenance is None
+    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert spies.steps["resolve_parser"] == 0 and spies.steps["resolve_rulesets"] == 0
+    assert spies.steps["dispatch_rules"] == 0
+    assert spies.schemas == ([XSD_NAME] if specification_exact else [])
+    assert spies.steps["resolve_schema"] == (2 if specification_exact else 1)
     assert trace.schema_resolution.supported is False
     assert trace.schema_resolution.reason is ResolutionReason.UNKNOWN_PROFILE
     assert report["processing_status"] == "UNKNOWN_PROFILE" and report["validation_level"] == "DETECTION_ONLY"
@@ -676,8 +744,14 @@ def test_cii_version_requires_explicit_target(monkeypatch, tmp_path, fixture):
     assert report["ruleset_used"] == [] and report["compliance_status"] == "NOT_EVALUATED"
     assert report["format_detecte"] == "CII D22B" and report["sources_validation"] == {}
     assert report["code_statut"] == 251 and _codes(report) == ["UNKNOWN_PROFILE"]
-    assert report["erreurs"][0]["message"] == UNKNOWN_PROFILE_MESSAGE
-    assert "D16B" not in json.dumps(_written(report), ensure_ascii=False)
+    assert "portee_validation" not in report
+    if specification_exact:
+        assert trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE
+        assert report["erreurs"][0]["message"] == NOT_COMPATIBLE_MESSAGE
+    else:
+        assert trace.structural_compatibility is None                       # aucune observation, aucun schéma
+        assert report["erreurs"][0]["message"] == UNKNOWN_CII_MESSAGE
+        assert "D16B" not in json.dumps(_written(report), ensure_ascii=False)
 
 
 # ============================================================
@@ -745,6 +819,11 @@ def test_cii_pipeline(monkeypatch, tmp_path):
     # R18, lot 7 — attendu actualisé (avant : 55 règles appelées) : 65, avec les dix règles du lot 7.
     # R18, lot 8 — attendu actualisé (avant : 65 règles appelées) : 74, avec les neuf règles du lot 8.
     assert report["portee_validation"]["regles_appelees"] == 74 and report["portee_validation"]["violations"] == 0
+    # Avenant A4 du 20/11/2026 (clause C12) — attendu ajouté : sous cible explicite aussi, la mention de portée
+    # dit que la version du document n'est pas établie (avant : mention sans cette phrase) ; elle ne dit pas que
+    # le profil a été choisi par compatibilité (il a été demandé).
+    assert report["portee_validation"]["mention"].endswith(" " + CII_VERSION_SENTENCE)
+    assert CII_COMPATIBILITY_SENTENCE not in report["portee_validation"]["mention"]
     # Le JSON écrit est le rapport en mémoire (hors chemin du fichier, jamais écrit).
     written = _written(report)
     assert written == {key: value for key, value in report.items() if key != "_filepath"}
@@ -782,9 +861,11 @@ def test_support_without_rules(monkeypatch, tmp_path, fixture):
     # portée partielle ; sans règle exécutée, elle dit qu'aucune règle n'a été évaluée.
     assert report["sources_validation"] == {"xsd": XSD_NAME}
     assert report["portee_validation"]["regles_appelees"] == 0 and report["portee_validation"]["regles_evaluees"] == 0
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : la mention s'arrêtait à « … n'a pas été établie. ») :
+    # la phrase de la clause C12 suit, sous cible explicite.
     assert report["portee_validation"]["mention"] == (
         "Aucune règle métier n'a été évaluée pour ce document. La conformité à EN 16931 (CII D16B) n'a pas été "
-        "établie.")
+        "établie. " + CII_VERSION_SENTENCE)
     assert _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
     assert report["erreurs"][0]["message"] == PARSED_MESSAGE
     assert report["erreurs"][0]["recommandation"] == PARSED_RECOMMENDATION
@@ -835,23 +916,29 @@ def test_ubl_rules_not_cii(monkeypatch, tmp_path, fixture):
     contexts = [None, TARGET, LEGACY_AIFE_BASE_INVOICE_SERVICE] + [
         ValidationTargetContext(profile_id=pid)
         for pid in ("EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE")]
-    read = 0
+    # Avenant A4 du 20/11/2026 — attendus actualisés (avant : seul le parcours « cible D16B » pouvait faire
+    # contrôler le document et exécuter le ruleset CII ; `if context is not TARGET` pour la branche « rien
+    # d'exécuté » ; `assert not any(count > 1 …)` ; résolution des rulesets et dispatch : `== read`). Un document
+    # lu est désormais contrôlé de la même façon sans cible (profil choisi par compatibilité structurelle) :
+    # deux parcours (sans cible, cible D16B) exécutent le ruleset CII, et lui seul, une fois chacun.
+    read = int(fixture in READ_FIXTURES)
     for index, context in enumerate(contexts):
         result = _run(FIX / fixture, tmp_path / str(index), service_context=context)
-        if context is not TARGET:
+        if context is not TARGET and context is not None:
             assert result.trace.ruleset_used == () and result.report["ruleset_used"] == []
             assert result.trace.selected_profile_id is None and result.report["xsd_used"] is None
         else:
             # R18, lot 1 — attendu actualisé (avant : ruleset_used vide pour tout parcours) : sous la cible D16B,
             # un document lu exécute le ruleset de la facture CII, et lui seul.
-            read = int(fixture in READ_FIXTURES)
             assert result.report["ruleset_used"] == ([CII_RULESET] if read else [])
             assert result.trace.ruleset_used == ((CII_RULESET,) if read else ())
+            if context is None and not read:
+                assert result.trace.selected_profile_id is None and result.report["xsd_used"] is None
     # R18, lot 1 — attendu actualisé (avant : aucune règle appelée, aucune résolution de ruleset, aucun
-    # dispatch) : les seules règles appelées sont celles de la facture CII, une fois, pour un document lu.
+    # dispatch) : les seules règles appelées sont celles de la facture CII, pour un document lu.
     assert spies.rules_called() == (set(CII_IMPLEMENTATION_IDS) if read else set())
-    assert not any(count > 1 for count in spies.rules.values())
-    assert spies.steps["resolve_rulesets"] == read and spies.steps["dispatch_rules"] == read
+    assert all(count in (0, 2 * read) for count in spies.rules.values())
+    assert spies.steps["resolve_rulesets"] == 2 * read and spies.steps["dispatch_rules"] == 2 * read
     assert spies.parsers["ubl_invoice"] == 0 and spies.parsers["ubl_creditnote"] == 0
     assert spies.parsers["ubl_invoice_en16931"] == 0
     assert set(spies.schemas) <= {XSD_NAME}
@@ -865,10 +952,17 @@ def test_cii_d22b_structure_not_assumed_d16b(monkeypatch, tmp_path):
     """Le namespace CII est commun à D16B et D22B et la structure seule ne
     prouve pas la version. Deux documents synthétiques valides en D22B (constat
     hors dépôt, catalogue) : l'un est aussi valide en D16B, l'autre porte un
-    élément absent du schéma D16B. Sans cible : rien n'est sélectionné, pour
-    l'un comme pour l'autre. Avec la cible D16B : le premier est contrôlé comme
-    D16B parce que D16B est demandé (jamais parce qu'il serait prouvé) ; le
-    second est refusé par la structure D16B, sans aucun repli vers D22B."""
+    élément absent du schéma D16B. Avec la cible D16B : le premier est contrôlé
+    comme D16B parce que D16B est demandé (jamais parce qu'il serait prouvé) ; le
+    second est refusé par la structure D16B, sans aucun repli vers D22B.
+
+    Nom de test de R17 conservé (clause C5 de l'avenant A4) ; sens précisé : un
+    document propre à D22B (non compatible avec le schéma D16B) n'est JAMAIS
+    choisi. Avenant A4 du 20/11/2026 — attendu actualisé (avant : « Sans cible :
+    rien n'est sélectionné, pour l'un comme pour l'autre ») : sans cible, le
+    document valide dans les deux versions est contrôlé selon le profil de
+    validation CII D16B choisi par compatibilité structurelle, version non
+    établie ; le document propre à D22B n'est jamais choisi."""
     both, d22b_only = SYN / "cii_bordure_d22b_valide_aussi_d16b.xml", SYN / "cii_bordure_d22b_element_propre_a_d22b.xml"
     reference = etree.parse(str(SYN / REFERENCE)).getroot()
     for path in (both, d22b_only):
@@ -877,9 +971,34 @@ def test_cii_d22b_structure_not_assumed_d16b(monkeypatch, tmp_path):
         assert detect_document(path) == detect_document(SYN / REFERENCE)
         spies = _Spies(monkeypatch)
         without = _run(path, tmp_path / (path.stem + "_sans"))
-        assert without.trace.selected_profile_id is None and spies.nothing_was_executed()
-        assert without.report["syntax_version"] == "UNKNOWN" and without.report["profile_id"] is None
-        assert without.report["format_detecte"] == "CII D22B"                       # libellé historique, pas une preuve
+        # La version n'est jamais détectée, pour l'un comme pour l'autre.
+        assert without.trace.detection.syntax_version is SyntaxVersion.UNKNOWN
+        assert without.trace.detected_profile_id is None and without.trace.requested_target is None
+        if path is both:
+            # Avenant A4 du 20/11/2026 — attendus actualisés (avant : `selected_profile_id is None`,
+            # `spies.nothing_was_executed()`, syntax_version « UNKNOWN », profile_id None, format « CII D22B »).
+            # Le document déclare la spécification EN 16931 et sa structure est compatible avec le schéma D16B :
+            # il est contrôlé selon ce format. Ni la trace ni le rapport ne disent qu'il « est » D16B : la
+            # compatibilité est une observation distincte, la provenance est celle d'un choix par compatibilité,
+            # et le rapport dit que la version n'est pas établie.
+            assert without.trace.selected_profile_id == PROFILE_ID
+            assert without.trace.target_provenance == TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY
+            assert without.trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_COMPATIBLE
+            assert without.report["syntax_version"] == "CII_D16B"           # format de validation appliqué (C12)
+            assert without.report["format_detecte"] == "CII D16B" and spies.schemas == [XSD_NAME]
+            assert without.report["portee_validation"]["mention"].endswith(CII_VERSION_SENTENCE)
+        else:
+            # Élément propre à D22B : jamais choisi. Avenant A4 du 20/11/2026 — attendu actualisé (avant :
+            # `spies.nothing_was_executed()`) : le schéma D16B est exécuté une fois pour l'observation (issue
+            # NON_COMPATIBLE, rien de publié) ; ni parser, ni règle, ni autre schéma.
+            assert without.trace.selected_profile_id is None
+            assert without.trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE
+            assert without.report["erreurs"][0]["message"] == NOT_COMPATIBLE_MESSAGE
+            assert spies.schemas == [XSD_NAME] and sum(spies.parsers.values()) == 0
+            assert spies.rules_called() == set()
+            assert without.report["syntax_version"] == "UNKNOWN" and without.report["profile_id"] is None
+            assert without.report["format_detecte"] == "CII D22B"                   # libellé historique, pas une preuve
+            assert without.report["xsd_status"] == "NOT_RUN" and without.report["xsd_used"] is None
         monkeypatch.undo()
     selected = _run(both, tmp_path / "cible_1", service_context=TARGET)
     # R18, lot 1 — attendu actualisé (avant : validation_level « PARSED ») : le document lu atteint les règles.
@@ -1182,11 +1301,20 @@ def test_oracle_cii_document_on_its_three_routes(monkeypatch, tmp_path):
     automatic = _run(ORACLE_CII, tmp_path / "auto").report
     assert _codes(automatic) == ["UNKNOWN_PROFILE"] and automatic["format_detecte"] == "CII D22B"
     assert automatic["profile_id"] is None and automatic["xsd_used"] is None
-    assert spies.nothing_was_executed()
+    # Avenant A4 du 20/11/2026 — attendus actualisés (avant : `spies.nothing_was_executed()` après le parcours
+    # sans cible, message « profil non reconnu ») : ce document déclare la spécification EN 16931 ; le schéma
+    # D16B est exécuté une fois pour l'observation de compatibilité, la structure n'est pas compatible (issue
+    # NON_COMPATIBLE), aucun profil n'est choisi et rien n'est publié comme exécuté.
+    assert spies.schemas == [XSD_NAME] and sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert automatic["erreurs"][0]["message"] == NOT_COMPATIBLE_MESSAGE
+    assert automatic["xsd_status"] == "NOT_RUN" and automatic["processing_status"] == "UNKNOWN_PROFILE"
+    assert automatic["sources_validation"] == {} and automatic["nb_erreurs"] == 1
     targeted = _run(ORACLE_CII, tmp_path / "cible", service_context=TARGET).report
     assert targeted["profile_id"] == PROFILE_ID and targeted["format_detecte"] == "CII D16B"
     assert targeted["xsd_status"] == "FAILED" and targeted["validation_level"] == "XSD_ONLY"
-    assert spies.schemas == [XSD_NAME] and sum(spies.parsers.values()) == 0
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : `spies.schemas == [XSD_NAME]`, le seul parcours
+    # « cible ») : une exécution par parcours (observation sans cible, puis contrôle sous cible).
+    assert spies.schemas == [XSD_NAME, XSD_NAME] and sum(spies.parsers.values()) == 0
 
 
 def test_aife_and_ubl_routes_never_touch_the_cii_parser_or_schema(monkeypatch, tmp_path):
@@ -1687,9 +1815,11 @@ def test_format_label_never_shows_d22b_next_to_the_d16b_profile(tmp_path):
 # ============================================================
 
 def test_catalogue_lists_every_fixture_once_with_its_family_and_hash():
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : la liste s'arrêtait à « declaration_specification ») :
+    # la colonne « note_avenant_a4 » porte la valeur d'avant de chaque attendu « sans cible » actualisé.
     assert list(CATALOGUE_ROWS[0]) == [
         "fixture", "famille", "origine", "licence", "sha256", "description", "resultat_sans_cible",
-        "resultat_cible_d16b", "declaration_specification"]
+        "resultat_cible_d16b", "declaration_specification", "note_avenant_a4"]
     names = [row["fixture"] for row in CATALOGUE_ROWS]
     on_disk = sorted(p.relative_to(FIX).as_posix() for p in FIX.rglob("*.xml"))
     # R18, lot 1 — attendus actualisés (avant : 57 fichiers, dont 34 synthétiques) : 31 fixtures « cii_r18_ »
@@ -1749,20 +1879,64 @@ def test_catalogue_matches_the_real_pipeline(tmp_path, row):
     assert _result_text(without) == row["resultat_sans_cible"]
     assert _result_text(targeted) == row["resultat_cible_d16b"]
     assert _specification_class(targeted) == row["declaration_specification"]
-    assert _specification_class(without) == "non evaluee"
-    assert without.trace.selected_profile_id is None
+    # Avenant A4 du 20/11/2026 — attendus actualisés (avant : `_specification_class(without) == "non evaluee"` et
+    # `without.trace.selected_profile_id is None` pour toute ligne ; colonne `resultat_sans_cible` à
+    # « traitement=UNKNOWN_PROFILE … » pour tout document CII). Un document que la cible explicite fait contrôler
+    # (structure valide, donc spécification exacte et unique) est contrôlé de la même façon sans cible ; la
+    # colonne `note_avenant_a4` porte l'attendu d'avant, mot pour mot.
+    observation = without.trace.structural_compatibility
+    if "structure=PASSED" in row["resultat_cible_d16b"]:
+        assert row["resultat_sans_cible"] == row["resultat_cible_d16b"]
+        assert row["note_avenant_a4"] == (
+            "Avenant A4 du 20/11/2026 — attendu actualisé (avant : traitement=UNKNOWN_PROFILE ; "
+            "niveau=DETECTION_ONLY ; structure=NOT_RUN ; conformite=NOT_EVALUATED ; profil=aucun ; "
+            "format=CII D22B ; codes=UNKNOWN_PROFILE)")
+        assert _specification_class(without) == CII_SPECIFICATION_CONFIRMED
+        assert without.trace.selected_profile_id == PROFILE_ID
+        assert without.trace.target_provenance == TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY
+        assert observation.outcome == STRUCTURAL_COMPATIBILITY_COMPATIBLE
+    else:
+        assert row["note_avenant_a4"] == ""
+        assert _specification_class(without) == "non evaluee"
+        assert without.trace.selected_profile_id is None
+        if row["declaration_specification"] == CII_SPECIFICATION_CONFIRMED:
+            assert observation.outcome == STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE
+        else:
+            assert observation is None
 
 
 def test_detection_vectors_of_the_referential_are_replayed():
-    """Les 32 vecteurs de détection du référentiel : 13 sélections
-    CII_D16B_INVOICE, 19 UNKNOWN_CII_PROFILE. Trente sont rejoués sur une
+    """Les 32 vecteurs de détection du référentiel. Trente sont rejoués sur une
     fixture dont l'empreinte est celle du vecteur ; les deux vecteurs de
     bordure (exemple Factur-X non copiable) le sont sur un document synthétique,
-    ce que la table déclare."""
+    ce que la table déclare.
+
+    Avenant A4 du 20/11/2026 (clause C9) — attendus actualisés (avant : 13
+    sélections CII_D16B_INVOICE, 19 UNKNOWN_CII_PROFILE ; toute ligne
+    « SANS_CIBLE » attendait UNKNOWN_CII_PROFILE ; aucune colonne de note). Douze
+    vecteurs « SANS_CIBLE » (spécification exacte et unique, schéma D16B valide :
+    justification indépendante du code, A4/vecteurs_a4_independants.csv)
+    attendent CII_D16B_INVOICE choisi par compatibilité, version non établie ; le
+    vecteur de bordure Factur-X « SANS_CIBLE » est non rejouable : attendu du
+    référentiel conservé ; les 3 vecteurs MARQUEUR_NON_EN16931_EXACT et les 16
+    vecteurs « CIBLE » ne changent pas."""
     rows = _vectors()
     assert len(rows) == 32 and len({row["vector_id"] for row in rows}) == 32
     expected = [row["profil_selectionne_attendu"] for row in rows]
-    assert expected.count("CII_D16B_INVOICE") == 13 and expected.count("UNKNOWN_CII_PROFILE") == 19
+    assert expected.count("CII_D16B_INVOICE") == 25 and expected.count("UNKNOWN_CII_PROFILE") == 7
+    without_target = [row for row in rows if row["cible"] == "aucune"]
+    assert len(without_target) == 16
+    updated = [row for row in rows if row["note_avenant_a4"].startswith(
+        "Avenant A4 du 20/11/2026 — attendu actualisé (avant : UNKNOWN_CII_PROFILE)")]
+    not_replayable = [row for row in rows if row["note_avenant_a4"].startswith(
+        "Avenant A4 du 20/11/2026 — vecteur non rejouable")]
+    assert len(updated) == 12 and len(not_replayable) == 1
+    assert all(row in without_target and row["profil_selectionne_attendu"] == PROFILE_ID for row in updated)
+    assert all(row["rejeu"].startswith("EXACT") for row in updated)
+    assert not_replayable[0]["profil_selectionne_attendu"] == "UNKNOWN_CII_PROFILE"     # attendu conservé
+    assert not_replayable[0]["categorie"] == "VERSION_BORDURE" and not_replayable[0]["cible"] == "aucune"
+    assert all(row["note_avenant_a4"] == "" for row in rows if row not in updated and row not in not_replayable)
+    assert sum(row["profil_selectionne_attendu"] == "CII_D16B_INVOICE" for row in without_target) == 12
     exact = [row for row in rows if row["rejeu"].startswith("EXACT")]
     substituted = [row for row in rows if row["rejeu"].startswith("SUBSTITUTION_SYNTHETIQUE")]
     assert len(exact) == 30 and len(substituted) == 2
@@ -1782,11 +1956,25 @@ def test_detection_vector(tmp_path, row):
     context = TARGET if row["cible"] == PROFILE_ID else None
     result = _run(FIX / row["fixture_rejouee"], tmp_path, service_context=context)
     selected = result.trace.selected_profile_id
+    if row["note_avenant_a4"].startswith("Avenant A4 du 20/11/2026 — vecteur non rejouable"):
+        # Avenant A4 du 20/11/2026 — attendu actualisé (avant : le document de substitution était rejoué contre
+        # l'attendu du vecteur, UNKNOWN_CII_PROFILE). Le document du vecteur n'est pas dans le dépôt : son attendu
+        # du référentiel est conservé, sans pouvoir être rejoué. Le document de substitution (valide en D16B et en
+        # D22B) porte le cas de bordure : choisi par compatibilité structurelle, version non établie.
+        assert row["profil_selectionne_attendu"] == "UNKNOWN_CII_PROFILE"
+        assert selected == PROFILE_ID and result.trace.detected_profile_id is None
+        assert result.trace.target_provenance == TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY
+        assert result.report["portee_validation"]["mention"].endswith(CII_VERSION_SENTENCE)
+        return
     if row["profil_selectionne_attendu"] == "CII_D16B_INVOICE":
         assert selected == PROFILE_ID and result.report["xsd_status"] == "PASSED"
         # R18, lot 1 — attendu actualisé (avant : ruleset_used vide, « aucun ruleset avant R18 ») : le document
         # sélectionné et lu exécute le ruleset de la facture CII.
         assert result.report["ruleset_used"] == [CII_RULESET]
+        # Avenant A4 du 20/11/2026 — attendu ajouté : provenance selon le parcours ; version jamais détectée.
+        assert result.trace.target_provenance == (
+            TARGET_PROVENANCE_EXPLICIT_REQUIRED if context is TARGET else TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY)
+        assert result.trace.detection.syntax_version is SyntaxVersion.UNKNOWN
     else:
         # UNKNOWN_CII_PROFILE : nom de l'issue (aucun profil sélectionné), pas une valeur du rapport.
         assert selected is None and result.trace.detection.syntax is SyntaxType.CII

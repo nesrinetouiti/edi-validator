@@ -1420,8 +1420,11 @@ def test_reference_invoice_runs_the_composition_once_in_order(monkeypatch, tmp_p
         # 65 appelées, 64 applicables et évaluées — les dix règles du lot 7 sont évaluées.
         # R18, lot 8 — attendu actualisé (avant : « (64 règle(s) évaluée(s)) », 65 appelées, 64 applicables et évaluées, seule
         # BR-CL-17 sans objet) : 74 appelées, 67 applicables et évaluées — BR-31 à BR-33 et BR-36 à BR-38 sans objet.
+        # Avenant A4 du 20/11/2026 — attendu actualisé (avant : la mention s'arrêtait à « … n'a pas été établie. ») :
+        # la phrase de la clause C12 suit, sous cible explicite.
         "mention": ("Contrôles réalisés avec succès sur le périmètre actuellement pris en charge (67 règle(s) "
-                    "évaluée(s)). La conformité complète à EN 16931 (CII D16B) n'a pas été établie."),
+                    "évaluée(s)). La conformité complète à EN 16931 (CII D16B) n'a pas été établie. "
+                    "La version du format CII utilisée par l'émetteur ne peut pas être établie à partir du document."),
         "regles_appelees": 74, "regles_applicables": 67, "regles_evaluees": 67, "regles_non_evaluees": 7,
         "regles_en_violation": 0, "violations": 0,
         "detail_non_evaluees": [{"regle": rule, "statut": "NON_APPLICABLE", "motif": "CONTEXTE_ABSENT", "explication": MOTIF_TEXT}
@@ -1625,9 +1628,12 @@ def test_multiple_occurrences_are_stopped_by_the_structure_before_any_rule(monke
     assert report["ruleset_used"] == [] and spies.rules_called() == set() and spies.steps["dispatch_rules"] == 0
     assert {error["code"] for error in report["erreurs"]} == {"IRR_SYNTAX"}
     assert report["portee_validation"]["regles_appelees"] == 0
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : la mention s'arrêtait à « … n'a pas été établie. ») :
+    # la phrase de la clause C12 suit, sous cible explicite.
     assert report["portee_validation"]["mention"] == (
         "Le contrôle de structure (XSD) a échoué : aucune règle métier n'a été évaluée. La conformité à "
-        "EN 16931 (CII D16B) n'a pas été établie.")
+        "EN 16931 (CII D16B) n'a pas été établie. La version du format CII utilisée par l'émetteur ne peut pas "
+        "être établie à partir du document.")
 
 
 # ============================================================
@@ -1778,11 +1784,16 @@ def test_no_ubl_aife_or_peppol_rule_runs_on_a_cii_document(monkeypatch, tmp_path
         for pid in ("EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE")]
     for index, context in enumerate(contexts):
         report = _run(SYN / fixture, tmp_path / str(index), service_context=context).report
-        assert report["ruleset_used"] == ([RULESET] if context is TARGET else [])
+        # Avenant A4 du 20/11/2026 — attendus actualisés (avant : `[RULESET] if context is TARGET else []` ;
+        # `spies.rules[key] == 1` ; parser CII 1 ; dispatch 1). Ces trois documents déclarent la spécification
+        # exacte et sont valides au schéma D16B : sans cible, le profil de validation est choisi par
+        # compatibilité structurelle et ils sont contrôlés de la même façon. Les règles CII, et elles seules,
+        # s'exécutent donc dans deux parcours.
+        assert report["ruleset_used"] == ([RULESET] if context is TARGET or context is None else [])
     assert spies.rules_called() == set(LOT_IMPLEMENTATION_IDS)                 # les règles CII, et elles seules
-    assert all(spies.rules[key] == 1 for key in LOT_IMPLEMENTATION_IDS)        # sous la seule cible D16B
-    assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 1, "ubl_invoice_en16931": 0}
-    assert spies.steps["dispatch_rules"] == 1
+    assert all(spies.rules[key] == 2 for key in LOT_IMPLEMENTATION_IDS)        # sans cible, et sous la cible D16B
+    assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 0, "cii_invoice": 2, "ubl_invoice_en16931": 0}
+    assert spies.steps["dispatch_rules"] == 2
 
 
 def test_rule_functions_refuse_every_other_model():

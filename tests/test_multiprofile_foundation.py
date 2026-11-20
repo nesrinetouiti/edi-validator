@@ -423,7 +423,17 @@ def test_outcome_row_in_prudent_mode(monkeypatch, tmp_path, outcome, document, s
     assert trace.compliance_status is ComplianceStatus.NOT_EVALUATED
     assert trace.validation_level.value == level and trace.xsd_status is XsdStatus.NOT_RUN
     # R6 réellement consulté en mode prudent : refus UNKNOWN_PROFILE, aucun XSD implicite.
-    assert spies.count("resolve_schema") == 1
+    # Avenant A4 du 20/11/2026 (exception R9-A4) — attendu actualisé pour la seule ligne du document CII
+    # (avant : `spies.count("resolve_schema") == 1` pour toute ligne). Ce document déclare exactement la
+    # spécification EN 16931 : R6 est consulté une fois pour l'observation de compatibilité structurelle (le
+    # schéma D16B est alors exécuté une fois, hors du validateur historique compté ci-dessous ; issue
+    # NON_COMPATIBLE, aucun profil choisi), puis une fois pour le refus UNKNOWN_PROFILE publié. Aucun profil,
+    # aucun XSD publié, aucun parser, aucune règle : inchangé.
+    assert spies.count("resolve_schema") == (2 if document == DOC_CII else 1)
+    if document == DOC_CII:
+        assert trace.structural_compatibility.outcome == "NON_COMPATIBLE"
+    else:
+        assert trace.structural_compatibility is None
     assert trace.schema_resolution.supported is False
     assert trace.schema_resolution.reason is ResolutionReason.UNKNOWN_PROFILE
     assert trace.schema_resolution.xsd_path is None
@@ -464,7 +474,9 @@ def test_no_forbidden_routing_across_the_whole_matrix(monkeypatch, tmp_path):
     assert spies.count("dispatch_rules") == 1 and spies.rule_counts() == expected_rule_counts(1)
     # R17 — attendu actualisé (avant : 12 + …, « 14 profils − 2 documents CII (gate legacy) ») : la cible
     # CII_D16B_INVOICE ne passe plus par la gate legacy ; seule la ligne FACTURX_CII y est arrêtée.
-    assert spies.count("resolve_schema") == 13 + len(OUTCOME_ROWS)  # 14 profils − 1 document CII (gate legacy)
+    # Avenant A4 du 20/11/2026 — attendu actualisé (avant : 13 + len(OUTCOME_ROWS)) : une consultation de plus,
+    # celle de l'observation de compatibilité structurelle du document CII des lignes d'outcome (sans cible).
+    assert spies.count("resolve_schema") == 13 + len(OUTCOME_ROWS) + 1  # 14 profils − 1 document CII (gate legacy)
 
 
 # ============================================================

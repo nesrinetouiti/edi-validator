@@ -234,6 +234,45 @@ CII_SPECIFICATION_IDS: dict[str, str] = {"CII_D16B_INVOICE": "urn:cen.eu:en16931
 # Provenance de la sélection (libellé de trace, pas une valeur d'énumération).
 TARGET_PROVENANCE_EXPLICIT_REQUIRED = "EXPLICIT_TARGET_REQUIRED_CONFIRMED_BY_SPECIFICATION"
 
+# Avenant A4 du 20/11/2026 (docs/multiprofile/AVENANT_A4_SELECTION_CII_PAR_
+# COMPATIBILITE_2026-11-20.md) — choix du PROFIL DE VALIDATION par compatibilité
+# structurelle, sans cible de l'appelant. Quatre notions, jamais confondues :
+#   - profil identifié (détection R5) : toujours nul pour CII, version UNKNOWN ;
+#   - compatibilité structurelle : issue d'une exécution unique du schéma D16B
+#     retenu (COMPATIBLE / NON_COMPATIBLE / NON_ETABLIE), publiée comme une
+#     observation distincte (« compatible avec D16B », jamais « est D16B ») ;
+#   - profil de validation choisi : CII_D16B_INVOICE si, et seulement si, la
+#     compatibilité est COMPATIBLE, avec la provenance propre ci-dessous
+#     (distincte de la détection et de la cible explicite) ;
+#   - version réelle du document : non établie, avec ou sans cible.
+# Exception R9-A4 (clause C11) : le schéma n'est exécuté sans profil résolu que
+# si les sept conditions cumulatives de l'avenant sont réunies (voir
+# pipeline/validator.py, _structural_compatibility_applies). Condition (7) :
+# liste fermée d'UN SEUL profil, donc d'un seul schéma ; toute autre taille de
+# liste interdit l'observation.
+STRUCTURAL_COMPATIBILITY_PROFILE_IDS: frozenset[str] = frozenset({"CII_D16B_INVOICE"})
+TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY = "CHOSEN_BY_STRUCTURAL_COMPATIBILITY"
+STRUCTURAL_COMPATIBILITY_CONTEXT_LABEL = "STRUCTURAL_COMPATIBILITY"
+
+# Issues de l'observation de compatibilité structurelle (libellés de trace).
+STRUCTURAL_COMPATIBILITY_COMPATIBLE = "COMPATIBLE"
+STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE = "NON_COMPATIBLE"
+STRUCTURAL_COMPATIBILITY_NOT_ESTABLISHED = "NON_ETABLIE"
+
+# Phrases du rapport (avenant A4, clause C12), textes exacts de l'avenant.
+# Pour un document CII traité par le moteur multiprofil sans cible, ou sous la
+# cible d'un profil de STRUCTURAL_COMPATIBILITY_PROFILE_IDS : la version réelle
+# du document n'est jamais établie (`format_detecte` et `syntax_version`
+# désignent le format de validation appliqué, valeurs et clés inchangées). Le
+# service historique AIFE n'est jamais concerné.
+CII_VERSION_NOT_ESTABLISHED_SENTENCE = (
+    "La version du format CII utilisée par l'émetteur ne peut pas être établie à partir du document."
+)
+CII_CHOSEN_BY_COMPATIBILITY_SENTENCE = (
+    "Ce document se réclame de la norme EN 16931 et sa structure est compatible avec le format "
+    "CII D16B ; il a été contrôlé selon ce format."
+)
+
 # Classes de la déclaration de spécification CII (libellés de trace).
 CII_SPECIFICATION_CONFIRMED = "CONFIRMED"
 CII_SPECIFICATION_ABSENT = "ABSENT"

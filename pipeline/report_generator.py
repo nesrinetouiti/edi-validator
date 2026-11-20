@@ -29,6 +29,12 @@ from profiles.models import (
     ValidationLevel,
     XsdStatus,
 )
+from profiles.resolution_context import (
+    CII_CHOSEN_BY_COMPATIBILITY_SENTENCE,
+    CII_VERSION_NOT_ESTABLISHED_SENTENCE,
+    STRUCTURAL_COMPATIBILITY_PROFILE_IDS,
+    TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY,
+)
 
 # ------------------------------------------------------------------ #
 #  Métadonnées multiprofils additives (R10) — guide §1.6 / §9.7
@@ -1108,6 +1114,23 @@ def _partial_scope_notice(context: "_ExecutionContext", execution_trace: Any) ->
             f" Le document déclare une extension de la spécification Peppol (« {extension['suffixe']} ») : "
             "ses règles ne sont pas contrôlées."
         )
+    # Avenant A4 du 20/11/2026, clause C12 : pour un document CII contrôlé (ou
+    # refusé) selon un profil de STRUCTURAL_COMPATIBILITY_PROFILE_IDS, avec ou
+    # sans cible, la version réelle du document n'est pas établie ;
+    # `format_detecte` et `syntax_version` désignent le format de validation
+    # appliqué (valeurs et clés inchangées). Profil choisi par compatibilité
+    # structurelle : la mention le dit d'abord. La compatibilité n'est jamais
+    # présentée comme une conformité : la mention de portée est conservée.
+    detection = context.detection
+    if (
+        profile.profile_id in STRUCTURAL_COMPATIBILITY_PROFILE_IDS
+        and detection is not None
+        and detection.syntax is SyntaxType.CII
+        and detection.container_format is ContainerFormat.XML
+    ):
+        if getattr(execution_trace, "target_provenance", None) == TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY:
+            mention = f"{CII_CHOSEN_BY_COMPATIBILITY_SENTENCE} {mention}"
+        mention = f"{mention} {CII_VERSION_NOT_ESTABLISHED_SENTENCE}"
     notice = {
         "couverture": "PARTIELLE",
         "referentiel": referential,

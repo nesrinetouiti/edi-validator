@@ -11,7 +11,11 @@
 #
 # Mode prudent (service_context=None) : un profil inconnu ou non résolu n'entraîne
 # ni XSD implicite, ni parser, ni règle ; la raison stable est portée dans le
-# rapport et la compliance interne reste NOT_EVALUATED.
+# rapport et la compliance interne reste NOT_EVALUATED. Seule exception :
+# l'exception R9-A4 (avenant A4 du 20/11/2026), observation de compatibilité
+# structurelle d'un document CII avec le schéma D16B, à sept conditions
+# cumulatives (_structural_compatibility_candidate) ; hors de ces conditions,
+# aucun schéma n'est exécuté sans profil résolu.
 #
 # Façade legacy validate_invoice : le service historique « AIFE BASE Invoice »
 # est une cible de validation explicitement demandée par l'appelant
@@ -48,11 +52,13 @@ from pipeline.xsd_validator import XsdValidationResult, validate_xsd
 from profiles.detector import inspect_document, resolve_profile
 from profiles.models import (
     ComplianceStatus,
+    ContainerFormat,
     DetectionResult,
     DocumentType,
     ParserResolution,
     ProcessingStatus,
     ProfileDefinition,
+    ProfileStatus,
     ResolutionReason,
     RulesetDefinition,
     RulesetResolution,
@@ -66,12 +72,19 @@ from profiles.resolution_context import (
     CII_SPECIFICATION_ABSENT,
     CII_SPECIFICATION_IDS,
     CII_SPECIFICATION_MULTIPLE,
+    CII_VERSION_NOT_ESTABLISHED_SENTENCE,
     EXPLICIT_TARGET_REQUIRED_PROFILE_IDS,
     INTERNAL_CONTEXT_LABEL,
     INTERNAL_TARGET_CONTEXT_PROFILE_IDS,
+    STRUCTURAL_COMPATIBILITY_COMPATIBLE,
+    STRUCTURAL_COMPATIBILITY_CONTEXT_LABEL,
+    STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE,
+    STRUCTURAL_COMPATIBILITY_NOT_ESTABLISHED,
+    STRUCTURAL_COMPATIBILITY_PROFILE_IDS,
     TARGET_PROVENANCE_DETECTION,
     TARGET_PROVENANCE_EXPLICIT_CONFIRMED,
     TARGET_PROVENANCE_EXPLICIT_REQUIRED,
+    TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY,
     UBL_VERSION_DECLARED_2_0,
     UBL_VERSION_EDGE_WHITESPACE,
     UBL_VERSION_EMPTY,
@@ -114,6 +127,9 @@ STEP_PARSE = "parse"
 STEP_RULESET_RESOLUTION = "resolve_rulesets"
 STEP_DISPATCH = "dispatch_rules"
 STEP_REPORT = "generate_report"
+# Avenant A4 (exception R9-A4) : observation de compatibilité structurelle CII
+# D16B, sans profil résolu ni cible (une exécution du schéma, au plus).
+STEP_STRUCTURAL_COMPATIBILITY = "observe_structural_compatibility"
 
 # Provenance du profil appliqué.
 PROFILE_SOURCE_NONE = "NONE"
@@ -123,6 +139,11 @@ PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT = "LEGACY_SERVICE_CONTEXT"
 # n'est jamais étiquetée comme le service historique et ne force jamais le
 # profil : la détection doit l'avoir positivement confirmé.
 PROFILE_SOURCE_EXPLICIT_TARGET = "EXPLICIT_TARGET"
+# Avenant A4 du 20/11/2026 : profil de validation choisi par compatibilité
+# structurelle, sans cible de l'appelant (spécification exacte et unique, schéma
+# D16B valide). Ni détection (R5 ne reconnaît jamais un profil CII), ni cible :
+# ce n'est ni une identification de profil ni une preuve de version.
+PROFILE_SOURCE_STRUCTURAL_COMPATIBILITY = "STRUCTURAL_COMPATIBILITY"
 
 # Raisons d'arrêt propres à l'orchestrateur (les autres raisons sont les valeurs
 # de DetectionReason / ResolutionReason).
@@ -160,6 +181,32 @@ class TechnicalFailure:
     cause: BaseException
     ruleset_id: str | None = None
     implementation_id: str | None = None
+
+
+@dataclass(frozen=True)
+class StructuralCompatibility:
+    """Avenant A4 — observation de compatibilité structurelle d'un document CII
+    avec le schéma du profil de validation candidat (exception R9-A4).
+
+    `outcome` : COMPATIBLE (schéma exécuté, aucune erreur), NON_COMPATIBLE
+    (schéma exécuté, erreurs : ni publiées, ni comptées, aucun profil choisi) ou
+    NON_ETABLIE (ressource refusée par R6, schéma illisible ou exception
+    technique : aucun profil choisi). `schema_executed` : nom du schéma
+    réellement exécuté pour l'observation (None si aucune exécution n'a abouti).
+    `reason` : raison du refus de ressource ou type de l'exception (NON_ETABLIE
+    seulement). Ce n'est jamais une identification de profil ni de version, ni
+    une conformité."""
+
+    profile_id: str
+    outcome: str
+    schema_executed: str | None = None
+    reason: str | None = None
+
+
+class StructuralCompatibilityNotEstablished(Exception):
+    """Cause conservée en mémoire (jamais publiée telle quelle) lorsque R6 refuse
+    la ressource du schéma de l'observation (déclaration, activation, fichier,
+    empreinte) : la compatibilité n'est pas établie."""
 
 
 @dataclass
@@ -210,6 +257,11 @@ class ExecutionTrace:
     # évaluée : aucune cible de ce type, ou document d'une autre syntaxe).
     cii_specification_declaration: CiiSpecificationDeclaration | None = None
     cii_specification_policy: CiiSpecificationPolicyOutcome | None = None
+    # Avenant A4 — observation de compatibilité structurelle, distincte du
+    # profil détecté (detected_profile_id, toujours nul pour CII) et du profil
+    # choisi (selected_profile_id). None : observation non tentée (une des sept
+    # conditions de l'exception R9-A4 n'est pas réunie ; aucun schéma exécuté).
+    structural_compatibility: "StructuralCompatibility | None" = None
 
     def step(self, name: str) -> None:
         self.executed_steps.append(name)
@@ -309,6 +361,7 @@ def _finish(
     xsd_used: Optional[str] = None,
 ) -> DocumentValidation:
     """Point d'écriture unique du rapport : toute sortie du moteur passe ici."""
+    input_error = _with_cii_version_sentence(trace, input_error)
     trace.processing_status = processing_status
     trace.compliance_status = compliance_status
     trace.validation_level = validation_level
@@ -329,6 +382,44 @@ def _finish(
         execution_trace=trace,
     )
     return DocumentValidation(report=report, trace=trace)
+
+
+def _cii_version_sentence_applies(trace: ExecutionTrace) -> bool:
+    """Avenant A4, clause C12 : la phrase « version non établie » accompagne le
+    rapport de tout document CII (conteneur XML) traité par le moteur
+    multiprofil sans cible, ou sous la cible d'un profil de
+    STRUCTURAL_COMPATIBILITY_PROFILE_IDS. Le service historique AIFE et les
+    cibles des autres profils ne sont jamais concernés."""
+    detection = trace.detection
+    if (
+        detection is None
+        or detection.container_format is not ContainerFormat.XML
+        or detection.syntax is not SyntaxType.CII
+    ):
+        return False
+    context = trace.service_context
+    return context is None or context.profile_id in STRUCTURAL_COMPATIBILITY_PROFILE_IDS
+
+
+def _with_cii_version_sentence(trace: ExecutionTrace, input_error: Optional[InputError]) -> Optional[InputError]:
+    """Avenant A4, clause C12, rapport sans profil de validation (aucune mention
+    de portée) : la phrase est portée par le message du refus ou de la
+    défaillance publié, une seule fois. Avec un profil de
+    STRUCTURAL_COMPATIBILITY_PROFILE_IDS, elle est portée par la mention de
+    portée (pipeline/report_generator.py) : le message n'est pas modifié."""
+    if (
+        input_error is None
+        or trace.profile is not None
+        or not _cii_version_sentence_applies(trace)
+        or CII_VERSION_NOT_ESTABLISHED_SENTENCE in (input_error.message or "")
+    ):
+        return input_error
+    return InputError(
+        code=input_error.code,
+        message=f"{input_error.message} {CII_VERSION_NOT_ESTABLISHED_SENTENCE}",
+        line=input_error.line,
+        column=input_error.column,
+    )
 
 
 def _technical_failure(
@@ -669,6 +760,70 @@ def _detection_profiles(
     return profiles if len(kept) == len(candidates) else kept
 
 
+def _structural_compatibility_candidate(
+    service_context: ValidationTargetContext | None,
+    profile: ProfileDefinition | None,
+    detection: DetectionResult,
+    observation,
+    profiles_by_id: Mapping[str, ProfileDefinition],
+) -> tuple[ProfileDefinition, CiiSpecificationPolicyOutcome] | None:
+    """Avenant A4, exception R9-A4 (clause C11) : profil candidat à
+    l'observation de compatibilité structurelle, ou None — et alors aucun
+    schéma n'est exécuté sans profil résolu (mode prudent R9 inchangé).
+
+    Conditions cumulatives (la condition (6), ressource déclarée à
+    l'inventaire, activée, présente et conforme à son empreinte, est établie
+    ensuite par le résolveur R6, règles du § 4 de R9 inchangées) :
+      (1) aucun contexte de service et aucune cible ;
+      (2) la détection n'a résolu aucun profil ;
+      (3) conteneur XML, racine et namespace CII (syntaxe CII observée) ;
+      (4) identifiant de spécification exactement celui du profil, une fois ;
+      (5) profil présent au registre, ni PLANNED ni UNSUPPORTED, plafond
+          autorisant le schéma ;
+      (7) liste fermée d'un seul profil, donc d'un seul schéma, exécuté par le
+          chemin fermé du schéma D16B ; aucun autre candidat, aucun import
+          dynamique.
+    """
+    if service_context is not None:                                          # (1)
+        return None
+    if profile is not None or detection.resolved_profile_id is not None:     # (2)
+        return None
+    declaration = getattr(observation, "cii_specification_declaration", None)
+    if (                                                                     # (3)
+        detection.container_format is not ContainerFormat.XML
+        or detection.syntax is not SyntaxType.CII
+        or not isinstance(declaration, CiiSpecificationDeclaration)
+    ):
+        return None
+    if len(STRUCTURAL_COMPATIBILITY_PROFILE_IDS) != 1:                       # (7)
+        return None
+    (candidate_id,) = STRUCTURAL_COMPATIBILITY_PROFILE_IDS
+    if (                                                                     # (7)
+        candidate_id not in CII_D16B_SCHEMA_PROFILE_IDS
+        or candidate_id not in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS
+        or candidate_id in INTERNAL_TARGET_CONTEXT_PROFILE_IDS
+    ):
+        return None
+    expected_specification = CII_SPECIFICATION_IDS.get(candidate_id)
+    if not isinstance(expected_specification, str) or not expected_specification:
+        return None
+    policy = evaluate_cii_specification_policy(declaration, expected_specification)
+    if not policy.target_confirmed:                                          # (4)
+        return None
+    candidate = profiles_by_id.get(candidate_id)
+    if (                                                                     # (5)
+        not isinstance(candidate, ProfileDefinition)
+        or candidate.profile_id != candidate_id
+        or candidate.profile_status in (ProfileStatus.PLANNED, ProfileStatus.UNSUPPORTED)
+        or candidate.max_validation_level in _LEVELS_WITHOUT_XSD
+        or candidate.container_format is not detection.container_format
+        or candidate.syntax is not detection.syntax
+        or candidate.document_type is not detection.document_type
+    ):
+        return None
+    return candidate, policy
+
+
 def validate_document(
     filepath: str,
     *,
@@ -910,6 +1065,104 @@ def validate_document(
         )
     trace.step(STEP_SCHEMA_RESOLUTION)
 
+    # Avenant A4 du 20/11/2026 — exception R9-A4 : observation de compatibilité
+    # structurelle CII D16B, sans cible et sans profil résolu, uniquement si les
+    # sept conditions cumulatives sont réunies (_structural_compatibility_
+    # candidate ; condition (6), la ressource, est établie par R6 ci-dessous).
+    # Hors de ces conditions : mode prudent R9 inchangé, aucun schéma exécuté.
+    # Le schéma est exécuté ici une fois :
+    #   - COMPATIBLE : le profil de validation est choisi (provenance propre),
+    #     le même résultat est réutilisé à l'étape 5 (aucune seconde exécution) ;
+    #   - NON_COMPATIBLE : aucun profil choisi ; ni xsd_used, ni erreurs de
+    #     structure, ni sources_validation ; parcours « profil non reconnu » avec
+    #     un message qui le dit ;
+    #   - NON_ETABLIE (ressource refusée par R6, schéma illisible, exception) :
+    #     aucun profil choisi ; défaillance technique publiée comme telle.
+    preselected_resolution: SchemaResolution | None = None
+    preselected_xsd: XsdValidationResult | None = None
+    compatibility_candidate = _structural_compatibility_candidate(
+        service_context, profile, detection, observation, profiles_by_id
+    )
+    if compatibility_candidate is not None:
+        candidate, compatibility_policy = compatibility_candidate
+        trace.step(STEP_STRUCTURAL_COMPATIBILITY)
+        internal_context = ValidationTargetContext(profile_id=candidate.profile_id)
+        probe_resolution: SchemaResolution | None = None
+        probe_result: XsdValidationResult | None = None
+        probe_failure: BaseException | None = None
+        try:
+            probe_resolution = resolve_schema(
+                detection, profiles_by_id, resource_inventory,
+                project_root=project_root, resolution_context=internal_context,
+            )
+            if probe_resolution.supported and probe_resolution.xsd_path is not None:
+                probe_result = _validate_selected_xsd(
+                    accepted, root / probe_resolution.xsd_path, candidate.document_type, candidate.profile_id
+                )
+        except Exception as exc:
+            probe_failure = exc
+        if probe_failure is not None or probe_result is None:
+            # NON_ETABLIE : la compatibilité n'est pas un fait établi du document.
+            if probe_failure is not None:
+                cause: BaseException = probe_failure
+                reason = type(probe_failure).__name__
+                detail = reason
+            else:
+                reason = (
+                    probe_resolution.reason.value
+                    if probe_resolution is not None and probe_resolution.reason is not None
+                    else "SCHEMA_NOT_SELECTED"
+                )
+                cause = StructuralCompatibilityNotEstablished(reason)
+                detail = f"ressource de validation indisponible (raison : {reason})"
+            trace.structural_compatibility = StructuralCompatibility(
+                profile_id=candidate.profile_id,
+                outcome=STRUCTURAL_COMPATIBILITY_NOT_ESTABLISHED,
+                schema_executed=None,
+                reason=reason,
+            )
+            trace.technical_failure = TechnicalFailure(
+                step=STEP_STRUCTURAL_COMPATIBILITY, exception_type=type(cause).__name__, cause=cause,
+            )
+            err = InputError(
+                code=STOP_TECHNICAL_FAILURE,
+                message=(
+                    f"Défaillance technique lors de l'étape '{STEP_STRUCTURAL_COMPATIBILITY}' : {detail}. "
+                    "La compatibilité de la structure de ce document avec le format CII D16B n'a pas pu "
+                    "être établie : aucun profil de facturation n'a été choisi et le document n'a pas été "
+                    "contrôlé. La validation n'a pas pu être conclue."
+                ),
+            )
+            return _finish(
+                trace, output_dir=output_dir,
+                processing_status=ProcessingStatus.TECHNICAL_FAILURE,
+                compliance_status=ComplianceStatus.NOT_EVALUATED,
+                validation_level=_detection_level(detection),
+                stop_reason=err.code, invoice_id=None, format_detected=legacy_format,
+                input_error=err,
+            )
+        if probe_result.has_errors():
+            # NON_COMPATIBLE : rien n'est publié comme exécuté, aucun repli.
+            trace.structural_compatibility = StructuralCompatibility(
+                profile_id=candidate.profile_id,
+                outcome=STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE,
+                schema_executed=probe_result.xsd_used,
+            )
+        else:
+            # COMPATIBLE : profil de validation choisi ; ni détection, ni cible.
+            trace.structural_compatibility = StructuralCompatibility(
+                profile_id=candidate.profile_id,
+                outcome=STRUCTURAL_COMPATIBILITY_COMPATIBLE,
+                schema_executed=probe_result.xsd_used,
+            )
+            profile = candidate
+            target_context = internal_context
+            trace.profile = profile
+            trace.profile_source = PROFILE_SOURCE_STRUCTURAL_COMPATIBILITY
+            trace.internal_target_context = STRUCTURAL_COMPATIBILITY_CONTEXT_LABEL
+            trace.cii_specification_policy = compatibility_policy
+            preselected_resolution, preselected_xsd = probe_resolution, probe_result
+
     # R13 / INC-3, E2 : politique de déclaration de version (HD-P02-04 b),
     # appliquée avant la résolution du schéma pour un profil positivement
     # reconnu qui y est soumis. Décision typée, détection jamais modifiée.
@@ -986,9 +1239,12 @@ def validate_document(
             )
 
     try:
-        schema_resolution = resolve_schema(
-            detection, profiles_by_id, resource_inventory,
-            project_root=project_root, resolution_context=target_context,
+        schema_resolution = (
+            preselected_resolution if preselected_resolution is not None
+            else resolve_schema(
+                detection, profiles_by_id, resource_inventory,
+                project_root=project_root, resolution_context=target_context,
+            )
         )
     except Exception as exc:
         err = _technical_failure(trace, STEP_SCHEMA_RESOLUTION, exc)
@@ -1007,12 +1263,28 @@ def validate_document(
                   else "UNKNOWN_PROFILE")
         if trace.profile is None:
             detection_reason = detection.reason.value if detection.reason is not None else reason
-            err = _refusal_error(
-                detection_reason,
-                "Le profil de facturation de ce document n'a pas pu être reconnu. "
-                "Le document n'a donc pas été contrôlé : ni sa structure ni ses règles "
-                "métier n'ont été vérifiées.",
-            )
+            if (
+                trace.structural_compatibility is not None
+                and trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_NOT_COMPATIBLE
+            ):
+                # Avenant A4 : spécification exacte, structure non compatible
+                # avec le format CII D16B ; aucun profil choisi, version non
+                # établie ; le contrôle explicite donne le détail des écarts.
+                message = (
+                    "Ce document indique la spécification EN 16931, mais sa structure n'est pas "
+                    "celle du format CII D16B : aucun profil de facturation ne lui a été appliqué "
+                    "et le document n'a donc pas été contrôlé. "
+                    f"{CII_VERSION_NOT_ESTABLISHED_SENTENCE} "
+                    "Pour obtenir le détail des écarts de structure, demandez explicitement son "
+                    "contrôle comme facture CII D16B."
+                )
+            else:
+                message = (
+                    "Le profil de facturation de ce document n'a pas pu être reconnu. "
+                    "Le document n'a donc pas été contrôlé : ni sa structure ni ses règles "
+                    "métier n'ont été vérifiées."
+                )
+            err = _refusal_error(detection_reason, message)
             processing = ProcessingStatus.UNKNOWN_PROFILE
         elif (
             trace.profile_source == PROFILE_SOURCE_EXPLICIT_TARGET
@@ -1075,13 +1347,25 @@ def validate_document(
     if profile.profile_id in EXPLICIT_TARGET_REQUIRED_PROFILE_IDS:
         # R17 : un tel profil n'est sélectionné que sur cible explicite ET
         # spécification confirmée par le document ; garde technique sinon.
+        # Avenant A4 : ou choisi par compatibilité structurelle — spécification
+        # confirmée ET observation COMPATIBLE de ce même profil (liste fermée).
+        compatible = (
+            trace.profile_source == PROFILE_SOURCE_STRUCTURAL_COMPATIBILITY
+            and profile.profile_id in STRUCTURAL_COMPATIBILITY_PROFILE_IDS
+            and trace.structural_compatibility is not None
+            and trace.structural_compatibility.profile_id == profile.profile_id
+            and trace.structural_compatibility.outcome == STRUCTURAL_COMPATIBILITY_COMPATIBLE
+            and preselected_xsd is not None
+        )
         if (
-            trace.profile_source != PROFILE_SOURCE_EXPLICIT_TARGET
+            (trace.profile_source != PROFILE_SOURCE_EXPLICIT_TARGET and not compatible)
             or trace.cii_specification_policy is None
             or not trace.cii_specification_policy.target_confirmed
         ):
             raise ValueError("EXPLICIT_TARGET_PROFILE_SELECTED_WITHOUT_CONFIRMATION")
-        trace.target_provenance = TARGET_PROVENANCE_EXPLICIT_REQUIRED
+        trace.target_provenance = (
+            TARGET_PROVENANCE_STRUCTURAL_COMPATIBILITY if compatible else TARGET_PROVENANCE_EXPLICIT_REQUIRED
+        )
         if profile.profile_id in CII_D16B_SCHEMA_PROFILE_IDS:
             # Décision D-3 : le profil est sélectionné, le schéma D16B va être
             # exécuté — libellé de la version demandée et retenue.
@@ -1092,7 +1376,13 @@ def validate_document(
     trace.step(STEP_XSD)
     xsd_file = root / schema_resolution.xsd_path
     try:
-        xsd_result = _validate_selected_xsd(accepted, xsd_file, profile.document_type, profile.profile_id)
+        # Avenant A4 (exception R9-A4) : le schéma exécuté pour l'observation
+        # de compatibilité n'est pas exécuté une seconde fois ; son résultat
+        # est réutilisé comme étape de structure du contrôle.
+        xsd_result = (
+            preselected_xsd if preselected_xsd is not None
+            else _validate_selected_xsd(accepted, xsd_file, profile.document_type, profile.profile_id)
+        )
     except Exception as exc:
         err = _technical_failure(trace, STEP_XSD, exc)
         return _finish(

@@ -251,8 +251,22 @@ def test_a_document_stopped_before_the_parser_gives_no_model(monkeypatch, tmp_pa
 
 
 def test_without_the_explicit_target_no_model_is_built(monkeypatch, tmp_path):
-    """Sans cible explicite, le profil n'est pas retenu : ni contrôle de structure, ni parser, ni donnée."""
-    report, models = _through_pipeline(monkeypatch, tmp_path, SYN / "cii_valide_reference.xml")
+    """Sans cible explicite et sans profil de validation choisi : ni contrôle de structure publié, ni parser,
+    ni donnée.
+
+    Avenant A4 du 20/11/2026 — attendu actualisé (avant : `cii_valide_reference.xml` sans cible donnait
+    `models == []`, `xsd_used` None et NOT_EVALUATED). Ce document indique la spécification EN 16931 et sa
+    structure est compatible avec le format CII D16B : sans cible, le profil de validation est choisi par
+    compatibilité structurelle et le modèle lu est le même que sous cible explicite. Le cas « aucun modèle »
+    reste vrai pour un document dont la structure n'est pas compatible, ci-dessous."""
+    report, models = _through_pipeline(monkeypatch, tmp_path / "auto", SYN / "cii_valide_reference.xml")
+    assert len(models) == 1 and report["xsd_status"] == "PASSED" and report["profile_id"] == "CII_D16B_INVOICE"
+    monkeypatch.undo()
+    target_report, target_models = _through_pipeline(monkeypatch, tmp_path / "cible", SYN / "cii_valide_reference.xml",
+                                                     service_context=TARGET)
+    assert models == target_models                                        # mêmes données que sous cible
+    monkeypatch.undo()
+    report, models = _through_pipeline(monkeypatch, tmp_path / "d22b", SYN / "cii_bordure_d22b_element_propre_a_d22b.xml")
     assert models == [] and report["xsd_used"] is None and report["compliance_status"] == "NOT_EVALUATED"
 
 
