@@ -990,14 +990,20 @@ def test_only_the_core_en16931_profile_is_neutral_for_the_legacy_service():
     """R15-b — attendu actualisé (avant : la liste ne contenait que le profil du noyau EN 16931). Le profil
     EN 16931 reste le seul « neutre » au sens du marqueur porté par les factures AIFE ; PEPPOL_BIS_UBL_INVOICE
     y est ajouté à titre conservatoire (oracle V3 immuable, décision de la responsable attendue). La liste
-    reste fermée : voir tests/test_ubl_invoice_peppol.py."""
-    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"})
+    reste fermée : voir tests/test_ubl_invoice_peppol.py.
+    Correctif « service historique et facture Peppol reconnue » (contrat R9) — attendu actualisé (avant :
+    frozenset({PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE"}), mesure conservatoire de R15-b) : la liste revient au
+    seul profil du noyau EN 16931 ; la facture Peppol reconnue est refusée par le service historique (voir
+    tests/test_legacy_service_recognised_profile.py)."""
+    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({PROFILE_ID})
     assert validator._detection_profiles(None, None) is None
     assert validator._detection_profiles(ValidationTargetContext(profile_id=PROFILE_ID), None) is None
     assert validator._detection_profiles(ValidationTargetContext(profile_id=CN_PROFILE_ID), None) is None
     kept = validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None)
-    assert [p.profile_id for p in kept] == [
-        p.profile_id for p in list_profiles() if p.profile_id not in (PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE")]
+    # Attendu actualisé (avant : « … not in (PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE") ») : le profil Peppol reste
+    # soumis à la détection du service historique.
+    assert [p.profile_id for p in kept] == [p.profile_id for p in list_profiles() if p.profile_id != PROFILE_ID]
+    assert "PEPPOL_BIS_UBL_INVOICE" in {p.profile_id for p in kept}
     assert CN_PROFILE_ID in {p.profile_id for p in kept}                       # un avoir reste reconnu
 
 

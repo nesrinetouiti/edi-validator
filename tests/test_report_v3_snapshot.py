@@ -85,16 +85,66 @@ def _run_case(case, tmp_path):
         return validate_invoice(target, output_dir=str(tmp_path))
 
 
+# Correctif A2 (« service historique et facture Peppol reconnue », contrat R9) — décision de la responsable du
+# 20/11/2026, option (a) liste fermée (STATUS, addenda (18) et (19)) : l'oracle est protégé. Le fichier de l'oracle n'est ni modifié ni régénéré (son empreinte
+# reste contrôlée) ; le rapport V3 figé de ces deux entrées y demeure, comme trace historique. Liste FERMÉE des
+# deux entrées dont l'attendu applicable change, parce que le comportement voulu change : la détection réelle
+# reconnaît ces deux factures comme des factures Peppol BIS ; le service historique leur oppose le refus
+# contrôlé du contrat R9 au lieu de leur appliquer le schéma AIFE (avant : REJETEE, 251, « profil » BASE,
+# xsd_used F1BASE_UBL-invoice-2.1.xsd, 19 erreurs IRR_SYNTAX). Le nouvel attendu est écrit à la main, d'après le
+# contrat ; il n'est jamais produit par le moteur. La troisième entrée de la catégorie
+# (legacy_service_peppol_a10_external_01) n'est pas reconnue comme Peppol par la détection : elle n'est pas
+# concernée et reste comparée à l'oracle.
+R9_SUPERSEDED_CASES = ("legacy_service_peppol_base_example", "legacy_service_peppol_negative_inv")
+R9_REFUSAL_REPORT = {
+    "facture_id": "INCONNU",
+    "date_validation": DATE_PLACEHOLDER,
+    "document_type": "INCONNU",
+    "format_detecte": "UBL 2.1",
+    "xsd_used": None,
+    "profil": "UNSUPPORTED",
+    "statut": "REJETEE",
+    "code_statut": 251,
+    "nb_erreurs": 1,
+    "erreurs": [{
+        "niveau": "CONTROLE ENTREE",
+        "code": "UNSUPPORTED_PROFILE",
+        "regle": "UNSUPPORTED_PROFILE",
+        "ligne": None,
+        "colonne": None,
+        "message": (
+            "Ce document est reconnu comme une facture Peppol BIS Billing 3.0. Le contrôle AIFE BASE qui a été "
+            "demandé ne s'applique pas à une facture d'un autre profil et n'est jamais imposé à un document qui "
+            "en indique un autre. Le document n'a donc pas été contrôlé : ni sa structure ni ses règles métier "
+            "n'ont été vérifiées. Pour le faire contrôler selon le profil qu'il indique, soumettez-le à la "
+            "validation avec identification automatique du profil."),
+        "recommandation": (
+            "Vérifiez que le profil et la version indiqués dans le document sont pris en charge et "
+            "correspondent au profil demandé, puis relancez la validation."),
+    }],
+    "score_anomalie": None,
+    "interpretation_anomalie": None,
+    "sources_validation": {},
+}
+
+
+def _expected_report(case):
+    """Attendu applicable à un cas : celui de l'oracle, sauf pour les deux entrées de R9_SUPERSEDED_CASES."""
+    return R9_REFUSAL_REPORT if case["case_id"] in R9_SUPERSEDED_CASES else case["report"]
+
+
 def _assert_snapshot(case, report):
     keys = list(report.keys())
     assert list(case["report"].keys()) == LEGACY_KEYS, case["case_id"]
+    expected = _expected_report(case)
+    assert list(expected.keys()) == LEGACY_KEYS, case["case_id"]
     legacy_projection = {key: report[key] for key in LEGACY_KEYS}
-    assert _normalize(legacy_projection) == case["report"], case["case_id"]
-    # Types et nullabilité legacy identiques à l'oracle (clé par clé).
+    assert _normalize(legacy_projection) == expected, case["case_id"]
+    # Types et nullabilité legacy identiques à l'attendu (clé par clé).
     for key in LEGACY_KEYS:
         if key == "date_validation":
             continue
-        assert type(report[key]) is type(case["report"][key]), (case["case_id"], key)
+        assert type(report[key]) is type(expected[key]), (case["case_id"], key)
     # Ordre relatif des clés legacy conservé ; ensemble public = legacy ∪ 11 clés
     # additives R10 (aucune position absolue imposée aux nouvelles clés).
     public_keys = [k for k in keys if k != "_filepath"]
@@ -161,6 +211,17 @@ def test_v3_snapshot_rejected(tmp_path):
         _assert_snapshot(case, report)
         assert report["code_statut"] == 251 and report["statut"] == "REJETEE", case["case_id"]
         category = case["category"]
+        if case["case_id"] in R9_SUPERSEDED_CASES:
+            # Correctif A2 (contrat R9, décision du 20/11/2026) — facture que la détection reconnaît comme Peppol BIS : refus contrôlé
+            # du service historique, rien n'est exécuté (avant : schéma AIFE exécuté, xsd_status FAILED).
+            assert category == "LEGACY_SERVICE_ON_PEPPOL_INPUT"
+            assert report["processing_status"] == "UNSUPPORTED_PROFILE", case["case_id"]
+            assert report["compliance_status"] == "NOT_EVALUATED", case["case_id"]
+            assert report["xsd_status"] == "NOT_RUN" and report["xsd_used"] is None, case["case_id"]
+            assert report["ruleset_used"] == [] and report["validation_level"] == "DETECTION_ONLY", case["case_id"]
+            assert report["profile_id"] == "AIFE_BASE_UBL_INVOICE", case["case_id"]      # la cible demandée
+            assert report["syntax_version"] == "UNKNOWN", case["case_id"]
+            continue
         if category == "LEGACY_SERVICE_ON_PEPPOL_INPUT":
             # Service legacy sur entrée Peppol réelle : comportement historique
             # (AIFE BASE appliqué), XSD exécuté ; règles seulement si XSD réussi.
@@ -204,6 +265,32 @@ def test_oracle_fixture_is_immutable():
     # Date de capture portée par les messages G1.07 de l'oracle (horloge figée des tests).
     assert any("(2026-09-19)" in e["message"] for c in oracle["cases"] for e in c["report"]["erreurs"]
                if e.get("regle") == "G1.07")
+
+
+def test_r9_superseded_cases_are_a_closed_list_and_the_oracle_keeps_their_v3_report():
+    """Correctif A2 (contrat R9, décision du 20/11/2026). La liste des entrées dont l'attendu applicable n'est plus celui de l'oracle
+    est fermée à deux cas ; l'oracle conserve, intact, leur rapport V3 (trace historique) ; seules les
+    factures que la détection réelle reconnaît comme Peppol BIS y figurent."""
+    from profiles.detector import detect_document
+
+    assert R9_SUPERSEDED_CASES == ("legacy_service_peppol_base_example", "legacy_service_peppol_negative_inv")
+    cases = {c["case_id"]: c for c in _oracle()["cases"] if c["category"] == "LEGACY_SERVICE_ON_PEPPOL_INPUT"}
+    assert sorted(cases) == sorted(R9_SUPERSEDED_CASES + ("legacy_service_peppol_a10_external_01",))
+    for case_id, case in cases.items():
+        path = PROJECT_ROOT / case["input_path"]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == case["input_sha256"], case_id
+        recognised = detect_document(path).resolved_profile_id
+        frozen = case["report"]
+        if case_id in R9_SUPERSEDED_CASES:
+            assert recognised == "PEPPOL_BIS_UBL_INVOICE", case_id
+            # Rapport V3 figé, conservé dans l'oracle : le schéma AIFE appliqué à une facture Peppol.
+            assert (frozen["statut"], frozen["code_statut"], frozen["nb_erreurs"]) == ("REJETEE", 251, 19), case_id
+            assert frozen["profil"] == "BASE" and frozen["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd", case_id
+            assert {e["code"] for e in frozen["erreurs"]} == {"IRR_SYNTAX"}, case_id
+            assert _expected_report(case) is R9_REFUSAL_REPORT
+        else:
+            assert recognised is None, case_id                    # non reconnue : non concernée par R9
+            assert _expected_report(case) is frozen
 
 
 # ============================================================

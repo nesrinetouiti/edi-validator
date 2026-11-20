@@ -1216,9 +1216,12 @@ def test_no_peppol_rule_runs_for_an_en16931_invoice_an_aife_invoice_or_a_credit_
     aife = validate_invoice(str(AIFE_INVOICE), output_dir=str(tmp_path / "aife"))
     assert aife["ruleset_used"] == ["AIFE_BASE_INVOICE_V3_19"] and "portee_validation" not in aife
     assert spies.peppol_calls() == [] and len(spies.calls) == 38 + 30 + 19
-    # Une facture Peppol confiée au service historique AIFE garde sa sortie de la V3 : aucune règle.
+    # Correctif « service historique et facture Peppol reconnue » (contrat R9) — attendu actualisé (avant : « Une
+    # facture Peppol confiée au service historique AIFE garde sa sortie de la V3 : aucune règle », profil
+    # « BASE ») : le service historique refuse la facture Peppol reconnue ; toujours aucune règle, d'aucun profil.
     legacy = validate_invoice(str(FIX / REFERENCE), output_dir=str(tmp_path / "legacy"))
-    assert legacy["profil"] == "BASE" and legacy["ruleset_used"] == [] and "portee_validation" not in legacy
+    assert legacy["profil"] == "UNSUPPORTED" and legacy["ruleset_used"] == [] and "portee_validation" not in legacy
+    assert [e["code"] for e in legacy["erreurs"]] == ["UNSUPPORTED_PROFILE"] and legacy["xsd_used"] is None
     assert spies.peppol_calls() == [] and len(spies.calls) == 38 + 30 + 19
 
 

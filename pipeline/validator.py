@@ -602,23 +602,39 @@ def _ubl_version_refusal_message(profile_id: str, outcome: UblVersionPolicyOutco
 # autre profil positivement reconnu reste un conflit que le service historique
 # ne surmonte jamais (contrat R9 inchangé).
 #
-# R15-b — PEPPOL_BIS_UBL_INVOICE : MESURE CONSERVATOIRE du 18/11/2026.
-#   Motif : deux contrats se rencontrent. R9 (R9_SAFE_MULTIPROFILE_ORCHESTRATION
-#   §3) : un autre profil positivement reconnu est un refus contrôlé du service
-#   historique. L'oracle V3 immuable (tests/fixtures/report_v3_baseline.json,
-#   catégorie LEGACY_SERVICE_ON_PEPPOL_INPUT, « expected values are never
-#   regenerated ») fige au contraire le rapport de ce service pour deux
-#   factures Peppol réelles. L'oracle ne peut pas être modifié.
-#   Portée : le seul service historique (validate_invoice) ; ses sorties restent
-#   celles de la V3. La détection automatique (validate_document sans cible)
-#   n'est pas modifiée : elle reconnaît le profil Peppol.
-#   Décision attendue : elle appartient à la responsable (refus R9 du service
-#   historique pour une facture Peppol reconnue, ou maintien des sorties V3).
-#   D'ici là, ce profil figure dans la liste ; il n'est pas « neutre » au sens
-#   du marqueur EN 16931 ci-dessus.
-LEGACY_SERVICE_NEUTRAL_PROFILE_IDS: frozenset[str] = frozenset(
-    {"EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE"}
-)
+# PEPPOL_BIS_UBL_INVOICE n'y figure pas (fin de la mesure conservatoire de
+#   R15-b) : une facture que la détection reconnaît comme une facture Peppol BIS
+#   relève d'un autre profil métier. Contrat R9
+#   (R9_SAFE_MULTIPROFILE_ORCHESTRATION §3) : « a profile positively resolved by
+#   detection must be the target itself » ; le service historique lui oppose un
+#   refus contrôlé — ni schéma AIFE, ni règle AIFE, ni repli vers le profil
+#   Peppol. La détection automatique (validate_document sans cible) n'est pas
+#   modifiée : elle reconnaît le profil Peppol et le contrôle.
+LEGACY_SERVICE_NEUTRAL_PROFILE_IDS: frozenset[str] = frozenset({"EN16931_CORE_UBL_INVOICE"})
+
+# Désignation, dans le message de refus du service historique, du document que
+# la détection a positivement reconnu comme relevant d'un autre profil. Table
+# fermée ; tout autre profil reconnu est désigné sans le nommer. Le message ne
+# porte ni identifiant de profil ni nom d'élément XML (le code de refus et les
+# statuts sont publiés dans les champs du rapport).
+_RECOGNISED_DOCUMENT_LABELS: dict[str, str] = {
+    "PEPPOL_BIS_UBL_INVOICE": "une facture Peppol BIS Billing 3.0",
+}
+
+
+def _legacy_service_refusal_message(recognised_profile_id: str) -> str:
+    """Message du refus contrôlé du service historique AIFE BASE lorsque la
+    détection a positivement reconnu un autre profil (contrat R9) : ce que le
+    document est, ce que le service n'a pas fait, et comment le faire contrôler."""
+    recognised = _RECOGNISED_DOCUMENT_LABELS.get(
+        recognised_profile_id, "un document d'un autre profil de facturation")
+    return (
+        f"Ce document est reconnu comme {recognised}. Le contrôle AIFE BASE qui a été demandé "
+        f"ne s'applique pas à une facture d'un autre profil et n'est jamais imposé à un document "
+        f"qui en indique un autre. Le document n'a donc pas été contrôlé : ni sa structure ni ses "
+        f"règles métier n'ont été vérifiées. Pour le faire contrôler selon le profil qu'il indique, "
+        f"soumettez-le à la validation avec identification automatique du profil."
+    )
 
 
 def _detection_profiles(
@@ -636,12 +652,11 @@ def _detection_profiles(
     complète les attribuerait à ce profil et le service historique les
     refuserait (« autre profil reconnu »). Pour ce service seulement, les
     profils de LEGACY_SERVICE_NEUTRAL_PROFILE_IDS ne sont donc pas soumis à la
-    détection : sa trace et ses rapports restent ceux d'avant R15. Depuis
-    R15-b, la liste contient aussi PEPPOL_BIS_UBL_INVOICE, à titre conservatoire
-    (oracle V3 immuable ; décision de la responsable attendue — voir le
-    commentaire de la liste). Tout autre profil positivement reconnu reste
-    détecté et refusé. Aucune DetectionResult secondaire n'est construite ; la
-    détection automatique (sans cible) n'est pas modifiée.
+    détection : sa trace et ses rapports restent ceux d'avant R15. Tout autre
+    profil positivement reconnu — dont la facture Peppol BIS — reste détecté et
+    refusé (contrat R9 ; voir le commentaire de la liste). Aucune
+    DetectionResult secondaire n'est construite ; la détection automatique
+    (sans cible) n'est pas modifiée.
     """
     profiles = None if registry is None else list(registry.values())
     if service_context is None or service_context.profile_id != LEGACY_AIFE_BASE_INVOICE_SERVICE.profile_id:
@@ -1026,6 +1041,17 @@ def validate_document(
                 f"{observed}. Un profil demandé n'est jamais imposé à un document qui ne "
                 f"l'indique pas. Le document n'a donc pas été contrôlé.",
             )
+            processing = ProcessingStatus.UNSUPPORTED_PROFILE
+        elif (
+            trace.profile_source == PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
+            and detection.resolved_profile_id is not None
+            and detection.resolved_profile_id != trace.profile.profile_id
+        ):
+            # Contrat R9 : le service historique face à un document que la
+            # détection a positivement reconnu comme relevant d'un autre profil.
+            # Refus contrôlé produit par le résolveur R6 (raison inchangée) ; la
+            # cible reste la cible demandée, rien n'est exécuté, aucun repli.
+            err = _refusal_error(reason, _legacy_service_refusal_message(detection.resolved_profile_id))
             processing = ProcessingStatus.UNSUPPORTED_PROFILE
         else:
             err = _refusal_error(

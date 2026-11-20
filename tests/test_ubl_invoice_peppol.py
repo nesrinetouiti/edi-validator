@@ -1343,48 +1343,70 @@ def test_other_targets_on_a_peppol_invoice_behave_as_observed_without_forcing_an
         "Le document n'a donc pas été contrôlé.")
     assert spies.nothing_was_executed()
 
+    # Correctif « service historique et facture Peppol reconnue » (contrat R9) — attendus actualisés (avant,
+    # mesure conservatoire : profil détecté None, raison UNKNOWN_PROFILE, « profil » BASE, schéma
+    # F1BASE_UBL-invoice-2.1.xsd exécuté, xsd_status FAILED, niveau XSD_ONLY, 11 erreurs IRR_SYNTAX) : la cible
+    # AIFE BASE se comporte comme toute autre cible face à un autre profil reconnu — refus contrôlé, rien
+    # n'est exécuté.
     aife = _with_target(path, tmp_path / "aife", AIFE_PROFILE_ID)
     assert aife.trace.profile_source == validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
-    assert aife.trace.detected_profile_id is None and aife.trace.detection.reason is DetectionReason.UNKNOWN_PROFILE
-    assert aife.report["profil"] == "BASE" and aife.report["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
-    assert aife.report["xsd_status"] == "FAILED" and aife.report["validation_level"] == "XSD_ONLY"
-    assert set(_codes(aife.report)) == {"IRR_SYNTAX"} and aife.report["nb_erreurs"] == 11
-    assert aife.report["ruleset_used"] == [] and sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert aife.trace.detected_profile_id == PROFILE_ID and aife.trace.detection.reason is None
+    assert aife.trace.selected_profile_id is None
+    assert aife.trace.schema_resolution.reason is ResolutionReason.UNSUPPORTED_PROFILE
+    assert aife.report["profil"] == "UNSUPPORTED" and aife.report["xsd_used"] is None
+    assert aife.report["xsd_status"] == "NOT_RUN" and aife.report["validation_level"] == "DETECTION_ONLY"
+    assert _codes(aife.report) == ["UNSUPPORTED_PROFILE"] and aife.report["nb_erreurs"] == 1
+    assert aife.report["profile_id"] == AIFE_PROFILE_ID and aife.report["processing_status"] == "UNSUPPORTED_PROFILE"
+    assert aife.report["ruleset_used"] == [] and spies.nothing_was_executed()
 
 
 # ============================================================
-# Service historique AIFE BASE : sorties de la V3 (mesure conservatoire)
+# Service historique AIFE BASE : refus contrôlé d'une facture Peppol reconnue (contrat R9)
 # ============================================================
+# Correctif « service historique et facture Peppol reconnue » — section actualisée (avant : « Service historique
+# AIFE BASE : sorties de la V3 (mesure conservatoire) »). La mesure conservatoire de R15-b est levée : le contrat
+# R9 s'applique. Chaque attendu modifié ci-dessous porte sa valeur d'avant.
 
-def test_legacy_service_neutral_list_is_closed_to_exactly_two_profiles():
-    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({EN_PROFILE_ID, PROFILE_ID})
+def test_legacy_service_neutral_list_is_closed_to_the_core_profile_only():
+    # Attendu actualisé (avant : test « …is_closed_to_exactly_two_profiles », liste == {EN_PROFILE_ID, PROFILE_ID},
+    # profils conservés == tous sauf ces deux-là, len(kept) == 12) : le profil Peppol n'est plus dans la liste.
+    assert validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS == frozenset({EN_PROFILE_ID})
     assert isinstance(validator.LEGACY_SERVICE_NEUTRAL_PROFILE_IDS, frozenset)
     kept = validator._detection_profiles(LEGACY_AIFE_BASE_INVOICE_SERVICE, None)
     all_ids = [p.profile_id for p in list_profiles()]
-    assert [p.profile_id for p in kept] == [i for i in all_ids if i not in (EN_PROFILE_ID, PROFILE_ID)]
-    assert len(kept) == 12 and "EN16931_CORE_UBL_CREDITNOTE" in {p.profile_id for p in kept}
+    assert [p.profile_id for p in kept] == [i for i in all_ids if i != EN_PROFILE_ID]
+    assert len(kept) == 13 and {"EN16931_CORE_UBL_CREDITNOTE", PROFILE_ID} <= {p.profile_id for p in kept}
     # Portée : le seul service historique. La détection automatique et toute autre cible voient tous les profils.
     assert validator._detection_profiles(None, None) is None
     for other in (PROFILE_ID, EN_PROFILE_ID, "EN16931_CORE_UBL_CREDITNOTE", "AIFE_FULL_UBL_INVOICE"):
         assert validator._detection_profiles(ValidationTargetContext(profile_id=other), None) is None
 
 
-def test_legacy_service_keeps_its_v3_output_on_peppol_invoices_without_fabricating_a_detection(monkeypatch, tmp_path):
+def test_legacy_service_refuses_recognised_peppol_invoices_without_fabricating_a_detection(monkeypatch, tmp_path):
+    """Attendus actualisés (avant : test « …keeps_its_v3_output_on_peppol_invoices… » — détection du service
+    historique sans profil ni marqueur, raison UNKNOWN_PROFILE ; rapport de la V3 : profil « BASE », schéma
+    F1BASE_UBL-invoice-2.1.xsd exécuté, 19 erreurs IRR_SYNTAX). Contrat R9 : la détection réelle reconnaît le
+    profil Peppol, le service historique refuse, rien n'est exécuté, la cible reste la cible demandée."""
     spies = _Spies(monkeypatch)
     path = REAL / "valid" / "base-example.xml"
     assert detect_document(path).resolved_profile_id == PROFILE_ID            # la détection automatique reconnaît le profil
     result = validate_document(str(path), output_dir=str(tmp_path), service_context=LEGACY_AIFE_BASE_INVOICE_SERVICE)
     trace, report = result.trace, result.report
-    # Trace du service historique : celle d'avant l'activation (aucun profil, aucun marqueur, raison d'origine).
-    assert trace.detection.resolved_profile_id is None and trace.detection.matched_markers == ()
-    assert trace.detection.reason is DetectionReason.UNKNOWN_PROFILE
+    # Trace du service historique : la détection réelle (profil reconnu par ses marqueurs), jamais fabriquée.
+    assert trace.detection.resolved_profile_id == PROFILE_ID and trace.detection.matched_markers != ()
+    assert trace.detection.reason is None
+    assert trace.detection == detect_document(path)
     assert trace.detection.customization_id == P and trace.detection.profile_id_value == P01
     assert trace.resolution_input is trace.detection                          # aucune détection secondaire
     assert trace.profile_source == validator.PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
-    assert trace.profile.profile_id == AIFE_PROFILE_ID
-    assert report["profil"] == "BASE" and report["xsd_used"] == "F1BASE_UBL-invoice-2.1.xsd"
-    assert report["nb_erreurs"] == 19 and set(_codes(report)) == {"IRR_SYNTAX"}
-    assert sum(spies.parsers.values()) == 0 and spies.rules_called() == set()
+    assert trace.profile.profile_id == AIFE_PROFILE_ID                        # la cible reste la cible demandée
+    assert trace.selected_profile_id is None
+    assert trace.schema_resolution.supported is False
+    assert trace.schema_resolution.reason is ResolutionReason.UNSUPPORTED_PROFILE
+    assert report["profil"] == "UNSUPPORTED" and report["xsd_used"] is None and report["xsd_status"] == "NOT_RUN"
+    assert report["nb_erreurs"] == 1 and _codes(report) == ["UNSUPPORTED_PROFILE"]
+    assert report["processing_status"] == "UNSUPPORTED_PROFILE" and report["ruleset_used"] == []
+    assert spies.nothing_was_executed()
     facade = validate_invoice(str(path), output_dir=str(tmp_path / "facade"))
     drop = ("date_validation", "_filepath")
     assert {k: v for k, v in facade.items() if k not in drop} == {k: v for k, v in report.items() if k not in drop}

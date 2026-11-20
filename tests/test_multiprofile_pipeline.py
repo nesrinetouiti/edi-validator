@@ -1222,7 +1222,14 @@ def test_v3_oracle_is_preserved_by_the_legacy_facade(tmp_path, monkeypatch):
         # `_filepath`, mémoire seulement) sont les champs additifs R10.
         legacy_keys = list(case["report"].keys())
         legacy_projection = {key: report[key] for key in legacy_keys}
-        assert _normalize(legacy_projection) == case["report"], case["case_id"]
+        # Correctif A2 (« service historique et facture Peppol reconnue », contrat R9, décision du 20/11/2026) — attendu
+        # actualisé pour les deux entrées de la liste fermée R9_SUPERSEDED_CASES (avant : rapport V3 de l'oracle,
+        # schéma AIFE appliqué, 19 erreurs IRR_SYNTAX) : refus contrôlé, attendu écrit à la main dans
+        # tests/test_report_v3_snapshot.py. L'oracle n'est ni modifié ni régénéré ; les 34 autres cas lui
+        # restent comparés.
+        from tests.test_report_v3_snapshot import R9_REFUSAL_REPORT, R9_SUPERSEDED_CASES
+        expected = R9_REFUSAL_REPORT if case["case_id"] in R9_SUPERSEDED_CASES else case["report"]
+        assert _normalize(legacy_projection) == expected, case["case_id"]
         public_keys = [key for key in report if key != "_filepath"]
         # Ordre relatif des clés legacy conservé ; ensemble public = legacy ∪ 11
         # clés additives R10 (aucune position absolue imposée aux nouvelles clés).
