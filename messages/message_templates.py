@@ -1361,6 +1361,25 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     la formulation « absent » de l'avoir, dont la recommandation se termine
 #     par une phrase placée après « puis relancez la validation. » ; ici, la
 #     même indication précède la fin de la recommandation.
+#
+# Lot 7 — lignes de la facture, TVA au taux normal (BR-16, BR-21 à BR-26,
+# BR-CO-18, BR-S-01, BR-S-02) :
+#   - BR-21, BR-24, BR-25, BR-26 (templates de l'avoir), BR-22 « facture »,
+#     BR-23 « absente » et « operande », BR-CO-18 (templates de la facture UBL) :
+#     repris tels quels — la ligne (`ligne`) est désignée par la règle, comme
+#     pour la facture UBL ;
+#   - BR-16 (aucune ligne) : règle livrée pour la facture CII seulement (pour la
+#     facture et l'avoir UBL, le schéma impose une ligne) ;
+#   - BR-S-01, variantes « origine » et « origines », propres à la facture CII :
+#     l'assertion CII ne contrôle qu'un sens (catégorie « S » déclarée sans
+#     ventilation « S ») ; l'élément qui déclare la catégorie est cité
+#     (`origine`, désigné par la règle) ;
+#   - BR-S-02, variantes « absent » et « schema », propres à la facture CII : le
+#     régime de la TVA fait partie du contexte de l'assertion CII ; les lignes
+#     concernées sont citées (`concernees`, avec le verbe accordé) et, lorsqu'un
+#     identifiant fiscal figure sans code de schéma admis, les codes lus
+#     (`lecture`). Les codes de schéma attendus, « VA » et « FC », sont ceux du
+#     test officiel.
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
@@ -1409,6 +1428,15 @@ _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
     (EN16931_REGISTRY, "en16931.BR-47.absent"),
     (EN16931_REGISTRY, "en16931.BR-47.regime"),
     (EN16931_REGISTRY, "en16931.BR-48.regime"),
+    # Lot 7 — données de chaque ligne de facture, puis existence d'une ventilation de TVA.
+    (EN16931_REGISTRY, "en16931.BR-21"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-22.facture"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-23.absente"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-23.operande"),
+    (EN16931_REGISTRY, "en16931.BR-24"),
+    (EN16931_REGISTRY, "en16931.BR-25"),
+    (EN16931_REGISTRY, "en16931.BR-26"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-18"),
 )
 
 _CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
@@ -1472,6 +1500,32 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
      "Le taux de TVA est absent de la {occurrence}.",
      "Indiquez le taux de TVA de cette ventilation (seule une ventilation de catégorie O, « hors champ de la "
      "TVA », en est dispensée), " + _RELANCER),
+    # ---- Lot 7 — lignes de la facture, TVA au taux normal (formulations propres à la facture CII)
+    ("BR-16", None,
+     "Aucune ligne ne figure dans {document}.",
+     "Ajoutez au moins une ligne {de_document} décrivant un article ou une prestation facturés, avec sa quantité, "
+     "son prix net et son montant net, " + _RELANCER),
+    ("BR-S-01", "origine",
+     "{origine} relève de la catégorie de TVA « taux normal » (code S), mais le récapitulatif de TVA {de_document} "
+     "ne contient aucune ventilation pour cette catégorie.",
+     "Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), ou corrigez la "
+     "catégorie de TVA indiquée si elle est erronée, " + _RELANCER),
+    ("BR-S-01", "origines",
+     "{origine} relèvent de la catégorie de TVA « taux normal » (code S), mais le récapitulatif de TVA "
+     "{de_document} ne contient aucune ventilation pour cette catégorie.",
+     "Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), ou corrigez les "
+     "catégories de TVA indiquées si elles sont erronées, " + _RELANCER),
+    ("BR-S-02", "absent",
+     "{concernees} de la catégorie de TVA « taux normal » (code S), mais ni l'identifiant de TVA du vendeur, ni son "
+     "identifiant fiscal, ni l'identifiant de TVA de son représentant fiscal n'est indiqué.",
+     "Indiquez l'identifiant de TVA ou l'identifiant fiscal du vendeur, déclaré avec le code de schéma « VA » ou "
+     "« FC », ou l'identifiant de TVA de son représentant fiscal, déclaré avec le code « VA », " + _RELANCER),
+    ("BR-S-02", "schema",
+     "{concernees} de la catégorie de TVA « taux normal » (code S), mais aucun identifiant fiscal indiqué pour le "
+     "vendeur ou pour son représentant fiscal n'est déclaré avec un code de schéma admis : « VA » ou « FC » pour "
+     "le vendeur, « VA » pour son représentant fiscal ({lecture}).",
+     "Déclarez l'identifiant de TVA ou l'identifiant fiscal du vendeur avec le code de schéma « VA » ou « FC », "
+     "ou l'identifiant de TVA de son représentant fiscal avec le code « VA », " + _RELANCER),
 )
 
 

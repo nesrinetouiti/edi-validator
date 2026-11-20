@@ -392,6 +392,9 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
     invoice.exchanged_document_contexts = len(contexts)
     invoice.exchanged_documents = len(documents)
     invoice.trade_transactions = len(_children(root, "SupplyChainTradeTransaction", NS_RSM))
+    # R18, lot 7 (ajout) : emplacement de chaque transaction enfant direct de la racine (BR-16).
+    invoice.transaction_locations = [
+        _location(transaction) for transaction in _children(root, "SupplyChainTradeTransaction", NS_RSM)]
     for context in contexts:
         invoice.specification_parameters.extend(
             CiiSpecificationParameter(ids=_texts(parameter, "ID", "BT-24"), location=_location(parameter))  # BR-01

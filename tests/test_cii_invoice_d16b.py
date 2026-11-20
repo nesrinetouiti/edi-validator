@@ -68,6 +68,13 @@ des ventilations de TVA ; cinquante-cinq règles appelées) et le corpus passe d
 à 239 fichiers (36 fixtures « cii_r18_ » de plus, 182 en tout). Douze fixtures des
 lots 1 et 5, non modifiées, reçoivent une ou deux violations du lot 6 : attendu du
 catalogue.
+
+R18, lot 7 — attendus actualisés dans ce fichier (mention « R18, lot 7 — attendu
+actualisé » et valeur d'avant) : dix règles de plus (lignes de la facture, existence
+d'une ventilation de TVA, TVA au taux normal ; soixante-cinq règles appelées) et le
+corpus passe de 239 à 293 fichiers (54 fixtures « cii_r18_ » de plus, 236 en tout).
+Sept fixtures des lots 1, 4, 5 et 6, non modifiées, reçoivent une violation du lot 7 :
+attendu du catalogue.
 """
 from __future__ import annotations
 
@@ -331,8 +338,13 @@ CII_IMPLEMENTATION_IDS = (
     # la facture, puis données des ventilations de TVA.
     "EN16931-CII.BR-06", "EN16931-CII.BR-07", "EN16931-CII.BR-08", "EN16931-CII.BR-09",
     "EN16931-CII.BR-10", "EN16931-CII.BR-11",
-    "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48")
-STRUCTURE_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS if row["famille"] == "structure D16B invalide"]
+    "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48",
+    # R18, lot 7 — attendu actualisé (avant : la liste s'arrêtait à BR-48, cinquante-cinq implémentations) : lignes de la
+    # facture, existence d'une ventilation de TVA, puis TVA au taux normal.
+    "EN16931-CII.BR-16", "EN16931-CII.BR-21", "EN16931-CII.BR-22", "EN16931-CII.BR-23",
+    "EN16931-CII.BR-24", "EN16931-CII.BR-25", "EN16931-CII.BR-26", "EN16931-CII.BR-CO-18",
+    "EN16931-CII.BR-S-01", "EN16931-CII.BR-S-02")
+STRUCTURE_FIXTURES =[row["fixture"] for row in CATALOGUE_ROWS if row["famille"] == "structure D16B invalide"]
 REFUSED_FIXTURES = [row["fixture"] for row in CATALOGUE_ROWS
                     if row["resultat_cible_d16b"].startswith("traitement=UNSUPPORTED_PROFILE ; niveau=DETECTION_ONLY")]
 
@@ -363,7 +375,7 @@ def test_profile_replaces_d22b_in_both_registries():
         ruleset = rulesets[ruleset_id]
         assert PROFILE_ID in ruleset.compatible_profile_ids and "CII_D22B_INVOICE" not in ruleset.compatible_profile_ids
         # R18, lot 1 — attendu actualisé (avant : les trois rulesets désactivés et vides, « aucun n'est exécutable
-        # à cette étape ») : le ruleset commun porte les règles livrées (sept au lot 1, seize au lot 2, vingt-cinq au lot 3, trente-cinq au lot 4, quarante-cinq au lot 5, cinquante-cinq depuis le lot 6) ;
+        # à cette étape ») : le ruleset commun porte les règles livrées (sept au lot 1, seize au lot 2, vingt-cinq au lot 3, trente-cinq au lot 4, quarante-cinq au lot 5, cinquante-cinq au lot 6, soixante-cinq depuis le lot 7 — R18, lot 7 : attendu actualisé, avant « cinquante-cinq depuis le lot 6 ») ;
         # les deux autres restent vides.
         if ruleset_id == CII_RULESET:
             assert ruleset.enabled is True and ruleset.implementation_ids == CII_IMPLEMENTATION_IDS
@@ -719,7 +731,8 @@ def test_cii_pipeline(monkeypatch, tmp_path):
     # R18, lot 4 — attendu actualisé (avant : 25 règles appelées) : 35, avec les dix règles de totaux.
     # R18, lot 5 — attendu actualisé (avant : 35 règles appelées) : 45, avec les dix règles du lot 5.
     # R18, lot 6 — attendu actualisé (avant : 45 règles appelées) : 55, avec les dix règles du lot 6.
-    assert report["portee_validation"]["regles_appelees"] == 55 and report["portee_validation"]["violations"] == 0
+    # R18, lot 7 — attendu actualisé (avant : 55 règles appelées) : 65, avec les dix règles du lot 7.
+    assert report["portee_validation"]["regles_appelees"] == 65 and report["portee_validation"]["violations"] == 0
     # Le JSON écrit est le rapport en mémoire (hors chemin du fichier, jamais écrit).
     written = _written(report)
     assert written == {key: value for key, value in report.items() if key != "_filepath"}
@@ -1608,7 +1621,9 @@ def test_no_occurrence_is_lost(fixture):
     # R18, lot 4 — attendu actualisé (avant : « >= 1 » pour toute fixture lue) : une fixture du lot 4, sans aucune
     # ligne de facture (le schéma l'admet), en porte zéro ; toutes les autres en portent au moins une.
     assert len(lines) == len(invoice.line_items)
-    assert (len(lines) == 0) is fixture.endswith("cii_r18_brco10_aucune_ligne.xml")
+    # R18, lot 7 — attendu actualisé (avant : seule « cii_r18_brco10_aucune_ligne.xml » ne portait aucune ligne) : la fixture
+    # de BR-16 du lot 7 n'en porte aucune non plus.
+    assert (len(lines) == 0) is fixture.endswith(("cii_r18_brco10_aucune_ligne.xml", "cii_r18_br16_aucune_ligne.xml"))
     summations = ram("SpecifiedTradeSettlementHeaderMonetarySummation")
     assert len(summations) == len(invoice.monetary_summations)
     for node, summation in zip(summations, invoice.monetary_summations):
@@ -1674,13 +1689,15 @@ def test_catalogue_lists_every_fixture_once_with_its_family_and_hash():
     # du lot 5 s'ajoutent ; les 163 fichiers précédents sont inchangés (empreintes ci-dessous).
     # R18, lot 6 — attendus actualisés (avant : 203 fichiers, dont 180 synthétiques et 146 « cii_r18_ ») : 36 fixtures
     # du lot 6 s'ajoutent ; les 203 fichiers précédents sont inchangés (empreintes ci-dessous).
-    assert sorted(names) == on_disk and len(set(names)) == len(names) == 239
+    # R18, lot 7 — attendus actualisés (avant : 239 fichiers, dont 216 synthétiques et 182 « cii_r18_ ») : 54 fixtures
+    # du lot 7 s'ajoutent ; les 239 fichiers précédents sont inchangés (empreintes ci-dessous).
+    assert sorted(names) == on_disk and len(set(names)) == len(names) == 293
     by_folder = {}
     for name in names:
         by_folder[name.split("/")[0]] = by_folder.get(name.split("/")[0], 0) + 1
-    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 216}
+    assert by_folder == {"officiel_cen": 16, "mutations_referentiel": 7, "synthetique": 270}
     lot_1 = [name for name in names if name.startswith("synthetique/cii_r18_")]
-    assert len(lot_1) == 182 and len(names) - len(lot_1) == 57     # fixtures « cii_r18_ » des lots 1 (31), 2 (14), 3 (14), 4 (47), 5 (40) et 6 (36)
+    assert len(lot_1) == 236 and len(names) - len(lot_1) == 57     # fixtures « cii_r18_ » des lots 1 (31), 2 (14), 3 (14), 4 (47), 5 (40), 6 (36) et 7 (54)
     for row in CATALOGUE_ROWS:
         assert _sha(FIX / row["fixture"]) == row["sha256"], row["fixture"]
         folder = row["fixture"].split("/")[0]

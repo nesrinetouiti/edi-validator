@@ -14,7 +14,8 @@ gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2
 autres montants du même bloc (voir « Règles, R18, lot 3 ») ; le lot 4, dix règles sur les totaux de la facture —
 présence et calculs (voir « Règles, R18, lot 4 ») ; le lot 5, le montant à payer, la TVA des ventilations et sept
 règles de listes de codes (voir « Règles, R18, lot 5 ») ; le lot 6, les parties de la facture et les données de
-chaque ventilation de TVA (voir « Règles, R18, lot 6 ») : cinquante-cinq règles exécutées.
+chaque ventilation de TVA (voir « Règles, R18, lot 6 ») ; le lot 7, les lignes de la facture et la TVA au taux
+normal (voir « Règles, R18, lot 7 ») : soixante-cinq règles exécutées.
 
 ## Sélection du profil
 
@@ -38,7 +39,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 216 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, 40 à R18, lot 5, et 36 à R18, lot 6 (`cii_r18_*.xml`, 182 fichiers) | projet |
+| `synthetique/` | 270 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, 47 à R18, lot 4, 40 à R18, lot 5, 36 à R18, lot 6, et 54 à R18, lot 7 (`cii_r18_*.xml`, 236 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -391,6 +392,70 @@ Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les cinquante-cinq règles sans aucune
 violation ; `BR-45` à `BR-48` sont non applicables pour `CII_example7.xml` et `XRechnung-O.xml`, dont l'unique
 ventilation, de catégorie `O` au régime `VAT`, est captée.
+
+## Règles, R18, lot 7 — lignes de la facture, TVA au taux normal
+
+Dix règles métier s'ajoutent à la suite (même source, pattern « EN16931-CII-Model »). Deux ont pour contexte la
+racine (ligne 81) : `BR-16` (ligne 93, au moins une ligne de facture) et `BR-S-01` (ligne 97, ventilation de
+catégorie `S`). Sept ont pour contexte chaque ligne de facture (ligne 109) : `BR-21` (ligne 110, identifiant de
+ligne), `BR-22` (ligne 111, quantité facturée), `BR-23` (ligne 112, unité de cette quantité), `BR-24` (ligne 113,
+montant net), `BR-25` (ligne 114, nom de l'article), `BR-26` (ligne 115, prix net) et `BR-CO-18` (ligne 120, au
+moins une ventilation de TVA). `BR-S-02` (ligne 305) a pour contexte l'indication de TVA d'une ligne de catégorie
+`S` au régime `VAT` (ligne 304) : elle exige un identifiant fiscal du vendeur déclaré avec le code de schéma `VA`
+ou `FC`, ou un identifiant du représentant fiscal déclaré avec `VA`.
+
+Soixante-cinq règles sont exécutées. Aucune des dix n'est arrêtée par le contrôle de structure : le schéma D16B
+laisse facultatifs les lignes, l'identifiant de ligne, la livraison et la quantité de la ligne, l'attribut d'unité,
+le bloc de totaux de ligne et son montant net, l'article et son nom, l'accord de ligne et le prix net, les
+ventilations de TVA et les identifiants fiscaux. Il refuse en revanche deux identifiants de ligne, une quantité
+vide ou répétée, un prix net sans montant, deux régimes ou deux catégories dans une indication de TVA (six
+fichiers du lot le montrent). Il admet plusieurs noms d'article : `BR-25` est alors non évaluable (deux fichiers,
+dans les deux ordres). La réserve « XSD_REDONDANT » du référentiel sur `BR-26` ne se vérifie pas : le montant est
+obligatoire dans un prix net, mais le prix net lui-même est facultatif.
+
+Sémantique : `BR-22`, `BR-23`, `BR-24` et `BR-26` testent une existence (quantité nulle, attribut d'unité vide,
+montant net nul : satisfaites ; un attribut voisin, `unitCode` absent : violée ; le prix brut ne remplace pas le prix
+net) ; `BR-21` et `BR-25` comparent un contenu, comme au lot 1. `BR-S-01` est suivie à la lettre : elle compte les
+indications de ligne, les catégories de remise ou de charge (de niveau document, de ligne ou de prix) et les
+ventilations de catégorie `S`, sans filtre de régime, et n'est violée que si aucune ventilation `S` n'existe et que
+l'un des deux premiers décomptes vaut exactement un — deux lignes `S` sans ventilation `S` la satisfont ; une
+ventilation `S` sans ligne `S` aussi (un seul sens est contrôlé). `BR-S-02` compare le code de schéma au caractère
+près (`va`, `VAT` ou un identifiant sans code ne conviennent pas ; un identifiant `VA` présent et vide convient) et
+ne retient une ligne que si son régime, mis en majuscules sans retrait d'espaces, vaut `VAT` (`vat` : oui ; `VAT`
+entouré d'espaces ou absent : la règle est sans objet). Restitution déclarée : `BR-CO-18` et `BR-S-02` publient une
+violation par document, quel que soit le nombre de lignes (le test ne dépend pas de la ligne) ; `BR-S-02` cite les
+lignes concernées.
+
+Les 54 fixtures du lot (`synthetique/cii_r18_br16_*.xml` à `cii_r18_br26_*.xml`, `cii_r18_brco18_*.xml`,
+`cii_r18_brs01_*.xml`, `cii_r18_brs02_*.xml`, `cii_r18_lot7_multi_erreurs.xml`) sont dérivées de
+`cii_valide_reference.xml` ; 48 atteignent les règles (famille « regles R18 lot 7 » du catalogue), 6 sont arrêtées
+par la structure (famille « structure D16B invalide »). Leur en-tête indique « R18 - facture CII D16B - lot 7 ».
+Aucune ne se termine par une espace : le `.gitattributes` local n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_br16_*.xml` (1) | aucune ligne (les règles de ligne, `BR-CO-18` et `BR-S-02` sans objet) |
+| `cii_r18_br21_*.xml` (7) | identifiant absent, vide, fait d'espaces XML ; espace insécable et identifiant coupé par un commentaire (aucune violation) ; seconde ligne sans identifiant ; deux identifiants (structure) |
+| `cii_r18_br22_*.xml`, `cii_r18_br23_*.xml` (8) | quantité absente, livraison absente (avec `BR-23`) ; quantité nulle (aucune violation) ; unité absente, vide (aucune violation), remplacée par un autre attribut ; quantité vide, deux quantités (structure) |
+| `cii_r18_br24_*.xml` (3) | montant net absent, bloc de totaux de ligne absent ; montant net nul (aucune violation) |
+| `cii_r18_br25_*.xml` (7) | article absent, sans nom, nom vide, réduit à un commentaire ; espace insécable (aucune violation) ; deux noms dans les deux ordres (non évaluable) |
+| `cii_r18_br26_*.xml` (4) | prix net absent, accord de ligne absent, prix brut seul ; prix net sans montant (structure) |
+| `cii_r18_brco18_*.xml` (2) | aucune ventilation, pour une ligne puis pour deux (une seule violation) |
+| `cii_r18_brs01_*.xml` (7) | ligne `S`, remise `S`, ligne et remise `S` sans ventilation `S` ; deux lignes `S` (satisfaite à la lettre) ; ventilation `S` sans ligne `S` ; ventilation `S` accompagnée d'une ventilation sans catégorie (seule `BR-47` est violée) ; ligne `S` au régime GST (aucun filtre de régime) |
+| `cii_r18_brs02_*.xml` (14) | aucun identifiant ; code de schéma `VAT`, absent, `va` ; `FC`, `VA` vide et représentant `VA` (aucune violation) ; représentant `FC` ; deux lignes (une violation) ; régime `vat`, `VAT` entouré d'espaces, absent ; deux régimes, deux catégories (structure) |
+| `cii_r18_lot7_multi_erreurs.xml` | neuf règles du lot en violation (`BR-16` suppose l'absence de toute ligne) |
+
+Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
+
+- sept reçoivent une violation : `cii_r18_br06_08_09_vendeur_absent.xml` (`BR-S-02`) ;
+  `cii_r18_br47_categorie_absente.xml` et `cii_r18_brs09_code_s_suivi_d_une_espace.xml` (`BR-S-01`) ;
+  `cii_r18_brco10_aucune_ligne.xml` (`BR-16`) ; `cii_r18_brco10_ecart_montants_multiples.xml` et
+  `cii_r18_brco10_ligne_sans_montant_net.xml` (`BR-24`) ; `cii_r18_dt037_aucun_element_de_taxe.xml` (`BR-CO-18`) ;
+- `BR-S-02` est sans objet pour toute fixture dont aucune ligne n'est de catégorie `S` au régime `VAT` ;
+  `cii_r18_brco10_aucune_ligne.xml` n'a plus de règle de ligne applicable.
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les soixante-cinq règles sans aucune
+violation ; `BR-S-02` est sans objet pour `CII_example7.xml` et `XRechnung-O.xml` (aucune ligne de catégorie `S`).
 
 ## Vecteurs de détection du référentiel
 

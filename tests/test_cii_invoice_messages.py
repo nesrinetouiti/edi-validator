@@ -32,6 +32,13 @@ R18, lot 6 — parties de la facture, données des ventilations de TVA (BR-06 à
 formulations sont propres à la facture CII (BR-46 ; BR-48, taux absent). La ventilation est
 désignée par son rang lorsqu'il y en a plusieurs, puis par sa catégorie et son taux tels
 qu'ils sont écrits.
+
+R18, lot 7 — lignes de la facture, TVA au taux normal (BR-16, BR-21 à BR-26, BR-CO-18, BR-S-01,
+BR-S-02) : huit gabarits de l'avoir et de la facture UBL sont repris tels quels ; cinq
+formulations sont propres à la facture CII (BR-16 ; BR-S-01, élément qui déclare la catégorie
+S, au singulier ou au pluriel ; BR-S-02, identifiant absent ou déclaré sans code de schéma admis).
+La ligne est désignée par son rang, suivi de son identifiant s'il en diffère ; BR-S-02 cite les
+lignes concernées et les codes de schéma lus.
 """
 from __future__ import annotations
 
@@ -1053,6 +1060,197 @@ LOT6_TEMPLATE_IDS = (
     "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime", "en16931.BR-48.regime",
     "en16931.BR-46", "en16931.BR-48.sans_taux")
 
+# ================= LOT 7 — lignes de la facture, TVA au taux normal =================
+# Textes écrits à la main d'après les gabarits et le contenu des fixtures ; lignes lues dans le fichier (repères).
+LINE_ITEM = TRANSACTION + "/ram:IncludedSupplyChainTradeLineItem"
+L1, L2 = "ligne de facture n° 1", "ligne de facture n° 2"
+# règle -> (terme métier, titre de la carte, chemin relatif à la ligne) — gabarits de l'avoir et de la facture UBL.
+LINE_FIELDS = {
+    "BR-21": ("BT-126", "Identifiant de ligne", "ram:AssociatedDocumentLineDocument/ram:LineID"),
+    "BR-22": ("BT-129", "Quantité facturée", "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity"),
+    "BR-23": ("BT-130", "Unité de mesure de la quantité facturée",
+              "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity/@unitCode"),
+    "BR-24": ("BT-131", "Montant net de ligne",
+              "ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount"),
+    "BR-25": ("BT-153", "Nom de l'article", "ram:SpecifiedTradeProduct/ram:Name"),
+    "BR-26": ("BT-146", "Prix net unitaire de l'article",
+              "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount"),
+}
+LINE_TEXTS = {
+    ("BR-21", None): ("La {} n'a pas d'identifiant.", "Attribuez un identifiant à cette ligne, " + RELANCER),
+    ("BR-22", None): ("La quantité est absente de la {}.", "Indiquez la quantité facturée sur cette ligne, " + RELANCER),
+    ("BR-23", "absente"): ("L'unité de mesure de la quantité n'est pas indiquée sur la {}.",
+                           "Indiquez le code de l'unité de mesure de la quantité facturée sur cette ligne, " + RELANCER),
+    ("BR-23", "operande"): ("L'unité de mesure de la quantité n'est pas indiquée sur la {} : la quantité elle-même est "
+                            "absente.",
+                            "Indiquez la quantité facturée sur cette ligne, avec le code de son unité de mesure, " + RELANCER),
+    ("BR-24", None): ("Le montant net est absent de la {}.", "Indiquez le montant net de cette ligne, " + RELANCER),
+    ("BR-25", None): ("Le nom de l'article n'est pas renseigné sur la {}.",
+                      "Indiquez le nom de l'article de cette ligne, " + RELANCER),
+    ("BR-26", None): ("Le prix net unitaire de l'article est absent de la {}.",
+                      "Indiquez le prix net unitaire de l'article de cette ligne, " + RELANCER),
+}
+
+
+def line_rule(fixture, rule, label=L1, rank=None, at=None, variant=None):
+    """Violation d'une règle de ligne. `rank` : rang de la ligne lorsque la facture en porte plusieurs ; `at` :
+    ligne XML de la donnée présente (vide) ou de la quantité — sinon celle de la ligne de facture."""
+    term, title, relative = LINE_FIELDS[rule]
+    message, recommendation = LINE_TEXTS[(rule, variant)]
+    line = at if at is not None else nth(fixture, "<ram:IncludedSupplyChainTradeLineItem>", rank or 1)
+    return (rule, term, title, line, LINE_ITEM + (f"[{rank}]" if rank else "") + "/" + relative, None, None,
+            (message.format(label), recommendation))
+
+
+BR_16 = ("Aucune ligne ne figure dans la facture.",
+         "Ajoutez au moins une ligne de la facture décrivant un article ou une prestation facturés, avec sa quantité, "
+         "son prix net et son montant net, " + RELANCER)
+CO_18 = ("Aucune ventilation de TVA ne figure dans la facture.",
+         "Ajoutez au récapitulatif de TVA de la facture au moins une ventilation (base imposable, montant de TVA, "
+         "catégorie et taux), " + RELANCER)
+S_01_TAIL = (" de la catégorie de TVA « taux normal » (code S), mais le récapitulatif de TVA de la facture ne contient "
+             "aucune ventilation pour cette catégorie.")
+S_01_FIX = ("Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), ou corrigez la "
+            "catégorie de TVA indiquée si elle est erronée, " + RELANCER)
+S_01_FIX_PLURAL = ("Ajoutez au récapitulatif de TVA une ventilation pour la catégorie « taux normal » (code S), ou "
+                   "corrigez les catégories de TVA indiquées si elles sont erronées, " + RELANCER)
+S_02_ABSENT = (" de la catégorie de TVA « taux normal » (code S), mais ni l'identifiant de TVA du vendeur, ni son "
+               "identifiant fiscal, ni l'identifiant de TVA de son représentant fiscal n'est indiqué.")
+S_02_ABSENT_FIX = ("Indiquez l'identifiant de TVA ou l'identifiant fiscal du vendeur, déclaré avec le code de schéma "
+                   "« VA » ou « FC », ou l'identifiant de TVA de son représentant fiscal, déclaré avec le code « VA », "
+                   + RELANCER)
+S_02_SCHEME = (" de la catégorie de TVA « taux normal » (code S), mais aucun identifiant fiscal indiqué pour le vendeur "
+               "ou pour son représentant fiscal n'est déclaré avec un code de schéma admis : « VA » ou « FC » pour le "
+               "vendeur, « VA » pour son représentant fiscal ({}).")
+S_02_SCHEME_FIX = ("Déclarez l'identifiant de TVA ou l'identifiant fiscal du vendeur avec le code de schéma « VA » ou "
+                   "« FC », ou l'identifiant de TVA de son représentant fiscal avec le code « VA », " + RELANCER)
+SELLER_ID = AGREEMENT + "/ram:SellerTradeParty/ram:SpecifiedTaxRegistration/ram:ID"
+
+
+def br_16(fixture):
+    return ("BR-16", "BG-25", "Lignes de la facture", nth(fixture, "<rsm:SupplyChainTradeTransaction>"),
+            LINE_ITEM, None, None, BR_16)
+
+
+def co_18(fixture):
+    return ("BR-CO-18", "BG-23", "Ventilation de TVA", nth(fixture, "<ram:ApplicableHeaderTradeSettlement>"),
+            BREAKDOWN, None, None, CO_18)
+
+
+def s_01(fixture, origin, plural=False):
+    return ("BR-S-01", "BT-118", "Ventilation de TVA de catégorie S", nth(fixture, "<ram:ApplicableHeaderTradeSettlement>"),
+            BREAKDOWN, "S", None, (origin + (" relèvent" if plural else " relève") + S_01_TAIL,
+                                   S_01_FIX_PLURAL if plural else S_01_FIX))
+
+
+def s_02(fixture, concerned="La ligne de facture n° 1 relève", reading=None, received=None, at=None):
+    """BR-S-02 : formulation « absent » (aucun identifiant), ou « schema » (`reading` : les codes lus)."""
+    texts = ((concerned + S_02_ABSENT, S_02_ABSENT_FIX) if reading is None
+             else (concerned + S_02_SCHEME.format(reading), S_02_SCHEME_FIX))
+    return ("BR-S-02", "BT-31", "Identifiant de TVA du vendeur", at or nth(fixture, "<ram:SellerTradeParty>"),
+            SELLER_ID, received, None, texts)
+
+
+ALLOWANCE_ORIGIN = "la remise ou charge n° 1 appliquée à l'ensemble de la facture"
+EXPECTED.update({
+    # ---------------- BR-16 : aucune ligne (ligne de la transaction)
+    F + "br16_aucune_ligne.xml": [br_16(F + "br16_aucune_ligne.xml")],
+    # ---------------- BR-21 : identifiant absent (ligne de la ligne de facture), vide ou fait d'espaces (sa ligne)
+    F + "br21_identifiant_absent.xml": [line_rule(F + "br21_identifiant_absent.xml", "BR-21")],
+    F + "br21_identifiant_vide.xml": [line_rule(F + "br21_identifiant_vide.xml", "BR-21",
+                                                at=nth(F + "br21_identifiant_vide.xml", "<ram:LineID"))],
+    F + "br21_identifiant_espaces.xml": [line_rule(F + "br21_identifiant_espaces.xml", "BR-21",
+                                                   at=nth(F + "br21_identifiant_espaces.xml", "<ram:LineID"))],
+    F + "br21_seconde_ligne_sans_identifiant.xml": [
+        line_rule(F + "br21_seconde_ligne_sans_identifiant.xml", "BR-21", L2, rank=2,
+                  at=nth(F + "br21_seconde_ligne_sans_identifiant.xml", "<ram:LineID", 2))],
+    # ---------------- BR-22 et BR-23 : quantité absente (les deux règles), unité absente (ligne de la quantité)
+    F + "br22_quantite_absente.xml": [line_rule(F + "br22_quantite_absente.xml", "BR-22"),
+                                      line_rule(F + "br22_quantite_absente.xml", "BR-23", variant="operande")],
+    F + "br22_livraison_absente.xml": [line_rule(F + "br22_livraison_absente.xml", "BR-22"),
+                                       line_rule(F + "br22_livraison_absente.xml", "BR-23", variant="operande")],
+    F + "br23_unite_absente.xml": [line_rule(F + "br23_unite_absente.xml", "BR-23", variant="absente",
+                                             at=nth(F + "br23_unite_absente.xml", "<ram:BilledQuantity"))],
+    F + "br23_autre_attribut_seul.xml": [line_rule(F + "br23_autre_attribut_seul.xml", "BR-23", variant="absente",
+                                                   at=nth(F + "br23_autre_attribut_seul.xml", "<ram:BilledQuantity"))],
+    # ---------------- BR-24 : montant net absent, bloc de totaux de ligne absent
+    F + "br24_montant_net_absent.xml": [line_rule(F + "br24_montant_net_absent.xml", "BR-24")],
+    F + "br24_bloc_de_totaux_de_ligne_absent.xml": [line_rule(F + "br24_bloc_de_totaux_de_ligne_absent.xml", "BR-24")],
+    # ---------------- BR-25 : article ou nom absent (ligne de la ligne de facture), nom vide (sa ligne)
+    F + "br25_produit_absent.xml": [line_rule(F + "br25_produit_absent.xml", "BR-25")],
+    F + "br25_nom_absent.xml": [line_rule(F + "br25_nom_absent.xml", "BR-25")],
+    F + "br25_nom_vide.xml": [line_rule(F + "br25_nom_vide.xml", "BR-25", at=nth(F + "br25_nom_vide.xml", "<ram:Name"))],
+    F + "br25_nom_commentaire_seul.xml": [line_rule(F + "br25_nom_commentaire_seul.xml", "BR-25",
+                                                    at=nth(F + "br25_nom_commentaire_seul.xml", "<ram:Name"))],
+    # ---------------- BR-26 : prix net absent
+    F + "br26_prix_net_absent.xml": [line_rule(F + "br26_prix_net_absent.xml", "BR-26")],
+    F + "br26_accord_de_ligne_absent.xml": [line_rule(F + "br26_accord_de_ligne_absent.xml", "BR-26")],
+    F + "br26_prix_brut_seul.xml": [line_rule(F + "br26_prix_brut_seul.xml", "BR-26")],
+    # ---------------- BR-CO-18 : une seule violation, pour une ligne comme pour deux
+    F + "brco18_aucune_ventilation.xml": [co_18(F + "brco18_aucune_ventilation.xml")],
+    F + "brco18_deux_lignes_aucune_ventilation.xml": [co_18(F + "brco18_deux_lignes_aucune_ventilation.xml")],
+    # ---------------- BR-S-01 : l'élément qui déclare la catégorie S est cité
+    F + "brs01_ligne_s_sans_ventilation_s.xml": [s_01(F + "brs01_ligne_s_sans_ventilation_s.xml", "La " + L1)],
+    F + "brs01_remise_s_sans_ventilation_s.xml": [
+        s_01(F + "brs01_remise_s_sans_ventilation_s.xml", "L" + ALLOWANCE_ORIGIN[1:])],
+    F + "brs01_ligne_et_remise_s_sans_ventilation_s.xml": [
+        s_01(F + "brs01_ligne_et_remise_s_sans_ventilation_s.xml", "La " + L1 + " et " + ALLOWANCE_ORIGIN, plural=True)],
+    F + "brs01_ligne_s_autre_regime.xml": [
+        ("CII-DT-037", *TAX, ">GST<", LINE_TAX_CODE, "GST", "VAT", dt_037("la TVA de la " + L1, "GST")),
+        s_01(F + "brs01_ligne_s_autre_regime.xml", "La " + L1)],
+    # La ventilation S satisfait BR-S-01 ; seule BR-47 est violée, sur la seconde ventilation (sans catégorie).
+    F + "brs01_ventilation_s_et_ventilation_sans_categorie.xml": [
+        breakdown(F + "brs01_ventilation_s_et_ventilation_sans_categorie.xml", "BR-47",
+                  "ventilation de TVA n° 2 (taux de 0 %)", rank=2)],
+    # ---------------- BR-S-02 : ce qui manque, ce qui a été lu, les lignes concernées
+    F + "brs02_aucun_identifiant.xml": [s_02(F + "brs02_aucun_identifiant.xml")],
+    F + "brs02_schema_autre.xml": [s_02(F + "brs02_schema_autre.xml", reading="code lu pour le vendeur : « VAT »",
+                                        received="VAT")],
+    F + "brs02_sans_schema.xml": [s_02(F + "brs02_sans_schema.xml",
+                                       reading="un identifiant sans code de schéma pour le vendeur")],
+    F + "brs02_schema_minuscules.xml": [s_02(F + "brs02_schema_minuscules.xml", reading="code lu pour le vendeur : « va »",
+                                             received="va")],
+    F + "brs02_representant_fc.xml": [s_02(F + "brs02_representant_fc.xml",
+                                           reading="code lu pour son représentant fiscal : « FC »", received="FC")],
+    F + "brs02_deux_lignes.xml": [s_02(F + "brs02_deux_lignes.xml", "Les lignes de facture n° 1 et 2 relèvent")],
+    F + "brs02_regime_minuscules.xml": [
+        ("CII-DT-037", *TAX, ">vat<", LINE_TAX_CODE, "vat", "VAT", dt_037_writing("la TVA de la " + L1, "vat", CASE_GAP)),
+        s_02(F + "brs02_regime_minuscules.xml")],
+    F + "brs02_regime_espaces.xml": [
+        ("CII-DT-037", *TAX, "> VAT <", LINE_TAX_CODE, " VAT ", "VAT",
+         dt_037_writing("la TVA de la " + L1, "VAT", "le code est accompagné d'espaces ou d'un autre caractère "
+                                                     "d'espacement"))],
+    # ---------------- plusieurs erreurs : neuf règles du lot
+    F + "lot7_multi_erreurs.xml": [
+        line_rule(F + "lot7_multi_erreurs.xml", "BR-21", at=nth(F + "lot7_multi_erreurs.xml", "<ram:LineID")),
+        line_rule(F + "lot7_multi_erreurs.xml", "BR-22"),
+        line_rule(F + "lot7_multi_erreurs.xml", "BR-23", variant="operande"),
+        line_rule(F + "lot7_multi_erreurs.xml", "BR-24"), line_rule(F + "lot7_multi_erreurs.xml", "BR-25"),
+        line_rule(F + "lot7_multi_erreurs.xml", "BR-26"), co_18(F + "lot7_multi_erreurs.xml"),
+        s_01(F + "lot7_multi_erreurs.xml", "La " + L1), s_02(F + "lot7_multi_erreurs.xml")],
+})
+# R18, lot 7 — attendus actualisés (avant : les listes ci-dessus, lots 1, 4, 5 et 6) : une violation du lot 7 s'ajoute à la
+# suite.
+#   - vendeur absent : BR-S-02 (à la ligne de l'accord commercial) ;
+#   - aucune ventilation dont le code vaut exactement « S » pour une ligne de catégorie S : BR-S-01 ;
+#   - aucune ligne : BR-16 ; une ligne sans montant net : BR-24 ; aucune ventilation : BR-CO-18.
+for _name, _added in (
+        (F + "br06_08_09_vendeur_absent.xml", [s_02(F + "br06_08_09_vendeur_absent.xml",
+                                                    at=agreement(F + "br06_08_09_vendeur_absent.xml"))]),
+        (F + "br47_categorie_absente.xml", [s_01(F + "br47_categorie_absente.xml", "La " + L1)]),
+        (F + "brs09_code_s_suivi_d_une_espace.xml", [s_01(F + "brs09_code_s_suivi_d_une_espace.xml", "La " + L1)]),
+        (F + "brco10_aucune_ligne.xml", [br_16(F + "brco10_aucune_ligne.xml")]),
+        (F + "brco10_ecart_montants_multiples.xml", [line_rule(F + "brco10_ecart_montants_multiples.xml", "BR-24", L2,
+                                                               rank=2)]),
+        (F + "dt037_aucun_element_de_taxe.xml", [co_18(F + "dt037_aucun_element_de_taxe.xml")])):
+    EXPECTED[_name] = EXPECTED[_name] + _added
+LOT7_RULES = ("BR-16", "BR-21", "BR-22", "BR-23", "BR-24", "BR-25", "BR-26", "BR-CO-18", "BR-S-01", "BR-S-02")
+LOT7_TEMPLATE_IDS = (
+    "en16931.BR-21", "en16931.BR-22.facture", "en16931.BR-23.absente", "en16931.BR-23.operande", "en16931.BR-24",
+    "en16931.BR-25", "en16931.BR-26", "en16931.BR-CO-18",
+    "en16931.BR-16", "en16931.BR-S-01.origine", "en16931.BR-S-01.origines", "en16931.BR-S-02.absent",
+    "en16931.BR-S-02.schema")
+
 
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
@@ -1104,8 +1302,11 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
     # reprises, trois propres aux listes de codes), toutes publiées par une fixture.
     # R18, lot 6 — attendu actualisé (avant : 48 formulations atteignables) : 60, avec les douze formulations du lot 6 (dix
     # reprises, deux propres à la facture CII), toutes publiées par une fixture.
-    assert set(spy.rendered) == reachable and len(reachable) == 60
+    # R18, lot 7 — attendu actualisé (avant : 60 formulations atteignables) : 73, avec les treize formulations du lot 7 (huit
+    # reprises, cinq propres à la facture CII), toutes publiées par une fixture.
+    assert set(spy.rendered) == reachable and len(reachable) == 73
     assert set(LOT6_TEMPLATE_IDS) <= set(spy.rendered)
+    assert set(LOT7_TEMPLATE_IDS) <= set(spy.rendered)                         # R18, lot 7 (ajout)
     assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 49
     # Lot 5 (ajout) : 59 violations du lot figées ci-dessus, dont 27 de listes de codes — 17 codes hors liste, 4 codes
     # vides, 6 codes écrits autrement : chacun des trois gabarits de liste est rendu.
@@ -1117,7 +1318,11 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
         1 for violations in EXPECTED.values() for violation in violations if violation[0].startswith("BR-CL-")) == 30
     assert [spy.rendered.count(template_id) for template_id in LIST_TEMPLATE_IDS] == [17, 6, 7]
     # Lot 6 (ajout) : 61 violations du lot figées ci-dessus — 44 sur les fixtures du lot, 17 sur douze fixtures existantes.
-    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT6_RULES) == 61
+    # R18, lot 7 — attendu actualisé (avant : 61 violations du lot 6) : 62 — une fixture du lot 7 publie BR-47 seule (seconde
+    # ventilation sans catégorie, à côté de la ventilation S).
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT6_RULES) == 62
+    # Lot 7 (ajout) : 48 violations du lot figées ci-dessus — 42 sur les fixtures du lot, 6 sur six fixtures existantes.
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT7_RULES) == 48
     # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
     # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
@@ -1156,6 +1361,10 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         # gabarits de l'avoir et de la facture UBL repris tels quels pour les parties et les ventilations de TVA.
         "en16931.BR-06", "en16931.BR-07", "en16931.BR-08", "en16931.BR-09", "en16931.BR-10", "en16931.BR-11",
         "en16931.BR-45", "en16931.BR-47.absent", "en16931.BR-47.regime", "en16931.BR-48.regime",
+        # R18, lot 7 — attendu actualisé (avant : « en16931.BR-48.regime » était suivi de « en16931.BR-03 ») : huit gabarits
+        # de l'avoir et de la facture UBL repris tels quels pour les lignes de la facture et l'existence d'une ventilation.
+        "en16931.BR-21", "en16931.BR-22.facture", "en16931.BR-23.absente", "en16931.BR-23.operande", "en16931.BR-24",
+        "en16931.BR-25", "en16931.BR-26", "en16931.BR-CO-18",
         "en16931.BR-03", "en16931.BR-03.format", "en16931.BR-03.forme",
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
@@ -1164,6 +1373,9 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
         "en16931.BR-15", "en16931.BR-CO-15.ecriture",
         # R18, lot 6 (ajout) : deux formulations propres à la facture CII.
         "en16931.BR-46", "en16931.BR-48.sans_taux",
+        # R18, lot 7 (ajout) : cinq formulations propres à la facture CII.
+        "en16931.BR-16", "en16931.BR-S-01.origine", "en16931.BR-S-01.origines", "en16931.BR-S-02.absent",
+        "en16931.BR-S-02.schema",
         # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
         # neuf gardes de cardinalité du bloc de totaux.
         "cii.garde.total_unique",
@@ -1174,7 +1386,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     # R18, lot 4 — attendu actualisé (avant : 15 gabarits) : 34 — dix-sept repris et deux propres à la facture CII s'ajoutent.
     # R18, lot 5 — attendu actualisé (avant : 34 gabarits) : 49 — douze repris et trois propres aux listes de codes s'ajoutent.
     # R18, lot 6 — attendu actualisé (avant : 49 gabarits) : 61 — dix repris et deux propres à la facture CII s'ajoutent.
-    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 61
+    # R18, lot 7 — attendu actualisé (avant : 61 gabarits) : 74 — huit repris et cinq propres à la facture CII s'ajoutent.
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 74
     assert (templates.CII_CODE_LIST_TEMPLATE_ID, templates.CII_CODE_LIST_EMPTY_TEMPLATE_ID,
             templates.CII_CODE_LIST_WRITING_TEMPLATE_ID) == LIST_TEMPLATE_IDS
     placeholders = [templates.CII_INVOICE_REGISTRY.get_template(template_id).required_placeholders
@@ -1196,7 +1409,7 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     # formulation « BR-CO-14, opérande » de la facture UBL n'est pas reprise (sans objet pour la facture CII).
     for origin, template_id in templates._CII_INVOICE_SHARED_TEMPLATES:
         assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
-    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 42                  # R18, lot 6 — avant : 32 (lot 5 — avant : 20)
+    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 50                  # R18, lot 7 — avant : 42 (lot 6 — avant : 32 ; lot 5 — avant : 20)
     assert "en16931.BR-CO-14.operande" not in ids
     for registry in (templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY, templates.PEPPOL_INVOICE_REGISTRY):
         for template_id in ("en16931.BR-15", "en16931.BR-CO-15.ecriture"):
@@ -1221,7 +1434,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     assert [rule_id for rule_id, _variant, _m, _r in templates._CII_INVOICE_TEXTS] == (
         ["BR-03"] * 3 + ["CII-SR-014"] * 2 + ["CII-DT-097"] * 3 + ["CII-DT-037"] * 3
         + ["BR-15", "BR-CO-15"]                                               # R18, lot 4 (ajout)
-        + ["BR-46", "BR-48"])                                                 # R18, lot 6 (ajout)
+        + ["BR-46", "BR-48"]                                                  # R18, lot 6 (ajout)
+        + ["BR-16", "BR-S-01", "BR-S-01", "BR-S-02", "BR-S-02"])              # R18, lot 7 (ajout)
     # Les registres existants ne reçoivent aucun template de la facture CII.
     for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
                      templates.PEPPOL_INVOICE_REGISTRY):
@@ -1270,6 +1484,10 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Nom du vendeur", "Nom de l'acheteur", "Adresse postale du vendeur", "Code pays du vendeur",
         "Adresse postale de l'acheteur", "Code pays de l'acheteur", "Base imposable de la ventilation de TVA",
         "Code de catégorie de TVA de la ventilation", "Taux de TVA de la ventilation",
+        # R18, lot 7 (ajout) : lignes de la facture et leurs données ; ventilation de TVA ; identifiant du vendeur.
+        "Lignes de la facture", "Identifiant de ligne", "Quantité facturée", "Unité de mesure de la quantité facturée",
+        "Montant net de ligne", "Nom de l'article", "Prix net unitaire de l'article", "Ventilation de TVA",
+        "Ventilation de TVA de catégorie S", "Identifiant de TVA du vendeur",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title
@@ -1344,3 +1562,45 @@ def test_lot_6_rules_on_the_same_data_and_what_their_sentences_say():
         for violation in violations:
             if violation[0] in ("BR-45", "BR-46", "BR-47", "BR-48"):
                 assert "ventilation de TVA" in violation[-1][0] and "ram:" not in violation[-1][0], fixture
+
+
+def test_lot_7_rules_on_the_same_data_and_what_their_sentences_say():
+    """Lot 7. Une quantité absente est signalée par BR-22 (quantité absente) et par BR-23 (unité absente : la quantité
+    elle-même manque) : deux phrases différentes. Une ligne de catégorie S sans ventilation S et sans identifiant du
+    vendeur reçoit deux phrases différentes (BR-S-01, BR-S-02). BR-CO-18 et BR-S-02 publient une violation par
+    document. Les gabarits repris sont ceux de leur registre d'origine, à l'identique ; les cinq propres à la facture
+    CII ne figurent dans aucun autre registre, et ceux de la facture UBL pour BR-S-01 et BR-S-02 ne sont pas repris."""
+    (rule_a, *_a, texts_a), (rule_b, *_b, texts_b) = EXPECTED[F + "br22_quantite_absente.xml"]
+    assert (rule_a, rule_b) == ("BR-22", "BR-23") and texts_a[0] != texts_b[0] and texts_a[1] != texts_b[1]
+    texts = {violation[0]: violation[-1] for violation in EXPECTED[F + "lot7_multi_erreurs.xml"]}
+    assert len({message for message, _r in texts.values()}) == len(texts) == 9
+    assert texts["BR-S-01"][1] != texts["BR-S-02"][1]
+    # Une violation par document, quel que soit le nombre de lignes concernées.
+    assert len(EXPECTED[F + "brco18_deux_lignes_aucune_ventilation.xml"]) == len(EXPECTED[F + "brs02_deux_lignes.xml"]) == 1
+    origins = {"en16931.BR-21": templates.EN16931_REGISTRY, "en16931.BR-24": templates.EN16931_REGISTRY,
+               "en16931.BR-25": templates.EN16931_REGISTRY, "en16931.BR-26": templates.EN16931_REGISTRY}
+    for template_id in LOT7_TEMPLATE_IDS[:8]:
+        origin = origins.get(template_id, templates.EN16931_INVOICE_REGISTRY)
+        assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
+    for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
+                     templates.PEPPOL_INVOICE_REGISTRY):
+        for template_id in LOT7_TEMPLATE_IDS[8:]:
+            with pytest.raises(templates.TemplateRenderError):
+                registry.render(template_id, {})
+    ids = {template.template_id for template in templates.CII_INVOICE_TEMPLATES}
+    for template_id in ("en16931.BR-S-01.ventilation_absente", "en16931.BR-S-01.sans_origine",
+                        "en16931.BR-S-02.identifiant", "en16931.BR-S-02.regime"):
+        assert template_id not in ids
+    # Les codes de schéma attendus sont ceux du test officiel ; aucune autre valeur n'est proposée.
+    for template_id in ("en16931.BR-S-02.absent", "en16931.BR-S-02.schema"):
+        template = templates.CII_INVOICE_REGISTRY.get_template(template_id)
+        assert "« VA »" in template.recommendation_pattern and "« FC »" in template.recommendation_pattern
+    assert templates.CII_INVOICE_REGISTRY.get_template("en16931.BR-S-02.schema").required_placeholders == frozenset(
+        {"concernees", "lecture"})
+    assert templates.CII_INVOICE_REGISTRY.get_template("en16931.BR-S-01.origine").required_placeholders == frozenset(
+        {"origine", "de_document"})
+    # La ligne est désignée par son rang (et son identifiant s'il diffère), jamais par un nom de balise.
+    for fixture, violations in EXPECTED.items():
+        for violation in violations:
+            if violation[0] in ("BR-21", "BR-22", "BR-23", "BR-24", "BR-25", "BR-26"):
+                assert "ligne de facture n° " in violation[-1][0] and "ram:" not in violation[-1][0], fixture

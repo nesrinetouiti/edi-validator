@@ -1519,8 +1519,13 @@ def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_clo
         # lot 6 (parties de la facture, données des ventilations de TVA) s'exécutent à la suite.
         "EN16931-CII.BR-06", "EN16931-CII.BR-07", "EN16931-CII.BR-08", "EN16931-CII.BR-09",
         "EN16931-CII.BR-10", "EN16931-CII.BR-11",
-        "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48"}
-    assert len(called) == 55 and set(called.values()) == {4}
+        "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48",
+        # R18, lot 7 — attendu actualisé (avant : la liste s'arrêtait à BR-48, « len(called) == 55 ») : les dix règles du
+        # lot 7 (lignes de la facture, existence d'une ventilation de TVA, TVA au taux normal) s'exécutent à la suite.
+        "EN16931-CII.BR-16", "EN16931-CII.BR-21", "EN16931-CII.BR-22", "EN16931-CII.BR-23",
+        "EN16931-CII.BR-24", "EN16931-CII.BR-25", "EN16931-CII.BR-26", "EN16931-CII.BR-CO-18",
+        "EN16931-CII.BR-S-01", "EN16931-CII.BR-S-02"}
+    assert len(called) == 65 and set(called.values()) == {4}
     # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
     refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
     assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
@@ -1551,7 +1556,8 @@ _CII_PARTIAL_CENTER = ("Aucune anomalie détectée dans le périmètre contrôl�
 # R18, lot 4 — attendu actualisé (avant : « … (CII D16B) (25) … ») : trente-cinq règles appelées.
 # R18, lot 5 — attendu actualisé (avant : « … (CII D16B) (35) … ») : quarante-cinq règles appelées.
 # R18, lot 6 — attendu actualisé (avant : « … (CII D16B) (45) … ») : cinquante-cinq règles appelées.
-_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (55) &nbsp;&rarr;&nbsp;"
+# R18, lot 7 — attendu actualisé (avant : « … (CII D16B) (55) … ») : soixante-cinq règles appelées.
+_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (65) &nbsp;&rarr;&nbsp;"
 
 
 @pytest.mark.parametrize("name, banner, center, profile, line", [

@@ -83,6 +83,16 @@
 # sections « Parties de la facture » et « Ventilations de TVA de niveau
 # document », plus bas.
 #
+# Lot 7 — dix règles métier livrées, à la suite : au moins une ligne de facture
+# (BR-16), données de chaque ligne (BR-21 à BR-26 : identifiant, quantité
+# facturée et son unité, montant net, nom de l'article, prix net), au moins une
+# ventilation de TVA (BR-CO-18, contexte : chaque ligne), puis TVA au taux
+# normal (BR-S-01 : ventilation de catégorie « S » ; BR-S-02 : identifiant fiscal
+# du vendeur). Aucune n'est interceptée par le schéma. BR-CO-18 et BR-S-02
+# publient une violation par document (choix de restitution déclaré). Texte des
+# assertions, contextes, décomptes et portée : section « Lignes de la facture,
+# TVA au taux normal », plus bas.
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -2865,6 +2875,468 @@ def check_br_48(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Lignes de la facture, TVA au taux normal (lot 7), pattern « EN16931-CII-Model »
+# ============================================================
+# Assertions (texte officiel), dans l'ordre du fichier source :
+#   BR-16 (ligne 93), contexte « /rsm:CrossIndustryInvoice » (ligne 81) :
+#     //ram:IncludedSupplyChainTradeLineItem
+#   BR-S-01 (ligne 97), même contexte :
+#     ((count(//ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax[ram:CategoryCode='S'])
+#       + count(//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax[ram:CategoryCode='S'])) >=2
+#      or not (//ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax[ram:CategoryCode='S']))
+#     and ((count(//ram:CategoryTradeTax[ram:CategoryCode='S'])
+#       + count(//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax[ram:CategoryCode='S'])) >=2
+#      or not (//ram:CategoryTradeTax[ram:CategoryCode='S']))
+#   Règle de contexte « //ram:IncludedSupplyChainTradeLineItem » (ligne 109) :
+#     BR-21 (ligne 110) : normalize-space(ram:AssociatedDocumentLineDocument/ram:LineID) != ''
+#     BR-22 (ligne 111) : (ram:SpecifiedLineTradeDelivery/ram:BilledQuantity)
+#     BR-23 (ligne 112) : (ram:SpecifiedLineTradeDelivery/ram:BilledQuantity/@unitCode)
+#     BR-24 (ligne 113) : (ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount)
+#     BR-25 (ligne 114) : normalize-space(ram:SpecifiedTradeProduct/ram:Name) != ''
+#     BR-26 (ligne 115) : (ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount)
+#     BR-CO-18 (ligne 120) : //rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax
+#   Règle de contexte (ligne 304) :
+#     //rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement
+#       /ram:ApplicableTradeTax[ram:CategoryCode = 'S'][upper-case(ram:TypeCode) = 'VAT']
+#     BR-S-02 (ligne 305) :
+#       /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty
+#         /ram:SpecifiedTaxRegistration/ram:ID[@schemeID = ('VA', 'FC')]
+#       or /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement
+#         /ram:SellerTaxRepresentativeTradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID = 'VA']
+# PREMIÈRE RÈGLE DU PATTERN :
+#   - la racine (BR-16, BR-S-01) : aucune des huit règles qui précèdent la ligne
+#     81 ne peut la désigner (lot 1) ;
+#   - la ligne de facture (ligne 109) : les règles des lignes 25 à 81 visent
+#     d'autres éléments (classification d'article, document joint, carte de
+#     paiement, compte du bénéficiaire, livraison de niveau document,
+#     indicateur d'une remise ou charge de niveau document, bloc de totaux,
+#     racine) : aucune ne capte une ram:IncludedSupplyChainTradeLineItem ;
+#   - l'indication de TVA d'une ligne (ligne 304) : sept règles placées avant ont
+#     le même chemin, filtré par une autre catégorie — lignes 187 (« AE »), 196
+#     (« L »), 213 (« M »), 238 (« E »), 255 (« G »), 274 (« K ») et 295 (« O »),
+#     chacune avec [upper-case(ram:TypeCode) = 'VAT']. Une indication de TVA de
+#     catégorie « S » n'est captée par l'une d'elles que si elle porte AUSSI l'un
+#     de ces codes (comparaison générale) : le schéma n'admet qu'un code de
+#     catégorie, ce cas ne se rencontre qu'avec un modèle construit sans le
+#     schéma. Les autres règles placées avant visent d'autres éléments.
+# Sémantique :
+#   - BR-16 : existence d'au moins une ligne de facture, où qu'elle soit ;
+#   - BR-22, BR-23, BR-24, BR-26 : tests d'EXISTENCE dans chaque ligne — un
+#     élément présent, même vide, les satisfait ; plusieurs aussi (aucune erreur
+#     de type). BR-23 ne lit pas la valeur de l'attribut unitCode : présent, même
+#     vide, il satisfait la règle ; sans quantité, il n'existe pas non plus ;
+#   - BR-21, BR-25 : normalize-space(<chemin>) != '' — mêmes règles qu'au lot 1
+#     (aucun élément ou contenu fait d'espaces XML : violée ; espace insécable :
+#     du contenu ; valeur entière lue malgré un commentaire ; plusieurs éléments
+#     dans une même ligne : erreur de type XPath 2.0, règle NON ÉVALUABLE pour le
+#     document, jamais la première valeur) ;
+#   - BR-CO-18 : l'existence d'une ventilation de TVA de niveau document, dont le
+#     règlement est enfant d'une transaction (où qu'elle soit) ;
+#   - BR-S-01 : À LA LETTRE, deux décomptes sans aucun filtre de régime de taxe :
+#     L (indications de TVA de ligne de catégorie « S », où qu'elles soient), C
+#     (catégories de TVA d'une remise ou d'une charge — de niveau document, de
+#     ligne ou d'un prix — de catégorie « S ») et H (ventilations de niveau
+#     document de catégorie « S »). La règle est violée si L + H < 2 alors que L
+#     > 0, ou si C + H < 2 alors que C > 0 : c'est-à-dire si H = 0 et L = 1, ou si
+#     H = 0 et C = 1. Deux indications de ligne de catégorie « S » sans
+#     ventilation « S » satisfont donc l'assertion : la règle la suit, sans rien
+#     y ajouter (fait déclaré) ;
+#   - BR-S-02 : le test ne lit rien de la ligne. Il cherche, au chemin absolu,
+#     un identifiant fiscal du vendeur déclaré avec le code de schéma « VA » ou
+#     « FC », ou un identifiant du représentant fiscal déclaré avec « VA » ; un
+#     identifiant présent, même vide, suffit. Le code de schéma est comparé au
+#     caractère près (« vat » ou « VA » suivi d'une espace ne conviennent pas).
+#     Le contexte retient l'indication de TVA de ligne dont un code de catégorie
+#     vaut exactement « S » et dont le régime, mis en majuscules SANS retrait
+#     d'espaces, vaut « VAT » ; sans régime, upper-case(()) vaut '' — elle n'est
+#     pas retenue ; plusieurs régimes (impossible après le schéma) : erreur de
+#     type, NON ÉVALUABLE. Seules les lignes enfants d'une transaction comptent.
+# CHOIX DE RESTITUTION DÉCLARÉ (BR-CO-18, BR-S-02) — l'assertion est évaluée une
+# fois par nœud de contexte (chaque ligne de facture, chaque indication de TVA
+# retenue), mais son test ne dépend pas de ce nœud : il donne le même résultat
+# pour tous. La règle publie UNE violation par document (la même phrase, répétée
+# ligne par ligne, n'apporterait rien) ; BR-S-02 cite les lignes concernées. La
+# portée, elle, ne change pas : NON APPLICABLE sans aucun nœud de contexte.
+# Schéma D16B (copie du dépôt, variante non couplée) : ligne de facture 0..n,
+# seulement dans la transaction ; ram:AssociatedDocumentLineDocument 1..1 et
+# ram:LineID 0..1 (udt:IDType : xsd:token, peut être vide) ;
+# ram:SpecifiedLineTradeDelivery 0..1, ram:BilledQuantity 0..1, attribut unitCode
+# facultatif ; ram:SpecifiedLineTradeSettlement 1..1,
+# ram:SpecifiedTradeSettlementLineMonetarySummation 0..1, ram:LineTotalAmount
+# 0..n ; ram:SpecifiedTradeProduct 0..1 et ram:Name 0..n (udt:TextType) ;
+# ram:SpecifiedLineTradeAgreement 0..1, ram:NetPriceProductTradePrice 0..1 (son
+# ram:ChargeAmount est 1..n : un prix net sans montant est arrêté par le contrôle
+# de structure, pas l'absence du prix net) ; ventilations de TVA 0..n ;
+# ram:SpecifiedTaxRegistration 0..n, ram:ID 0..1, attribut schemeID facultatif.
+# Chaque assertion reste donc violable par un document de structure correcte :
+# AUCUNE n'est interceptée. Un nom d'article répété dans une même ligne est
+# admis par le schéma : BR-25 peut être NON ÉVALUABLE sur un document lu.
+# Recouvrements : BR-CO-10 (lot 4) additionne les montants nets de ligne ; BR-45
+# à BR-48 (lot 6) contrôlent les données d'une ventilation, BR-CL-18 (lot 5) son
+# code de catégorie. Ici, seules comptent la présence des données de chaque ligne,
+# l'existence d'une ventilation et les deux conditions de la TVA au taux normal.
+
+_LINE_ITEM = _ROOT + "/rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem"
+_STANDARD_RATE = "S"
+_LINE_TAX_CAPTURING_CATEGORIES = ("AE", "L", "M", "E", "G", "K", "O")   # lignes 187, 196, 213, 238, 255, 274, 295
+_SELLER_SCHEMES = ("VA", "FC")
+_REPRESENTATIVE_SCHEMES = ("VA",)
+_LISTED_LINES = 10            # au-delà, les lignes concernées sont comptées, la première est citée
+
+
+def _line_path(line: CiiLineItem, relative: str) -> str:
+    """Chemin publié d'une donnée de la ligne (celui de la ligne, suivi du chemin relatif de l'assertion)."""
+    return _path(line.location, "//ram:IncludedSupplyChainTradeLineItem") + "/" + relative
+
+
+def _line_text_violation(rule_id: str, line: CiiLineItem, nodes: List[CiiText], *, bt: str, field_name: str,
+                         relative: str) -> RuleError:
+    """Violation d'une règle « normalize-space(<chemin>) != '' » sur une ligne : l'élément s'il figure (vide),
+    sinon l'endroit où l'ajouter."""
+    location = nodes[0].location if nodes else None
+    return _violation(rule_id, bt=bt, field_name=field_name,
+                      xpath=_path(location, _line_path(line, relative)), line=_line(location, line.location),
+                      values={"ligne": _line_label(line)})
+
+
+def _line_absence_violation(rule_id: str, line: CiiLineItem, *, bt: str, field_name: str, relative: str,
+                            variant: Optional[str] = None, location: Optional[CiiLocation] = None) -> RuleError:
+    """Violation d'un test d'existence sur une ligne : emplacement de la donnée manquante, ligne XML de la ligne
+    de facture (ou de `location`, l'élément présent qui la porte)."""
+    return _violation(rule_id, bt=bt, field_name=field_name, xpath=_line_path(line, relative),
+                      line=_line(location, line.location), variant=variant, values={"ligne": _line_label(line)})
+
+
+def _scope_lines(invoice: CiiInvoice) -> Scope:
+    """BR-22, BR-23, BR-24, BR-26, BR-CO-18 : évaluées dès qu'une ligne de facture existe."""
+    return _EVALUATED if invoice.line_items else _NOT_APPLICABLE
+
+
+def _scope_line_nodes(invoice: CiiInvoice, nodes_of: Callable[[CiiLineItem], list]) -> Scope:
+    """BR-21, BR-25 : normalize-space n'admet qu'un nœud par ligne (erreur de type sinon)."""
+    if not invoice.line_items:
+        return _NOT_APPLICABLE
+    if any(len(nodes_of(line)) > 1 for line in invoice.line_items):
+        return _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def _line_ids_of(line: CiiLineItem) -> List[CiiText]:
+    return line.line_ids
+
+
+def _product_names_of(line: CiiLineItem) -> List[CiiText]:
+    return line.product_names
+
+
+def _scope_br_21(invoice: CiiInvoice) -> Scope:
+    return _scope_line_nodes(invoice, _line_ids_of)
+
+
+def _scope_br_25(invoice: CiiInvoice) -> Scope:
+    return _scope_line_nodes(invoice, _product_names_of)
+
+
+def _scope_root(invoice: CiiInvoice) -> Scope:
+    """BR-16, BR-S-01 : contexte la racine, tests d'existence et de dénombrement — toujours évaluées."""
+    return _EVALUATED
+
+
+# ------------------------------------------------------------
+# BR-16 — au moins une ligne de facture
+# ------------------------------------------------------------
+
+def check_br_16(model: object) -> List[RuleError]:
+    """BR-16 (ligne 93), contexte ligne 81 : la facture comporte au moins une ligne
+    (BG-25), où qu'elle soit (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if invoice.line_items:
+        return []
+    transactions = invoice.transaction_locations
+    holder = transactions[0] if len(transactions) == 1 else None
+    return [_violation(
+        "BR-16", bt="BG-25", field_name="Lignes de la facture",
+        xpath=_path(holder, _ROOT + "/rsm:SupplyChainTradeTransaction") + "/ram:IncludedSupplyChainTradeLineItem",
+        line=_line(holder, invoice.root_location),
+    )]
+
+
+# ------------------------------------------------------------
+# BR-21 à BR-26 — données de chaque ligne de facture
+# ------------------------------------------------------------
+
+def check_br_21(model: object) -> List[RuleError]:
+    """BR-21 (ligne 110), contexte ligne 109 : chaque ligne de facture porte un
+    identifiant (BT-126) non vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_21(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    return [_line_text_violation("BR-21", line, line.line_ids, bt="BT-126", field_name="Identifiant de ligne",
+                                 relative="ram:AssociatedDocumentLineDocument/ram:LineID")
+            for line in invoice.line_items if not line.line_ids or _blank(line.line_ids[0].raw_text)]
+
+
+def check_br_22(model: object) -> List[RuleError]:
+    """BR-22 (ligne 111), contexte ligne 109 : chaque ligne de facture porte une
+    quantité facturée (BT-129), présente même vide (texte et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    return [_line_absence_violation("BR-22", line, bt="BT-129", field_name="Quantité facturée",
+                                    relative="ram:SpecifiedLineTradeDelivery/ram:BilledQuantity", variant="facture")
+            for line in invoice.line_items if not line.billed_quantities]
+
+
+def check_br_23(model: object) -> List[RuleError]:
+    """BR-23 (ligne 112), contexte ligne 109 : la quantité facturée de chaque ligne
+    porte l'attribut unitCode (BT-130), présent même vide ; sans quantité, l'attribut
+    n'existe pas (texte et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    errors: List[RuleError] = []
+    for line in invoice.line_items:
+        quantities = line.billed_quantities
+        if any(quantity.unit_code is not None for quantity in quantities):
+            continue
+        errors.append(_line_absence_violation(
+            "BR-23", line, bt="BT-130", field_name="Unité de mesure de la quantité facturée",
+            relative="ram:SpecifiedLineTradeDelivery/ram:BilledQuantity/@unitCode",
+            variant="absente" if quantities else "operande",
+            # Quantité présente (une seule) : sa propre ligne XML ; sinon celle de la ligne de facture.
+            location=quantities[0].location if len(quantities) == 1 else None))
+    return errors
+
+
+def check_br_24(model: object) -> List[RuleError]:
+    """BR-24 (ligne 113), contexte ligne 109 : chaque ligne de facture porte un
+    montant net (BT-131) dans le bloc de totaux de son règlement (texte et portée :
+    commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    return [_line_absence_violation(
+        "BR-24", line, bt="BT-131", field_name="Montant net de ligne",
+        relative="ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount")
+        for line in invoice.line_items if not line.line_total_amounts]
+
+
+def check_br_25(model: object) -> List[RuleError]:
+    """BR-25 (ligne 114), contexte ligne 109 : chaque ligne de facture porte le nom
+    de l'article (BT-153), non vide (texte de l'assertion et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_25(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    return [_line_text_violation("BR-25", line, line.product_names, bt="BT-153", field_name="Nom de l'article",
+                                 relative="ram:SpecifiedTradeProduct/ram:Name")
+            for line in invoice.line_items if not line.product_names or _blank(line.product_names[0].raw_text)]
+
+
+def check_br_26(model: object) -> List[RuleError]:
+    """BR-26 (ligne 115), contexte ligne 109 : chaque ligne de facture porte le prix
+    net de l'article (BT-146) (texte et portée : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    return [_line_absence_violation(
+        "BR-26", line, bt="BT-146", field_name="Prix net unitaire de l'article",
+        relative="ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount")
+        for line in invoice.line_items if not any(price.charge_amounts for price in line.net_prices)]
+
+
+# ------------------------------------------------------------
+# BR-CO-18 — au moins une ventilation de TVA
+# ------------------------------------------------------------
+
+def _transaction_breakdowns(invoice: CiiInvoice) -> List[CiiTradeTax]:
+    """//rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax : les
+    ventilations dont le règlement est enfant d'une transaction (sans emplacement connu, le règlement est
+    tenu pour celui de la transaction, seul emplacement que le schéma admet)."""
+    return [tax for tax in invoice.header_trade_taxes
+            if not _segments(tax.location) or _segments(tax.location)[-3:-1] == _TRANSACTION_SETTLEMENT]
+
+
+def check_br_co_18(model: object) -> List[RuleError]:
+    """BR-CO-18 (ligne 120), contexte ligne 109 : la facture porte au moins une
+    ventilation de TVA (BG-23). Une seule violation par document (choix de
+    restitution déclaré ci-dessus) ; sans ligne de facture, la règle est sans objet."""
+    invoice = _require_invoice(model)
+    if not invoice.line_items or _transaction_breakdowns(invoice):
+        return []
+    settlements = invoice.header_settlement_locations
+    holder = settlements[0] if len(settlements) == 1 else None
+    return [_violation(
+        "BR-CO-18", bt="BG-23", field_name="Ventilation de TVA",
+        xpath=_path(holder, _SETTLEMENT) + "/ram:ApplicableTradeTax",
+        line=_line(holder, invoice.root_location),
+    )]
+
+
+# ------------------------------------------------------------
+# BR-S-01 — catégorie « S » d'une ligne, d'une remise ou d'une charge : ventilation « S »
+# ------------------------------------------------------------
+
+def _standard_rated(taxes: List[CiiTradeTax]) -> List[CiiTradeTax]:
+    """[ram:CategoryCode='S'] : comparaison générale, au caractère près (il suffit qu'un code vaille « S »)."""
+    return [tax for tax in taxes if any(code.raw_text == _STANDARD_RATE for code in tax.category_codes)]
+
+
+def _standard_rated_counts(invoice: CiiInvoice) -> Tuple[List[CiiTradeTax], List[CiiTradeTax], List[CiiTradeTax]]:
+    """(L, C, H) de BR-S-01 : indications de TVA de ligne, catégories de remise ou de charge, ventilations de
+    niveau document — chacune de catégorie « S », où qu'elle soit, sans filtre de régime."""
+    line_taxes = [tax for tax in invoice.trade_taxes
+                  if tax.element == "ram:ApplicableTradeTax" and tax.parent_element == "ram:SpecifiedLineTradeSettlement"]
+    category_taxes = [tax for tax in invoice.trade_taxes if tax.element == "ram:CategoryTradeTax"]
+    header_taxes = [tax for tax in invoice.trade_taxes
+                    if tax.element == "ram:ApplicableTradeTax" and tax.parent_element == "ram:ApplicableHeaderTradeSettlement"]
+    return _standard_rated(line_taxes), _standard_rated(category_taxes), _standard_rated(header_taxes)
+
+
+def _standard_rated_origin(invoice: CiiInvoice, tax: CiiTradeTax) -> str:
+    """Désignation de l'élément qui déclare la catégorie « S » : la ligne de facture, ou la remise ou charge
+    (de niveau document, d'une ligne, d'un prix)."""
+    line = _enclosing_line(invoice, tax.location)
+    if tax.element == "ram:ApplicableTradeTax":
+        return "la " + _line_label(line) if line is not None else "une ligne de facture"
+    holder = _allowance_charge_holder(invoice, tax)
+    if holder is not None:
+        return holder
+    return f"une remise ou charge du prix de la {_line_label(line)}" if line is not None else "une remise ou charge"
+
+
+def _capitalized(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def check_br_s_01(model: object) -> List[RuleError]:
+    """BR-S-01 (ligne 97), contexte ligne 81 : à la lettre, (L + H >= 2 ou L = 0) et
+    (C + H >= 2 ou C = 0) — une indication de ligne, ou une catégorie de remise ou de
+    charge, de catégorie « S » appelle une ventilation de catégorie « S » (texte et
+    décomptes : commentaires ci-dessus)."""
+    invoice = _require_invoice(model)
+    lines, categories, breakdowns = _standard_rated_counts(invoice)
+    first = len(lines) + len(breakdowns) >= 2 or not lines
+    second = len(categories) + len(breakdowns) >= 2 or not categories
+    if first and second:
+        return []
+    # Assertion fausse : aucune ventilation « S » (H = 0), et l'un des décomptes vaut exactement 1.
+    origins = ([] if first else lines) + ([] if second else categories)
+    names = [_standard_rated_origin(invoice, tax) for tax in origins]
+    settlements = invoice.header_settlement_locations
+    holder = settlements[0] if len(settlements) == 1 else None
+    return [_violation(
+        "BR-S-01", bt="BT-118", field_name="Ventilation de TVA de catégorie S",
+        xpath=_path(holder, _SETTLEMENT) + "/ram:ApplicableTradeTax",
+        line=_line(holder, invoice.root_location), received=_STANDARD_RATE,
+        variant="origine" if len(names) == 1 else "origines",
+        values={"origine": _capitalized(" et ".join(names))},
+    )]
+
+
+# ------------------------------------------------------------
+# BR-S-02 — ligne au taux normal : identifiant fiscal du vendeur
+# ------------------------------------------------------------
+
+def _line_under_transaction(line: CiiLineItem) -> bool:
+    """//rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem : ligne enfant d'une transaction
+    (sans emplacement connu, elle y est tenue : seul emplacement que le schéma admet)."""
+    segments = _segments(line.location)
+    return not segments or segments[-2:-1] == ("rsm:SupplyChainTradeTransaction",)
+
+
+def _br_s_02_candidates(invoice: CiiInvoice) -> List[Tuple[CiiLineItem, CiiTradeTax]]:
+    """Indications de TVA des lignes enfants d'une transaction dont un code de catégorie vaut « S »."""
+    return [(line, tax) for line in invoice.line_items if _line_under_transaction(line)
+            for tax in _standard_rated(line.trade_taxes)]
+
+
+def _captured_line_tax(tax: CiiTradeTax) -> bool:
+    """L'indication de TVA est le contexte d'une règle placée avant la ligne 304 (lignes 187 à 295) : régime
+    « VAT » une fois mis en majuscules, et un code de catégorie « AE », « L », « M », « E », « G », « K » ou « O »."""
+    return _vat_regime_upper(tax) and any(code.raw_text in _LINE_TAX_CAPTURING_CATEGORIES for code in tax.category_codes)
+
+
+def _br_s_02_nodes(invoice: CiiInvoice) -> List[Tuple[CiiLineItem, CiiTradeTax]]:
+    """Nœuds de contexte de BR-S-02 : (ligne, indication de TVA) — catégorie « S », régime « VAT » une fois mis
+    en majuscules, non captée par une règle antérieure. N'est appelé qu'après le contrôle de portée."""
+    return [(line, tax) for line, tax in _br_s_02_candidates(invoice)
+            if _vat_regime_upper(tax) and not _captured_line_tax(tax)]
+
+
+def _scope_br_s_02(invoice: CiiInvoice) -> Scope:
+    candidates = _br_s_02_candidates(invoice)
+    if any(len(tax.type_codes) > 1 for _line, tax in candidates):
+        return _MULTIPLE_VALUES                      # upper-case n'admet qu'un régime : erreur de type
+    return _EVALUATED if _br_s_02_nodes(invoice) else _NOT_APPLICABLE
+
+
+def _registered_ids(parties: List[CiiParty]) -> List[CiiText]:
+    return [identifier for party in parties for registration in party.tax_registrations
+            for identifier in registration.ids]
+
+
+def _concerned_lines(lines: List[CiiLineItem]) -> str:
+    """« La ligne de facture n° 2 relève » ; « Les lignes de facture n° 1, 2 et 4 relèvent » ; au-delà de dix
+    lignes, leur nombre et la première."""
+    if len(lines) == 1:
+        return f"La {_line_label(lines[0])} relève"
+    if len(lines) <= _LISTED_LINES:
+        ranks = [str(line.position) for line in lines]
+        return f"Les lignes de facture n° {', '.join(ranks[:-1])} et {ranks[-1]} relèvent"
+    return f"Les {len(lines)} lignes de facture concernées, dont la première est la n° {lines[0].position}, relèvent"
+
+
+def _scheme_reading(seller_ids: List[CiiText], representative_ids: List[CiiText]) -> str:
+    """Pour le vendeur, puis pour son représentant fiscal : codes de schéma lus, tels qu'ils sont écrits (sans
+    doublon), puis le nombre d'identifiants qui n'en portent pas (attribut absent ou vide)."""
+    parts = []
+    for identifiers, holder in ((seller_ids, "le vendeur"), (representative_ids, "son représentant fiscal")):
+        codes: List[str] = []
+        without = 0
+        for identifier in identifiers:
+            scheme = identifier.attribute("schemeID")
+            if scheme is None or _blank(scheme):
+                without += 1
+            elif scheme not in codes:
+                codes.append(scheme)
+        if codes:
+            parts.append(("code lu" if len(codes) == 1 else "codes lus") + f" pour {holder} : " + _quoted(codes))
+        if without:
+            parts.append(("un identifiant" if without == 1 else f"{without} identifiants")
+                         + f" sans code de schéma pour {holder}")
+    return " ; ".join(parts)
+
+
+def check_br_s_02(model: object) -> List[RuleError]:
+    """BR-S-02 (ligne 305), contexte ligne 304 : une ligne de facture de catégorie
+    « S » au régime de la TVA appelle un identifiant de TVA (« VA ») ou fiscal
+    (« FC ») du vendeur, ou un identifiant de TVA (« VA ») de son représentant
+    fiscal. Une seule violation par document, qui cite les lignes concernées (choix
+    de restitution déclaré ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_s_02(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    seller_ids = _registered_ids(invoice.seller_parties)
+    representative_ids = _registered_ids(invoice.seller_tax_representative_parties)
+    if (any(identifier.attribute("schemeID") in _SELLER_SCHEMES for identifier in seller_ids)
+            or any(identifier.attribute("schemeID") in _REPRESENTATIVE_SCHEMES for identifier in representative_ids)):
+        return []
+    lines: List[CiiLineItem] = []
+    for line, _tax in _br_s_02_nodes(invoice):
+        if not any(line is other for other in lines):
+            lines.append(line)
+    identifiers = seller_ids + representative_ids
+    values = {"concernees": _concerned_lines(lines)}
+    if identifiers:
+        variant = "schema"
+        values["lecture"] = _scheme_reading(seller_ids, representative_ids)
+    else:
+        variant = "absent"
+    # Valeur reçue : les codes de schéma lus, tels qu'ils sont écrits ; aucun s'il n'y en a pas.
+    schemes = [identifier.attribute("schemeID") for identifier in identifiers]
+    received = ", ".join(scheme for scheme in schemes if scheme is not None and not _blank(scheme)) or None
+    seller = _only_location(invoice.seller_parties)
+    return [_violation(
+        "BR-S-02", bt="BT-31", field_name="Identifiant de TVA du vendeur",
+        xpath=_path(seller, _AGREEMENT + "/ram:SellerTradeParty") + "/ram:SpecifiedTaxRegistration/ram:ID",
+        line=_line(seller, _agreement_location(invoice), invoice.root_location),
+        variant=variant, values=values, received=received,
+    )]
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
@@ -2940,6 +3412,18 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.BR-46", "BR-46", "COV-CII-15", check_br_46),
     ("EN16931-CII.BR-47", "BR-47", "COV-CII-15", check_br_47),
     ("EN16931-CII.BR-48", "BR-48", "COV-CII-15", check_br_48),
+    # Lot 7 — lignes de la facture (présence d'une ligne, puis données de chaque ligne), existence d'une
+    # ventilation de TVA, puis TVA au taux normal (ventilation « S », identifiant fiscal du vendeur).
+    ("EN16931-CII.BR-16", "BR-16", "COV-CII-16", check_br_16),
+    ("EN16931-CII.BR-21", "BR-21", "COV-CII-16", check_br_21),
+    ("EN16931-CII.BR-22", "BR-22", "COV-CII-16", check_br_22),
+    ("EN16931-CII.BR-23", "BR-23", "COV-CII-16", check_br_23),
+    ("EN16931-CII.BR-24", "BR-24", "COV-CII-16", check_br_24),
+    ("EN16931-CII.BR-25", "BR-25", "COV-CII-16", check_br_25),
+    ("EN16931-CII.BR-26", "BR-26", "COV-CII-16", check_br_26),
+    ("EN16931-CII.BR-CO-18", "BR-CO-18", "COV-CII-15", check_br_co_18),
+    ("EN16931-CII.BR-S-01", "BR-S-01", "COV-CII-17", check_br_s_01),
+    ("EN16931-CII.BR-S-02", "BR-S-02", "COV-CII-17", check_br_s_02),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -2989,6 +3473,17 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-46": _scope_breakdown_presence,
     "EN16931-CII.BR-47": _scope_breakdown_regime,
     "EN16931-CII.BR-48": _scope_breakdown_regime,
+    # Lot 7.
+    "EN16931-CII.BR-16": _scope_root,
+    "EN16931-CII.BR-21": _scope_br_21,
+    "EN16931-CII.BR-22": _scope_lines,
+    "EN16931-CII.BR-23": _scope_lines,
+    "EN16931-CII.BR-24": _scope_lines,
+    "EN16931-CII.BR-25": _scope_br_25,
+    "EN16931-CII.BR-26": _scope_lines,
+    "EN16931-CII.BR-CO-18": _scope_lines,
+    "EN16931-CII.BR-S-01": _scope_root,
+    "EN16931-CII.BR-S-02": _scope_br_s_02,
 }
 
 

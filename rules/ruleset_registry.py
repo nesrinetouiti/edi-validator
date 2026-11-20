@@ -135,6 +135,10 @@ _EN16931_CORE_CII_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "EN16931-CII.BR-06", "EN16931-CII.BR-07", "EN16931-CII.BR-08", "EN16931-CII.BR-09",
     "EN16931-CII.BR-10", "EN16931-CII.BR-11",
     "EN16931-CII.BR-45", "EN16931-CII.BR-46", "EN16931-CII.BR-47", "EN16931-CII.BR-48",
+    # R18, lot 7 — lignes de la facture, existence d'une ventilation de TVA, puis TVA au taux normal.
+    "EN16931-CII.BR-16", "EN16931-CII.BR-21", "EN16931-CII.BR-22", "EN16931-CII.BR-23",
+    "EN16931-CII.BR-24", "EN16931-CII.BR-25", "EN16931-CII.BR-26", "EN16931-CII.BR-CO-18",
+    "EN16931-CII.BR-S-01", "EN16931-CII.BR-S-02",
 )
 
 # 14 ruleset_id canoniques — guide §9.10 / WP01 §7.9.

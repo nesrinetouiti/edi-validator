@@ -467,3 +467,8 @@ class CiiInvoice:
     # (chemin des parties lues par BR-06 à BR-11), dans l'ordre du document. Aucune donnée
     # ci-dessus n'est lue autrement.
     header_agreement_locations: List[CiiLocation] = field(default_factory=list)
+
+    # R18, lot 7 — ajout (emplacement de la transaction) : emplacement de CHAQUE
+    # rsm:SupplyChainTradeTransaction enfant direct de la racine, dans l'ordre du document (endroit où ajouter une
+    # ligne de facture absente, BR-16). Aucune donnée ci-dessus n'est lue autrement.
+    transaction_locations: List[CiiLocation] = field(default_factory=list)
