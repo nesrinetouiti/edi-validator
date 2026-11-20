@@ -54,6 +54,15 @@
 # préconditions du lot 1 et avant tout calcul. Aucune n'est interceptée par le
 # schéma. Seul ram:TaxTotalAmount n'a pas de garde.
 #
+# Lot 4 — totaux de la facture (dix règles métier livrées, à la suite des
+# gardes) : présence des quatre totaux obligatoires (BR-12 à BR-15), puis
+# calculs — total des lignes (BR-CO-10), total des remises (BR-CO-11), total
+# des charges (BR-CO-12), montant total hors TVA (BR-CO-13), montant total de
+# TVA (BR-CO-14), montant total TTC (BR-CO-15). Aucune n'est interceptée par le
+# schéma. Un opérande gardé porté plusieurs fois rend la règle de calcul NON
+# ÉVALUABLE : jamais la première occurrence. Texte des assertions, contextes,
+# arithmétique et écarts déclarés : section « Totaux de la facture », plus bas.
+#
 # Règles du lot 1 interceptées en amont — non livrées, jamais exécutées, jamais
 # comptées comme évaluées (INTERCEPTED_UPSTREAM) :
 #   BR-01 (ligne 82), CII-SR-009 (ligne 355) et CII-SR-010 (ligne 356) portent
@@ -124,10 +133,13 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Callable, List, Optional, Tuple
 
 from messages.message_templates import CII_INVOICE_REGISTRY, CII_TOTAL_GUARD_TEMPLATE_ID, cii_template_id
 from models.cii_invoice import (
+    CiiAllowanceCharge,
     CiiAmount,
     CiiDateTimeString,
     CiiInvoice,
@@ -141,15 +153,25 @@ from rules.business_rules import RuleError
 # Statuts et motifs de portée du projet, et utilitaires des règles EN 16931 déjà
 # livrées, importés tels quels (aucune copie, aucune modification) :
 #   _blank : normalize-space(x) = '' ; _normalize_space : normalize-space(x).
+# Lot 4 — calculs : _round2 (round(x * 10 * 10) div 100, fn:round) ; _xs_boolean
+# (valeur xs:boolean d'un texte) ; _missing (phrase nommant les données
+# absentes) ; _common_currency et _with_currency (devise déclarée, jamais
+# supposée).
 from rules.common.en16931_creditnote import (
     MOTIF_CONTEXT_ABSENT,
     MOTIF_MULTIPLE_VALUES,
+    MOTIF_UNREADABLE_VALUE,
     SCOPE_EVALUATED,
     SCOPE_NOT_APPLICABLE,
     SCOPE_NOT_EVALUABLE,
     Scope,
     _blank,
+    _common_currency,
+    _missing,
     _normalize_space,
+    _round2,
+    _with_currency,
+    _xs_boolean,
 )
 
 __all__ = [
@@ -181,6 +203,7 @@ INTERCEPTED_UPSTREAM: tuple[tuple[str, str, str, str], ...] = (
 _EVALUATED: Scope = (SCOPE_EVALUATED, None)
 _NOT_APPLICABLE: Scope = (SCOPE_NOT_APPLICABLE, MOTIF_CONTEXT_ABSENT)
 _MULTIPLE_VALUES: Scope = (SCOPE_NOT_EVALUABLE, MOTIF_MULTIPLE_VALUES)
+_UNREADABLE: Scope = (SCOPE_NOT_EVALUABLE, MOTIF_UNREADABLE_VALUE)          # lot 4
 
 _ROOT = "/rsm:CrossIndustryInvoice"
 _DOCUMENT = _ROOT + "/rsm:ExchangedDocument"
@@ -987,6 +1010,744 @@ def check_cii_sr_494(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# Totaux de la facture — présence et calculs (lot 4), pattern « EN16931-CII-Model »
+# ============================================================
+# Trois règles de contexte :
+#   ligne 59 : //ram:SpecifiedTradeSettlementHeaderMonetarySummation
+#     (BR-12 à BR-15, BR-CO-10 à BR-CO-13) — CHAQUE bloc de totaux, OÙ QU'IL SOIT
+#     (`monetary_summations`). Les gardes de cardinalité, elles, visent le bloc
+#     placé au chemin absolu (`header_monetary_summations`) ;
+#   ligne 168 : //ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount
+#     [@currencyID=/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:InvoiceCurrencyCode]
+#     (BR-CO-14) — chaque total de TVA exprimé dans la devise de la facture ;
+#   ligne 81 : /rsm:CrossIndustryInvoice (BR-CO-15) — la racine.
+# Première règle du pattern dont le contexte désigne le nœud : les règles
+# placées avant la ligne 59 (lignes 25 à 50) visent une classification
+# d'article, un document joint, une carte de paiement, un compte de paiement,
+# la livraison (chemin absolu) et l'indicateur d'une remise ou d'une charge ;
+# celles placées entre les lignes 59 et 168 ne désignent jamais un
+# ram:TaxTotalAmount. Aucune ne capte un bloc de totaux ni un total de TVA.
+#
+# Schéma D16B : ram:SpecifiedTradeSettlementHeaderMonetarySummation n'est admis
+# que dans ram:ApplicableHeaderTradeSettlement (0..1), lui-même admis seulement
+# dans rsm:SupplyChainTradeTransaction (1..1), enfant de la racine (1..1) ; les
+# lignes (ram:IncludedSupplyChainTradeLineItem) ne sont admises que dans cette
+# transaction. Pour un document de structure correcte, « où qu'il soit » et le
+# chemin absolu désignent donc le même bloc, au plus un ; un bloc placé ailleurs
+# ne se rencontre qu'avec un modèle construit sans le schéma. Chaque montant du
+# bloc est 0..n : aucun des quatre totaux obligatoires n'est imposé par le
+# schéma, et aucune de ces dix règles n'est interceptée.
+# udt:AmountType est un xsd:decimal : signe « + » ou « - », espaces XML de bord
+# admis ; un montant vide ou non numérique est arrêté par le contrôle de
+# structure. S'il survenait (modèle construit sans le schéma), la conversion de
+# l'assertion échouerait : la règle est NON ÉVALUABLE (VALEUR_ILLISIBLE).
+#
+# Arithmétique : décimaux exacts (Decimal), jamais de flottant. round() est
+# fn:round — au plus proche, les demis vers +infini, y compris pour un négatif
+# (-0.005 donne -0.00) ; « * 10 * 10 … div 100 », « * 100 … div 100 » et
+# « * xs:decimal(100) div xs:decimal(100) » arrondissent au centime (_round2).
+# Seule la valeur recalculée est arrondie : le total déclaré est comparé tel
+# quel (200.0 et 200.00 sont égaux ; 200.001 n'égale aucune valeur arrondie).
+# sum() d'une séquence vide vaut 0 ; xs:decimal() d'une séquence vide est la
+# séquence vide : la comparaison est fausse, la règle est violée et le message
+# dit quelle donnée manque.
+# ÉCART DÉCLARÉ (arithmétique) — À la lettre de XPath 2.0, sur un document lu
+# sans schéma, sum() de valeurs non typées et la comparaison générale d'un
+# élément à un nombre se font en xs:double : c'est le cas de la somme de
+# BR-CO-10 et des deux membres de BR-CO-11, BR-CO-12 et BR-CO-14 (BR-CO-13 et
+# BR-CO-15 convertissent chaque opérande par xs:decimal : aucun écart). Les
+# règles ci-dessous calculent en décimaux exacts (convention des règles EN 16931
+# du projet). Les deux calculs ne peuvent différer que lorsque la somme tombe à
+# la demi-unité du centime — ce qui suppose un opérande à plus de deux
+# décimales — ou pour des montants hors de la précision d'un xs:double (plus de
+# quinze chiffres significatifs).
+#
+# Gardes avant calculs (contrat de R18) : un opérande GARDÉ (CII-SR-477 à 494)
+# porté plusieurs fois dans le bloc rend la règle de calcul NON ÉVALUABLE
+# (VALEURS_MULTIPLES) — aucune occurrence n'est choisie, pas même la première.
+# Le moyen est celui des lots 2 et 3 (header_total_guard_scope). ÉCART DÉCLARÉ
+# par rapport à la lettre, règle par règle : commentaire de chaque règle. Les
+# règles de présence ne lisent aucune valeur : un montant porté plusieurs fois
+# est présent (c'est la garde qui signale la répétition).
+
+_TOTALS_BLOCK = "//ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+_TOTALS_BLOCK_ABSOLUTE = _SETTLEMENT + "/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+
+
+def _block_path(summation: CiiMonetarySummation) -> str:
+    return _path(summation.location, _TOTALS_BLOCK)
+
+
+def _repeated(summation: CiiMonetarySummation, *local_names: str) -> bool:
+    """Un des montants gardés nommés figure plusieurs fois dans le bloc (moyen
+    livré aux lots 2 et 3 : la garde du montant n'est pas satisfaite)."""
+    return any(header_total_guard_scope(summation, name) == _MULTIPLE_VALUES for name in local_names)
+
+
+def _only(summation: CiiMonetarySummation, local_name: str) -> Optional[CiiAmount]:
+    """Le montant `local_name` du bloc, None s'il est absent. N'est appelé
+    qu'après le contrôle de portée : le montant y figure une fois au plus."""
+    occurrences = summation.occurrences(local_name)
+    if len(occurrences) > 1:
+        raise ValueError("GUARDED_TOTAL_REPEATED")
+    return occurrences[0] if occurrences else None
+
+
+def _unreadable(amounts) -> bool:
+    """Un des montants est présent mais n'est pas un décimal (impossible après
+    le contrôle de structure)."""
+    return any(amount.value is None for amount in amounts)
+
+
+def _total(amounts) -> Decimal:
+    """sum() de l'assertion : 0 pour une séquence vide."""
+    return sum((amount.value for amount in amounts), Decimal(0))
+
+
+def _cents(value: Decimal) -> str:
+    return f"{value:.2f}"
+
+
+def _amount_place(amount: Optional[CiiAmount], summation: CiiMonetarySummation, local_name: str) -> dict:
+    """Emplacement publié d'un total : le montant lui-même s'il est présent,
+    sinon le bloc de totaux où il manque."""
+    location = amount.location if amount is not None else None
+    return dict(
+        xpath=_path(location, _block_path(summation) + "/ram:" + local_name),
+        line=_line(location, summation.location),
+        received=(_shown(amount.raw_text) or None) if amount is not None else None,
+    )
+
+
+# ------------------------------------------------------------
+# BR-12 à BR-15 — présence des quatre totaux obligatoires
+# ------------------------------------------------------------
+# Règle de contexte ligne 59. Assertions (texte officiel) :
+#   BR-12 (ligne 60) : (ram:LineTotalAmount)
+#   BR-13 (ligne 61) : (ram:TaxBasisTotalAmount)
+#   BR-14 (ligne 62) : (ram:GrandTotalAmount)
+#   BR-15 (ligne 63) : (ram:DuePayableAmount)
+# Test d'existence d'un enfant direct du bloc : le montant est présent dès qu'il
+# figure au moins une fois, quelle que soit sa valeur (un montant nul est
+# présent ; porté plusieurs fois, il est présent — aucun écart avec la lettre).
+# Contexte : CHAQUE bloc de totaux, où qu'il soit ; sans bloc de totaux, les
+# quatre règles sont NON APPLICABLES — l'assertion n'est jamais évaluée : c'est
+# BR-CO-15, dont le contexte est la racine, qui constate alors l'absence du
+# montant total TTC. Termes métier cités par les assertions : BT-106, BT-109,
+# BT-112, BT-115.
+
+# (règle, nom local du montant, terme métier, nom du champ)
+_TOTAL_PRESENCE: tuple[tuple[str, str, str, str], ...] = (
+    ("BR-12", "LineTotalAmount", "BT-106", "Somme des montants nets de lignes"),
+    ("BR-13", "TaxBasisTotalAmount", "BT-109", "Montant total hors TVA"),
+    ("BR-14", "GrandTotalAmount", "BT-112", "Montant total TTC"),
+    ("BR-15", "DuePayableAmount", "BT-115", "Montant à payer"),
+)
+_PRESENCE_BY_RULE = {entry[0]: entry[1:] for entry in _TOTAL_PRESENCE}
+
+
+def _scope_totals_block(invoice: CiiInvoice) -> Scope:
+    return _EVALUATED if invoice.monetary_summations else _NOT_APPLICABLE
+
+
+def _check_total_presence(model: object, rule_id: str) -> List[RuleError]:
+    """Règle de présence `rule_id` : dans chaque bloc de totaux, le montant
+    qu'elle vise figure au moins une fois. Une violation par bloc où il manque."""
+    invoice = _require_invoice(model)
+    local_name, term, field_name = _PRESENCE_BY_RULE[rule_id]
+    errors: List[RuleError] = []
+    for summation in invoice.monetary_summations:
+        if summation.occurrences(local_name):
+            continue
+        errors.append(_violation(
+            rule_id, bt=term, field_name=field_name,
+            xpath=_block_path(summation) + "/ram:" + local_name, line=_line(summation.location),
+        ))
+    return errors
+
+
+def check_br_12(model: object) -> List[RuleError]:
+    """BR-12 (ligne 60), contexte ligne 59 : (ram:LineTotalAmount) — la somme des
+    montants nets des lignes (BT-106) figure dans le bloc de totaux."""
+    return _check_total_presence(model, "BR-12")
+
+
+def check_br_13(model: object) -> List[RuleError]:
+    """BR-13 (ligne 61), contexte ligne 59 : (ram:TaxBasisTotalAmount) — le
+    montant total hors TVA (BT-109) figure dans le bloc de totaux."""
+    return _check_total_presence(model, "BR-13")
+
+
+def check_br_14(model: object) -> List[RuleError]:
+    """BR-14 (ligne 62), contexte ligne 59 : (ram:GrandTotalAmount) — le montant
+    total TTC (BT-112) figure dans le bloc de totaux."""
+    return _check_total_presence(model, "BR-14")
+
+
+def check_br_15(model: object) -> List[RuleError]:
+    """BR-15 (ligne 63), contexte ligne 59 : (ram:DuePayableAmount) — le montant
+    à payer (BT-115) figure dans le bloc de totaux."""
+    return _check_total_presence(model, "BR-15")
+
+
+# ------------------------------------------------------------
+# BR-CO-10 — total des lignes = somme des montants nets de ligne
+# ------------------------------------------------------------
+# Règle de contexte ligne 59, assertion ligne 65 :
+#   xs:decimal(ram:LineTotalAmount) = round(xs:decimal(sum(../../ram:IncludedSupplyChainTradeLineItem
+#     /ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount))
+#     * xs:decimal(100)) div xs:decimal(100)
+# Total déclaré (BT-106) : « xs:decimal(ram:LineTotalAmount) » n'admet qu'un
+# nœud. Absent, la comparaison est fausse : règle violée. Porté plusieurs
+# fois, c'est une erreur de type — NON ÉVALUABLE : ici la lettre et le contrat
+# des gardes concordent (aucun écart).
+# Somme (BT-131) : « ../../ram:IncludedSupplyChainTradeLineItem » — les lignes
+# enfants directs de l'élément qui contient le règlement du bloc, c'est-à-dire
+# les lignes de la transaction (`monetary_summation_line_items`). CHAQUE
+# ram:LineTotalAmount de CHAQUE bloc de totaux de ces lignes est additionné :
+# le schéma admet une ligne sans montant net (elle n'apporte rien à la somme)
+# comme une ligne qui en porte plusieurs (tous sont additionnés : aucun n'est
+# choisi). Sans aucune ligne, la somme vaut zéro. Seule la somme est arrondie.
+
+def _summation_lines(invoice: CiiInvoice, index: int) -> List[CiiLineItem]:
+    """Lignes de la transaction du bloc de totaux de rang `index`."""
+    groups = invoice.monetary_summation_line_items
+    if len(groups) != len(invoice.monetary_summations):
+        raise ValueError("SUMMATION_LINE_ITEMS_MISALIGNED")
+    return groups[index]
+
+
+def _line_net_amounts(lines: List[CiiLineItem]) -> List[CiiAmount]:
+    return [amount for line in lines for amount in line.line_total_amounts]
+
+
+def _scope_br_co_10(invoice: CiiInvoice) -> Scope:
+    blocks = invoice.monetary_summations
+    if not blocks:
+        return _NOT_APPLICABLE
+    if any(_repeated(block, "LineTotalAmount") for block in blocks):
+        return _MULTIPLE_VALUES
+    for index, block in enumerate(blocks):
+        if _unreadable(block.occurrences("LineTotalAmount") + _line_net_amounts(_summation_lines(invoice, index))):
+            return _UNREADABLE
+    return _EVALUATED
+
+
+def _line_basis(lines: List[CiiLineItem]) -> str:
+    """Ce à quoi le total des lignes est comparé : nombre de lignes et de
+    montants nets réellement additionnés."""
+    counts = [len(line.line_total_amounts) for line in lines]
+    total = sum(counts)
+    if total == 0:
+        return "à la somme des montants nets des lignes de facture (aucun montant de ligne)"
+    if all(count == 1 for count in counts):
+        if len(lines) == 1:
+            return "au montant net de la ligne de facture"
+        return f"à la somme des montants nets des {len(lines)} lignes de facture"
+    holder = "la ligne de facture" if len(lines) == 1 else f"les {len(lines)} lignes de facture"
+    if total == 1:
+        return f"au seul montant net porté par {holder}"
+    return f"à la somme des {total} montants nets portés par {holder}"
+
+
+def check_br_co_10(model: object) -> List[RuleError]:
+    """BR-CO-10 (ligne 65), contexte ligne 59 : total des lignes (BT-106) = Σ des
+    montants nets de ligne (BT-131) de la transaction, la somme étant arrondie
+    au centime (texte de l'assertion et portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_10(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for index, block in enumerate(invoice.monetary_summations):
+        declared = _only(block, "LineTotalAmount")
+        common = dict(bt="BT-106", field_name="Somme des montants nets de lignes",
+                      **_amount_place(declared, block, "LineTotalAmount"))
+        if declared is None:
+            errors.append(_violation(
+                "BR-CO-10", variant="operande",
+                values={"missing": _missing((("le total des lignes", False, None),))}, **common))
+            continue
+        lines = _summation_lines(invoice, index)
+        amounts = _line_net_amounts(lines)
+        expected = _round2(_total(amounts))
+        if declared.value == expected:
+            continue
+        currency = _common_currency(declared, *amounts)
+        errors.append(_violation(
+            "BR-CO-10", variant="ecart",
+            values={"observed": _money(declared), "basis": _line_basis(lines),
+                    "expected": _with_currency(_cents(expected), currency)},
+            expected=_cents(expected), **common))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-CO-11 et BR-CO-12 — total des remises, total des charges
+# ------------------------------------------------------------
+# Règle de contexte ligne 59.
+# BR-CO-11 (ligne 66) :
+#   (not(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement
+#        /ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=false()])and not (ram:AllowanceTotalAmount))
+#   or ram:AllowanceTotalAmount = (round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction
+#        /ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=false()]
+#        /ram:ActualAmount[1])* 10 * 10 ) div 100)
+# BR-CO-12 (ligne 67) :
+#   (not(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement
+#        /ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=true()])and not (ram:ChargeTotalAmount))
+#   or ram:ChargeTotalAmount = (round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction
+#        /ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator=true()]
+#        /ram:ActualAmount[1])* 10 * 10 ) div 100)
+# Même forme : ni remise (ou charge) de niveau document ni total ; ou bien le
+# total déclaré (BT-107, BT-108) égale la somme arrondie des montants (BT-92,
+# BT-99) des remises (ou charges) de niveau document.
+#   1. Remises et charges sommées : chemin ABSOLU — celles du règlement de la
+#      transaction de la racine (`root_settlement_allowance_charges`). Une
+#      remise ou une charge de LIGNE (ram:SpecifiedLineTradeSettlement) ou d'un
+#      prix n'entre ni dans la somme ni dans le test de présence.
+#   2. Sens : « ram:ChargeIndicator/udt:Indicator = false() » (ou true()) —
+#      comparaison générale de la valeur du document à un booléen ; elle est
+#      convertie en xs:boolean (« false » et « 0 » valent faux, « true » et « 1 »
+#      vrai, espaces XML de bord retirés). Schéma D16B : ram:ChargeIndicator est
+#      0..1 et porte, au choix, udt:Indicator (xsd:boolean) ou
+#      udt:IndicatorString : un bloc sans indicateur, ou dont l'indicateur est
+#      écrit avec udt:IndicatorString, n'est égal ni à vrai ni à faux — il n'est
+#      ni une remise ni une charge et n'entre dans aucune des deux règles. Une
+#      valeur qui n'est pas un booléen (impossible après le contrôle de
+#      structure) rend la comparaison impossible : NON ÉVALUABLE.
+#   3. Montant : « ram:ActualAmount[1] » — le PREMIER montant de chaque remise
+#      (ou charge). Le schéma en admet plusieurs par bloc (0..n) : c'est
+#      l'assertion elle-même qui désigne le premier ; la règle la suit (ce
+#      montant n'a pas de garde), et le message le dit. Un bloc sans montant
+#      n'apporte rien à la somme mais compte pour le test de présence.
+#   4. Total déclaré : absent alors qu'une remise (ou charge) existe — les deux
+#      branches sont fausses, la règle est violée ; présent sans remise (ou
+#      charge) — la somme vaut zéro : un total nul satisfait la règle, un total
+#      non nul la viole.
+# ÉCART DÉCLARÉ — « ram:AllowanceTotalAmount = … » est une comparaison générale :
+# à la lettre, avec plusieurs totaux, il suffirait que L'UN d'eux égale la
+# somme. Ce montant est gardé (CII-SR-479 ; CII-SR-478 pour les charges) : porté
+# plusieurs fois, la règle est NON ÉVALUABLE (VALEURS_MULTIPLES).
+
+@dataclass(frozen=True)
+class _AllowanceTotalRule:
+    """Ce qui distingue BR-CO-11 (remises) de BR-CO-12 (charges)."""
+
+    rule_id: str
+    charge: bool                      # valeur de l'indicateur des blocs additionnés
+    local_name: str                   # total déclaré, dans le bloc de totaux
+    bt: str
+    field_name: str
+    singular: str                     # « remise » / « charge »
+    plural: str
+    absent_variant: str               # formulation « total déclaré sans remise (ou charge) »
+
+
+_BR_CO_11 = _AllowanceTotalRule(
+    rule_id="BR-CO-11", charge=False, local_name="AllowanceTotalAmount", bt="BT-107",
+    field_name="Total des remises de niveau document", singular="remise", plural="remises",
+    absent_variant="sans_remise")
+_BR_CO_12 = _AllowanceTotalRule(
+    rule_id="BR-CO-12", charge=True, local_name="ChargeTotalAmount", bt="BT-108",
+    field_name="Total des charges de niveau document", singular="charge", plural="charges",
+    absent_variant="sans_charge")
+
+
+def _indicator_texts(item: CiiAllowanceCharge) -> List[str]:
+    """Valeur de CHAQUE ram:ChargeIndicator/udt:Indicator du bloc."""
+    return [indicator.raw_text for holder in item.charge_indicators for indicator in holder.indicators]
+
+
+def _summed_allowance_charges(invoice: CiiInvoice, charge: bool) -> List[CiiAllowanceCharge]:
+    """…/ram:SpecifiedTradeAllowanceCharge[ram:ChargeIndicator/udt:Indicator = false()]
+    (remises) ou [… = true()] (charges), au chemin absolu du règlement."""
+    return [item for item in invoice.root_settlement_allowance_charges
+            if any(_xs_boolean(text) is charge for text in _indicator_texts(item))]
+
+
+def _first_actual_amounts(items: List[CiiAllowanceCharge]) -> List[CiiAmount]:
+    """ram:ActualAmount[1] de chaque bloc qui en porte."""
+    return [item.actual_amounts[0] for item in items if item.actual_amounts]
+
+
+def _scope_allowance_total(invoice: CiiInvoice, rule: _AllowanceTotalRule) -> Scope:
+    blocks = invoice.monetary_summations
+    if not blocks:
+        return _NOT_APPLICABLE
+    if any(_repeated(block, rule.local_name) for block in blocks):
+        return _MULTIPLE_VALUES
+    if any(_xs_boolean(text) is None
+           for item in invoice.root_settlement_allowance_charges for text in _indicator_texts(item)):
+        return _UNREADABLE
+    declared = [amount for block in blocks for amount in block.occurrences(rule.local_name)]
+    if _unreadable(declared + _first_actual_amounts(_summed_allowance_charges(invoice, rule.charge))):
+        return _UNREADABLE
+    return _EVALUATED
+
+
+def _scope_br_co_11(invoice: CiiInvoice) -> Scope:
+    return _scope_allowance_total(invoice, _BR_CO_11)
+
+
+def _scope_br_co_12(invoice: CiiInvoice) -> Scope:
+    return _scope_allowance_total(invoice, _BR_CO_12)
+
+
+def _check_allowance_total(model: object, rule: _AllowanceTotalRule) -> List[RuleError]:
+    invoice = _require_invoice(model)
+    if _scope_allowance_total(invoice, rule)[0] != SCOPE_EVALUATED:
+        return []
+    items = _summed_allowance_charges(invoice, rule.charge)
+    amounts = _first_actual_amounts(items)
+    expected = _round2(_total(amounts))
+    scope = "à l'ensemble de la facture"
+    errors: List[RuleError] = []
+    for block in invoice.monetary_summations:
+        declared = _only(block, rule.local_name)
+        common = dict(bt=rule.bt, field_name=rule.field_name, **_amount_place(declared, block, rule.local_name))
+        if declared is None:
+            if not items:
+                continue                              # première branche : ni remise (ou charge), ni total
+            presence = (f"qu'une {rule.singular} est appliquée {scope}" if len(items) == 1
+                        else f"que {len(items)} {rule.plural} sont appliquées {scope}")
+            errors.append(_violation(rule.rule_id, variant="operande", values={"presence": presence}, **common))
+            continue
+        if declared.value == expected:
+            continue
+        values = {"observed": _money(declared)}
+        if not items:
+            errors.append(_violation(rule.rule_id, variant=rule.absent_variant, values=values,
+                                     expected=_cents(expected), **common))
+            continue
+        basis = (f"au montant de la {rule.singular} appliquée {scope}" if len(items) == 1
+                 else f"à la somme des montants des {len(items)} {rule.plural} appliquées {scope}")
+        if any(len(item.actual_amounts) > 1 for item in items):
+            # L'assertion ne lit que le premier montant de chaque bloc : le dire.
+            basis += f" (premier montant indiqué pour chaque {rule.singular})"
+        currency = _common_currency(declared, *amounts)
+        values.update(basis=basis, expected=_with_currency(_cents(expected), currency))
+        errors.append(_violation(rule.rule_id, variant="ecart", values=values, expected=_cents(expected), **common))
+    return errors
+
+
+def check_br_co_11(model: object) -> List[RuleError]:
+    """BR-CO-11 (ligne 66), contexte ligne 59 : total des remises (BT-107) = Σ
+    des montants des remises de niveau document (BT-92), la somme étant arrondie
+    au centime ; ou ni total ni remise (texte de l'assertion et portée :
+    commentaire ci-dessus)."""
+    return _check_allowance_total(model, _BR_CO_11)
+
+
+def check_br_co_12(model: object) -> List[RuleError]:
+    """BR-CO-12 (ligne 67), contexte ligne 59 : total des charges (BT-108) = Σ
+    des montants des charges de niveau document (BT-99), la somme étant arrondie
+    au centime ; ou ni total ni charge (texte de l'assertion et portée :
+    commentaire ci-dessus)."""
+    return _check_allowance_total(model, _BR_CO_12)
+
+
+# ------------------------------------------------------------
+# BR-CO-13 — montant total hors TVA = lignes − remises + charges
+# ------------------------------------------------------------
+# Règle de contexte ligne 59, assertion ligne 68 :
+#   (xs:decimal(ram:TaxBasisTotalAmount[1]) = round((xs:decimal(ram:LineTotalAmount[1])
+#      - xs:decimal(ram:AllowanceTotalAmount[1]) + xs:decimal(ram:ChargeTotalAmount[1])) * 10 * 10) div 100)
+#   or ((xs:decimal(ram:TaxBasisTotalAmount[1]) = round((xs:decimal(ram:LineTotalAmount[1])
+#      - xs:decimal(ram:AllowanceTotalAmount[1])) * 10 * 10) div 100) and not(ram:ChargeTotalAmount))
+#   or ((xs:decimal(ram:TaxBasisTotalAmount[1]) = round((xs:decimal(ram:LineTotalAmount[1])
+#      + xs:decimal(ram:ChargeTotalAmount[1])) * 10 * 10) div 100) and not(ram:AllowanceTotalAmount))
+#   or ((xs:decimal(ram:TaxBasisTotalAmount[1]) = round((xs:decimal(ram:LineTotalAmount[1])) * 10 * 10) div 100)
+#      and not(ram:ChargeTotalAmount) and not(ram:AllowanceTotalAmount))
+# Quatre branches, selon la présence du total des remises (BT-107) et du total
+# des charges (BT-108) DANS LE BLOC — et non selon l'existence de remises ou de
+# charges (cela relève de BR-CO-11 et BR-CO-12) :
+#   remises et charges : BT-109 = round((BT-106 − BT-107 + BT-108) × 100) ÷ 100 ;
+#   remises seules     : BT-109 = round((BT-106 − BT-107) × 100) ÷ 100 ;
+#   charges seules     : BT-109 = round((BT-106 + BT-108) × 100) ÷ 100 ;
+#   ni l'un ni l'autre : BT-109 = round(BT-106 × 100) ÷ 100.
+# Une seule branche peut être vraie : un total absent rend vide la branche qui
+# le lit (xs:decimal d'une séquence vide), un total présent rend fausse celle
+# qui exige son absence. Montant total hors TVA ou total des lignes absent :
+# les quatre branches sont fausses — règle violée, le message dit ce qui manque.
+# Tous les opérandes sont convertis par xs:decimal : arithmétique décimale, à
+# la lettre.
+# ÉCART DÉCLARÉ — l'assertion lit « [1] », la première occurrence de chacun des
+# quatre montants. Tous sont gardés (CII-SR-480, 477, 479, 478) : si l'un d'eux
+# figure plusieurs fois dans le bloc, la règle est NON ÉVALUABLE
+# (VALEURS_MULTIPLES) au lieu de retenir la première occurrence.
+
+_BR_CO_13_OPERANDS = ("TaxBasisTotalAmount", "LineTotalAmount", "AllowanceTotalAmount", "ChargeTotalAmount")
+
+
+def _scope_br_co_13(invoice: CiiInvoice) -> Scope:
+    blocks = invoice.monetary_summations
+    if not blocks:
+        return _NOT_APPLICABLE
+    if any(_repeated(block, *_BR_CO_13_OPERANDS) for block in blocks):
+        return _MULTIPLE_VALUES
+    if _unreadable([amount for block in blocks for name in _BR_CO_13_OPERANDS for amount in block.occurrences(name)]):
+        return _UNREADABLE
+    return _EVALUATED
+
+
+def check_br_co_13(model: object) -> List[RuleError]:
+    """BR-CO-13 (ligne 68), contexte ligne 59 : montant total hors TVA (BT-109) =
+    total des lignes (BT-106) − total des remises (BT-107) + total des charges
+    (BT-108), arrondi au centime, selon les quatre branches de l'assertion
+    (texte et portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_13(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for block in invoice.monetary_summations:
+        exclusive, lines, allowances, charges = (_only(block, name) for name in _BR_CO_13_OPERANDS)
+        common = dict(bt="BT-109", field_name="Montant total hors TVA",
+                      **_amount_place(exclusive, block, "TaxBasisTotalAmount"))
+        if exclusive is None or lines is None:
+            errors.append(_violation(
+                "BR-CO-13", variant="operande",
+                values={"missing": _missing((("le montant total hors TVA", False, exclusive),
+                                             ("la somme des lignes", True, lines)))}, **common))
+            continue
+        expected = lines.value
+        operands = f"la somme des lignes ({_money(lines)})"
+        if allowances is not None or charges is not None:
+            if allowances is not None:
+                expected -= allowances.value
+            if charges is not None:
+                expected += charges.value
+            operands += (f", diminuée des remises ({_money(allowances) if allowances is not None else 'aucune'}) "
+                         f"et augmentée des charges ({_money(charges) if charges is not None else 'aucune'})")
+        expected = _round2(expected)
+        if exclusive.value == expected:
+            continue
+        errors.append(_violation(
+            "BR-CO-13", variant="ecart",
+            values={"observed": _money(exclusive), "expected": _cents(expected), "operands": operands},
+            expected=_cents(expected), **common))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-CO-14 — montant total de TVA = somme des montants de TVA des ventilations
+# ------------------------------------------------------------
+# Règle de contexte ligne 168 :
+#   //ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount[@currencyID=
+#     /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:InvoiceCurrencyCode]
+# Assertion ligne 169 :
+#   . = (round(sum(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement
+#        /ram:ApplicableTradeTax/ram:CalculatedAmount)*10*10)div 100)
+# Contexte : CHAQUE ram:TaxTotalAmount d'un bloc de totaux (où qu'il soit) dont
+# l'attribut currencyID est égal au code de devise de la facture (BT-5, chemin
+# absolu). Comparaison de chaînes, au caractère près : ni retrait d'espaces, ni
+# changement de casse ; un total de TVA sans attribut currencyID n'est pas
+# visé. Le total de TVA exprimé dans la devise de comptabilisation (BT-111)
+# n'est donc pas contrôlé par cette règle. Sans code de devise de la facture, ou
+# sans total de TVA dans cette devise : NON APPLICABLE.
+# Ce montant n'a pas de garde (EN 16931 l'admet dans deux devises). Chaque total
+# visé est le nœud de contexte de l'assertion : chacun est comparé pour
+# lui-même à la somme — deux totaux de TVA dans la devise de la facture sont
+# évalués tous les deux, aucun n'est choisi (à la lettre : aucun écart).
+# Somme (BT-117) : CHAQUE ram:CalculatedAmount de CHAQUE ram:ApplicableTradeTax
+# du règlement de la transaction de la racine (`root_settlement_trade_taxes`),
+# quels que soient son code de régime et sa devise ; la TVA d'une ligne
+# n'entre pas dans la somme. Sans ventilation, la somme vaut zéro.
+
+def _currency_texts(invoice: CiiInvoice) -> List[str]:
+    """Valeur, telle qu'elle est écrite, de chaque code de devise de la facture."""
+    return [code.raw_text for code in invoice.invoice_currency_codes]
+
+
+def _vat_totals_in_invoice_currency(invoice: CiiInvoice) -> List[Tuple[CiiMonetarySummation, CiiAmount]]:
+    """Nœuds de contexte de BR-CO-14, dans l'ordre du document."""
+    currencies = set(_currency_texts(invoice))
+    return [(block, amount) for block in invoice.monetary_summations
+            for amount in block.occurrences("TaxTotalAmount")
+            if amount.currency_id is not None and amount.currency_id in currencies]
+
+
+def _breakdown_tax_amounts(invoice: CiiInvoice) -> List[CiiAmount]:
+    return [amount for tax in invoice.root_settlement_trade_taxes for amount in tax.calculated_amounts]
+
+
+def _scope_br_co_14(invoice: CiiInvoice) -> Scope:
+    totals = _vat_totals_in_invoice_currency(invoice)
+    if not totals:
+        return _NOT_APPLICABLE
+    if _unreadable([amount for _block, amount in totals] + _breakdown_tax_amounts(invoice)):
+        return _UNREADABLE
+    return _EVALUATED
+
+
+def _breakdown_basis(invoice: CiiInvoice) -> str:
+    taxes = invoice.root_settlement_trade_taxes
+    counts = [len(tax.calculated_amounts) for tax in taxes]
+    total = sum(counts)
+    if total == 0:
+        return "à la somme des montants de TVA des ventilations de TVA (aucun montant de TVA)"
+    if all(count == 1 for count in counts):
+        if len(taxes) == 1:
+            return "au montant de TVA de la ventilation de TVA"
+        return f"à la somme des montants de TVA des {len(taxes)} ventilations de TVA"
+    holder = "la ventilation de TVA" if len(taxes) == 1 else f"les {len(taxes)} ventilations de TVA"
+    if total == 1:
+        return f"au seul montant de TVA porté par {holder}"
+    return f"à la somme des {total} montants de TVA portés par {holder}"
+
+
+def check_br_co_14(model: object) -> List[RuleError]:
+    """BR-CO-14 (ligne 169), contexte ligne 168 : chaque montant total de TVA
+    exprimé dans la devise de la facture (BT-110) = Σ des montants de TVA des
+    ventilations (BT-117), la somme étant arrondie au centime (texte de
+    l'assertion et portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_14(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    totals = _vat_totals_in_invoice_currency(invoice)
+    amounts = _breakdown_tax_amounts(invoice)
+    expected = _round2(_total(amounts))
+    errors: List[RuleError] = []
+    for position, (block, declared) in enumerate(totals, 1):
+        if declared.value == expected:
+            continue
+        label = f"Le montant total de TVA n° {position}" if len(totals) > 1 else "Le montant total de TVA"
+        currency = _common_currency(declared, *amounts)
+        errors.append(_violation(
+            "BR-CO-14", variant="ecart", bt="BT-110", field_name="Montant total de TVA",
+            values={"total": label, "observed": _money(declared), "basis": _breakdown_basis(invoice),
+                    "expected": _with_currency(_cents(expected), currency)},
+            expected=_cents(expected), **_amount_place(declared, block, "TaxTotalAmount")))
+    return errors
+
+
+# ------------------------------------------------------------
+# BR-CO-15 — montant total TTC = montant total hors TVA + montant total de TVA
+# ------------------------------------------------------------
+# Règle de contexte ligne 81 (la racine), assertion ligne 96 :
+#   every $Currency in /rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:InvoiceCurrencyCode
+#   satisfies ( (
+#     count(/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount[@currencyID = $Currency]) = 1
+#     and
+#     xs:decimal((/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount)[1])
+#     =
+#     round( (
+#       xs:decimal((/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxBasisTotalAmount)[1])
+#       +
+#       xs:decimal((/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount[@currencyID = $Currency])[1])
+#     ) * 100 ) div 100
+#   ) or (
+#     xs:decimal((/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:GrandTotalAmount)[1])
+#     =
+#     xs:decimal((/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxBasisTotalAmount)[1])
+#   ) )
+# Pour CHAQUE code de devise de la facture (BT-5), l'une des deux branches :
+#   - exactement UN montant total de TVA exprimé dans cette devise (attribut
+#     currencyID égal au code, au caractère près, comme pour BR-CO-14), et
+#     BT-112 = round((BT-109 + BT-110) × 100) ÷ 100 ;
+#   - ou BT-112 = BT-109 (facture sans TVA à ajouter), quel que soit le nombre
+#     de montants totaux de TVA.
+# Tous les chemins sont ABSOLUS : le bloc de totaux du règlement de la
+# transaction de la racine (`header_monetary_summations`). Sans code de devise,
+# « every » ne porte sur rien : NON APPLICABLE (la devise absente est le défaut
+# de BR-05 ; même convention que pour la facture UBL). Un code de devise vide
+# est un code : aucun total de TVA ne lui correspond, la première branche est
+# fausse. Sans bloc de totaux, ou sans montant total TTC ou hors TVA,
+# xs:decimal d'une séquence vide rend les deux branches fausses : règle violée.
+# Le total de TVA n'a pas de garde : c'est l'assertion qui exige qu'il soit
+# unique dans la devise de la facture — deux totaux de TVA dans cette devise
+# violent la règle (sauf si BT-112 = BT-109), ils ne la rendent pas non
+# évaluable. Arithmétique décimale, à la lettre (xs:decimal partout).
+# ÉCART DÉCLARÉ — « (…/ram:GrandTotalAmount)[1] » et « (…/ram:TaxBasisTotalAmount)[1] »
+# désignent la première occurrence. Ces deux montants sont gardés (CII-SR-482,
+# CII-SR-480) : si l'un d'eux figure plusieurs fois, la règle est NON ÉVALUABLE
+# (VALEURS_MULTIPLES) au lieu de retenir la première occurrence.
+
+_BR_CO_15_OPERANDS = ("GrandTotalAmount", "TaxBasisTotalAmount")
+
+
+def _header_occurrences(invoice: CiiInvoice, local_name: str) -> List[CiiAmount]:
+    """(…/ram:<local_name>) de l'assertion : chaque occurrence du montant dans
+    les blocs de totaux du chemin absolu, dans l'ordre du document."""
+    return [amount for block in invoice.header_monetary_summations for amount in block.occurrences(local_name)]
+
+
+def _vat_totals_in(invoice: CiiInvoice, currency: str) -> List[CiiAmount]:
+    """…/ram:TaxTotalAmount[@currencyID = $Currency] (chemin absolu)."""
+    return [amount for amount in _header_occurrences(invoice, "TaxTotalAmount")
+            if amount.currency_id is not None and amount.currency_id == currency]
+
+
+def _scope_br_co_15(invoice: CiiInvoice) -> Scope:
+    if not invoice.invoice_currency_codes:
+        return _NOT_APPLICABLE
+    blocks = invoice.header_monetary_summations
+    for name in _BR_CO_15_OPERANDS:
+        # Plusieurs occurrences dans un bloc (garde non satisfaite) ou, pour un
+        # modèle construit sans le schéma, dans plusieurs blocs : jamais la première.
+        if any(_repeated(block, name) for block in blocks) or len(_header_occurrences(invoice, name)) > 1:
+            return _MULTIPLE_VALUES
+    amounts = [amount for name in _BR_CO_15_OPERANDS for amount in _header_occurrences(invoice, name)]
+    for currency in _currency_texts(invoice):
+        amounts += _vat_totals_in(invoice, currency)
+    if _unreadable(amounts):
+        return _UNREADABLE
+    return _EVALUATED
+
+
+def check_br_co_15(model: object) -> List[RuleError]:
+    """BR-CO-15 (ligne 96), contexte ligne 81 : pour chaque code de devise de la
+    facture, montant total TTC (BT-112) = montant total hors TVA (BT-109) +
+    l'unique montant total de TVA exprimé dans cette devise (BT-110), arrondi au
+    centime ; ou montant total TTC = montant total hors TVA (texte de
+    l'assertion et portée : commentaire ci-dessus)."""
+    invoice = _require_invoice(model)
+    if _scope_br_co_15(invoice)[0] != SCOPE_EVALUATED:
+        return []
+    grands = _header_occurrences(invoice, "GrandTotalAmount")
+    exclusives = _header_occurrences(invoice, "TaxBasisTotalAmount")
+    inclusive = grands[0] if grands else None
+    exclusive = exclusives[0] if exclusives else None
+    blocks = invoice.header_monetary_summations
+    location = inclusive.location if inclusive is not None else None
+    holder = blocks[0].location if len(blocks) == 1 else None
+    settlements = invoice.header_settlement_locations
+    common = dict(
+        bt="BT-112", field_name="Montant total TTC",
+        xpath=_path(location, _path(holder, _TOTALS_BLOCK_ABSOLUTE) + "/ram:GrandTotalAmount"),
+        line=_line(location, holder, settlements[0] if len(settlements) == 1 else None, invoice.root_location),
+        received=(_shown(inclusive.raw_text) or None) if inclusive is not None else None,
+    )
+    for currency in _currency_texts(invoice):
+        if inclusive is not None and exclusive is not None and inclusive.value == exclusive.value:
+            continue                                  # seconde branche : TTC = hors TVA
+        matching = _vat_totals_in(invoice, currency)
+        if inclusive is None or exclusive is None:
+            return [_violation(
+                "BR-CO-15", variant="operande",
+                values={"missing": _missing((("le montant total TTC", False, inclusive),
+                                             ("le montant total hors TVA", False, exclusive)))}, **common)]
+        if len(matching) != 1:
+            shown = _shown(currency)
+            if not matching and shown and any(
+                    _normalize_space(amount.currency_id) == shown
+                    for amount in _header_occurrences(invoice, "TaxTotalAmount")):
+                # Même devise, écrite autrement : la comparaison de l'assertion se fait au caractère près.
+                return [_violation("BR-CO-15", variant="ecriture", values={"currency": shown}, **common)]
+            count = ("aucun montant total de TVA n'est exprimé" if not matching
+                     else f"{len(matching)} montants totaux de TVA sont exprimés")
+            return [_violation("BR-CO-15", variant="tva",
+                               values={"count": count, "currency": shown or "code de devise vide"}, **common)]
+        expected = _round2(exclusive.value + matching[0].value)
+        if inclusive.value == expected:
+            continue
+        return [_violation(
+            "BR-CO-15", variant="ecart",
+            values={"observed": _money(inclusive), "exclusive": _money(exclusive), "tax": _money(matching[0]),
+                    "expected": _cents(expected)},
+            expected=_cents(expected), **common)]
+    return []
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, identifiant du référentiel V1.2.5,
@@ -1026,6 +1787,18 @@ IMPLEMENTATIONS = (
     ("EN16931-CII.CII-SR-492", "CII-SR-492", None, check_cii_sr_492),
     ("EN16931-CII.CII-SR-493", "CII-SR-493", None, check_cii_sr_493),
     ("EN16931-CII.CII-SR-494", "CII-SR-494", None, check_cii_sr_494),
+    # Lot 4 — totaux de la facture, après les dix-huit gardes : présence des quatre
+    # totaux obligatoires, puis calculs (lignes, remises, charges, hors TVA, TVA, TTC).
+    ("EN16931-CII.BR-12", "BR-12", "COV-CII-07", check_br_12),
+    ("EN16931-CII.BR-13", "BR-13", "COV-CII-07", check_br_13),
+    ("EN16931-CII.BR-14", "BR-14", "COV-CII-07", check_br_14),
+    ("EN16931-CII.BR-15", "BR-15", "COV-CII-07", check_br_15),
+    ("EN16931-CII.BR-CO-10", "BR-CO-10", "COV-CII-08", check_br_co_10),
+    ("EN16931-CII.BR-CO-11", "BR-CO-11", "COV-CII-09", check_br_co_11),
+    ("EN16931-CII.BR-CO-12", "BR-CO-12", "COV-CII-09", check_br_co_12),
+    ("EN16931-CII.BR-CO-13", "BR-CO-13", "COV-CII-10", check_br_co_13),
+    ("EN16931-CII.BR-CO-14", "BR-CO-14", "COV-CII-11", check_br_co_14),
+    ("EN16931-CII.BR-CO-15", "BR-CO-15", "COV-CII-12", check_br_co_15),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -1045,6 +1818,14 @@ _SCOPES: dict[str, Callable[[CiiInvoice], Scope]] = {
     "EN16931-CII.BR-05": _scope_br_05,
     # Lots 2 et 3 — gardes : même contexte pour les dix-huit (le bloc de totaux de l'en-tête).
     **{"EN16931-CII." + rule_id: _scope_header_total_guard for rule_id in GUARD_RULE_IDS},
+    # Lot 4 — présence : même contexte pour les quatre (chaque bloc de totaux) ; calculs.
+    **{"EN16931-CII." + entry[0]: _scope_totals_block for entry in _TOTAL_PRESENCE},
+    "EN16931-CII.BR-CO-10": _scope_br_co_10,
+    "EN16931-CII.BR-CO-11": _scope_br_co_11,
+    "EN16931-CII.BR-CO-12": _scope_br_co_12,
+    "EN16931-CII.BR-CO-13": _scope_br_co_13,
+    "EN16931-CII.BR-CO-14": _scope_br_co_14,
+    "EN16931-CII.BR-CO-15": _scope_br_co_15,
 }
 
 

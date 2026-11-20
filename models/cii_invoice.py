@@ -396,7 +396,22 @@ class CiiInvoice:
     rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/
     ram:SpecifiedTradeSettlementHeaderMonetarySummation depuis la racine
     (contexte, en chemin absolu, des gardes de cardinalité CII-SR-477 à 494) —
-    `monetary_summations`, elle, porte ce bloc où qu'il soit."""
+    `monetary_summations`, elle, porte ce bloc où qu'il soit.
+
+    R18, lot 4 (ajouts ; aucune donnée ci-dessus n'est lue autrement) — données
+    que les assertions de calcul lisent par un chemin ABSOLU depuis la racine,
+    ou relativement au bloc de totaux :
+    `root_settlement_allowance_charges` : CHAQUE
+    rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/
+    ram:SpecifiedTradeAllowanceCharge (BR-CO-11, BR-CO-12) ;
+    `root_settlement_trade_taxes` : CHAQUE …/ram:ApplicableHeaderTradeSettlement/
+    ram:ApplicableTradeTax au même chemin absolu (BR-CO-14) —
+    `header_allowance_charges` et `header_trade_taxes`, elles, portent ces
+    éléments pour tout ram:ApplicableHeaderTradeSettlement, où qu'il soit ;
+    `monetary_summation_line_items` : pour chaque bloc de `monetary_summations`
+    (même rang), les lignes de facture enfants directs de l'élément qui contient
+    le règlement du bloc (« ../../ram:IncludedSupplyChainTradeLineItem » de
+    BR-CO-10) — les mêmes objets que ceux de `line_items`."""
 
     invoice_id: Optional[str] = None
 
@@ -434,3 +449,8 @@ class CiiInvoice:
 
     # R18, lot 2 — ajout (blocs de totaux de l'en-tête, chemin absolu).
     header_monetary_summations: List[CiiMonetarySummation] = field(default_factory=list)
+
+    # R18, lot 4 — ajouts (opérandes des calculs : chemins absolus, lignes du bloc de totaux).
+    root_settlement_allowance_charges: List[CiiAllowanceCharge] = field(default_factory=list)
+    root_settlement_trade_taxes: List[CiiTradeTax] = field(default_factory=list)
+    monetary_summation_line_items: List[List[CiiLineItem]] = field(default_factory=list)

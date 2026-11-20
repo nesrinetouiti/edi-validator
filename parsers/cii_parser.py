@@ -454,6 +454,15 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
             _monetary_summation(summation, _HEADER_SUMMATION_BT)
             for summation in _children(settlement, _HEADER_SUMMATION)
         )
+        # R18, lot 4 (ajouts) : remises, charges et ventilations de TVA de ce règlement —
+        # opérandes, en chemin absolu, des calculs BR-CO-11, BR-CO-12 et BR-CO-14.
+        invoice.root_settlement_allowance_charges.extend(
+            _allowance_charge(item, _HEADER_ALLOWANCE_CHARGE_BT, _HEADER_ALLOWANCE_CHARGE_TAX_BT)
+            for item in _children(settlement, "SpecifiedTradeAllowanceCharge")
+        )
+        invoice.root_settlement_trade_taxes.extend(
+            _trade_tax(tax, _HEADER_TAX_BT) for tax in _children(settlement, "ApplicableTradeTax")
+        )
     # Contexte officiel « //ram:ApplicableHeaderTradeSettlement/… » : tout
     # élément de ce nom, où qu'il soit.
     for settlement in _everywhere(root, "ApplicableHeaderTradeSettlement"):
@@ -476,6 +485,18 @@ def parse_cii_invoice(filepath: str) -> CiiInvoice:
         _line_item(node, position)
         for position, node in enumerate(_everywhere(root, "IncludedSupplyChainTradeLineItem"), start=1)
     ]
+    # R18, lot 4 (ajout) : pour chaque bloc de totaux (même rang que `monetary_summations`),
+    # les lignes de facture enfants directs de l'élément qui contient son règlement
+    # (« ../../ram:IncludedSupplyChainTradeLineItem » de BR-CO-10) — les objets de `line_items`.
+    line_nodes = _everywhere(root, "IncludedSupplyChainTradeLineItem")
+    for node in _everywhere(root, _HEADER_SUMMATION):
+        parent = node.getparent()
+        holder = parent.getparent() if parent is not None else None
+        siblings = _children(holder, "IncludedSupplyChainTradeLineItem") if holder is not None else []
+        invoice.monetary_summation_line_items.append([
+            line for line_node, line in zip(line_nodes, invoice.line_items)
+            if any(line_node is sibling for sibling in siblings)
+        ])
     for node in root.iter():
         if not isinstance(node.tag, str):
             continue

@@ -1504,8 +1504,13 @@ def test_a10_prototype_confirmed_cii_file_goes_to_the_engine_with_the_single_clo
         # de cardinalité suivantes s'exécutent à leur suite.
         "EN16931-CII.CII-SR-486", "EN16931-CII.CII-SR-487", "EN16931-CII.CII-SR-488",
         "EN16931-CII.CII-SR-489", "EN16931-CII.CII-SR-490", "EN16931-CII.CII-SR-491",
-        "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494"}
-    assert len(called) == 25 and set(called.values()) == {4}
+        "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494",
+        # R18, lot 4 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-494, « len(called) == 25 ») : les dix règles de
+        # totaux s'exécutent à la suite des gardes.
+        "EN16931-CII.BR-12", "EN16931-CII.BR-13", "EN16931-CII.BR-14", "EN16931-CII.BR-15",
+        "EN16931-CII.BR-CO-10", "EN16931-CII.BR-CO-11", "EN16931-CII.BR-CO-12",
+        "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15"}
+    assert len(called) == 35 and set(called.values()) == {4}
     # La confirmation ne force rien : sur un document qui n'est pas CII, le moteur refuse.
     refused = run(str(_INVOICE_VALID), tempfile.mkdtemp(), cii_d16b=True)
     assert refused["processing_status"] == "UNSUPPORTED_PROFILE" and refused["xsd_used"] is None
@@ -1533,7 +1538,8 @@ _CII_PARTIAL_CENTER = ("Aucune anomalie détectée dans le périmètre contrôl�
                        "la conformité complète à EN 16931 (CII D16B) n'est pas établie")
 # R18, lot 2 — attendu actualisé (avant : « … (CII D16B) (7) … ») : seize règles appelées.
 # R18, lot 3 — attendu actualisé (avant : « … (CII D16B) (16) … ») : vingt-cinq règles appelées.
-_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (25) &nbsp;&rarr;&nbsp;"
+# R18, lot 4 — attendu actualisé (avant : « … (CII D16B) (25) … ») : trente-cinq règles appelées.
+_CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (35) &nbsp;&rarr;&nbsp;"
 
 
 @pytest.mark.parametrize("name, banner, center, profile, line", [
@@ -1548,8 +1554,21 @@ _CII_RULES_STEP = "Règles métier EN 16931 (CII D16B) (25) &nbsp;&rarr;&nbsp;"
     ("synthetique/cii_r18_lot1_multi_erreurs.xml", "REJETÉE",
      "Facture non conforme — corrections requises", "Facture CII D16B",
      "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
-    ("synthetique/cii_r18_dt037_aucun_element_de_taxe.xml", "AUCUNE ANOMALIE", _CII_PARTIAL_CENTER,
+    # R18, lot 4 — attendu actualisé (avant : bandeau « AUCUNE ANOMALIE », contrôle partiel) : sans ventilation de
+    # TVA, le montant total de TVA n'égale pas une somme nulle (BR-CO-14) — la facture est rejetée. Le cas « une
+    # règle sans objet, aucune anomalie » est repris par la fixture suivante (BR-CO-14 y est sans objet).
+    ("synthetique/cii_r18_dt037_aucun_element_de_taxe.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_r18_brco15_ttc_egal_hors_tva.xml", "AUCUNE ANOMALIE", _CII_PARTIAL_CENTER,
      "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    # R18, lot 4 (ajouts) : sept violations de totaux ; une garde violée, dont le calcul devient non évaluable.
+    ("synthetique/cii_r18_lot4_multi_erreurs.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
+     "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
+    ("synthetique/cii_r18_sr482_total_ttc_trois_fois.xml", "REJETÉE",
+     "Facture non conforme — corrections requises", "Facture CII D16B",
      "Profil demandé et appliqué : Facture CII D16B — identifiant technique : CII_D16B_INVOICE"),
     ("synthetique/cii_r18_dt097_dates_partout.xml", "REJETÉE",
      "Facture non conforme — corrections requises", "Facture CII D16B",

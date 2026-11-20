@@ -1313,12 +1313,49 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 # métier, ou le nom de son élément lorsque la source ne lui en donne pas). Elle
 # dit combien de fois le montant figure (`count`) et cite chaque valeur lue,
 # suivie de la devise qu'elle déclare, dans l'ordre du document (`valeurs`).
+#
+# Lot 4 — totaux de la facture, présence et calculs (BR-12 à BR-15, BR-CO-10 à
+# BR-CO-15) :
+#   - BR-12, BR-13, BR-14, BR-CO-13 et BR-CO-15 : templates de l'avoir et de la
+#     facture UBL repris tels quels (total absent ; écart, avec le total indiqué,
+#     le total calculé et ses opérandes ; opérande absent ; nombre de montants
+#     totaux de TVA dans la devise de la facture) ;
+#   - BR-CO-10, BR-CO-11, BR-CO-12 et BR-CO-14 : templates de la facture UBL
+#     repris tels quels (écart ; total absent ; total non nul sans remise ou sans
+#     charge). La formulation « BR-CO-14, opérande » de la facture UBL (total de
+#     TVA absent) n'est pas reprise : dans une facture CII la règle ne porte que
+#     sur un total de TVA présent ;
+#   - BR-15 (montant à payer absent) : règle livrée pour la facture CII seulement
+#     (pour l'avoir et la facture UBL, elle est interceptée par le schéma) ;
+#     même forme que BR-12 à BR-14 ;
+#   - BR-CO-15, variante « ecriture », propre à la facture CII : le code de
+#     devise de la facture et celui du montant total de TVA désignent la même
+#     devise mais ne sont pas écrits de la même façon (`currency`), alors que
+#     la règle les compare au caractère près.
 
 # Templates repris tels quels d'un registre UBL : (registre d'origine, identifiant).
 _CII_INVOICE_SHARED_TEMPLATES: tuple[tuple[TemplateRegistry, str], ...] = (
     (EN16931_REGISTRY, "en16931.BR-02"),
     (EN16931_REGISTRY, "en16931.BR-04"),
     (EN16931_INVOICE_REGISTRY, "en16931.BR-05.feminin"),
+    # Lot 4 — totaux de la facture : présence, puis calculs.
+    (EN16931_REGISTRY, "en16931.BR-12"),
+    (EN16931_REGISTRY, "en16931.BR-13"),
+    (EN16931_REGISTRY, "en16931.BR-14"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-10.ecart"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-10.operande"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-11.ecart"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-11.sans_remise"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-11.operande"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-12.ecart"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-12.sans_charge"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-12.operande"),
+    (EN16931_REGISTRY, "en16931.BR-CO-13.ecart"),
+    (EN16931_REGISTRY, "en16931.BR-CO-13.operande"),
+    (EN16931_INVOICE_REGISTRY, "en16931.BR-CO-14.ecart"),
+    (EN16931_REGISTRY, "en16931.BR-CO-15.ecart"),
+    (EN16931_REGISTRY, "en16931.BR-CO-15.operande"),
+    (EN16931_REGISTRY, "en16931.BR-CO-15.tva"),
 )
 
 _CII_DATE_FORM = "Écrivez la date d'émission sous la forme AAAAMMJJ (année, mois, jour) et déclarez-la avec le code " \
@@ -1365,6 +1402,15 @@ _CII_INVOICE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("CII-DT-037", "vide",
      "Le régime de taxe indiqué pour {porteur} est vide, alors que seul le code « VAT » (TVA) est admis.",
      "Indiquez « VAT » comme régime de taxe, " + _RELANCER),
+    # ---- Lot 4 — totaux de la facture (formulations propres à la facture CII)
+    ("BR-15", None,
+     "Le montant à payer {de_document} est absent.",
+     "Ajoutez le montant à payer dans les totaux {de_document}, " + _RELANCER),
+    ("BR-CO-15", "ecriture",
+     "Le montant total TTC ne peut pas être vérifié : le code de devise {de_document} et celui du montant total de "
+     "TVA désignent la même devise ({currency}) mais ne sont pas écrits de la même façon, alors qu'ils doivent "
+     "être identiques au caractère près.",
+     "Écrivez ces deux codes de devise exactement de la même façon, sans espace ni retour à la ligne, " + _RELANCER),
 )
 
 

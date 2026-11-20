@@ -341,8 +341,9 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # R18, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 liaisons en tout) : sept liaisons de la facture CII.
     # R18, lot 2 — attendu actualisé (avant : sept liaisons de la facture CII, 19 + 30 + 38 + 40 + 7 en tout) : seize.
     # R18, lot 3 — attendu actualisé (avant : seize liaisons de la facture CII, 19 + 30 + 38 + 40 + 16 en tout) : vingt-cinq.
-    assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(CII_INVOICE_RULE_IDS) == 25
-    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 25
+    # R18, lot 4 — attendu actualisé (avant : vingt-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 25 en tout) : trente-cinq.
+    assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(CII_INVOICE_RULE_IDS) == 35
+    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 35
     for rule_id in CII_INVOICE_RULE_IDS:
         assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_cii_invoice'
     for rule_id in BASELINE_RULE_IDS:

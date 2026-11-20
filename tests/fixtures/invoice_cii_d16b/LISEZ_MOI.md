@@ -11,7 +11,8 @@ contrôle s'arrêtait (niveau `PARSED`, conformité non évaluée). Depuis R18, 
 premier lot de règles EN 16931 (voir « Règles, R18, lot 1 » plus bas) : niveau `SEMANTIC_RULES`, conformité
 évaluée sur les seules règles exécutées, portée partielle publiée (`portee_validation`). Le lot 2 y ajoute neuf
 gardes de cardinalité sur les totaux de l'en-tête (voir « Règles, R18, lot 2 ») ; le lot 3, les neuf gardes des
-autres montants du même bloc (voir « Règles, R18, lot 3 ») : vingt-cinq règles exécutées.
+autres montants du même bloc (voir « Règles, R18, lot 3 ») ; le lot 4, dix règles sur les totaux de la facture —
+présence et calculs (voir « Règles, R18, lot 4 ») : trente-cinq règles exécutées.
 
 ## Sélection du profil
 
@@ -35,7 +36,7 @@ Sans cible, tout document CII garde le résultat d'avant R17 : profil non reconn
 |---|---|---|---|
 | `officiel_cen/` | 16 | exemples officiels de la validation CEN EN 16931 1.3.16, copiés à l'octet | EUPL 1.2 (`LICENSE.txt`) |
 | `mutations_referentiel/` | 7 | mutations du référentiel V1.2.5 (13/11/2026), dérivées d'un exemple officiel CEN, copiées à l'octet du ZIP de preuves | EUPL 1.2 (œuvres dérivées ; la mention de licence est conservée dans chaque fichier) |
-| `synthetique/` | 93 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, et 14 à R18, lot 3 (`cii_r18_*.xml`, 59 fichiers) | projet |
+| `synthetique/` | 140 | fixtures écrites pour le projet, données fictives, dérivées de `cii_valide_reference.xml` : 34 à R17, 31 à R18, lot 1, 14 à R18, lot 2, 14 à R18, lot 3, et 47 à R18, lot 4 (`cii_r18_*.xml`, 106 fichiers) | projet |
 
 Les octets des trois dossiers sont protégés par le `.gitattributes` local (aucune conversion de fins de ligne) et
 vérifiés par l'empreinte du catalogue.
@@ -194,6 +195,64 @@ Aucune autre fixture ne change de résultat.
 
 Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les vingt-cinq règles sans aucune
 violation.
+
+## Règles, R18, lot 4 — totaux de la facture : présence et calculs
+
+Dix règles s'ajoutent à la suite des gardes (même source, pattern « EN16931-CII-Model ») : `BR-12` à `BR-15`
+(lignes 60 à 63 : le total des lignes, le montant total hors TVA, le montant total TTC et le montant à payer
+figurent dans le bloc de totaux), puis `BR-CO-10` (ligne 65 : total des lignes = somme des montants nets de
+ligne), `BR-CO-11` et `BR-CO-12` (lignes 66 et 67 : total des remises, total des charges = somme des remises, des
+charges de niveau document), `BR-CO-13` (ligne 68 : montant total hors TVA = lignes − remises + charges, quatre
+branches), `BR-CO-14` (ligne 169 : montant total de TVA exprimé dans la devise de la facture = somme des montants
+de TVA des ventilations) et `BR-CO-15` (ligne 96 : montant total TTC = montant total hors TVA + l'unique montant
+total de TVA de la devise de la facture, ou montant total TTC = montant total hors TVA).
+
+Trente-cinq règles sont exécutées : les sept du lot 1, les dix-huit gardes, puis ces dix règles. Le schéma D16B
+n'impose aucun total : aucune des dix règles n'est arrêtée par le contrôle de structure. Un montant non numérique
+ou vide, lui, l'est (fixtures `cii_structure_montant_non_numerique.xml`, `cii_r18_gardes_montant_vide.xml`).
+
+Gardes avant calculs : lorsqu'un total gardé lu par un calcul figure plusieurs fois dans le bloc, la règle de
+calcul est non évaluable (aucune occurrence n'est choisie, pas même la première) ; la garde, elle, signale la
+répétition. Les règles de présence ne lisent aucune valeur : un total répété est présent. Le total de TVA n'a pas
+de garde : `BR-CO-14` contrôle chaque total exprimé dans la devise de la facture, `BR-CO-15` en exige un seul.
+Les sommes sont calculées en décimaux exacts et arrondies au centime, les demis vers le haut (100.125 donne
+100.13 ; −100.125 donne −100.12).
+
+Les 47 fixtures du lot (`synthetique/cii_r18_br1*.xml`, `cii_r18_brco1*.xml`, `cii_r18_totaux_*.xml`,
+`cii_r18_lot4_multi_erreurs.xml` ; famille « regles R18 lot 4 » du catalogue) sont dérivées de
+`cii_valide_reference.xml` : les lignes, les ventilations de TVA, les remises et charges, le code de devise et le
+bloc de totaux sont réécrits. Leur en-tête indique « R18 - facture CII D16B - lot 4 ». Aucune ne se termine par une
+espace : le `.gitattributes` local n'a pas changé.
+
+| Fichiers | Ce qu'on y vérifie |
+|---|---|
+| `cii_r18_br12_*.xml`, `cii_r18_br13_*.xml`, `cii_r18_br14_*.xml`, `cii_r18_br15_*.xml` (4) | un total obligatoire absent du bloc : la règle de présence, et les calculs qui lisent ce total (le montant à payer n'est lu par aucun calcul du lot) |
+| `cii_r18_totaux_bloc_vide.xml`, `cii_r18_totaux_tous_nuls.xml` | bloc de totaux vide : les quatre totaux manquent ; totaux nuls : ils sont présents, aucune violation |
+| `cii_r18_totaux_ecritures_decimales_admises.xml`, `cii_r18_totaux_grands_montants.xml` | écritures `+200.00`, `200.0`, `40`, ` 240.00 `, `240.` ; montants de l'ordre de mille milliards : aucune violation |
+| `cii_r18_brco10_*.xml` (8) | total des lignes en écart ; arrondi d'une somme à la demi-unité du centime, positive et négative ; ligne sans montant net ; ligne portant deux montants nets (tous deux additionnés) ; aucune ligne |
+| `cii_r18_brco11_*.xml`, `cii_r18_brco12_*.xml` (12) | total en écart ; total absent alors qu'une remise ou une charge existe ; total non nul sans remise ni charge ; totaux nuls ; arrondi ; remise portant deux montants (seul le premier est additionné, comme l'écrit la règle) ; indicateurs écrits `0`, `1`, ` false `, ` true ` ; blocs sans indicateur (ni remise ni charge) ; remise de ligne (non additionnée) |
+| `cii_r18_brco13_*.xml` (7) | les quatre branches (remises et charges, remises seules, charges seules, ni l'une ni l'autre), valides et en écart ; montant total hors TVA à trois décimales |
+| `cii_r18_brco14_*.xml` (8) | total de TVA en écart, un et deux taux ; arrondi ; ventilation portant deux montants ; total dans une devise de comptabilisation (non contrôlé) ; deux totaux dans la devise de la facture (chacun contrôlé, `BR-CO-15` violée) ; total sans indication de devise (`BR-CO-14` sans objet, `BR-CO-15` violée) |
+| `cii_r18_brco15_*.xml` (3) | montant total TTC en écart ; montant total TTC égal au montant total hors TVA sans total de TVA (aucune violation) ; code de devise de la facture suivi d'une espace (la comparaison se fait au caractère près) |
+| `cii_r18_lot4_multi_erreurs.xml` | montant à payer absent et les six calculs en écart : sept violations, dans l'ordre de la composition |
+
+Fixtures existantes dont l'attendu change (elles ne sont pas modifiées) :
+
+- quatre reçoivent une violation : `cii_r18_gardes_sans_bloc_de_totaux.xml` (`BR-CO-15` : le montant total TTC et
+  le montant total hors TVA manquent ; les huit règles dont le contexte est le bloc de totaux, et `BR-CO-14`, y sont
+  non applicables), `cii_r18_br05_devise_vide.xml` (`BR-CO-15` : aucun total de TVA ne correspond à un code de
+  devise vide), `cii_r18_dt037_aucun_element_de_taxe.xml` (`BR-CO-14` : aucune ventilation, somme nulle),
+  `cii_r18_dt037_remises_et_autres_elements.xml` (`BR-CO-11` : une remise de la facture, aucun total des remises) ;
+- dix ne changent pas de résultat mais portent un total gardé répété : les calculs qui le lisent y sont non
+  évaluables — `cii_montants_repetes_ordre_a.xml` et `_b.xml` (dans les deux ordres : `BR-CO-10`, `BR-CO-13`,
+  `BR-CO-15`), `cii_r18_sr477_*.xml` (2), `cii_r18_sr478_*.xml`, `cii_r18_sr479_*.xml`, `cii_r18_sr480_*.xml`,
+  `cii_r18_sr482_*.xml`, `cii_r18_gardes_multi_erreurs.xml`, `cii_r18_gardes_dix_huit_erreurs.xml` ;
+- deux, sans code de devise (`cii_r18_br05_devise_absente.xml`, `cii_r18_lot1_multi_erreurs.xml`), ont `BR-CO-14`
+  et `BR-CO-15` non applicables.
+
+Les exemples officiels CEN qui atteignent les règles (13 fichiers) passent les trente-cinq règles sans aucune
+violation. Deux d'entre eux (`CII_example7.xml`, `XRechnung-O.xml`) ne portent aucun total de TVA et ont un montant
+total TTC égal au montant total hors TVA : `BR-CO-14` y est non applicable.
 
 ## Vecteurs de détection du référentiel
 

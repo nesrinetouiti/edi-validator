@@ -14,6 +14,11 @@ phrases qui disent des choses différentes.
 
 Registre : messages.message_templates.CII_INVOICE_REGISTRY, propre à la facture
 CII ; les registres existants (pilote, avoir, facture UBL, Peppol) ne changent pas.
+
+R18, lot 4 — totaux de la facture (BR-12 à BR-15, BR-CO-10 à BR-CO-15) : dix-sept
+gabarits de l'avoir et de la facture UBL sont repris tels quels, deux formulations
+sont propres à la facture CII (BR-15 ; BR-CO-15, devise écrite autrement). Chaque
+violation de calcul cite le total indiqué, la valeur calculée et ses opérandes.
 """
 from __future__ import annotations
 
@@ -322,6 +327,247 @@ EXPECTED.update({
 })
 
 
+# ================= LOT 4 — totaux de la facture : présence et calculs (BR-12 à BR-15, BR-CO-10 à BR-CO-15) =================
+# Textes écrits à la main d'après les gabarits et le contenu des fixtures. Les lignes sont lues dans le fichier,
+# indépendamment du parser : ligne du bloc de totaux, ou de la n-ième occurrence d'un de ses montants.
+TOTALS_OPEN = "<ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+
+
+def in_totals(fixture, tag=None, occurrence=1):
+    lines = (SYN / fixture).read_text(encoding="utf-8").split("\n")
+    (start,) = [number for number, line in enumerate(lines, start=1) if TOTALS_OPEN in line]
+    if tag is None:
+        return start
+    found = [number for number, line in enumerate(lines, start=1)
+             if number > start and ("<ram:" + tag + ">" in line or "<ram:" + tag + " " in line)]
+    return found[occurrence - 1]
+
+
+COMPLETE_TOTALS = "Complétez les totaux de la facture, " + RELANCER
+THEN_RERUN = "Relancez ensuite la validation."
+BR_12 = ("Le total des lignes de la facture (somme des montants nets) est absent.",
+         "Ajoutez la somme des montants nets des lignes dans les totaux de la facture, " + RELANCER)
+BR_13 = ("Le montant total hors TVA de la facture est absent.",
+         "Ajoutez le montant total hors TVA dans les totaux de la facture, " + RELANCER)
+BR_14 = ("Le montant total TTC de la facture est absent.",
+         "Ajoutez le montant total TTC (TVA comprise) dans les totaux de la facture, " + RELANCER)
+BR_15 = ("Le montant à payer de la facture est absent.",
+         "Ajoutez le montant à payer dans les totaux de la facture, " + RELANCER)
+CO_10_FIX = "Vérifiez le montant net de chaque ligne et le total des lignes, puis corrigez la donnée erronée. " + THEN_RERUN
+CO_13_FIX = ("Vérifiez la somme des lignes, le total des remises et le total des charges, puis corrigez le montant total "
+             "hors TVA ou la donnée erronée. " + THEN_RERUN)
+CO_14_FIX = ("Vérifiez le montant de TVA de chaque ventilation et le montant total de TVA, puis corrigez la donnée "
+             "erronée. " + THEN_RERUN)
+CO_15_FIX = ("Vérifiez le montant total hors TVA et le montant total de TVA, puis corrigez le montant total TTC ou la "
+             "donnée erronée. " + THEN_RERUN)
+CO_15_ONE_VAT_TOTAL = "Faites figurer un seul montant total de TVA dans la devise de la facture, " + RELANCER
+CO_15_WRITING = ("Écrivez ces deux codes de devise exactement de la même façon, sans espace ni retour à la ligne, "
+                 + RELANCER)
+# total -> (règle de présence, terme métier, nom du champ, nom de l'élément, textes)
+TOTALS = {
+    "lines": ("BR-12", "BT-106", "Somme des montants nets de lignes", "LineTotalAmount", BR_12),
+    "exclusive": ("BR-13", "BT-109", "Montant total hors TVA", "TaxBasisTotalAmount", BR_13),
+    "inclusive": ("BR-14", "BT-112", "Montant total TTC", "GrandTotalAmount", BR_14),
+    "payable": ("BR-15", "BT-115", "Montant à payer", "DuePayableAmount", BR_15),
+    "allowances": ("BR-CO-11", "BT-107", "Total des remises de niveau document", "AllowanceTotalAmount", None),
+    "charges": ("BR-CO-12", "BT-108", "Total des charges de niveau document", "ChargeTotalAmount", None),
+    "vat": ("BR-CO-14", "BT-110", "Montant total de TVA", "TaxTotalAmount", None),
+}
+
+
+def absent(fixture, total):
+    """Violation de présence : le total manque dans le bloc de totaux (ligne du bloc)."""
+    rule, term, field_name, element, texts = TOTALS[total]
+    return (rule, term, field_name, in_totals(fixture), SUMMATION + "/ram:" + element, None, None, texts)
+
+
+def calc(fixture, rule, total, received, wanted, message, recommendation, occurrence=1, index=""):
+    """Violation de calcul publiée à l'emplacement du total `total` (ligne du montant, ou du bloc s'il manque)."""
+    _rule, term, field_name, element, _texts = TOTALS[total]
+    line = in_totals(fixture, element, occurrence) if received is not None else in_totals(fixture)
+    return (rule, term, field_name, line, SUMMATION + "/ram:" + element + index, received, wanted,
+            (message, recommendation))
+
+
+def co_10(fixture, received, wanted, basis):
+    return calc(fixture, "BR-CO-10", "lines", received, wanted,
+                f"Le total des lignes indiqué ({received}) ne correspond pas {basis}, soit {wanted}.", CO_10_FIX)
+
+
+def co_10_missing(fixture):
+    return calc(fixture, "BR-CO-10", "lines", None, None,
+                "Le total des lignes ne peut pas être vérifié : il est absent.", COMPLETE_TOTALS)
+
+
+def reductions(fixture, charge, received, wanted=None, basis=None, presence=None):
+    """BR-CO-11 (remises) ou BR-CO-12 (charges) : écart, total sans remise ou charge, total absent."""
+    rule, total, singular, plural = (("BR-CO-12", "charges", "charge", "charges") if charge
+                                     else ("BR-CO-11", "allowances", "remise", "remises"))
+    if presence is not None:
+        return calc(fixture, rule, total, None, None,
+                    f"Le total des {plural} ne peut pas être vérifié : il est absent, alors {presence}.", COMPLETE_TOTALS)
+    if basis is None:
+        return calc(fixture, rule, total, received, wanted,
+                    f"Le total des {plural} indiqué ({received}) n'est pas nul, alors qu'aucune {singular} n'est "
+                    "appliquée à l'ensemble de la facture.",
+                    f"Ajoutez la {singular} appliquée à l'ensemble de la facture ou corrigez le total des {plural}, "
+                    + RELANCER)
+    return calc(fixture, rule, total, received, wanted,
+                f"Le total des {plural} indiqué ({received}) ne correspond pas {basis}, soit {wanted}.",
+                f"Vérifiez le montant de chaque {singular} appliquée à l'ensemble de la facture et le total des "
+                f"{plural}, puis corrigez la donnée erronée. " + THEN_RERUN)
+
+
+def co_13(fixture, received, wanted, operands):
+    return calc(fixture, "BR-CO-13", "exclusive", received, wanted,
+                f"Le montant total hors TVA indiqué ({received}) ne correspond pas au montant calculé ({wanted}) à "
+                f"partir de {operands}.", CO_13_FIX)
+
+
+def co_13_missing(fixture, received, missing):
+    return calc(fixture, "BR-CO-13", "exclusive", received, None,
+                f"Le montant total hors TVA ne peut pas être vérifié : {missing}.", COMPLETE_TOTALS)
+
+
+def co_14(fixture, received, wanted, basis, label="Le montant total de TVA", occurrence=1, index="", currency=""):
+    return calc(fixture, "BR-CO-14", "vat", received, wanted,
+                f"{label} indiqué ({received} EUR) ne correspond pas {basis}, soit {wanted}{currency}.", CO_14_FIX,
+                occurrence=occurrence, index=index)
+
+
+def co_15(fixture, received, wanted, message, recommendation):
+    return calc(fixture, "BR-CO-15", "inclusive", received, wanted, message, recommendation)
+
+
+def co_15_gap(fixture, received, wanted, exclusive, vat):
+    return co_15(fixture, received, wanted,
+                 f"Le montant total TTC indiqué ({received}) ne correspond pas au total hors TVA ({exclusive}) "
+                 f"augmenté de la TVA ({vat} EUR), soit {wanted}.", CO_15_FIX)
+
+
+def co_15_missing(fixture, received, missing):
+    return co_15(fixture, received, None, f"Le montant total TTC ne peut pas être vérifié : {missing}.", COMPLETE_TOTALS)
+
+
+def co_15_vat_totals(fixture, count, currency="EUR"):
+    return co_15(fixture, "240.00", None,
+                 f"Le montant total TTC ne peut pas être vérifié : {count} dans la devise de la facture ({currency}), "
+                 "alors qu'un seul est attendu.", CO_15_ONE_VAT_TOTAL)
+
+
+ONE_ALLOWANCE = "au montant de la remise appliquée à l'ensemble de la facture"
+ONE_CHARGE = "au montant de la charge appliquée à l'ensemble de la facture"
+ONE_BREAKDOWN = "au montant de TVA de la ventilation de TVA"
+F = "cii_r18_"
+EXPECTED.update({
+    # ---------------- présence : le total absent est signalé par la règle de présence et par les calculs qui le lisent
+    F + "br12_total_lignes_absent.xml": [
+        absent(F + "br12_total_lignes_absent.xml", "lines"), co_10_missing(F + "br12_total_lignes_absent.xml"),
+        co_13_missing(F + "br12_total_lignes_absent.xml", "200.00", "la somme des lignes est absente")],
+    F + "br13_total_hors_tva_absent.xml": [
+        absent(F + "br13_total_hors_tva_absent.xml", "exclusive"),
+        co_13_missing(F + "br13_total_hors_tva_absent.xml", None, "il est absent"),
+        co_15_missing(F + "br13_total_hors_tva_absent.xml", "240.00", "le montant total hors TVA est absent")],
+    F + "br14_total_ttc_absent.xml": [
+        absent(F + "br14_total_ttc_absent.xml", "inclusive"),
+        co_15_missing(F + "br14_total_ttc_absent.xml", None, "il est absent")],
+    F + "br15_montant_a_payer_absent.xml": [absent(F + "br15_montant_a_payer_absent.xml", "payable")],
+    F + "totaux_bloc_vide.xml": [
+        absent(F + "totaux_bloc_vide.xml", "lines"), absent(F + "totaux_bloc_vide.xml", "exclusive"),
+        absent(F + "totaux_bloc_vide.xml", "inclusive"), absent(F + "totaux_bloc_vide.xml", "payable"),
+        co_10_missing(F + "totaux_bloc_vide.xml"),
+        co_13_missing(F + "totaux_bloc_vide.xml", None, "il est absent, de même que la somme des lignes"),
+        co_15_missing(F + "totaux_bloc_vide.xml", None, "il est absent, de même que le montant total hors TVA")],
+    # ---------------- BR-CO-10
+    F + "brco10_ecart.xml": [
+        co_10(F + "brco10_ecart.xml", "210.00", "200.00", "à la somme des montants nets des 2 lignes de facture")],
+    F + "brco10_arrondi_au_centime_inferieur.xml": [
+        co_10(F + "brco10_arrondi_au_centime_inferieur.xml", "100.12", "100.13", "au montant net de la ligne de facture")],
+    F + "brco10_aucune_ligne.xml": [
+        co_10(F + "brco10_aucune_ligne.xml", "200.00", "0.00",
+              "à la somme des montants nets des lignes de facture (aucun montant de ligne)")],
+    F + "brco10_ecart_montants_multiples.xml": [
+        co_10(F + "brco10_ecart_montants_multiples.xml", "210.00", "200.00",
+              "à la somme des 2 montants nets portés par les 2 lignes de facture")],
+    # ---------------- BR-CO-11 et BR-CO-12
+    F + "brco11_ecart.xml": [reductions(F + "brco11_ecart.xml", False, "12.00", "10.00", ONE_ALLOWANCE)],
+    F + "brco11_total_absent_avec_remise.xml": [
+        reductions(F + "brco11_total_absent_avec_remise.xml", False, None,
+                   presence="qu'une remise est appliquée à l'ensemble de la facture")],
+    F + "brco11_total_sans_remise.xml": [reductions(F + "brco11_total_sans_remise.xml", False, "5.00", "0.00")],
+    F + "brco11_remise_deux_montants.xml": [
+        reductions(F + "brco11_remise_deux_montants.xml", False, "13.00", "10.00",
+                   ONE_ALLOWANCE + " (premier montant indiqué pour chaque remise)")],
+    F + "brco12_ecart.xml": [reductions(F + "brco12_ecart.xml", True, "6.00", "5.00", ONE_CHARGE)],
+    F + "brco12_total_absent_avec_charges.xml": [
+        reductions(F + "brco12_total_absent_avec_charges.xml", True, None,
+                   presence="que 2 charges sont appliquées à l'ensemble de la facture")],
+    F + "brco12_total_sans_charge.xml": [reductions(F + "brco12_total_sans_charge.xml", True, "3.00", "0.00")],
+    # ---------------- BR-CO-13
+    F + "brco13_ecart_remises_et_charges.xml": [
+        co_13(F + "brco13_ecart_remises_et_charges.xml", "200.00", "195.00",
+              "la somme des lignes (200.00), diminuée des remises (10.00) et augmentée des charges (5.00)")],
+    F + "brco13_ecart_remises_seules.xml": [
+        co_13(F + "brco13_ecart_remises_seules.xml", "195.00", "190.00",
+              "la somme des lignes (200.00), diminuée des remises (10.00) et augmentée des charges (aucune)")],
+    F + "brco13_ecart_sans_remise_ni_charge.xml": [
+        co_13(F + "brco13_ecart_sans_remise_ni_charge.xml", "199.99", "200.00", "la somme des lignes (200.00)")],
+    F + "brco13_trois_decimales.xml": [
+        co_13(F + "brco13_trois_decimales.xml", "200.001", "200.00", "la somme des lignes (200.00)")],
+    # ---------------- BR-CO-14
+    F + "brco14_ecart.xml": [co_14(F + "brco14_ecart.xml", "41.00", "40.00", ONE_BREAKDOWN)],
+    F + "brco14_ecart_deux_taux.xml": [
+        co_14(F + "brco14_ecart_deux_taux.xml", "35.00", "35.50",
+              "à la somme des montants de TVA des 2 ventilations de TVA")],
+    # Deux totaux de TVA dans la devise de la facture : chacun est comparé à la ventilation (le second est en écart) ;
+    # le montant total TTC, lui, ne peut être rapproché d'aucun des deux.
+    F + "brco14_deux_totaux_meme_devise.xml": [
+        co_14(F + "brco14_deux_totaux_meme_devise.xml", "41.00", "40.00", ONE_BREAKDOWN,
+              label="Le montant total de TVA n° 2", occurrence=2, index="[2]"),
+        co_15_vat_totals(F + "brco14_deux_totaux_meme_devise.xml", "2 montants totaux de TVA sont exprimés")],
+    F + "brco14_total_sans_devise.xml": [
+        co_15_vat_totals(F + "brco14_total_sans_devise.xml", "aucun montant total de TVA n'est exprimé")],
+    # ---------------- BR-CO-15
+    F + "brco15_ecart.xml": [co_15_gap(F + "brco15_ecart.xml", "241.00", "240.00", "200.00", "40.00")],
+    F + "brco15_devise_ecrite_autrement.xml": [
+        co_15(F + "brco15_devise_ecrite_autrement.xml", "240.00", None,
+              "Le montant total TTC ne peut pas être vérifié : le code de devise de la facture et celui du montant "
+              "total de TVA désignent la même devise (EUR) mais ne sont pas écrits de la même façon, alors qu'ils "
+              "doivent être identiques au caractère près.", CO_15_WRITING)],
+    # ---------------- plusieurs erreurs : montant à payer absent et les six calculs en écart
+    F + "lot4_multi_erreurs.xml": [
+        absent(F + "lot4_multi_erreurs.xml", "payable"),
+        co_10(F + "lot4_multi_erreurs.xml", "999.00", "200.00", "à la somme des montants nets des 2 lignes de facture"),
+        reductions(F + "lot4_multi_erreurs.xml", False, "1.00", "10.00", ONE_ALLOWANCE),
+        reductions(F + "lot4_multi_erreurs.xml", True, "1.00", "5.00", ONE_CHARGE),
+        co_13(F + "lot4_multi_erreurs.xml", "500.00", "999.00",
+              "la somme des lignes (999.00), diminuée des remises (1.00) et augmentée des charges (1.00)"),
+        co_14(F + "lot4_multi_erreurs.xml", "1.00", "39.00", ONE_BREAKDOWN),
+        co_15_gap(F + "lot4_multi_erreurs.xml", "600.00", "501.00", "500.00", "1.00")],
+    # ---------------- fixtures des lots 1 et 2 (non modifiées) qui reçoivent une violation du lot 4
+    # R18, lot 4 — attendu ajouté (avant : aucune violation) : aucun bloc de totaux — le montant total TTC et le montant
+    # total hors TVA manquent ; la violation est publiée à l'emplacement du règlement.
+    F + "gardes_sans_bloc_de_totaux.xml": [
+        ("BR-CO-15", "BT-112", "Montant total TTC", "<ram:ApplicableHeaderTradeSettlement>",
+         SUMMATION + "/ram:GrandTotalAmount", None, None,
+         ("Le montant total TTC ne peut pas être vérifié : il est absent, de même que le montant total hors TVA.",
+          COMPLETE_TOTALS))],
+    # R18, lot 4 — attendu ajouté (avant : aucune violation) : aucune ventilation de TVA — la somme vaut zéro.
+    F + "dt037_aucun_element_de_taxe.xml": [
+        co_14(F + "dt037_aucun_element_de_taxe.xml", "40.00", "0.00",
+              "à la somme des montants de TVA des ventilations de TVA (aucun montant de TVA)", currency=" EUR")],
+})
+# R18, lot 4 — attendus actualisés (avant : la liste ci-dessus, lot 1) : une violation du lot 4 s'ajoute à la suite.
+#   - devise de la facture vide : aucun total de TVA ne correspond à un code vide ;
+#   - une remise de niveau document, aucun total des remises.
+EXPECTED[F + "br05_devise_vide.xml"] = EXPECTED[F + "br05_devise_vide.xml"] + [
+    co_15_vat_totals(F + "br05_devise_vide.xml", "aucun montant total de TVA n'est exprimé", "code de devise vide")]
+EXPECTED[F + "dt037_remises_et_autres_elements.xml"] = EXPECTED[F + "dt037_remises_et_autres_elements.xml"] + [
+    reductions(F + "dt037_remises_et_autres_elements.xml", False, None,
+               presence="qu'une remise est appliquée à l'ensemble de la facture")]
+LOT4_RULES = ("BR-12", "BR-13", "BR-14", "BR-15", "BR-CO-10", "BR-CO-11", "BR-CO-12", "BR-CO-13", "BR-CO-14", "BR-CO-15")
+
+
 @pytest.mark.parametrize("fixture", sorted(EXPECTED))
 def test_published_violations_are_the_exact_texts(tmp_path, fixture):
     path = SYN / fixture
@@ -366,7 +612,10 @@ def test_every_message_variant_is_published_by_a_fixture(monkeypatch, tmp_path):
         assert len(report["erreurs"]) == len(EXPECTED[fixture])
     reachable = {template.template_id for template in templates.CII_INVOICE_TEMPLATES} - {"cii.CII-SR-014.plusieurs"}
     # R18, lot 2 — attendu actualisé (avant : 13 formulations atteignables) : le gabarit commun des gardes s'ajoute.
-    assert set(spy.rendered) == reachable and len(reachable) == 14
+    # R18, lot 4 — attendu actualisé (avant : 14 formulations atteignables) : 33, avec les dix-neuf formulations du lot 4, toutes
+    # publiées par une fixture.
+    assert set(spy.rendered) == reachable and len(reachable) == 33
+    assert sum(1 for violations in EXPECTED.values() for violation in violations if violation[0] in LOT4_RULES) == 49
     # R18, lot 3 — attendu actualisé (avant : 23 rendus du gabarit des gardes) : 62 — 2 de plus sur les deux fixtures de R17, 10 sur
     # les fixtures à un seul défaut du lot 3, 9 et 18 sur ses deux fixtures multi-erreurs.
     assert spy.rendered.count(templates.CII_TOTAL_GUARD_TEMPLATE_ID) == sum(
@@ -386,15 +635,36 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     ids = [template.template_id for template in templates.CII_INVOICE_TEMPLATES]
     assert ids == [
         "en16931.BR-02", "en16931.BR-04", "en16931.BR-05.feminin",
+        # R18, lot 4 — attendu actualisé (avant : les trois gabarits repris ci-dessus étaient suivis de « en16931.BR-03 ») : dix-sept
+        # gabarits de l'avoir et de la facture UBL repris tels quels pour les totaux.
+        "en16931.BR-12", "en16931.BR-13", "en16931.BR-14",
+        "en16931.BR-CO-10.ecart", "en16931.BR-CO-10.operande",
+        "en16931.BR-CO-11.ecart", "en16931.BR-CO-11.sans_remise", "en16931.BR-CO-11.operande",
+        "en16931.BR-CO-12.ecart", "en16931.BR-CO-12.sans_charge", "en16931.BR-CO-12.operande",
+        "en16931.BR-CO-13.ecart", "en16931.BR-CO-13.operande", "en16931.BR-CO-14.ecart",
+        "en16931.BR-CO-15.ecart", "en16931.BR-CO-15.operande", "en16931.BR-CO-15.tva",
         "en16931.BR-03", "en16931.BR-03.format", "en16931.BR-03.forme",
         "cii.CII-SR-014.aucun", "cii.CII-SR-014.plusieurs",
         "cii.CII-DT-097", "cii.CII-DT-097.vide", "cii.CII-DT-097.espacement",
         "cii.CII-DT-037", "cii.CII-DT-037.ecriture", "cii.CII-DT-037.vide",
+        # R18, lot 4 (ajout) : deux formulations propres à la facture CII.
+        "en16931.BR-15", "en16931.BR-CO-15.ecriture",
         # R18, lot 2 — attendu actualisé (avant : la liste s'arrêtait ici, quatorze gabarits) : un gabarit commun aux
         # neuf gardes de cardinalité du bloc de totaux.
         "cii.garde.total_unique",
     ]
-    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 15
+    # R18, lot 4 — attendu actualisé (avant : 15 gabarits) : 34 — dix-sept repris et deux propres à la facture CII s'ajoutent.
+    assert templates.CII_TOTAL_GUARD_TEMPLATE_ID == "cii.garde.total_unique" and len(ids) == 34
+    # Gabarits repris : même définition, même texte que dans leur registre d'origine (aucun texte réécrit) ; la
+    # formulation « BR-CO-14, opérande » de la facture UBL n'est pas reprise (sans objet pour la facture CII).
+    for origin, template_id in templates._CII_INVOICE_SHARED_TEMPLATES:
+        assert templates.CII_INVOICE_REGISTRY.get_template(template_id) == origin.get_template(template_id)
+    assert len(templates._CII_INVOICE_SHARED_TEMPLATES) == 20
+    assert "en16931.BR-CO-14.operande" not in ids
+    for registry in (templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY, templates.PEPPOL_INVOICE_REGISTRY):
+        for template_id in ("en16931.BR-15", "en16931.BR-CO-15.ecriture"):
+            with pytest.raises(templates.TemplateRenderError):
+                registry.render(template_id, {})
     assert "CII_TOTAL_GUARD_TEMPLATE_ID" in templates.__all__
     guard_template = templates.CII_INVOICE_REGISTRY.get_template("cii.garde.total_unique")
     assert guard_template.required_placeholders == frozenset({"montant", "count", "valeurs", "de_document"})
@@ -412,7 +682,8 @@ def test_registry_is_closed_and_built_like_the_other_invoice_registries():
     assert templates.CII_INVOICE_REGISTRY.get_template("en16931.BR-05.feminin") == (
         templates.EN16931_INVOICE_REGISTRY.get_template("en16931.BR-05.feminin"))
     assert [rule_id for rule_id, _variant, _m, _r in templates._CII_INVOICE_TEXTS] == (
-        ["BR-03"] * 3 + ["CII-SR-014"] * 2 + ["CII-DT-097"] * 3 + ["CII-DT-037"] * 3)
+        ["BR-03"] * 3 + ["CII-SR-014"] * 2 + ["CII-DT-097"] * 3 + ["CII-DT-037"] * 3
+        + ["BR-15", "BR-CO-15"])                                              # R18, lot 4 (ajout)
     # Les registres existants ne reçoivent aucun template de la facture CII.
     for registry in (templates.PILOT_REGISTRY, templates.EN16931_REGISTRY, templates.EN16931_INVOICE_REGISTRY,
                      templates.PEPPOL_INVOICE_REGISTRY):
@@ -452,6 +723,8 @@ def test_published_card_titles_are_readable_field_names(tmp_path):
         "Montant déjà payé", "Montant",
         # R18, lot 3 (ajout) : titre de la carte de la garde du montant à payer.
         "Montant à payer",
+        # R18, lot 4 (ajout) : titre de la carte du montant total de TVA (les autres totaux sont déjà cités).
+        "Montant total de TVA",
     }
     for title in titles:
         assert title[0].isupper() and ":" not in title and "/" not in title

@@ -187,8 +187,13 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
                 "EN16931-CII.CII-SR-486", "EN16931-CII.CII-SR-487", "EN16931-CII.CII-SR-488",
                 "EN16931-CII.CII-SR-489", "EN16931-CII.CII-SR-490", "EN16931-CII.CII-SR-491",
                 "EN16931-CII.CII-SR-492", "EN16931-CII.CII-SR-493", "EN16931-CII.CII-SR-494",
+                # R18, lot 4 — attendu actualisé (avant : la liste s'arrêtait à CII-SR-494, vingt-cinq implémentations) :
+                # les dix règles de totaux (présence, puis calculs) suivent les gardes.
+                "EN16931-CII.BR-12", "EN16931-CII.BR-13", "EN16931-CII.BR-14", "EN16931-CII.BR-15",
+                "EN16931-CII.BR-CO-10", "EN16931-CII.BR-CO-11", "EN16931-CII.BR-CO-12",
+                "EN16931-CII.BR-CO-13", "EN16931-CII.BR-CO-14", "EN16931-CII.BR-CO-15",
             )
-            assert len(ruleset.implementation_ids) == 25                       # R18, lot 3 — avant : 16 (lot 2 — avant : 7)
+            assert len(ruleset.implementation_ids) == 35                       # R18, lot 4 — avant : 25 (lot 3 — avant : 16)
             assert ruleset.syntaxes == (models.SyntaxType.CII,)
             assert ruleset.document_types == (models.DocumentType.INVOICE,)
             assert ruleset.compatible_profile_ids == ("CII_D16B_INVOICE", "FACTURX_CII")
@@ -207,7 +212,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
     # R18, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 7 identifiants) : seize identifiants de la facture CII.
     # R18, lot 3 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 16 identifiants) : vingt-cinq identifiants de la facture CII.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 25  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R18, lot 4 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 25 identifiants) : trente-cinq identifiants de la facture CII.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 35  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

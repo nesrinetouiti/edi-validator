@@ -914,7 +914,9 @@ def test_dispatcher_bindings_unchanged():
     # liaisons des gardes de cardinalité suivent celles du lot 1.
     # R18, lot 3 — attendu actualisé (avant : seize liaisons de la facture CII, 19 + 30 + 38 + 40 + 16 en tout) : vingt-cinq, les
     # neuf liaisons des gardes du lot 3 à la suite.
-    assert len(peppol_ids) == 40 and len(cii_ids) == 25 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 25
+    # R18, lot 4 — attendu actualisé (avant : vingt-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 25 en tout) : trente-cinq,
+    # les dix liaisons des règles de totaux du lot 4 à la suite.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 35 and len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 35
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;
