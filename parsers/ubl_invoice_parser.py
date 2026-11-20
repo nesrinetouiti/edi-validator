@@ -58,6 +58,7 @@ from parsers.ubl_creditnote_parser import (
     NS_CREDITNOTE,
     _allowance_charge,
     _amount,
+    _element_value,
     _first,
     _line,
     _monetary_total,
@@ -131,7 +132,7 @@ def _payment_means(node, root) -> PaymentMeans:
     account = _first(node, "cac:PayeeFinancialAccount")
     return PaymentMeans(
         code_raw=_raw_text(node, "cbc:PaymentMeansCode"),
-        payment_ids=[value.text or "" for value in node.xpath("cbc:PaymentID", namespaces=NS)],
+        payment_ids=[_element_value(value) for value in node.xpath("cbc:PaymentID", namespaces=NS)],
         payee_account_present=account is not None,
         payee_account_id=_raw_text(account, "cbc:ID") if account is not None else None,
         payee_account_line=_line(account),
@@ -188,7 +189,7 @@ def _allowance_charge_occurrence(node, root) -> UblAllowanceCharge:
             _tax_category(category) for category in node.xpath("cac:TaxCategory", namespaces=NS)
         ],
         location=_location(node, root),
-        reasons=[reason.text or "" for reason in node.xpath("cbc:AllowanceChargeReason", namespaces=NS)],
+        reasons=[_element_value(reason) for reason in node.xpath("cbc:AllowanceChargeReason", namespaces=NS)],
         reason_code=_raw_text(node, "cbc:AllowanceChargeReasonCode"),
     )
 
@@ -770,15 +771,15 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
         invoice.xml_lines[name] = _line(_first(root, xpath))
 
     invoice.declared_ubl_version_texts = [
-        node.text or "" for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
+        _element_value(node) for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
     ]
     invoice.notes = [
-        node.text.strip() for node in root.xpath("cbc:Note", namespaces=NS)
-        if node.text and node.text.strip()
+        _element_value(node).strip() for node in root.xpath("cbc:Note", namespaces=NS)
+        if _element_value(node).strip()
     ]
     invoice.payment_terms_notes = [
-        node.text.strip() for node in root.xpath("cac:PaymentTerms/cbc:Note", namespaces=NS)
-        if node.text and node.text.strip()
+        _element_value(node).strip() for node in root.xpath("cac:PaymentTerms/cbc:Note", namespaces=NS)
+        if _element_value(node).strip()
     ]
 
     # --- Parties ---
@@ -808,10 +809,10 @@ def parse_ubl_invoice(filepath: str) -> UblInvoice:
         _payment_means(node, root) for node in root.xpath(".//cac:PaymentMeans", namespaces=NS)
     ]
     invoice.all_payment_ids = [
-        node.text or "" for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
+        _element_value(node) for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
     ]
     invoice.all_payment_means_codes = [
-        node.text or "" for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
+        _element_value(node) for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
     ]
 
     # --- Taxes, remises/charges et totaux ---

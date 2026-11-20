@@ -57,14 +57,24 @@ def _first(element, xpath: str):
     return found[0] if found else None
 
 
+def _element_value(node) -> str:
+    """Valeur de l'élément au sens du modèle de données XPath (string()) : tous
+    ses nœuds texte réunis, dans l'ordre du document. Un commentaire ou une
+    instruction de traitement placé dans l'élément n'en fait pas partie et ne
+    coupe pas la valeur : « 2<!-- c -->00.00 » vaut « 200.00 ». C'est la valeur
+    que lisent les assertions EN 16931 (aucune n'emploie text()). `node.text`,
+    pour lxml, n'est que le texte placé avant le premier nœud enfant."""
+    return str(node.xpath("string()"))
+
+
 def _text(element, xpath: str) -> Optional[str]:
     """Texte de la première occurrence, espaces XML de bord retirés ; None si
     l'élément est absent ou vide. Seuls les espaces XML sont retirés (même
     notion que normalize-space) : un espace insécable reste une valeur."""
     node = _first(element, xpath)
-    if node is None or node.text is None:
+    if node is None:
         return None
-    value = node.text.strip(XML_WHITESPACE)
+    value = _element_value(node).strip(XML_WHITESPACE)
     return value or None
 
 
@@ -74,7 +84,7 @@ def _text_or_empty(element, xpath: str) -> Optional[str]:
     node = _first(element, xpath)
     if node is None:
         return None
-    return (node.text or "").strip(XML_WHITESPACE)
+    return _element_value(node).strip(XML_WHITESPACE)
 
 
 def _raw_text(element, xpath: str) -> Optional[str]:
@@ -83,7 +93,7 @@ def _raw_text(element, xpath: str) -> Optional[str]:
     node = _first(element, xpath)
     if node is None:
         return None
-    return node.text or ""
+    return _element_value(node)
 
 
 def _line(node) -> Optional[int]:
@@ -152,7 +162,7 @@ def _amount(element, xpath: str) -> Optional[MonetaryAmount]:
     node = _first(element, xpath)
     if node is None:
         return None
-    raw = node.text or ""
+    raw = _element_value(node)
     return MonetaryAmount(
         raw_text=raw,
         value=_decimal(raw),
@@ -165,7 +175,7 @@ def _quantity(element, xpath: str) -> Optional[Quantity]:
     node = _first(element, xpath)
     if node is None:
         return None
-    raw = node.text or ""
+    raw = _element_value(node)
     return Quantity(
         raw_text=raw,
         value=_decimal(raw),
@@ -205,16 +215,18 @@ def _party(node) -> Optional[CreditNoteParty]:
         name=_text(node, "cac:PartyName/cbc:Name"),
         registration_name=_text(node, "cac:PartyLegalEntity/cbc:RegistrationName"),
         registration_names=[
-            value.text or ""
+            _element_value(value)
             for value in node.xpath("cac:PartyLegalEntity/cbc:RegistrationName", namespaces=NS)
         ],
         company_id=_text(node, "cac:PartyLegalEntity/cbc:CompanyID"),
         vat_identifiers=[
-            value.text.strip()
+            _element_value(value).strip()
             for value in node.xpath("cac:PartyTaxScheme/cbc:CompanyID", namespaces=NS)
-            if value.text and value.text.strip()
+            if _element_value(value).strip()
         ],
-        endpoint_id=(endpoint.text.strip() if endpoint is not None and endpoint.text else None),
+        endpoint_id=(
+            _element_value(endpoint).strip() if endpoint is not None and _element_value(endpoint) else None
+        ),
         endpoint_scheme_id=(endpoint.get("schemeID") if endpoint is not None else None),
         country_code=_text(node, "cac:PostalAddress/cac:Country/cbc:IdentificationCode"),
         source_line=_line(node),
@@ -227,7 +239,7 @@ def _payment_means(node, root=None) -> PaymentMeans:
     account = _first(node, "cac:PayeeFinancialAccount")
     return PaymentMeans(
         code_raw=_raw_text(node, "cbc:PaymentMeansCode"),
-        payment_ids=[value.text or "" for value in node.xpath("cbc:PaymentID", namespaces=NS)],
+        payment_ids=[_element_value(value) for value in node.xpath("cbc:PaymentID", namespaces=NS)],
         payee_account_present=account is not None,
         payee_account_id=_raw_text(account, "cbc:ID") if account is not None else None,
         payee_account_line=_line(account),
@@ -366,11 +378,11 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
     credit_note.xml_lines["customization_id"] = _line(_first(root, "cbc:CustomizationID"))
 
     credit_note.declared_ubl_version_texts = [
-        node.text or "" for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
+        _element_value(node) for node in root.xpath("cbc:UBLVersionID", namespaces=NS)
     ]
     credit_note.notes = [
-        node.text.strip() for node in root.xpath("cbc:Note", namespaces=NS)
-        if node.text and node.text.strip()
+        _element_value(node).strip() for node in root.xpath("cbc:Note", namespaces=NS)
+        if _element_value(node).strip()
     ]
 
     # --- Parties ---
@@ -402,10 +414,10 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         _payment_means(node, root) for node in root.xpath(".//cac:PaymentMeans", namespaces=NS)
     ]
     credit_note.all_payment_ids = [
-        node.text or "" for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
+        _element_value(node) for node in root.xpath(".//cbc:PaymentID", namespaces=NS)
     ]
     credit_note.all_payment_means_codes = [
-        node.text or "" for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
+        _element_value(node) for node in root.xpath(".//cbc:PaymentMeansCode", namespaces=NS)
     ]
 
     # --- Taxes, remises/charges et totaux de niveau document ---

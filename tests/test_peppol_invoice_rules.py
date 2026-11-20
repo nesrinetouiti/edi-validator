@@ -1337,7 +1337,11 @@ def test_recognised_process_identifier_followed_by_a_comment_then_text_violates_
     detection = detect_document(FIX / name)
     assert detection.resolved_profile_id == PROFILE_ID and detection.profile_id_value == P01
     model = parse_ubl_invoice(str(FIX / name))
-    assert model.document_contexts[0].profile_ids == [P01 + "x"] and model.profile_id == P01
+    # Correctif « valeur coupée par un commentaire » — attendu actualisé (avant : model.profile_id == P01, le
+    # texte placé avant le commentaire) : le champ d'en-tête du modèle porte désormais la valeur entière de
+    # l'élément, comme la donnée lue par R007. La reconnaissance (profiles/detector.py, non modifiée) lit
+    # toujours le premier nœud texte : assertion ci-dessus inchangée.
+    assert model.document_contexts[0].profile_ids == [P01 + "x"] and model.profile_id == P01 + "x"
     assert _official_profile(P01 + "x") == "Unknown" and _official_profile(P01) == "01"
     spies = RuleSpies(monkeypatch)
     result = _run(name, tmp_path)
@@ -2978,7 +2982,17 @@ def test_r043_not_evaluable_is_published_and_never_counted_as_evaluated(tmp_path
     # lot 3 — avant : (55, 42, 13).
     # R16-b, lot 4 — attendu actualisé (avant : (64, 50, 14)) : P0112 évaluée, quatre règles de liste sans contexte.
     # R16-b, lot 5 — attendu actualisé (avant : (69, 51, 18)).
-    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (78, 58, 20)
+    # Correctif « valeur coupée par un commentaire » — attendu actualisé (avant : (78, 58, 20)) : les règles
+    # EN 16931 lisent la valeur entière de l'indicateur (« false »), comme leurs assertions officielles
+    # (« cbc:ChargeIndicator = false() »). BR-S-08, BR-CO-11, BR-CO-12, BR-32 et BR-33, auparavant non
+    # évaluables (valeur illisible), sont évaluées ; BR-37 et BR-38 (charges de niveau document) restent non
+    # évaluées, faute de charge dans le document (non applicables, et non plus « valeur illisible »). R043,
+    # qui lit les nœuds texte un par un, reste non évaluable : assertions ci-dessus inchangées.
+    assert (scope["regles_appelees"], scope["regles_evaluees"], scope["regles_non_evaluees"]) == (78, 63, 15)
+    details = {d["regle"]: (d["statut"], d["motif"]) for d in scope["detail_non_evaluees"]}
+    assert not {"BR-S-08", "BR-CO-11", "BR-CO-12", "BR-32", "BR-33"} & set(details)
+    assert details["BR-37"] == details["BR-38"] == ("NON_APPLICABLE", "CONTEXTE_ABSENT")
+    assert {"BR-S-08", "BR-CO-11", "BR-CO-12", "BR-32", "BR-33"} <= set(summary.evaluated)
 
 
 # ============================================================
