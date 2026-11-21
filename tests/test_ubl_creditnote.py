@@ -538,11 +538,16 @@ MARKER_CASES = [
     ("cn_marqueur_absent.xml", DetectionReason.UNKNOWN_PROFILE),
     ("cn_marqueur_vide.xml", DetectionReason.UNKNOWN_PROFILE),
     ("cn_marqueur_duplique.xml", DetectionReason.PROFILE_MARKERS_INSUFFICIENT),
-    ("cn_marqueur_peppol.xml", DetectionReason.UNKNOWN_PROFILE),
+    # R19 — attendu actualisé (avant : UNKNOWN_PROFILE, aucun marqueur reconnu) : l'avoir Peppol BIS est livré ;
+    # l'identifiant de spécification Peppol (R004) sans identifiant de processus est une preuve partielle de ce
+    # profil (PROFILE_MARKERS_INSUFFICIENT, son marqueur R004 tracé). Toujours non reconnu, rien n'est exécuté.
+    ("cn_marqueur_peppol.xml", DetectionReason.PROFILE_MARKERS_INSUFFICIENT),
     ("cn_marqueur_casse_differente.xml", DetectionReason.UNKNOWN_PROFILE),
     ("cn_marqueur_espaces.xml", DetectionReason.UNKNOWN_PROFILE),
     ("cn_marqueur_non_enfant_direct.xml", DetectionReason.UNKNOWN_PROFILE),
 ]
+# R19 : marqueurs tracés comme preuve partielle (aucun pour les autres cas).
+MARKER_PARTIAL = {"cn_marqueur_peppol.xml": ("MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_R004",)}
 
 
 @pytest.mark.parametrize("name, reason", MARKER_CASES, ids=[row[0] for row in MARKER_CASES])
@@ -551,7 +556,7 @@ def test_unrecognised_creditnote_gets_no_schema_parser_or_rule(monkeypatch, tmp_
     result = _run(name, tmp_path)
     trace, report = result.trace, result.report
     assert trace.detection.resolved_profile_id is None and trace.detection.reason is reason
-    assert trace.detection.matched_markers == ()
+    assert trace.detection.matched_markers == MARKER_PARTIAL.get(name, ())
     # La racine CreditNote seule ne crée jamais un profil ni un contexte interne.
     assert trace.profile is None and trace.internal_target_context is None
     assert trace.ubl_version_policy is None and trace.selected_profile_id is None

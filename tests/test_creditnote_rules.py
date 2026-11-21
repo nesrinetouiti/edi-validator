@@ -281,8 +281,14 @@ def test_profile_stays_partially_supported_never_supported():
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert [p.profile_id for p in list_profiles() if p.profile_status is ProfileStatus.SUPPORTED] == []
-    for other in ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE"):
+    # R19 — attendu actualisé (avant : PEPPOL_BIS_UBL_CREDITNOTE figurait parmi les avoirs PLANNED) : l'avoir
+    # Peppol BIS est livré techniquement (PARTIALLY_SUPPORTED, plafond PARSED, aucune règle) ; les deux avoirs
+    # AIFE restent PLANNED.
+    for other in ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE"):
         assert get_profile(other).profile_status is ProfileStatus.PLANNED
+    peppol = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")
+    assert peppol.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert peppol.max_validation_level is ValidationLevel.PARSED
 
 
 # ============================================================
@@ -728,6 +734,9 @@ def test_ruleset_activation_gate(monkeypatch, tmp_path):
     assert result.report["compliance_status"] == "NOT_EVALUATED" and result.report["ruleset_used"] == []
 
     # 4. Cible explicite vers un profil CreditNote PLANNED : jamais activé.
+    # R19 : PEPPOL_BIS_UBL_CREDITNOTE n'est plus PLANNED (support technique livré) ; il reste dans la boucle,
+    # assertions inchangées : sur cet avoir EN 16931 reconnu, la cible « avoir Peppol » est refusée (autre
+    # profil reconnu), et aucune règle n'est appelée.
     spies = RuleSpies(monkeypatch)
     for planned in ("AIFE_BASE_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE"):
         result = _run("cn_en16931_valide.xml", tmp_path / planned,
@@ -1079,7 +1088,36 @@ def test_intercepted_rule_is_stopped_upstream_and_never_emitted(monkeypatch, tmp
 # Profils PLANNED : jamais activés par le pipeline
 # ============================================================
 
-PLANNED_CREDITNOTE_PROFILES = ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_CREDITNOTE")
+# R19 — attendu actualisé (avant : la liste comprenait aussi PEPPOL_BIS_UBL_CREDITNOTE) : l'avoir Peppol BIS
+# n'est plus PLANNED ; ses deux cas sont repris, avec leur attendu propre, dans le test qui suit la liste.
+PLANNED_CREDITNOTE_PROFILES = ("AIFE_BASE_UBL_CREDITNOTE", "AIFE_FULL_UBL_CREDITNOTE")
+
+
+def test_peppol_creditnote_profile_on_an_en16931_credit_note_runs_no_rule(monkeypatch, tmp_path):
+    """R19 — reprise des deux cas que les deux tests suivants appliquaient à PEPPOL_BIS_UBL_CREDITNOTE quand il était
+    PLANNED. Cible explicite : inchangé, la cible est refusée sur un avoir EN 16931 reconnu (aucun schéma, aucune
+    règle). Détection fabriquée (à tort) désignant l'avoir Peppol : avant, aucun schéma n'était sélectionné ;
+    désormais le profil est livré jusqu'à la lecture — schéma de l'avoir et parser de l'avoir, arrêt au
+    plafond PARSED ; toujours aucune règle, conformité non évaluée, 251."""
+    peppol = "PEPPOL_BIS_UBL_CREDITNOTE"
+    spies = RuleSpies(monkeypatch)
+    result = _run("cn_en16931_valide.xml", tmp_path / "cible", service_context=ValidationTargetContext(profile_id=peppol))
+    assert spies.count("xsd") == 0 and spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.trace.selected_profile_id is None
+
+    real_resolve = validator.resolve_profile
+
+    def fabricated(observation, **kwargs):
+        return dataclasses.replace(real_resolve(observation, **kwargs), resolved_profile_id=peppol)
+
+    monkeypatch.setattr(validator, "resolve_profile", fabricated)
+    result = _run("cn_en16931_valide.xml", tmp_path / "fabrique")
+    assert result.trace.detection.resolved_profile_id == peppol and result.trace.selected_profile_id == peppol
+    assert result.report["validation_level"] == "PARSED" and result.report["xsd_status"] == "PASSED"
+    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
+    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    assert result.report["code_statut"] == 251
 
 
 @pytest.mark.parametrize("planned", PLANNED_CREDITNOTE_PROFILES)
@@ -1121,8 +1159,10 @@ def test_automatic_detection_only_resolves_activated_profiles():
     # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
     # CII_D22B_INVOICE) : la facture CII D16B est activée (parsing seulement, cible explicite obligatoire) ;
     # la détection ne la reconnaît jamais, et aucun avoir ne lui est attribué (boucle inchangée).
+    # R19 — attendu actualisé (avant : cinq profils activés) : l'avoir Peppol BIS est activé à son tour (parsing
+    # seulement) ; aucun avoir EN 16931 du corpus ne lui est attribué (boucle inchangée).
     assert activated == {"AIFE_BASE_UBL_INVOICE", PROFILE_ID, "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE",
-                         "CII_D16B_INVOICE"}
+                         "CII_D16B_INVOICE", "PEPPOL_BIS_UBL_CREDITNOTE"}
     for path in sorted(FIX.glob("cn_*.xml")):
         if path.name == "cn_xml_malforme.xml":
             continue

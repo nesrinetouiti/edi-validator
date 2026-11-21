@@ -1478,6 +1478,9 @@ CREDIT_NOTE_PROFILE_LABELS = {
     "EN16931_CORE_UBL_INVOICE": "Facture EN 16931",
     "PEPPOL_BIS_UBL_INVOICE": "Facture Peppol BIS",
     "CII_D16B_INVOICE": "Facture CII D16B",
+    # R19 : avoir Peppol BIS Billing 3.0 (présentation seulement ; un avoir
+    # passe toujours par le moteur multiprofil, routage inchangé).
+    "PEPPOL_BIS_UBL_CREDITNOTE": "Avoir Peppol BIS",
 }
 AUTO_DETECTION_LABEL = "Identifier automatiquement le profil de la facture"
 AUTO_DETECTION_HELP = (

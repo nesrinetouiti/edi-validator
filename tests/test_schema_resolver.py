@@ -293,7 +293,9 @@ def test_fourteen_profiles_matrix():
         # R15-b — attendu actualisé (avant : UNSUPPORTED_PROFILE, profil PLANNED) : PARTIALLY_SUPPORTED, même
         # XSD OASIS que la facture EN 16931, par sa propre ligne d'inventaire.
         "PEPPOL_BIS_UBL_INVOICE": ResolutionReason.OK,
-        "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
+        # R19 — attendu actualisé (avant : UNSUPPORTED_PROFILE, profil PLANNED) : PARTIALLY_SUPPORTED, même
+        # XSD OASIS que l'avoir EN 16931, par sa propre ligne d'inventaire.
+        "PEPPOL_BIS_UBL_CREDITNOTE": ResolutionReason.OK,
         "OASIS_UBL_INVOICE": ResolutionReason.UNSUPPORTED_PROFILE,
         "OASIS_UBL_CREDITNOTE": ResolutionReason.UNSUPPORTED_PROFILE,
         # R17 — attendu actualisé (avant : "CII_D22B_INVOICE": UNSUPPORTED_PROFILE, profil PLANNED) :
@@ -311,6 +313,7 @@ def test_fourteen_profiles_matrix():
         "EN16931_CORE_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
         "EN16931_CORE_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
         "PEPPOL_BIS_UBL_INVOICE": "schemas/oasis_ubl_2_1/maindoc/UBL-Invoice-2.1.xsd",
+        "PEPPOL_BIS_UBL_CREDITNOTE": "schemas/oasis_ubl_2_1/maindoc/UBL-CreditNote-2.1.xsd",
         "CII_D16B_INVOICE": (
             "schemas/cii_d16b_scrdm_uncoupled/uncefact/data/standard/CrossIndustryInvoice_100pD16B.xsd"),
     }
@@ -328,7 +331,8 @@ def test_fourteen_profiles_matrix():
     # Avant R13 : un seul profil sélectionnable (AIFE BASE Invoice) ; après R13 :
     # deux ; R15 : trois (EN16931 Invoice) ; R15-b : quatre (Peppol BIS Invoice).
     # R17 — attendu actualisé (avant : 4) : cinq (CII D16B Invoice).
-    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 5
+    # R19 — attendu actualisé (avant : 5) : six (Peppol BIS CreditNote).
+    assert sum(1 for reason in expected.values() if reason is ResolutionReason.OK) == 6
 
 
 def test_real_r5_detection_composition_selects_no_business_schema():

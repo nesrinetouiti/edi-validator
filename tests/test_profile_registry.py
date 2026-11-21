@@ -180,18 +180,26 @@ def test_planned_peppol_profiles_keep_profileid_knowledge_but_no_sufficient_comb
     état PLANNED sans marqueur que l'avoir). Décision BT-24 : la combinaison
     suffisante officielle est déclarée — CustomizationID (R004) ET ProfileID
     (R001/R007). L'invariant d'origine reste vrai et vérifié : ProfileID seul
-    n'est jamais une combinaison suffisante. L'avoir Peppol est inchangé."""
+    n'est jamais une combinaison suffisante. L'avoir Peppol est inchangé.
+
+    R19 — attendu actualisé pour PEPPOL_BIS_UBL_CREDITNOTE (avant : PLANNED,
+    aucun marqueur, politique ALL_REQUIRED, seule la référence historique
+    déclarée). L'avoir Peppol déclare la même condition R004 que la facture et
+    le seul processus Billing 01 ; l'invariant d'origine reste vrai et vérifié :
+    ProfileID seul n'est jamais une combinaison suffisante (CustomizationID R004
+    requis, dans all_of)."""
     for profile_id in ("PEPPOL_BIS_UBL_CREDITNOTE",):
         profile = get_profile(profile_id)
-        assert profile.profile_status is ProfileStatus.PLANNED
-        assert profile.normative_source_refs  # connaissance partielle conservée
-        assert profile.detection_markers == ()
-        assert profile.forbidden_markers == ()
-        assert profile.required_marker_ids == ()
+        assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+        assert profile.max_validation_level is ValidationLevel.PARSED
+        assert registry.PEPPOL_PROFILEID_SOURCE_REF in profile.normative_source_refs   # connaissance conservée
+        assert len(profile.normative_source_refs) == 3
+        assert profile.marker_combination_policy is MarkerCombinationPolicy.COMPOSITE
+        assert profile.required_marker_ids == ("MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_R004",)
+        assert profile.composite_marker_expression.all_of == profile.required_marker_ids
+        assert profile.composite_marker_expression.any_of == ("MK_PEPPOL_BIS_UBL_CN_PROFILEID_BILLING_01",)
+        assert profile.forbidden_marker_ids == ("MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_NOT_R004",)
         assert profile.optional_marker_ids == ()
-        assert profile.forbidden_marker_ids == ()
-        assert profile.composite_marker_expression is None
-        assert profile.marker_combination_policy is MarkerCombinationPolicy.ALL_REQUIRED
     invoice = get_profile("PEPPOL_BIS_UBL_INVOICE")
     assert invoice.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : la composition déclarée s'exécute.
@@ -849,11 +857,13 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     # R17 — attendu actualisé (avant : quatre profils activés, 10 PLANNED, le profil CII enregistré sous
     # l'identifiant CII_D22B_INVOICE, PLANNED, plafond FULL_PIPELINE) : CII_D16B_INVOICE le remplace en place et
     # est livré techniquement jusqu'au parsing (plafond PARSED) ; 9 PLANNED ; jamais SUPPORTED.
+    # R19 — attendu actualisé (avant : cinq profils activés, 9 PLANNED, PEPPOL_BIS_UBL_CREDITNOTE PLANNED) :
+    # l'avoir Peppol BIS est livré techniquement jusqu'au parsing (plafond PARSED) ; 8 PLANNED ; jamais SUPPORTED.
     assert partially_supported == [
         "AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CREDITNOTE",
-        "PEPPOL_BIS_UBL_INVOICE", "CII_D16B_INVOICE",
+        "PEPPOL_BIS_UBL_INVOICE", "PEPPOL_BIS_UBL_CREDITNOTE", "CII_D16B_INVOICE",
     ]
-    assert len(planned) == 9
+    assert len(planned) == 8
     assert "CII_D22B_INVOICE" not in {p.profile_id for p in profiles}
     cii = get_profile("CII_D16B_INVOICE")
     # R18, lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES (premier lot de règles du
@@ -867,7 +877,12 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     assert peppol.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert peppol.schema_ref == "PEPPOL_BIS_INVOICE_SCHEMA"
     assert peppol.declared_rulesets == ("EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE")
-    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED
+    # R19 — attendu actualisé (avant : PLANNED) : support technique livré, plafond PARSED, schéma propre.
+    peppol_cn = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")
+    assert peppol_cn.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert peppol_cn.max_validation_level is ValidationLevel.PARSED
+    assert peppol_cn.schema_ref == "PEPPOL_BIS_CREDITNOTE_SCHEMA"
+    assert peppol_cn.declared_rulesets == ("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE")
     invoice = get_profile("EN16931_CORE_UBL_INVOICE")
     assert invoice.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert invoice.required_marker_ids == ("MK_EN16931_UBL_INV_CUSTOMIZATIONID_EXACT",)

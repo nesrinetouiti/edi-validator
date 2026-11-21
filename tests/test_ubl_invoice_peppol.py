@@ -279,10 +279,17 @@ def test_only_the_four_delivered_profiles_are_activated():
     # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
     # CII_D22B_INVOICE) : la facture CII D16B est activée (support technique, plafond PARSED, cible explicite
     # obligatoire). Le nom du test date de R15-b ; il vérifie désormais les cinq profils livrés.
-    assert activated == {AIFE_PROFILE_ID, EN_PROFILE_ID, "EN16931_CORE_UBL_CREDITNOTE", PROFILE_ID, "CII_D16B_INVOICE"}
-    credit_note = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")                     # hors périmètre : inchangé
-    assert credit_note.profile_status is ProfileStatus.PLANNED and credit_note.detection_markers == ()
-    assert credit_note.composite_marker_expression is None and credit_note.required_marker_ids == ()
+    # R19 — attendu actualisé (avant : cinq profils activés, l'avoir Peppol PLANNED sans marqueur) : l'avoir Peppol
+    # BIS est livré techniquement (six profils) ; ses marqueurs lui sont propres (identifiants « _CN_ »), jamais ceux
+    # de la facture, et il n'admet que le processus Billing 01.
+    assert activated == {AIFE_PROFILE_ID, EN_PROFILE_ID, "EN16931_CORE_UBL_CREDITNOTE", PROFILE_ID, "CII_D16B_INVOICE",
+                         "PEPPOL_BIS_UBL_CREDITNOTE"}
+    credit_note = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")
+    assert credit_note.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    assert credit_note.document_type is DocumentType.CREDIT_NOTE
+    invoice_ids = {m.marker_id for m in get_profile(PROFILE_ID).detection_markers + get_profile(PROFILE_ID).forbidden_markers}
+    assert not invoice_ids & {m.marker_id for m in credit_note.detection_markers + credit_note.forbidden_markers}
+    assert credit_note.composite_marker_expression.any_of == ("MK_PEPPOL_BIS_UBL_CN_PROFILEID_BILLING_01",)
 
 
 # ============================================================
@@ -539,8 +546,13 @@ def test_detector_decides_as_the_two_official_conditions_together_and_never_ambi
     assert all(count > 5 for count in counts.values()), counts
     assert counts["excluded"] > 1000                               # R004 non satisfaite + processus Peppol
     # Un avoir portant les mêmes marqueurs n'est jamais une facture Peppol.
+    # R19 — attendu actualisé (avant : aucun profil, aucun marqueur) : c'est l'avoir Peppol BIS, par ses propres
+    # marqueurs ; jamais la facture Peppol.
     credit_note = resolve_profile(_observation(P, P01, DocumentType.CREDIT_NOTE))
-    assert credit_note.resolved_profile_id is None and credit_note.matched_markers == ()
+    assert credit_note.resolved_profile_id == "PEPPOL_BIS_UBL_CREDITNOTE" and credit_note.reason is None
+    assert credit_note.matched_markers == ("MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_R004",
+                                           "MK_PEPPOL_BIS_UBL_CN_PROFILEID_BILLING_01")
+    assert not set(credit_note.matched_markers) & {MK_C, MK_01, MK_FR, MK_FN, MK_02}
     # Multiplicité contradictoire : jamais de choix arbitraire.
     for conflict in (dict(customization_id=None, customization_id_conflict=True, profile_id_value=P01),
                      dict(customization_id=P, profile_id_value=None, profile_id_conflict=True)):
@@ -727,14 +739,21 @@ def test_real_peppol_invoice_is_recognised_read_and_stopped_at_parsed(monkeypatc
 
 
 def test_real_peppol_credit_note_stays_unrecognised(monkeypatch, tmp_path):
+    """R19 — attendus actualisés (le nom du test est conservé ; l'avoir n'est plus « non reconnu »). Avant : profil
+    non reconnu (UNKNOWN_PROFILE, aucun marqueur), rien d'exécuté. Désormais l'exemple d'origine OpenPeppol est
+    reconnu comme avoir Peppol BIS (profil PEPPOL_BIS_UBL_CREDITNOTE, ses propres marqueurs), contrôlé avec le
+    schéma de l'avoir et lu par le parser de l'avoir, arrêté au plafond PARSED. Inchangé et toujours vérifié : ce
+    n'est jamais la facture Peppol — ni son schéma, ni son parser, ni une règle (tests/test_peppol_creditnote.py)."""
     path = REAL / "unsupported" / "base-creditnote-correction.xml"
     detection = detect_document(path)
-    assert detection.document_type is DocumentType.CREDIT_NOTE and detection.resolved_profile_id is None
-    assert detection.reason is DetectionReason.UNKNOWN_PROFILE and detection.matched_markers == ()
+    assert detection.document_type is DocumentType.CREDIT_NOTE and detection.resolved_profile_id != PROFILE_ID
+    assert detection.resolved_profile_id == "PEPPOL_BIS_UBL_CREDITNOTE" and detection.reason is None
     spies = _Spies(monkeypatch)
     report = validate_document(str(path), output_dir=str(tmp_path)).report
-    assert report["processing_status"] == "UNKNOWN_PROFILE" and _codes(report) == ["UNKNOWN_PROFILE"]
-    assert report["profile_id"] is None and spies.nothing_was_executed()
+    assert report["processing_status"] == "COMPLETED" and _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
+    assert report["profile_id"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "PARSED"
+    assert report["ruleset_used"] == [] and spies.rules_called() == set() and spies.xsd_paths == []
+    assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 1, "cii_invoice": 0, "ubl_invoice_en16931": 0}
 
 
 def test_other_peppol_specification_stays_unrecognised(monkeypatch, tmp_path):
@@ -1307,7 +1326,13 @@ def test_explicit_peppol_target_is_confirmed_when_the_document_is_recognised(mon
     (EN_FIX / "inv_en16931_valide.xml", ResolutionReason.UNSUPPORTED_PROFILE, EN_PROFILE_ID),
     (FIX / "pep_marqueur_en16931_strict_processus_peppol.xml", ResolutionReason.UNSUPPORTED_PROFILE, EN_PROFILE_ID),
     # Avoir portant les marqueurs Peppol : type de document différent.
-    (REAL / "unsupported" / "base-creditnote-correction.xml", ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED, None),
+    # R19 — attendu actualisé (avant : DOCUMENT_TYPE_UNSUPPORTED, aucun profil détecté) : l'exemple d'origine
+    # OpenPeppol est désormais reconnu comme avoir Peppol BIS ; la cible « facture Peppol » est refusée comme pour
+    # tout autre profil reconnu. Le refus par type de document reste couvert par l'avoir qui porte l'identifiant de
+    # spécification Peppol sans identifiant de processus (profil non résolu).
+    (REAL / "unsupported" / "base-creditnote-correction.xml", ResolutionReason.UNSUPPORTED_PROFILE,
+     "PEPPOL_BIS_UBL_CREDITNOTE"),
+    (CN_FIX / "cn_marqueur_peppol.xml", ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED, None),
     (CN_FIX / "cn_en16931_valide.xml", ResolutionReason.UNSUPPORTED_PROFILE, "EN16931_CORE_UBL_CREDITNOTE"),
 ], ids=lambda value: value.name if isinstance(value, Path) else None)
 def test_explicit_peppol_target_never_forces_the_profile(monkeypatch, tmp_path, path, r6_reason, detected):
@@ -1510,18 +1535,32 @@ def test_profile_wrong_marker(monkeypatch, tmp_path, name):
 
 def test_profile_wrong_document_type(monkeypatch, tmp_path):
     """Racine CreditNote avec les marqueurs Peppol : jamais la facture Peppol.
-    Le profil Peppol de l'avoir reste PLANNED (hors périmètre) : inchangé."""
-    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").profile_status is ProfileStatus.PLANNED
+    Le profil Peppol de l'avoir reste PLANNED (hors périmètre) : inchangé.
+
+    R19 — attendus actualisés (avant : profil de l'avoir PLANNED ; pour les deux avoirs, aucun profil, raison
+    UNKNOWN_PROFILE, aucun marqueur ; cible « facture Peppol » refusée DOCUMENT_TYPE_UNSUPPORTED). L'avoir Peppol
+    BIS est livré : l'exemple d'origine est reconnu comme avoir Peppol (la cible « facture Peppol » est alors refusée
+    comme pour tout autre profil reconnu, UNSUPPORTED_PROFILE) ; l'avoir sans identifiant de processus est une
+    preuve partielle de l'avoir Peppol (cible refusée par type de document, comme avant). Inchangé : jamais la
+    facture Peppol, rien de la facture n'est exécuté."""
+    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
+    expected = {
+        "base-creditnote-correction.xml": ("PEPPOL_BIS_UBL_CREDITNOTE", None, ResolutionReason.UNSUPPORTED_PROFILE),
+        "cn_marqueur_peppol.xml": (None, DetectionReason.PROFILE_MARKERS_INSUFFICIENT,
+                                   ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED),
+    }
     spies = _Spies(monkeypatch)
     for path in (REAL / "unsupported" / "base-creditnote-correction.xml", CN_FIX / "cn_marqueur_peppol.xml"):
+        resolved, reason, r6_reason = expected[path.name]
         detection = detect_document(path)
-        assert detection.document_type is DocumentType.CREDIT_NOTE and detection.resolved_profile_id is None
-        assert detection.reason is DetectionReason.UNKNOWN_PROFILE and detection.matched_markers == ()
-        auto = validate_document(str(path), output_dir=str(tmp_path / "auto"))
-        assert auto.report["processing_status"] == "UNKNOWN_PROFILE" and auto.report["profile_id"] is None
+        assert detection.document_type is DocumentType.CREDIT_NOTE and detection.resolved_profile_id == resolved
+        assert detection.reason is reason and not set(detection.matched_markers) & {MK_C, MK_01, MK_FR, MK_FN, MK_02}
         target = _with_target(path, tmp_path / "cible", PROFILE_ID)
-        assert target.trace.schema_resolution.reason is ResolutionReason.DOCUMENT_TYPE_UNSUPPORTED
+        assert target.trace.schema_resolution.reason is r6_reason
         assert target.report["xsd_status"] == "NOT_RUN" and target.report["compliance_status"] == "NOT_EVALUATED"
+    assert spies.nothing_was_executed()
+    auto = validate_document(str(CN_FIX / "cn_marqueur_peppol.xml"), output_dir=str(tmp_path / "auto"))
+    assert auto.report["processing_status"] == "UNKNOWN_PROFILE" and auto.report["profile_id"] is None
     assert spies.nothing_was_executed()
 
 

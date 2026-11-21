@@ -53,6 +53,7 @@ from profiles.detector import inspect_document, resolve_profile
 from profiles.models import (
     ComplianceStatus,
     ContainerFormat,
+    DetectionReason,
     DetectionResult,
     DocumentType,
     ParserResolution,
@@ -67,7 +68,14 @@ from profiles.models import (
     ValidationLevel,
     XsdStatus,
 )
-from profiles.registry import ResourceInventory, list_profiles, load_resource_inventory
+from profiles.registry import (
+    PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID,
+    PEPPOL_BIS_CREDITNOTE_PROCESS_IDS,
+    PEPPOL_BIS_CREDITNOTE_PROCESS_IDS_OUTSIDE_LOCAL_SUPPORT,
+    ResourceInventory,
+    list_profiles,
+    load_resource_inventory,
+)
 from profiles.resolution_context import (
     CII_SPECIFICATION_ABSENT,
     CII_SPECIFICATION_IDS,
@@ -728,6 +736,47 @@ def _legacy_service_refusal_message(recognised_profile_id: str) -> str:
     )
 
 
+# R19 — avoir Peppol BIS Billing 3.0 dont l'identifiant de processus est l'un
+# des trois autres identifiants officiels de la variable $profile (France
+# réglementé, France non réglementé, processus 02 avec réponse). Le support
+# local de l'avoir est limité au processus Billing 01 (contrat WP07 R19-D.4) :
+# la détection laisse alors le profil non résolu (preuve partielle), et le
+# message le dit tel quel — hors capacité locale, jamais « invalide au regard de
+# Peppol ». Conditions cumulatives, sur les faits réels de la détection : avoir,
+# profil non résolu pour preuve partielle, identifiant de spécification
+# conforme à R004 (marqueur de l'avoir Peppol reconnu), identifiant de
+# processus égal, après retrait des espaces XML de bord (normalize-space : les
+# identifiants n'en contiennent aucun), à l'un des trois identifiants de la
+# table fermée du registre. Aucun enum ni code de refus nouveau : le code reste
+# la raison canonique de la détection.
+def _peppol_creditnote_process_outside_local_support(detection: DetectionResult) -> Optional[str]:
+    if (
+        detection.document_type is not DocumentType.CREDIT_NOTE
+        or detection.resolved_profile_id is not None
+        or detection.reason is not DetectionReason.PROFILE_MARKERS_INSUFFICIENT
+        or PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID not in detection.matched_markers
+        or detection.profile_id_value is None
+    ):
+        return None
+    process_id = detection.profile_id_value.strip(" \t\r\n")
+    return process_id if process_id in PEPPOL_BIS_CREDITNOTE_PROCESS_IDS_OUTSIDE_LOCAL_SUPPORT else None
+
+
+def _peppol_creditnote_process_message(process_id: str) -> str:
+    """Message destiné à l'utilisateur : ce que le document indique, ce que le
+    validateur prend en charge, et que rien n'a été contrôlé. Ni identifiant de
+    profil ni nom d'élément XML (le code et les statuts sont publiés dans les
+    champs du rapport)."""
+    (supported,) = PEPPOL_BIS_CREDITNOTE_PROCESS_IDS
+    return (
+        f"Ce document se présente comme un avoir Peppol BIS Billing 3.0 qui indique le processus Peppol "
+        f"« {process_id} ». Cette version du validateur ne prend en charge, pour un avoir Peppol, que le processus "
+        f"de facturation « {supported} » : ce processus est hors de sa capacité, ce qui ne signifie pas que le "
+        f"document est invalide au regard de Peppol. Le document n'a donc pas été contrôlé : ni sa structure ni "
+        f"ses règles métier n'ont été vérifiées."
+    )
+
+
 def _detection_profiles(
     service_context: ValidationTargetContext | None,
     registry: Mapping[str, ProfileDefinition] | None,
@@ -1278,6 +1327,9 @@ def validate_document(
                     "Pour obtenir le détail des écarts de structure, demandez explicitement son "
                     "contrôle comme facture CII D16B."
                 )
+            elif (outside_process := _peppol_creditnote_process_outside_local_support(detection)) is not None:
+                # R19 : avoir Peppol d'un processus officiel hors capacité locale.
+                message = _peppol_creditnote_process_message(outside_process)
             else:
                 message = (
                     "Le profil de facturation de ce document n'a pas pu être reconnu. "

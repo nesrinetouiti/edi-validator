@@ -243,6 +243,8 @@ def load_resource_inventory(csv_path: Path | None = None) -> ResourceInventory:
 # test (tests/test_ubl_invoice_peppol.py, comparaison systématique avec
 # l'assertion officielle appliquée mot pour mot). `PEPPOL_BIS_UBL_CREDITNOTE`
 # n'est pas concerné : il reste PLANNED, sans marqueur.
+# (Historique R15-b. Depuis R19, l'avoir Peppol BIS déclare la même condition
+# R004 et le seul processus Billing 01 : voir le bloc « R19 ».)
 #
 # Note du 19/11/2026 (R17) — le point (2) ci-dessus (artefact UN/CEFACT CII D22B)
 # reste l'historique de R4. La référence V1.2.5 retient `CII_D16B_INVOICE` comme
@@ -476,6 +478,70 @@ _PEPPOL_BIS_INVOICE_PROFILE_MARKERS: tuple[ProfileMarkerDefinition, ...] = tuple
     for marker_id, process_id in zip(PEPPOL_BIS_INVOICE_PROFILE_MARKER_IDS, PEPPOL_BIS_PROCESS_IDS)
 )
 
+# R19 (21/11/2026) — Peppol BIS Billing 3.0.21, avoir UBL 2.1 (acte P04).
+# Même source que la facture (bloc « R15-b » ci-dessus), lue et jamais exécutée
+# ni copiée. Reconnaissance sur les enfants directs de la racine CreditNote :
+#   - cbc:CustomizationID : exactement la même expression R004 (« PREFIX +
+#     format », décision BT-24), sous un identifiant de marqueur propre à
+#     l'avoir ; son complément exact (marqueur interdit) exclut positivement du
+#     profil tout document dont l'identifiant de spécification est présent et ne
+#     satisfait pas R004 (Self-Billing, valeur EN 16931 stricte, « aunz »…) ;
+#   - cbc:ProfileID : support local limité au processus de facturation
+#     Billing 01, premier identifiant de la variable officielle $profile
+#     (contrat WP07 R19-D.3/D.4 ; avenant d'exécution R15–R20 §3.6). Les trois
+#     autres identifiants de $profile ne sont PAS des marqueurs de ce profil :
+#     un avoir qui en porte un est hors de la capacité locale, ce qui ne le rend
+#     pas invalide au regard de Peppol (diagnostic du moteur,
+#     pipeline/validator.py). Aucune extension de cette liste sans preuves et
+#     tests (R19-D.4).
+# XSD : le même schéma OASIS UBL 2.1 CreditNote que l'avoir EN 16931 (même
+# fichier, même empreinte ; ligne d'inventaire propre au profil). Parser et
+# modèle : ceux de l'avoir de R13, inchangés. Le code de type d'avoir (BT-3)
+# n'intervient pas dans la reconnaissance ; la liste P0101 de l'artefact
+# Peppol (réserve A3) n'est ni copiée ni contrôlée.
+PEPPOL_BIS_CREDITNOTE_XSD_SOURCE_REF = (
+    "OASIS_UBL_2.1_os-UBL-2.1/xsd/maindoc/UBL-CreditNote-2.1.xsd"
+    "_sha256_match_official_package"
+)
+PEPPOL_BIS_CREDITNOTE_MARKERS_SOURCE_REF = (
+    "PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL.sch"
+    "_sha256_62e5b67892f12755352d78b06f63229a02cc2eccc748677c56efbc8dbcb336e3"
+    "_R004_CustomizationID_starts-with_and_no_double_colon"
+    "_AND_profile_variable_ProfileID_BILLING_01_ONLY_local_support"
+)
+PEPPOL_BIS_CREDITNOTE_PROCESS_IDS: tuple[str, ...] = PEPPOL_BIS_PROCESS_IDS[:1]
+PEPPOL_BIS_CREDITNOTE_PROCESS_IDS_OUTSIDE_LOCAL_SUPPORT: tuple[str, ...] = PEPPOL_BIS_PROCESS_IDS[1:]
+PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID = "MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_R004"
+PEPPOL_BIS_CREDITNOTE_NOT_R004_MARKER_ID = "MK_PEPPOL_BIS_UBL_CN_CUSTOMIZATIONID_NOT_R004"
+PEPPOL_BIS_CREDITNOTE_PROFILE_MARKER_IDS: tuple[str, ...] = ("MK_PEPPOL_BIS_UBL_CN_PROFILEID_BILLING_01",)
+_PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER = ProfileMarkerDefinition(
+    marker_id=PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value=PEPPOL_BIS_CUSTOMIZATION_REGEX,
+    match_mode=MarkerMatchMode.REGEX,
+    source_id=PEPPOL_BIS_SOURCE_ID,
+    source_version=PEPPOL_BIS_SOURCE_VERSION,
+)
+_PEPPOL_BIS_CREDITNOTE_NOT_R004_MARKER = ProfileMarkerDefinition(
+    marker_id=PEPPOL_BIS_CREDITNOTE_NOT_R004_MARKER_ID,
+    marker_type=MarkerType.CUSTOMIZATION_ID,
+    value=PEPPOL_BIS_CUSTOMIZATION_NOT_R004_REGEX,
+    match_mode=MarkerMatchMode.REGEX,
+    source_id=PEPPOL_BIS_SOURCE_ID,
+    source_version=PEPPOL_BIS_SOURCE_VERSION,
+)
+_PEPPOL_BIS_CREDITNOTE_PROFILE_MARKERS: tuple[ProfileMarkerDefinition, ...] = tuple(
+    ProfileMarkerDefinition(
+        marker_id=marker_id,
+        marker_type=MarkerType.PROFILE_ID,
+        value=_XML_SPACES + re.escape(process_id) + _XML_SPACES,
+        match_mode=MarkerMatchMode.REGEX,
+        source_id=PEPPOL_BIS_SOURCE_ID,
+        source_version=PEPPOL_BIS_SOURCE_VERSION,
+    )
+    for marker_id, process_id in zip(PEPPOL_BIS_CREDITNOTE_PROFILE_MARKER_IDS, PEPPOL_BIS_CREDITNOTE_PROCESS_IDS)
+)
+
 
 def _profile(**overrides: object) -> ProfileDefinition:
     values: dict = dict(_NO_MARKERS)
@@ -632,9 +698,37 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         document_type=DocumentType.CREDIT_NOTE,
         schema_ref="PEPPOL_BIS_CREDITNOTE_SCHEMA",
         declared_rulesets=("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"),
-        profile_status=ProfileStatus.PLANNED,
-        max_validation_level=ValidationLevel.FULL_PIPELINE,
-        normative_source_refs=(PEPPOL_PROFILEID_SOURCE_REF,),
+        # R19 : support technique livré jusqu'au parsing (reconnaissance par les
+        # deux marqueurs officiels, processus Billing 01 seul ; schéma OASIS
+        # UBL 2.1 CreditNote ; lecture par le parser de l'avoir de R13). Aucune
+        # règle métier n'est exécutée à cette étape, y compris celles de
+        # EN16931_CORE_CREDITNOTE : plafond PARSED, conformité non évaluée.
+        # Support partiel : jamais SUPPORTED. Avant R19 : PLANNED, plafond
+        # FULL_PIPELINE, aucun marqueur, schéma non inventorié.
+        profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
+        max_validation_level=ValidationLevel.PARSED,
+        marker_combination_policy=MarkerCombinationPolicy.COMPOSITE,
+        # Le marqueur CustomizationID est aussi déclaré « requis » : une cible
+        # explicite ne complète jamais un avoir que la détection n'a pas reconnu.
+        required_marker_ids=(PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID,),
+        detection_markers=(
+            _PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER,
+        ) + _PEPPOL_BIS_CREDITNOTE_PROFILE_MARKERS,
+        # R004 fatale : un identifiant de spécification présent qui ne la
+        # satisfait pas exclut positivement le document de ce profil.
+        forbidden_marker_ids=(PEPPOL_BIS_CREDITNOTE_NOT_R004_MARKER_ID,),
+        forbidden_markers=(_PEPPOL_BIS_CREDITNOTE_NOT_R004_MARKER,),
+        composite_marker_expression=CompositeMarkerExpression(
+            all_of=(PEPPOL_BIS_CREDITNOTE_CUSTOMIZATION_MARKER_ID,),
+            any_of=PEPPOL_BIS_CREDITNOTE_PROFILE_MARKER_IDS,
+            source_ref=PEPPOL_BIS_CREDITNOTE_MARKERS_SOURCE_REF,
+            source_version=PEPPOL_BIS_SOURCE_VERSION,
+        ),
+        normative_source_refs=(
+            PEPPOL_PROFILEID_SOURCE_REF,
+            PEPPOL_BIS_CREDITNOTE_XSD_SOURCE_REF,
+            PEPPOL_BIS_CREDITNOTE_MARKERS_SOURCE_REF,
+        ),
     ),
     _profile(
         profile_id="OASIS_UBL_INVOICE",

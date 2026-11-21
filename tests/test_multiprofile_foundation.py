@@ -63,6 +63,8 @@ PEPPOL = PROJECT_ROOT / "data" / "real_cases" / "peppol"
 # R15-b : factures « Peppol » qui restent non reconnues (voir OUTCOME_ROWS).
 DOC_PEPPOL_AUNZ = PROJECT_ROOT / "data" / "a10_tests" / "external" / "peppol_ubl_example_01.xml"
 DOC_PEPPOL_SANS_PROCESSUS = FIXTURES / "invoice_en16931" / "inv_marqueur_peppol.xml"
+# R19 : avoir « Peppol » qui reste non reconnu (voir OUTCOME_ROWS).
+DOC_PEPPOL_CN_AUNZ = FIXTURES / "creditnote_peppol" / "cnp_specification_aunz.xml"
 
 
 @dataclass(frozen=True)
@@ -165,7 +167,14 @@ PROFILE_ROWS = {
         DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
-    "PEPPOL_BIS_UBL_CREDITNOTE": _ubl_creditnote_planned(),
+    # R19 — attendu actualisé (avant : _ubl_creditnote_planned(), profil PLANNED sans ressource) : support
+    # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma OASIS CreditNote inventorié et activé). Sous
+    # cible explicite et document qui ne déclare pas le profil : même contrat que les autres profils à
+    # marqueurs — la cible ne force jamais le profil (refus R6 UNKNOWN_PROFILE, refus R8, aucune étape aval).
+    "PEPPOL_BIS_UBL_CREDITNOTE": ProfileRow(
+        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
+        ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "OASIS_UBL_INVOICE": ProfileRow(
         DOC_UBL_INVOICE_SANS_PROFIL, ProfileStatus.PLANNED, ValidationLevel.XSD_ONLY, "absent",
         "ubl_invoice", ResolutionReason.OK, ResolutionReason.UNSUPPORTED_PROFILE,
@@ -214,7 +223,11 @@ OUTCOME_ROWS = [
      "DETECTION_ONLY", "UBL 2.1"),
     ("UNKNOWN_UBL_PROFILE", DOC_PEPPOL_SANS_PROCESSUS, SyntaxType.UBL,
      DocumentType.INVOICE, "DETECTION_ONLY", "UBL 2.1"),
-    ("UNKNOWN_UBL_PROFILE", PEPPOL / "unsupported" / "base-creditnote-correction.xml", SyntaxType.UBL,
+    # R19 — document actualisé (avant : l'exemple d'origine OpenPeppol `unsupported/base-creditnote-correction.xml`,
+    # désormais reconnu comme avoir Peppol BIS : parcours prouvé dans tests/test_peppol_creditnote.py). La ligne
+    # garde son rôle avec un avoir « Peppol » qui reste non reconnu : spécification Peppol étrangère « aunz »
+    # (#conformant#), refusée par R004.
+    ("UNKNOWN_UBL_PROFILE", DOC_PEPPOL_CN_AUNZ, SyntaxType.UBL,
      DocumentType.CREDIT_NOTE, "DETECTION_ONLY", "UBL 2.1"),
     ("UNKNOWN_CII_PROFILE", DOC_CII, SyntaxType.CII, DocumentType.INVOICE, "DETECTION_ONLY", "CII D22B"),
     ("UNKNOWN_PROFILE", DOC_UNKNOWN, SyntaxType.UNKNOWN, DocumentType.UNKNOWN, "NOT_STARTED", "UNKNOWN"),
@@ -255,7 +268,8 @@ def test_matrix_covers_fourteen_profiles_and_three_outcomes_separately():
     # après R13 : 2 et 12 ; avant R13 : 1 et 13.
     # R15-b : quatre profils activés (+ Peppol BIS Invoice) et dix PLANNED ; après R15-a : 3 et 11.
     # R17 — attendu actualisé (avant : 4 et 10) : cinq profils activés (+ CII D16B Invoice) et neuf PLANNED.
-    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 5 and statuses.count(ProfileStatus.PLANNED) == 9
+    # R19 — attendu actualisé (avant : 5 et 9) : six profils activés (+ Peppol BIS CreditNote) et huit PLANNED.
+    assert statuses.count(ProfileStatus.PARTIALLY_SUPPORTED) == 6 and statuses.count(ProfileStatus.PLANNED) == 8
     assert "CII_D16B_INVOICE" in registry_ids and "CII_D22B_INVOICE" not in registry_ids
     assert sum(1 for row in PROFILE_ROWS.values() if row.e2e is AIFE_FULL) == 1
     assert len({r.ruleset_id for r in list_rulesets()}) == 14

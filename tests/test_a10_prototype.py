@@ -385,6 +385,26 @@ def test_a10_prototype_credit_note_profile_is_named_and_fully_consultable():
     assert report["profil"] == "EN16931_CORE_UBL_CREDITNOTE"                       # rapport inchangé
 
 
+def test_a10_prototype_peppol_credit_note_is_named_avoir_peppol_bis():
+    """R19 : un avoir Peppol BIS reconnu est présenté « Avoir Peppol BIS » (présentation seulement ; un avoir
+    passe toujours par le moteur multiprofil, routage inchangé). Structure contrôlée, règles non contrôlées
+    (plafond PARSED) : contrôle non conclu, jamais « conforme » ; rien ne le nomme avoir EN 16931 ni facture."""
+    path = _ROOT / "tests" / "fixtures" / "creditnote_peppol" / "cnp_valide_billing_01.xml"
+    report = validate_document(str(path), output_dir=tempfile.mkdtemp()).report
+    assert report["profil"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "PARSED"
+    page = _visible(_render(report))
+    line = "Profil appliqué : Avoir Peppol BIS — identifiant technique : PEPPOL_BIS_UBL_CREDITNOTE"
+    assert f'<div class="kpi-val" title="{line}">Avoir Peppol BIS</div>' in page and f">{line}</div>" in page
+    assert "Structure contrôlée — règles métier non contrôlées" in page
+    assert '<div class="status-value">NON ÉVALUÉ</div>' in page and "Avoir ID" in page
+    assert "Avoir EN 16931" not in page and "Facture Peppol BIS" not in page and "✓\xa0Conforme" not in page
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    assert '"PEPPOL_BIS_UBL_CREDITNOTE": "Avoir Peppol BIS",' in source
+    # Routage : un avoir n'est jamais une facture d'un autre profil reconnu (parcours du moteur, inchangé).
+    routed = _other_profile_routing()["is_invoice_of_another_recognised_profile"]
+    assert routed(str(path)) is False
+
+
 def test_a10_prototype_credit_note_refusals_show_french_labels_not_codes():
     refused = validate_document(str(_CN / "cn_en16931_ubl_2_2.xml"), output_dir=tempfile.mkdtemp()).report
     assert refused["profil"] == "UNSUPPORTED" and refused["facture_id"] == "INCONNU"

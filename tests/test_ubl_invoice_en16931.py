@@ -154,12 +154,16 @@ def test_the_other_planned_profiles_are_not_activated():
     # R17 — attendu actualisé (avant : quatre profils activés, le profil CII PLANNED sous l'identifiant
     # CII_D22B_INVOICE) : la facture CII D16B est activée à son tour (support technique, plafond PARSED, cible
     # explicite obligatoire) ; les autres restent PLANNED.
-    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE", "CII_D16B_INVOICE"}
+    # R19 — attendu actualisé (avant : cinq profils activés, PEPPOL_BIS_UBL_CREDITNOTE PLANNED) : l'avoir Peppol BIS
+    # est activé à son tour (support technique, plafond PARSED) ; les autres restent PLANNED.
+    assert activated == {"AIFE_BASE_UBL_INVOICE", CN_PROFILE_ID, PROFILE_ID, "PEPPOL_BIS_UBL_INVOICE", "CII_D16B_INVOICE",
+                         "PEPPOL_BIS_UBL_CREDITNOTE"}
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : sa composition de règles s'exécute.
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").max_validation_level is ValidationLevel.SEMANTIC_RULES
-    for planned in ("PEPPOL_BIS_UBL_CREDITNOTE", "AIFE_FULL_UBL_INVOICE", "OASIS_UBL_INVOICE", "UBL_GENERIC_INVOICE"):
+    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").max_validation_level is ValidationLevel.PARSED
+    for planned in ("AIFE_FULL_UBL_INVOICE", "OASIS_UBL_INVOICE", "UBL_GENERIC_INVOICE"):
         assert get_profile(planned).profile_status is ProfileStatus.PLANNED, planned
 
 

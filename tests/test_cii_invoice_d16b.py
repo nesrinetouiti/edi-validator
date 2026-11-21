@@ -515,7 +515,9 @@ def test_runtime_inventory_holds_the_main_schema_and_its_three_imports_only():
     l'inventaire est hachée à chaque chargement."""
     inventory = load_resource_inventory()
     lines = {rid: d for rid, d in inventory.resources.items() if "CII_D16B" in rid or "CII_D16B" in d.logical_ref}
-    assert len(lines) == 4 and len(inventory.resources) == 22
+    # R19 — attendu actualisé (avant : 22 lignes au total) : la ligne PEPPOL_BIS_CREDITNOTE_SCHEMA de l'avoir Peppol
+    # BIS s'ajoute (même fichier que l'avoir EN 16931) ; les quatre lignes CII sont inchangées.
+    assert len(lines) == 4 and len(inventory.resources) == 23
     main = lines["CII_D16B_INVOICE_SCHEMA"]
     assert main.enabled is True and main.relative_path == XSD_PATH and main.sha256 == XSD_SHA256
     assert main.logical_ref == "CII_D16B_INVOICE_SCHEMA"

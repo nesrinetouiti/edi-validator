@@ -44,10 +44,19 @@ def test_load_resource_inventory_from_default_csv():
         # profils. Ils restent copiés ; leurs empreintes sont tenues par le manifeste du dossier
         # (schemas/cii_d16b_scrdm_uncoupled/MANIFEST_SHA256.csv, vérifié dans tests/test_cii_invoice_d16b.py).
         "CII_D16B_INVOICE_SCHEMA",
+        # R19 — attendu actualisé (avant : ligne absente) : ligne propre au profil PEPPOL_BIS_UBL_CREDITNOTE,
+        # pointant sur le même fichier que l'avoir EN 16931 (aucun schéma ajouté ni modifié).
+        "PEPPOL_BIS_CREDITNOTE_SCHEMA",
     } | oasis_imports | cii_closure
     assert len(oasis_imports) == 13
     assert len(cii_closure) == 3
-    assert len(inventory.resources) == 22          # 18 lignes d'avant R17 + 4 lignes CII
+    # R19 — attendu actualisé (avant : 22) : une ligne de plus, celle de l'avoir Peppol BIS.
+    assert len(inventory.resources) == 23          # 18 lignes d'avant R17 + 4 lignes CII + 1 ligne R19
+    peppol_cn = inventory.resources["PEPPOL_BIS_CREDITNOTE_SCHEMA"]
+    assert peppol_cn.enabled is True and peppol_cn.logical_ref == "PEPPOL_BIS_CREDITNOTE_SCHEMA"
+    assert peppol_cn.relative_path == inventory.resources["EN16931_UBL_CREDITNOTE_SCHEMA"].relative_path
+    assert peppol_cn.sha256 == inventory.resources["EN16931_UBL_CREDITNOTE_SCHEMA"].sha256
+    assert peppol_cn.validate(PROJECT_ROOT).is_file()
     cii_main = inventory.resources["CII_D16B_INVOICE_SCHEMA"]
     assert cii_main.enabled is True and cii_main.logical_ref == "CII_D16B_INVOICE_SCHEMA"
     assert cii_main.relative_path == (
