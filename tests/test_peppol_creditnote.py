@@ -212,7 +212,8 @@ class _Spies:
         expected = {key for key in self.rules if key.startswith(("EN16931-CN.", "PEPPOL-CN."))}
         return (self.schemas == [XSD_PATH]
                 and self.parsers == {key: (1 if key == PARSER_ID_UBL_CREDITNOTE else 0) for key in self.parsers}
-                and len(expected) == 30 + 10 and self.rules_called() == expected
+                # R20, lot 2 — attendu actualisé (avant : 30 + 10) : 30 + 17 règles.
+                and len(expected) == 30 + 17 and self.rules_called() == expected
                 and all(self.rules[key] == 1 for key in expected)
                 and self.steps == {"resolve_rulesets": 1, "dispatch_rules": 1})
 
@@ -276,7 +277,8 @@ DETECTION = {
 }
 RECOGNISED = sorted(name for name, expected in DETECTION.items() if expected and expected[0] == PROFILE_ID)
 EXPECTED_FIXTURE_COUNT = 35                 # fixtures de R19 (support technique)
-EXPECTED_R20_FIXTURE_COUNT = 37             # fixtures de R20, lot 1 (règles) : cnp_r20_*.xml
+# R20, lot 2 — attendu actualisé (avant : 37, fixtures du lot 1) : 37 + 38.
+EXPECTED_R20_FIXTURE_COUNT = 75             # fixtures de R20, lots 1 et 2 (règles) : cnp_r20_*.xml
 COMPOSITION = ["EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"]
 # Variantes de version et de structure : reconnues, mais arrêtées avant ou au contrôle de structure.
 READ_AND_STOPPED = sorted(set(RECOGNISED) - {
@@ -664,7 +666,7 @@ def test_peppol_creditnote_technical_report_not_evaluated(monkeypatch, tmp_path)
         "regles_metier": "Rulesets exécutés : EN16931_CORE_CREDITNOTE, PEPPOL_BIS_CREDITNOTE"}
     scope = report["portee_validation"]
     assert (scope["couverture"], scope["referentiel"], scope["regles_appelees"]) == (
-        "PARTIELLE", "Peppol BIS Billing 3.0", 40)
+        "PARTIELLE", "Peppol BIS Billing 3.0", 47)                # R20, lot 2 — attendu actualisé (avant : 40)
     text = json.dumps(report, ensure_ascii=False)
     assert report["erreurs"] == [] and "MAX_VALIDATION_LEVEL_REACHED" not in text and PARSED_MESSAGE not in text
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
@@ -695,7 +697,8 @@ def test_peppol_creditnote_no_financial_rules_before_r20(monkeypatch, tmp_path, 
         assert report["compliance_status"] == "COMPLIANT" and spies.read_once_then_composition()
     assert get_profile(PROFILE_ID).declared_rulesets == DECLARED_RULESETS
     peppol = get_ruleset("PEPPOL_BIS_CREDITNOTE")
-    assert peppol.enabled is True and len(peppol.implementation_ids) == 10
+    # R20, lot 2 — attendu actualisé (avant : 10) : 17 implémentations (lots 1 et 2).
+    assert peppol.enabled is True and len(peppol.implementation_ids) == 17
     core = get_ruleset("EN16931_CORE_CREDITNOTE")
     assert core.enabled is True and PROFILE_ID in core.compatible_profile_ids
 
@@ -947,7 +950,8 @@ def test_catalogue_lists_every_fixture_once():
         assert row["categorie"] and row["erreurs_introduites"] and row["regles_violees"] == ""
         if row["fixture"] in read_with_rules:
             assert row["regles_concernees"] == (
-                "R20 lot 1 : 30 regles EN 16931 de l avoir puis 10 regles Peppol ; aucune violation attendue")
+                # R20, lot 2 — attendu actualisé (avant : « R20 lot 1 : … puis 10 regles Peppol … ») : 17 règles.
+                "R20 lots 1 et 2 : 30 regles EN 16931 de l avoir puis 17 regles Peppol ; aucune violation attendue")
         elif row["fixture"] == "cnp_version_ubl_2_0.xml":
             assert row["regles_concernees"] == (
                 "aucune (version UBL 2.0 declaree : structure controlee, regles non executees)")

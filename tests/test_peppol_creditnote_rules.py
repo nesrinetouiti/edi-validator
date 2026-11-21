@@ -4,7 +4,8 @@
 Le profil exécute sa composition déclarée : les 30 règles de EN16931_CORE_CREDITNOTE (celles de l'avoir EN 16931
 de R14, mêmes fonctions, mêmes identifiants, exécutées une seule fois), puis les dix règles du lot 1 du ruleset
 PEPPOL_BIS_CREDITNOTE (rules/profiles/peppol_bis_creditnote.py) : PEPPOL-EN16931-R007, R004, R003, R010, R020,
-R051, R053, R054, R055 et R005, dans cet ordre.
+R051, R053, R054, R055 et R005, dans cet ordre. R20, lot 2 : sept règles s'y ajoutent, à la suite (remises, charges
+et lignes) : PEPPOL-EN16931-R040, R041, R042, R043, R120, R121 et R130.
 
 Source des assertions : PEPPOL-EN16931-UBL.sch, release 3.0.21 (lue, jamais exécutée). Les contextes des
 assertions désignent indifféremment l'avoir et la facture (« ubl-creditnote:CreditNote | ubl-invoice:Invoice »,
@@ -30,11 +31,13 @@ from pathlib import Path
 import pytest
 
 import pipeline.validator as validator
-from models.credit_note import CreditNote, XmlLocation
+from models.credit_note import CreditNote, CreditNoteLineContext, CreditNotePriceBaseQuantity, XmlLocation
 from models.ubl_invoice import (
+    UblAllowanceChargeValues,
     UblAmountOccurrence,
     UblDocumentContext,
     UblPartyOccurrence,
+    UblQuantityOccurrence,
     UblTaxCurrencyCodeOccurrence,
     UblTaxTotalOccurrence,
 )
@@ -75,11 +78,20 @@ R053, R054, R055, R005 = "PEPPOL-EN16931-R053", "PEPPOL-EN16931-R054", "PEPPOL-E
 
 # Liste fermée des règles livrées au lot 1, dans l'ordre d'exécution (écrite à la main ; préflight R19, §6).
 LOT1_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005)
-LOT_IMPLEMENTATION_IDS = tuple("PEPPOL-CN." + rule_id for rule_id in LOT1_RULE_IDS)
+R040, R041, R042, R043 = "PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041", "PEPPOL-EN16931-R042", "PEPPOL-EN16931-R043"
+R120, R121, R130 = "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130"
+# R20, lot 2 : liste fermée du lot 2, à la suite du lot 1 (préflight R19, §6.5 ; ordre de la facture Peppol).
+LOT2_RULE_IDS = (R040, R041, R042, R043, R120, R121, R130)
+LOT_RULE_IDS = LOT1_RULE_IDS + LOT2_RULE_IDS
+# R20, lot 2 — attendu actualisé (avant : les dix implémentations du lot 1) : dix-sept implémentations.
+LOT_IMPLEMENTATION_IDS = tuple("PEPPOL-CN." + rule_id for rule_id in LOT_RULE_IDS)
 # Couvertures de la liste fermée du profil (MATRICE_Q9_FINALE.csv, lignes PEPPOL_BIS_UBL_CREDITNOTE).
 LOT_COVERAGE = {
     R007: "COV-PEP-13", R004: "COV-PEP-14", R003: "COV-PEP-15", R010: "COV-PEP-16", R020: "COV-PEP-16",
     R051: "COV-PEP-18", R053: "COV-PEP-17", R054: "COV-PEP-17", R055: "COV-PEP-17", R005: "COV-PEP-17",
+    # R20, lot 2
+    R040: "COV-PEP-19", R041: "COV-PEP-19", R042: "COV-PEP-19", R043: "COV-PEP-19",
+    R120: "COV-PEP-20", R121: "COV-PEP-20", R130: "COV-PEP-20",
 }
 INTERCEPTED_UPSTREAM = ("PEPPOL-EN16931-R001",)
 EN_CN_COUNT = 30
@@ -168,10 +180,11 @@ class RuleSpies:
 
 def test_lot_composition_is_closed_ordered_and_traceable():
     assert peppol_cn.RULESET_ID == RULESET
-    assert peppol_cn.IMPLEMENTATION_IDS == LOT_IMPLEMENTATION_IDS and len(LOT_IMPLEMENTATION_IDS) == 10
+    # R20, lot 2 — attendus actualisés (avant : 10 implémentations, celles du lot 1) : 17, lot 1 puis lot 2.
+    assert peppol_cn.IMPLEMENTATION_IDS == LOT_IMPLEMENTATION_IDS and len(LOT_IMPLEMENTATION_IDS) == 17
     assert [(impl, rule, coverage) for impl, rule, coverage, _function in peppol_cn.IMPLEMENTATIONS] == [
-        ("PEPPOL-CN." + rule, rule, LOT_COVERAGE[rule]) for rule in LOT1_RULE_IDS]
-    assert peppol_cn.RULE_ID_BY_IMPLEMENTATION == dict(zip(LOT_IMPLEMENTATION_IDS, LOT1_RULE_IDS))
+        ("PEPPOL-CN." + rule, rule, LOT_COVERAGE[rule]) for rule in LOT_RULE_IDS]
+    assert peppol_cn.RULE_ID_BY_IMPLEMENTATION == dict(zip(LOT_IMPLEMENTATION_IDS, LOT_RULE_IDS))
     for implementation_id, _rule_id, _coverage, function in peppol_cn.IMPLEMENTATIONS:
         assert dispatcher.IMPLEMENTATION_BINDINGS[implementation_id] is function
         assert function.__module__ == "rules.profiles.peppol_bis_creditnote"
@@ -181,9 +194,9 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     assert not others & set(LOT_IMPLEMENTATION_IDS)
     invoice_functions = {function for _i, _r, _c, function in peppol_inv.IMPLEMENTATIONS}
     assert not invoice_functions & set(CHECKS.values())
-    assert set(peppol_inv.RULE_ID_BY_IMPLEMENTATION.values()) >= set(LOT1_RULE_IDS)
-    # Aucune règle de l'avoir EN 16931 ne porte un identifiant officiel du lot.
-    assert not set(cn_rules.RULE_ID_BY_IMPLEMENTATION.values()) & set(LOT1_RULE_IDS)
+    assert set(peppol_inv.RULE_ID_BY_IMPLEMENTATION.values()) >= set(LOT_RULE_IDS)        # R20, lot 2 : lots 1 et 2
+    # Aucune règle de l'avoir EN 16931 ne porte un identifiant officiel des lots.
+    assert not set(cn_rules.RULE_ID_BY_IMPLEMENTATION.values()) & set(LOT_RULE_IDS)
     assert dispatcher._SCOPED_COMPOSITIONS[-1] is peppol_cn
     assert peppol_cn.SOURCE_REF == peppol_inv.SOURCE_REF == "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH"
     assert set(peppol_cn.SOURCE_REF_BY_IMPLEMENTATION.values()) == {peppol_cn.SOURCE_REF}
@@ -218,7 +231,7 @@ def test_peppol_creditnote_common_implementation_once(monkeypatch, tmp_path):
     spies = RuleSpies(monkeypatch)
     result = _run(REFERENCE, tmp_path)
     assert spies.calls == list(cn_rules.IMPLEMENTATION_IDS) + list(LOT_IMPLEMENTATION_IDS)
-    assert len(spies.calls) == EN_CN_COUNT + 10 == len(set(spies.calls))
+    assert len(spies.calls) == EN_CN_COUNT + 17 == len(set(spies.calls))      # R20, lot 2 — attendu actualisé (avant : + 10)
     trace = result.trace
     assert trace.ruleset_resolution.declared_rulesets == (EN_RULESET, RULESET)
     assert trace.ruleset_resolution.executable_rulesets == (EN_RULESET, RULESET)
@@ -238,7 +251,8 @@ def test_peppol_creditnote_common_implementation_once(monkeypatch, tmp_path):
 
 
 def test_peppol_creditnote_business_syntax_counts(tmp_path):
-    """Six compteurs du profil, cumulés après le lot 1 (préflight R19, §5), rapprochés de la trace réelle."""
+    """Six compteurs du profil, cumulés après le lot 2 (préflight R19, §5 et §6.5), rapprochés de la trace réelle.
+    R20, lot 2 — attendus actualisés (avant, après le lot 1 : 16 couvertures, 40 fonctions, 36 activables)."""
     closed = (list(CLOSED_CORE_BUSINESS) + list(CLOSED_PEPPOL_BUSINESS) + list(CLOSED_COMPLEMENTS)
               + list(CLOSED_CODE_LISTS))
     assert len(closed) == len(set(closed)) == 62 and not set(closed) & set(EXCLUDED_TIER_B)
@@ -256,21 +270,23 @@ def test_peppol_creditnote_business_syntax_counts(tmp_path):
     called = set(scope.called)
     executed_closed = [rule for rule in closed if rule in called]
     assert sorted(executed_closed) == sorted(reused + ["UBL-SR-44", "UBL-SR-47", "BR-CL-16", "BR-CL-18"]
-                                             + [rule for rule in LOT1_RULE_IDS])
+                                             + [rule for rule in LOT_RULE_IDS])
     covered = {CLOSED_CORE_BUSINESS[rule] for rule in reused} | {
-        LOT_COVERAGE[rule] for rule in LOT1_RULE_IDS if rule != R004}
+        LOT_COVERAGE[rule] for rule in LOT_RULE_IDS if rule != R004}
     # Compteurs (CLAUDE.md, qualification V1.3, point 3) :
     counters = {
         "identifiants_retenus": len(closed),                                                  # 62 (66 lignes)
-        "couvertures_livrees": len(covered),                                                  # 11 + 5
+        "couvertures_livrees": len(covered),                                                  # 11 + 7
         "complements_syntaxiques": len([r for r in CLOSED_COMPLEMENTS if r in called]),       # UBL-SR-44, 47 (R14)
-        "fonctions_uniques_executees": len(scope.called),                                     # 30 + 10
+        "fonctions_uniques_executees": len(scope.called),                                     # 30 + 17
         "verified_documentaires": len(closed),                                                # Q10_INTERNE
-        "implementees_testees_activables": len(executed_closed),                              # 22 + 2 + 2 + 10
+        "implementees_testees_activables": len(executed_closed),                              # 22 + 2 + 2 + 17
     }
-    assert counters == {"identifiants_retenus": 62, "couvertures_livrees": 16, "complements_syntaxiques": 2,
-                        "fonctions_uniques_executees": 40, "verified_documentaires": 62,
-                        "implementees_testees_activables": 36}
+    assert counters == {"identifiants_retenus": 62, "couvertures_livrees": 18, "complements_syntaxiques": 2,
+                        "fonctions_uniques_executees": 47, "verified_documentaires": 62,
+                        "implementees_testees_activables": 43}
+    # R20, lot 2 : les couvertures COV-PEP-19 (remises et charges) et COV-PEP-20 (lignes) sont livrées.
+    assert {"COV-PEP-19", "COV-PEP-20"} <= covered
     # COV-PEP-14 (R004) est déclarée à part : la règle s'exécute comme garde, mais ne peut signaler aucune anomalie
     # sur un avoir reconnu. COV-CN-01 (BR-01 seule) est interceptée par la reconnaissance du profil.
     assert "COV-PEP-14" not in covered and "COV-CN-01" not in covered
@@ -311,7 +327,7 @@ def test_peppol_creditnote_rules_accept_the_credit_note_model_only():
             with pytest.raises(TypeError):
                 peppol_cn.evaluation_scope(implementation_id, other)
     # Et inversement : les règles Peppol de la facture refusent le modèle de l'avoir.
-    for _i, _r, _c, function in peppol_inv.IMPLEMENTATIONS[:10]:
+    for _i, _r, _c, function in peppol_inv.IMPLEMENTATIONS[:17]:        # R20, lot 2 — avant : [:10] (lot 1 seul)
         with pytest.raises(TypeError):
             function(_reference())
     with pytest.raises(KeyError) as error:
@@ -471,7 +487,7 @@ def test_r004_never_emits_a_violation_and_fails_closed():
 # ============================================================
 
 R20_FIXTURES = sorted(p.name for p in FIX.glob("cnp_r20_*.xml"))
-EXPECTED_R20_FIXTURE_COUNT = 37
+EXPECTED_R20_FIXTURE_COUNT = 75          # R20, lot 2 — attendu actualisé (avant : 37, lot 1 seul) : 37 + 38
 
 # Fixture -> règles en violation, dans l'ordre du rapport (écrit à la main d'après le texte des assertions).
 # Les règles EN 16931 qui apparaissent sont la conséquence inévitable du défaut introduit (elles précèdent toujours
@@ -515,22 +531,70 @@ FIXTURE_VIOLATIONS = {
     "cnp_r20_r005_devises_vides.xml": ["BR-05", "BR-53", "BR-CO-15"] + [R051] * 9 + [R054, R055, R005],
     "cnp_r20_multi_erreurs.xml": ["BR-10", R003, R010, R020, R051, R054, R005],
 }
+LOT1_FIXTURES = frozenset(FIXTURE_VIOLATIONS)
+# R20, lot 2 — fixture -> règles en violation, dans l'ordre du rapport (écrit à la main d'après le texte des
+# assertions, puis confronté au vrai pipeline). Les fixtures du lot 1 ne violent aucune règle du lot 2.
+FIXTURE_VIOLATIONS.update({
+    "cnp_r20_r040_document_montant_errone.xml": [R040],               # 20.00 pour 5 % de 200.00 (attendu 10.00)
+    "cnp_r20_r040_document_conforme.xml": [],
+    "cnp_r20_r040_ligne_ecart_limite.xml": [],                        # écart égal à la marge : bornes incluses
+    "cnp_r20_r040_ligne_hors_marge.xml": [R040],
+    "cnp_r20_r040_signe_inverse.xml": [R040],                         # -20.00 n'est pas 20.00 : aucune inversion
+    "cnp_r20_r040_charge_negative_conforme.xml": [],                  # -20.00 = 10 % de -200.00
+    "cnp_r20_r041_pourcentage_sans_base.xml": [R041],
+    "cnp_r20_r041_capte_avant_r043.xml": [R041],                      # indicateur « 0 » : R043 ne reçoit pas l'élément
+    "cnp_r20_r041_document_dans_extension.xml": [R003, R053, R041],   # avoir placé dans une extension
+    "cnp_r20_r042_base_sans_pourcentage.xml": [R042],
+    "cnp_r20_r042_document_charge.xml": [R042],
+    "cnp_r20_r043_indicateur_zero.xml": [R043],
+    "cnp_r20_r043_indicateur_un_et_montant_net.xml": [R043, R120],    # « 1 » : charge exclue du calcul de R120
+    "cnp_r20_r043_indicateur_espaces.xml": [],
+    "cnp_r20_r043_commentaire_dans_indicateur.xml": [],               # R043 non évaluable ; R120 lit la valeur entière
+    "cnp_r20_r043_remise_de_prix_hors_contexte.xml": [],              # remise de prix : hors des contextes
+    "cnp_r20_r120_montant_net_errone.xml": [R120],
+    "cnp_r20_r120_ecart_limite.xml": [],
+    "cnp_r20_r120_ecart_hors_marge.xml": [R120],
+    "cnp_r20_r120_quantite_absente.xml": ["BR-22", R120],             # quantité comptée pour 1
+    "cnp_r20_r120_prix_absent.xml": ["BR-26", R120],                  # prix compté pour 0
+    "cnp_r20_r120_montant_net_absent.xml": ["BR-24", R120],           # montant net compté pour 0
+    "cnp_r20_r120_quantite_de_base.xml": [],
+    "cnp_r20_r120_division_non_decimale.xml": [],                     # R120 non évaluable (précision de la division)
+    "cnp_r20_r120_arrondi_remises.xml": [],                           # 0.245 arrondi à 0.25
+    "cnp_r20_r120_arrondi_charge_negative.xml": [],                   # -0.245 arrondi à -0.24
+    "cnp_r20_r120_signe_inverse.xml": [R120],
+    "cnp_r20_r120_deuxieme_ligne.xml": [R120],
+    "cnp_r20_r120_ligne_de_facture_dans_extension.xml": [R003, R053, R120],   # quantité facturée non lue
+    "cnp_r20_r121_quantite_de_base_nulle.xml": [R121],
+    "cnp_r20_r121_quantite_de_base_negative.xml": [R121],
+    "cnp_r20_r130_unite_differente.xml": [R130],
+    "cnp_r20_r130_unite_espaces.xml": [R130],
+    "cnp_r20_r130_quantite_sans_unite.xml": [R130],
+    "cnp_r20_r130_quantite_de_base_sans_unite.xml": [],               # sans unitCode : hors contexte
+    "cnp_r20_r130_sans_quantite_creditee.xml": ["BR-22"],             # not($hasQuantity)
+    "cnp_r20_r130_sous_ligne.xml": [R130],
+    "cnp_r20_lot2_multi_erreurs.xml": [R042, R043, R120, R121, R130],
+})
+
 NOT_EVALUABLE = {
     "cnp_r20_r004_commentaire_puis_deux_points.xml": ((R004, "TEXTE_FRAGMENTE"),),
     "cnp_r20_r004_commentaire_au_milieu.xml": ((R004, "TEXTE_FRAGMENTE"),),
     "cnp_r20_r005_commentaire_dans_code.xml": ((R005, "TEXTE_FRAGMENTE"),),
+    # R20, lot 2
+    "cnp_r20_r043_commentaire_dans_indicateur.xml": ((R043, "TEXTE_FRAGMENTE"),),
+    "cnp_r20_r120_division_non_decimale.xml": ((R120, "PRECISION_DE_DIVISION"),),
 }
 
 
 def test_fixture_table_covers_every_fixture_of_the_lot():
     assert sorted(FIXTURE_VIOLATIONS) == R20_FIXTURES and len(R20_FIXTURES) == EXPECTED_R20_FIXTURE_COUNT
-    for rule_id in LOT1_RULE_IDS:
+    for rule_id in LOT_RULE_IDS:                                   # R20, lot 2 — avant : LOT1_RULE_IDS
         if rule_id == R004:
             assert not any(rule_id in rules for rules in FIXTURE_VIOLATIONS.values())
             continue
         assert any(rule_id in rules for rules in FIXTURE_VIOLATIONS.values()), rule_id
         assert any(rule_id not in rules for rules in FIXTURE_VIOLATIONS.values()), rule_id
-    assert sum(1 for rules in FIXTURE_VIOLATIONS.values() if not rules) == 10       # cas valides, limites, non evaluables
+    # R20, lot 2 — attendu actualisé (avant : 10) : 10 du lot 1 + 12 du lot 2.
+    assert sum(1 for rules in FIXTURE_VIOLATIONS.values() if not rules) == 22       # cas valides, limites, non evaluables
 
 
 @pytest.mark.parametrize("name", R20_FIXTURES)
@@ -547,10 +611,11 @@ def test_fixture_violations_are_exact(tmp_path, name):
     assert (report["code_statut"], report["statut"]) == ((251, "REJETEE") if expected else (250, "ACCEPTEE"))
     scope = report["portee_validation"]
     assert scope["referentiel"] == "Peppol BIS Billing 3.0" and scope["couverture"] == "PARTIELLE"
-    assert scope["regles_appelees"] == EN_CN_COUNT + 10 and scope["violations"] == len(expected)
+    # R20, lot 2 — attendus actualisés (avant : EN_CN_COUNT + 10, règles du lot 1) : 30 + 17 règles appelées.
+    assert scope["regles_appelees"] == EN_CN_COUNT + 17 and scope["violations"] == len(expected)
     assert scope["regles_en_violation"] == len(set(expected))
-    assert scope["regles_evaluees"] + scope["regles_non_evaluees"] == EN_CN_COUNT + 10
-    lot_not_evaluable = tuple(e for e in result.trace.rule_scope.not_evaluable if e[0] in LOT1_RULE_IDS)
+    assert scope["regles_evaluees"] + scope["regles_non_evaluees"] == EN_CN_COUNT + 17
+    lot_not_evaluable = tuple(e for e in result.trace.rule_scope.not_evaluable if e[0] in LOT_RULE_IDS)
     assert lot_not_evaluable == NOT_EVALUABLE.get(name, ())
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
 
@@ -562,7 +627,10 @@ def test_catalogue_rows_of_the_lot_match_the_table():
         row = rows[name]
         assert row["regles_violees"] == "+".join(dict.fromkeys(rules)), name
         assert row["origine"] == "synthetique, derivee de tests/fixtures/creditnote_peppol/cnp_valide_billing_01.xml"
-        assert row["regles_concernees"].startswith("R007 R004 R003 R010 R020 R051 R053 R054 R055 R005 (lot 1 R20)")
+        # R20, lot 2 : les lignes des fixtures du lot 2 nomment les règles du lot 2.
+        prefix = ("R007 R004 R003 R010 R020 R051 R053 R054 R055 R005 (lot 1 R20)" if name in LOT1_FIXTURES
+                  else "R040 R041 R042 R043 R120 R121 R130 (lot 2 R20)")
+        assert row["regles_concernees"].startswith(prefix), name
 
 
 def test_each_delivered_rule_is_violated_by_a_schema_valid_document(tmp_path):
@@ -570,8 +638,13 @@ def test_each_delivered_rule_is_violated_by_a_schema_valid_document(tmp_path):
               R010: "cnp_r20_r010_acheteur_sans_adresse.xml", R020: "cnp_r20_r020_vendeur_sans_adresse.xml",
               R051: "cnp_r20_r051_devise_total_differente.xml", R053: "cnp_r20_r053_deux_totaux_ventiles.xml",
               R054: "cnp_r20_r054_second_total_sans_devise.xml", R055: "cnp_r20_r055_signes_opposes.xml",
-              R005: "cnp_r20_r005_devise_identique.xml"}
-    assert sorted(proofs) == sorted(rule for rule in LOT1_RULE_IDS if rule != R004)
+              R005: "cnp_r20_r005_devise_identique.xml",
+              # R20, lot 2
+              R040: "cnp_r20_r040_document_montant_errone.xml", R041: "cnp_r20_r041_pourcentage_sans_base.xml",
+              R042: "cnp_r20_r042_base_sans_pourcentage.xml", R043: "cnp_r20_r043_indicateur_zero.xml",
+              R120: "cnp_r20_r120_montant_net_errone.xml", R121: "cnp_r20_r121_quantite_de_base_nulle.xml",
+              R130: "cnp_r20_r130_unite_differente.xml"}
+    assert sorted(proofs) == sorted(rule for rule in LOT_RULE_IDS if rule != R004)
     for rule_id, name in proofs.items():
         report = _run(name, tmp_path / rule_id).report
         assert report["xsd_status"] == "PASSED" and rule_id in _rules(report), name
@@ -589,6 +662,7 @@ FIELD_R053 = "Total de TVA détaillé par ventilations"
 FIELD_R054 = "Total de TVA dans la devise de comptabilisation"
 FIELD_R055 = "Montant total de TVA dans la devise de comptabilisation"
 FIELD_R005 = "Devise de comptabilisation de la TVA"
+FIELD_R130 = "Unité de mesure de la quantité de base du prix unitaire"
 VIOLATION_DETAILS = {
     ("cnp_r20_r007_texte_apres_commentaire.xml", R007): (
         "/cn:CreditNote/cbc:ProfileID", 7, "BT-23", "Identifiant du processus de facturation", P01 + "x", None),
@@ -642,6 +716,89 @@ VIOLATION_DETAILS = {
                                                  None),
     ("cnp_r20_r005_devises_vides.xml", R005): ("/cn:CreditNote/cbc:TaxCurrencyCode", 13, "BT-6", FIELD_R005, None,
                                                 None),
+    # R20, lot 2
+    ("cnp_r20_r040_document_montant_errone.xml", R040): (
+        "/cn:CreditNote/cac:AllowanceCharge/cbc:Amount", 76, "BT-92", "Montant de la remise", "20.00", "10.00"),
+    ("cnp_r20_r040_ligne_hors_marge.xml", R040): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:Amount", 100, "BT-136", "Montant de la remise",
+        "20.03", "20.00"),
+    ("cnp_r20_r040_signe_inverse.xml", R040): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:Amount", 100, "BT-136", "Montant de la remise",
+        "-20.00", "20.00"),
+    ("cnp_r20_r041_pourcentage_sans_base.xml", R041): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:BaseAmount", 96, "BT-137",
+        "Montant de base de la remise", None, None),
+    ("cnp_r20_r041_capte_avant_r043.xml", R041): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:BaseAmount", 96, "BT-137",
+        "Montant de base de la remise", None, None),
+    ("cnp_r20_r041_document_dans_extension.xml", R003): (
+        EXT + "/cn:CreditNote/cbc:BuyerReference", 10, "BT-10", FIELD_R003, None, None),
+    ("cnp_r20_r041_document_dans_extension.xml", R053): (
+        EXT + "/cn:CreditNote/cac:TaxTotal", 10, "BT-110", FIELD_R053, "0", "1"),
+    ("cnp_r20_r041_document_dans_extension.xml", R041): (
+        EXT + "/cn:CreditNote/cac:AllowanceCharge/cbc:BaseAmount", 15, "BT-93", "Montant de base de la remise", None,
+        None),
+    ("cnp_r20_r042_base_sans_pourcentage.xml", R042): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:MultiplierFactorNumeric", 96, "BT-138",
+        "Pourcentage de la remise", None, None),
+    ("cnp_r20_r042_document_charge.xml", R042): (
+        "/cn:CreditNote/cac:AllowanceCharge/cbc:MultiplierFactorNumeric", 72, "BT-101", "Pourcentage de la charge",
+        None, None),
+    ("cnp_r20_r043_indicateur_zero.xml", R043): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:ChargeIndicator", 96, "BG-27",
+        "Indicateur de remise ou de charge", "0", None),
+    ("cnp_r20_r043_indicateur_un_et_montant_net.xml", R043): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge/cbc:ChargeIndicator", 96, "BG-28",
+        "Indicateur de remise ou de charge", "1", None),
+    ("cnp_r20_r043_indicateur_un_et_montant_net.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 95, "BT-131", "Montant net de ligne", "200.00",
+        "220.00"),
+    ("cnp_r20_r120_montant_net_errone.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 95, "BT-131", "Montant net de ligne", "210.00",
+        "200.00"),
+    ("cnp_r20_r120_ecart_hors_marge.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 95, "BT-131", "Montant net de ligne", "200.03",
+        "200.00"),
+    ("cnp_r20_r120_quantite_absente.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 94, "BT-131", "Montant net de ligne", "200.00",
+        "100.00"),
+    ("cnp_r20_r120_prix_absent.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 95, "BT-131", "Montant net de ligne", "200.00",
+        "0.00"),
+    ("cnp_r20_r120_montant_net_absent.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 92, "BT-131", "Montant net de ligne", None,
+        "200.00"),
+    ("cnp_r20_r120_signe_inverse.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount", 95, "BT-131", "Montant net de ligne", "-200.00",
+        "200.00"),
+    ("cnp_r20_r120_deuxieme_ligne.xml", R120): (
+        "/cn:CreditNote/cac:CreditNoteLine[2]/cbc:LineExtensionAmount", 113, "BT-131", "Montant net de ligne", "60.00",
+        "50.00"),
+    ("cnp_r20_r120_ligne_de_facture_dans_extension.xml", R003): (
+        EXT + "/Invoice/cbc:BuyerReference", 10, "BT-10", FIELD_R003, None, None),
+    ("cnp_r20_r120_ligne_de_facture_dans_extension.xml", R053): (
+        EXT + "/Invoice/cac:TaxTotal", 10, "BT-110", FIELD_R053, "0", "1"),
+    ("cnp_r20_r120_ligne_de_facture_dans_extension.xml", R120): (
+        EXT + "/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount", 21, "BT-131", "Montant net de ligne", "20.00",
+        "10.00"),
+    ("cnp_r20_r121_quantite_de_base_nulle.xml", R121): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:Price/cbc:BaseQuantity", 108, "BT-149",
+        "Quantité de base du prix unitaire", "0", None),
+    ("cnp_r20_r121_quantite_de_base_negative.xml", R121): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:Price/cbc:BaseQuantity", 108, "BT-149",
+        "Quantité de base du prix unitaire", "-1", None),
+    ("cnp_r20_r130_unite_differente.xml", R130): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:Price/cbc:BaseQuantity/@unitCode", 108, "BT-150", FIELD_R130, "HUR",
+        "C62"),
+    ("cnp_r20_r130_unite_espaces.xml", R130): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:Price/cbc:BaseQuantity/@unitCode", 108, "BT-150", FIELD_R130, "C62 ",
+        "C62"),
+    ("cnp_r20_r130_quantite_sans_unite.xml", R130): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:Price/cbc:BaseQuantity/@unitCode", 108, "BT-150", FIELD_R130, "C62",
+        None),
+    ("cnp_r20_r130_sous_ligne.xml", R130): (
+        "/cn:CreditNote/cac:CreditNoteLine/cac:SubCreditNoteLine/cac:Price/cbc:BaseQuantity/@unitCode", 117, "BT-150",
+        FIELD_R130, "KGM", "C62"),
 }
 
 
@@ -663,9 +820,10 @@ def test_violation_technical_fields_are_exact(tmp_path, name, rule_id):
 
 def test_every_violating_fixture_of_a_peppol_rule_has_its_technical_fields_frozen():
     for name, rules in FIXTURE_VIOLATIONS.items():
-        if name in ("cnp_r20_r051_devise_document_absente.xml", "cnp_r20_multi_erreurs.xml"):
+        if name in ("cnp_r20_r051_devise_document_absente.xml", "cnp_r20_multi_erreurs.xml",
+                    "cnp_r20_lot2_multi_erreurs.xml"):
             continue                                                            # mêmes règles, figées une à une
-        for rule_id in set(rules) & set(LOT1_RULE_IDS):
+        for rule_id in set(rules) & set(LOT_RULE_IDS):                  # R20, lot 2 — avant : LOT1_RULE_IDS
             if name == "cnp_r20_r005_devises_vides.xml" and rule_id != R005:
                 continue
             assert (name, rule_id) in VIOLATION_DETAILS, (name, rule_id)
@@ -698,7 +856,7 @@ def test_reference_credit_note_runs_both_rulesets_without_any_violation(tmp_path
         "regles_metier": "Rulesets exécutés : EN16931_CORE_CREDITNOTE, PEPPOL_BIS_CREDITNOTE"}
     scope = report["portee_validation"]
     assert (scope["couverture"], scope["referentiel"]) == ("PARTIELLE", "Peppol BIS Billing 3.0")
-    assert scope["regles_appelees"] == 40 and scope["violations"] == 0
+    assert scope["regles_appelees"] == 47 and scope["violations"] == 0       # R20, lot 2 — attendu actualisé (avant : 40)
     assert scope["mention"].endswith("La conformité complète à Peppol BIS Billing 3.0 n'a pas été établie.")
     assert "extension_non_evaluee" not in scope
     text = json.dumps(_written(report), ensure_ascii=False)
@@ -722,14 +880,19 @@ def test_official_origin_example_passes_the_40_rules_without_any_violation(monke
     report = _run(REAL, tmp_path).report
     assert report["profile_id"] == PROFILE_ID and report["facture_id"] == "Snippet1"
     assert report["erreurs"] == [] and report["compliance_status"] == "COMPLIANT"
-    assert len(spies.calls) == 40 and len(set(spies.calls)) == 40
+    # R20, lot 2 — attendu actualisé (avant : 40 règles ; nom du test conservé) : 30 + 17 règles appelées.
+    assert len(spies.calls) == 47 and len(set(spies.calls)) == 47
 
 
 def test_evaluation_scope_of_the_reference_credit_note():
     model = _reference()
-    scopes = {rule: peppol_cn.evaluation_scope("PEPPOL-CN." + rule, model) for rule in LOT1_RULE_IDS}
+    scopes = {rule: peppol_cn.evaluation_scope("PEPPOL-CN." + rule, model) for rule in LOT_RULE_IDS}
+    # R20, lot 2 — attendu actualisé (avant : dix règles) : l'avoir de référence ne porte ni remise ni charge (R040 à
+    # R043 non applicables) ni quantité de base (R130 non applicable) ; sa ligne est évaluée par R120 et R121.
     assert scopes == {R007: EVALUATED, R004: EVALUATED, R003: EVALUATED, R010: EVALUATED, R020: EVALUATED,
-                      R051: EVALUATED, R053: EVALUATED, R054: EVALUATED, R055: EVALUATED, R005: NOT_APPLICABLE}
+                      R051: EVALUATED, R053: EVALUATED, R054: EVALUATED, R055: EVALUATED, R005: NOT_APPLICABLE,
+                      R040: NOT_APPLICABLE, R041: NOT_APPLICABLE, R042: NOT_APPLICABLE, R043: NOT_APPLICABLE,
+                      R120: EVALUATED, R121: EVALUATED, R130: NOT_APPLICABLE}
 
 
 @pytest.mark.parametrize("rule_id, attribute, code", [
@@ -738,6 +901,12 @@ def test_evaluation_scope_of_the_reference_credit_note():
     (R020, "supplier_parties", "SUPPLIER_PARTIES_UNDETERMINED"),
     (R051, "amount_occurrences", "AMOUNT_OCCURRENCES_UNDETERMINED"),
     (R005, "tax_currency_code_occurrences", "TAX_CURRENCY_CODES_UNDETERMINED"),
+    # R20, lot 2
+    (R041, "allowance_charge_contexts", "ALLOWANCE_CHARGE_CONTEXTS_UNDETERMINED"),
+    (R040, "allowance_charge_contexts", "ALLOWANCE_CHARGE_CONTEXTS_UNDETERMINED"),
+    (R120, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
+    (R121, "line_contexts", "LINE_CONTEXTS_UNDETERMINED"),
+    (R130, "price_base_quantities", "PRICE_BASE_QUANTITIES_UNDETERMINED"),
 ])
 def test_absent_context_is_not_applicable_and_an_unfilled_model_is_a_technical_failure(rule_id, attribute, code):
     model = _reference()
@@ -936,7 +1105,9 @@ def test_r005_compares_the_normalised_texts(tax_nodes, document_nodes, count, vi
 # ============================================================
 
 NEW_FIELDS = {"document_contexts", "supplier_parties", "customer_parties", "tax_currency_code_occurrences",
-              "amount_occurrences"}
+              "amount_occurrences",
+              # R20, lot 2 — attendu actualisé (avant : les cinq champs du lot 1) : trois champs ajoutés.
+              "allowance_charge_contexts", "line_contexts", "price_base_quantities"}
 
 
 def test_model_extension_is_additive_and_leaves_the_en16931_rules_untouched():
@@ -997,7 +1168,7 @@ def test_peppol_creditnote_report_written_matches_trace(tmp_path, name):
     report, trace = result.report, result.trace
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
     scope, summary = report["portee_validation"], trace.rule_scope
-    assert scope["regles_appelees"] == len(summary.called) == 40
+    assert scope["regles_appelees"] == len(summary.called) == 47       # R20, lot 2 — attendu actualisé (avant : 40)
     assert scope["regles_evaluees"] == len(summary.evaluated)
     assert scope["regles_non_evaluees"] == len(summary.not_applicable) + len(summary.not_evaluable)
     assert scope["violations"] == summary.violation_count == len(report["erreurs"])
@@ -1037,3 +1208,300 @@ def test_r004_and_r001_are_controlled_for_the_root_only_declared_limit(tmp_path,
     assert peppol_cn.evaluation_scope("PEPPOL-CN." + R004, model) == EVALUATED and CHECKS[R004](model) == []
     report = _run(name, tmp_path).report
     assert R004 not in _rules(report) and "PEPPOL-EN16931-R001" not in _rules(report)
+
+
+# ============================================================
+# R20, lot 2 — remises, charges et lignes (R040, R041, R042, R043, R120, R121, R130)
+# ============================================================
+# Attendus écrits à la main d'après le texte des assertions (PEPPOL-EN16931-UBL.sch 3.0.21, pattern des lignes 262
+# à 437) : modèle de l'avoir lu par le parser puis modifié, aucune exécution du fichier source.
+
+AC_PATH = "/cn:CreditNote/cac:AllowanceCharge"
+LINE_PATH = "/cn:CreditNote/cac:CreditNoteLine"
+
+
+def _money_occurrence(element, raw, path, line=30, currency="EUR"):
+    return UblAmountOccurrence(element=element, parent=path.rsplit("/", 1)[-1], raw_text=raw, currency_id=currency,
+                               location=XmlLocation(path=path + "/" + element, line=line))
+
+
+def _ac(indicator="false", amount="20.00", factor=None, base=None, line_level=False, nodes=None):
+    """Remise ou charge telle que la lit le parser : valeur entière et nœuds texte de l'indicateur, pourcentage,
+    montant, montant de base, situation (niveau document de l'avoir, ou ligne d'avoir n° 1)."""
+    path = (LINE_PATH + "/cac:AllowanceCharge") if line_level else AC_PATH
+    return UblAllowanceChargeValues(
+        charge_indicators=[] if indicator is None else [indicator],
+        charge_indicator_text_nodes=[] if indicator is None else [nodes if nodes is not None else (
+            [indicator] if indicator else [])],
+        multiplier_factors=[] if factor is None else [factor],
+        amounts=[] if amount is None else [_money_occurrence("cbc:Amount", amount, path)],
+        base_amounts=[] if base is None else [_money_occurrence("cbc:BaseAmount", base, path, line=31)],
+        document_is_root=True,
+        line_location=XmlLocation(path=LINE_PATH, line=92, document_level=True) if line_level else None,
+        line_element="cac:CreditNoteLine" if line_level else None,
+        location=XmlLocation(path=path, line=29, document_level=not line_level, credit_note_line=1 if line_level else None),
+    )
+
+
+def _with_items(*items):
+    model = _reference()
+    model.allowance_charge_contexts = list(items)
+    return model
+
+
+def _scope(rule_id, model):
+    return peppol_cn.evaluation_scope("PEPPOL-CN." + rule_id, model)
+
+
+def test_lot2_rules_follow_the_first_rule_of_the_pattern():
+    """Règles des lignes 286, 289 et 292 : un nœud n'est traité que par la première dont le contexte lui
+    correspond. Pourcentage sans base → R041 seule ; base sans pourcentage → R042 seule ; les deux, ou aucun des
+    deux → R040 et R043 (règle 292). Un indicateur « 0 » porté par un élément capté n'est pas signalé par R043."""
+    percent_only = _ac("0", "20.00", factor="10")
+    base_only = _ac("1", "20.00", base="200.00")
+    both = _ac("true", "20.00", factor="10", base="200.00")
+    neither = _ac("false", "5.00")
+    model = _with_items(percent_only, base_only, both, neither)
+    assert [e.rule_id for e in CHECKS[R041](model)] == [R041]
+    assert [e.rule_id for e in CHECKS[R042](model)] == [R042]
+    assert CHECKS[R040](model) == [] and CHECKS[R043](model) == []                # « 0 » et « 1 » captés en amont
+    assert _scope(R041, _with_items(both, neither)) == NOT_APPLICABLE
+    assert _scope(R042, _with_items(both, percent_only)) == NOT_APPLICABLE
+    assert _scope(R040, _with_items(percent_only, base_only)) == NOT_APPLICABLE
+    assert _scope(R043, _with_items(percent_only, base_only)) == NOT_APPLICABLE
+    assert _scope(R040, _with_items(neither)) == EVALUATED and CHECKS[R040](_with_items(neither)) == []
+    (error,) = CHECKS[R043](_with_items(_ac("0", "20.00", factor="10", base="200.00")))
+    assert error.message.startswith("L'indicateur qui distingue une remise d'une charge est écrit « 0 » pour la remise")
+
+
+@pytest.mark.parametrize("amount, base, factor, violated", [
+    ("20.00", "200.00", "10", False), ("20.02", "200.00", "10", False), ("19.98", "200.00", "10", False),
+    ("20.03", "200.00", "10", True), ("19.97", "200.00", "10", True),
+    ("-20.00", "200.00", "10", True),                                       # aucun signe n'est inversé
+    ("-20.00", "-200.00", "10", False), ("0.00", "0", "10", False),
+    (None, "200.00", "10", True),                                            # montant absent : compté pour 0
+    ("0.333", "3.33", "10", False),                                         # aucun arrondi : |0.333 − 0.333| = 0
+    (" 20.00\n", "200", "10.0", False),
+])
+def test_r040_compares_the_amount_to_the_computed_value_within_the_slack(amount, base, factor, violated):
+    model = _with_items(_ac("false", amount, factor=factor, base=base))
+    assert _scope(R040, model) == EVALUATED
+    assert bool(CHECKS[R040](model)) is violated
+
+
+def test_r040_cannot_be_evaluated_on_values_the_assertion_refuses():
+    model = _with_items(_ac("false", "1E1", factor="10", base="100"))
+    assert _scope(R040, model) == UNREADABLE and CHECKS[R040](model) == []
+    twice = _ac("false", "10.00", factor="10", base="100")
+    twice.amounts = twice.amounts * 2
+    assert _scope(R040, _with_items(twice)) == MULTIPLE_VALUES and CHECKS[R040](_with_items(twice)) == []
+
+
+@pytest.mark.parametrize("indicator, nodes, violated, scope", [
+    ("true", None, False, EVALUATED), ("false", None, False, EVALUATED), (" true\n", None, False, EVALUATED),
+    ("1", None, True, EVALUATED), ("0", None, True, EVALUATED), ("", None, True, EVALUATED),
+    ("TRUE", None, True, EVALUATED),
+    ("false", ["fa", "lse"], False, FRAGMENTED),
+    (None, None, True, EVALUATED),                                          # indicateur absent : '' (violation)
+])
+def test_r043_compares_the_written_indicator_as_a_string(indicator, nodes, violated, scope):
+    model = _with_items(_ac(indicator, "5.00", nodes=nodes))
+    assert _scope(R043, model) == scope
+    assert bool(CHECKS[R043](model)) is violated
+
+
+def test_r043_with_two_indicators_is_not_evaluable():
+    item = _ac("true", "5.00")
+    item.charge_indicators, item.charge_indicator_text_nodes = ["true", "false"], [["true"], ["false"]]
+    assert _scope(R043, _with_items(item)) == MULTIPLE_VALUES and CHECKS[R043](_with_items(item)) == []
+
+
+def _quantity(raw, unit="C62", line=94):
+    return UblQuantityOccurrence(raw_text=raw, unit_code=unit, location=XmlLocation(path=LINE_PATH + "/q", line=line))
+
+
+def _cn_line(net="200.00", qty="2", price="100.00", base=None, items=(), element="cac:CreditNoteLine",
+             path=LINE_PATH):
+    return CreditNoteLineContext(
+        element=element, line_ids=["1"],
+        line_extension_amounts=[] if net is None else [_money_occurrence("cbc:LineExtensionAmount", net, path, 95)],
+        credited_quantities=[] if qty is None else [_quantity(qty)],
+        price_amounts=[] if price is None else [_money_occurrence("cbc:PriceAmount", price, path + "/cac:Price", 107)],
+        base_quantities=[] if base is None else [_quantity(base, line=108)],
+        allowance_charges=[_ac(indicator, amount, line_level=True) for indicator, amount in items],
+        location=XmlLocation(path=path, line=92, document_level=path == LINE_PATH),
+    )
+
+
+def _with_lines(*lines):
+    model = _reference()
+    model.line_contexts = list(lines)
+    return model
+
+
+PRECISION = (peppol_cn.SCOPE_NOT_EVALUABLE, "PRECISION_DE_DIVISION")
+
+
+@pytest.mark.parametrize("net, qty, price, base, items, violated, scope", [
+    ("200.00", "2", "100.00", None, (), False, EVALUATED),
+    ("200.02", "2", "100.00", None, (), False, EVALUATED), ("199.98", "2", "100.00", None, (), False, EVALUATED),
+    ("200.03", "2", "100.00", None, (), True, EVALUATED), ("199.97", "2", "100.00", None, (), True, EVALUATED),
+    ("100.00", None, "100.00", None, (), False, EVALUATED),                 # quantité absente : 1
+    ("200.00", None, "100.00", None, (), True, EVALUATED),
+    (None, "2", "0.00", None, (), False, EVALUATED),                        # montant net absent : 0
+    (None, "2", "100.00", None, (), True, EVALUATED),
+    ("0.00", "2", None, None, (), False, EVALUATED),                        # prix absent : 0
+    ("200.00", "2", "100.00", "0", (), False, EVALUATED),                   # quantité de base nulle : 1
+    ("100.00", "2", "100.00", "2", (), False, EVALUATED),
+    ("-200.00", "-2", "100.00", None, (), False, EVALUATED),                # signes tels qu'écrits
+    ("200.00", "-2", "100.00", None, (), True, EVALUATED),
+    ("-200.00", "2", "100.00", None, (), True, EVALUATED),
+    ("199.73", "2", "100.00", None, (("false", "0.125"), ("false", "0.120")), False, EVALUATED),   # 0.245 → 0.25
+    ("199.72", "2", "100.00", None, (("false", "0.125"), ("false", "0.120")), True, EVALUATED),
+    ("199.78", "2", "100.00", None, (("true", "-0.245"),), False, EVALUATED),    # -0.245 → -0.24 (demis vers +inf)
+    ("199.79", "2", "100.00", None, (("true", "-0.245"),), True, EVALUATED),
+    ("200.00", "2", "100.00", None, (("1", "20.00"), ("0", "5.00")), False, EVALUATED),   # ni « true » ni « false »
+    ("220.00", "2", "100.00", None, ((" true ", "20.00"),), False, EVALUATED),  # normalize-space de la valeur
+    ("100.02", "3", "100.00", "3", (), False, PRECISION),                   # 100 ÷ 3 : réponse selon la précision
+    ("100.01", "3", "100.00", "3", (), False, EVALUATED),
+    ("1E2", "1", "100.00", None, (), False, UNREADABLE),
+])
+def test_r120_reads_the_six_variables_of_the_line_rule(net, qty, price, base, items, violated, scope):
+    model = _with_lines(_cn_line(net, qty, price, base, items))
+    assert _scope(R120, model) == scope
+    assert bool(CHECKS[R120](model)) is violated
+
+
+def test_r120_counts_the_credited_quantity_even_on_an_invoice_line():
+    """La racine est un avoir : « quantity » lit cbc:CreditedQuantity, y compris pour une cac:InvoiceLine placée dans
+    une extension (sa quantité facturée n'est pas lue : la quantité vaut 1)."""
+    nested = _cn_line("20.00", None, "10.00", element="cac:InvoiceLine", path="/cn:CreditNote/x/Invoice/cac:InvoiceLine")
+    model = _with_lines(_cn_line(), nested)
+    (error,) = CHECKS[R120](model)
+    assert error.message == (
+        "Le montant net (20.00 EUR) de la ligne d'un document placé à l'intérieur de l'avoir (identifiant « 1 ») ne "
+        "correspond pas à la quantité (non indiquée, comptée pour 1) multipliée par le prix unitaire (10.00 EUR), soit "
+        "10.00 EUR.")
+    assert error.xml_tag == "/cn:CreditNote/x/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount"
+    assert (error.received_value, error.expected_value) == ("20.00", "10.00")
+
+
+@pytest.mark.parametrize("base, violated, constat, scope", [
+    (None, False, None, EVALUATED), ("1", False, None, EVALUATED), ("0.5", False, None, EVALUATED),
+    ("0", True, "nulle", EVALUATED), ("0.00", True, "nulle", EVALUATED), ("-1", True, "négative", EVALUATED),
+    ("abc", False, None, UNREADABLE),
+])
+def test_r121_base_quantity_is_strictly_positive(base, violated, constat, scope):
+    model = _with_lines(_cn_line(base=base))
+    assert _scope(R121, model) == scope
+    errors = CHECKS[R121](model)
+    assert bool(errors) is violated
+    if violated:
+        assert f" est {constat} : elle doit être supérieure à zéro." in errors[0].message
+
+
+def _pbq(unit="C62", credited=("C62",), invoiced=0, holder="cac:CreditNoteLine", holder_path=LINE_PATH):
+    return CreditNotePriceBaseQuantity(
+        raw_text="1", unit_code=unit, holder_element=holder,
+        holder_location=XmlLocation(path=holder_path, line=92), holder_ids=["1.1"],
+        credited_quantities=[_quantity("2", unit=value) for value in credited], invoiced_quantity_count=invoiced,
+        location=XmlLocation(path=holder_path + "/cac:Price/cbc:BaseQuantity", line=108))
+
+
+@pytest.mark.parametrize("occurrence, violated, variant_text", [
+    (_pbq(), False, None),
+    (_pbq("HUR"), True, "est exprimée dans l'unité « HUR », alors que la quantité créditée est exprimée dans l'unité "
+                        "« C62 »."),
+    (_pbq(credited=()), False, None),                                     # not($hasQuantity)
+    (_pbq(credited=(), invoiced=1), True, "alors qu'aucune quantité créditée n'y est indiquée."),
+    (_pbq(credited=(None,)), True, "alors que la quantité créditée n'indique aucune unité de mesure."),
+    (_pbq(credited=("HUR", "C62")), False, None),                         # comparaison générale
+    (_pbq("C62 "), True, "ne sont pas écrites exactement de la même façon"),
+    (_pbq(""), True, "indique une unité de mesure sans valeur"),
+    (_pbq("c62"), True, "« c62 »"),
+])
+def test_r130_compares_the_base_quantity_unit_to_the_credited_quantity_unit(occurrence, violated, variant_text):
+    model = _reference()
+    model.price_base_quantities = [occurrence]
+    errors = CHECKS[R130](model)
+    assert bool(errors) is violated
+    if violated:
+        assert variant_text in errors[0].message and "factur" not in errors[0].message + errors[0].recommendation
+        assert "quantité créditée" in errors[0].message + errors[0].recommendation
+
+
+def test_r130_names_the_holder_of_the_price():
+    model = _reference()
+    model.price_base_quantities = [_pbq("KGM", holder="cac:SubCreditNoteLine", holder_path=LINE_PATH + "/cac:SubCreditNoteLine")]
+    (error,) = CHECKS[R130](model)
+    assert error.message.startswith("Dans une sous-ligne d'avoir (identifiant « 1.1 »), la quantité de base")
+    model.price_base_quantities = [_pbq("KGM", holder="cac:Item", holder_path="/cn:CreditNote/x")]
+    (error,) = CHECKS[R130](model)
+    assert error.message.startswith("Dans un élément placé à l'intérieur de l'avoir, la quantité de base")
+
+
+def test_lot2_data_are_read_wherever_the_contexts_designate_them():
+    """Extension additive du parser : remises et charges d'un élément de document ou d'une de ses lignes de niveau
+    document (chemins à deux niveaux), toute ligne et toute quantité de base de prix (chemins relatifs)."""
+    model = parse_ubl_creditnote(str(FIX / "cnp_r20_r041_document_dans_extension.xml"))
+    (nested,) = model.allowance_charge_contexts
+    assert nested.document_is_root is False and nested.line_location is None
+    assert nested.multiplier_factors == ["10"] and nested.base_amounts == [] and nested.charge_indicators == ["false"]
+    assert [line.element for line in model.line_contexts] == ["cac:CreditNoteLine", "cac:CreditNoteLine"]
+    model = parse_ubl_creditnote(str(FIX / "cnp_r20_r043_remise_de_prix_hors_contexte.xml"))
+    assert model.allowance_charge_contexts == []                             # remise de prix : hors contexte
+    model = parse_ubl_creditnote(str(FIX / "cnp_r20_r130_sous_ligne.xml"))
+    (sub_line,) = model.price_base_quantities
+    assert (sub_line.holder_element, sub_line.holder_ids, sub_line.unit_code) == ("cac:SubCreditNoteLine", ["1.1"], "KGM")
+    assert [q.unit_code for q in sub_line.credited_quantities] == ["C62"] and sub_line.invoiced_quantity_count == 0
+    assert [line.element for line in model.line_contexts] == ["cac:CreditNoteLine"]   # une sous-ligne n'est pas visée
+    model = parse_ubl_creditnote(str(FIX / "cnp_r20_r120_ligne_de_facture_dans_extension.xml"))
+    nested_line = [line for line in model.line_contexts if line.element == "cac:InvoiceLine"]
+    assert len(nested_line) == 1 and nested_line[0].credited_quantities == []
+    model = parse_ubl_creditnote(str(FIX / "cnp_r20_r043_commentaire_dans_indicateur.xml"))
+    (item,) = model.allowance_charge_contexts
+    assert item.charge_indicators == ["false"] and item.charge_indicator_text_nodes == [["fa", "lse"]]
+    assert item.line_element == "cac:CreditNoteLine" and item.location.credit_note_line == 1
+
+
+def test_lot2_never_inverts_a_sign_and_reports_the_values_as_written(tmp_path):
+    report = _run("cnp_r20_r040_signe_inverse.xml", tmp_path / "r040").report
+    (entry,) = [e for e in report["erreurs"] if e["regle"] == R040]
+    assert (entry["valeur_recue"], entry["valeur_attendue"]) == ("-20.00", "20.00")
+    report = _run("cnp_r20_r120_signe_inverse.xml", tmp_path / "r120").report
+    (entry,) = [e for e in report["erreurs"] if e["regle"] == R120]
+    assert (entry["valeur_recue"], entry["valeur_attendue"]) == ("-200.00", "200.00")
+    for name in ("cnp_r20_r040_charge_negative_conforme.xml", "cnp_r20_r121_quantite_de_base_negative.xml",
+                 "cnp_r20_r055_avoir_montants_negatifs.xml"):
+        report = _run(name, tmp_path / name).report
+        assert R040 not in _rules(report) and R120 not in _rules(report), name
+
+
+def test_r120_division_precision_is_declared_not_evaluable(tmp_path):
+    result = _run("cnp_r20_r120_division_non_decimale.xml", tmp_path)
+    assert (R120, "PRECISION_DE_DIVISION") in result.trace.rule_scope.not_evaluable
+    detail = [d for d in result.report["portee_validation"]["detail_non_evaluees"] if d["regle"] == R120]
+    assert detail and detail[0]["statut"] == "NON_EVALUABLE"
+    assert detail[0]["explication"] == report_generator._SCOPE_MOTIF_LABELS["PRECISION_DE_DIVISION"]
+    assert R121 not in [rule for rule, _m in result.trace.rule_scope.not_evaluable]     # R121 reste évaluée
+
+
+def test_r130_compares_to_the_credited_quantity_only_even_when_an_invoiced_quantity_exists(tmp_path):
+    """« $quantity » lit ../../cbc:CreditedQuantity (la racine est un avoir) ; « $hasQuantity » compte aussi
+    cbc:InvoicedQuantity. Une cac:InvoiceLine placée dans une extension, qui porte une quantité facturée en C62 et une
+    quantité de base en C62, viole donc la règle : aucune quantité créditée ne porte d'unité à comparer."""
+    source = (FIX / "cnp_r20_r120_ligne_de_facture_dans_extension.xml").read_bytes().decode("utf-8")
+    price = '              <cbc:PriceAmount currencyID="EUR">10.00</cbc:PriceAmount>\n'
+    assert source.replace("\r\n", "\n").count(price) == 1
+    path = tmp_path / "base_quantity_on_invoice_line.xml"
+    path.write_bytes(source.replace("\r\n", "\n").replace(
+        price, price + '              <cbc:BaseQuantity unitCode="C62">1</cbc:BaseQuantity>\n').encode("utf-8"))
+    model = parse_ubl_creditnote(str(path))
+    (occurrence,) = model.price_base_quantities
+    assert occurrence.holder_element == "cac:InvoiceLine" and occurrence.unit_code == "C62"
+    assert occurrence.credited_quantities == [] and occurrence.invoiced_quantity_count == 1
+    (error,) = CHECKS[R130](model)
+    assert error.message == (
+        "Sur la ligne d'un document placé à l'intérieur de l'avoir (identifiant « B1 »), la quantité de base du prix "
+        "unitaire est exprimée dans l'unité « C62 », alors qu'aucune quantité créditée n'y est indiquée.")
+    assert (error.received_value, error.expected_value) == ("C62", None)

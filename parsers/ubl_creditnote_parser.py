@@ -41,6 +41,9 @@ from models.ubl_invoice import (
     UblTaxCurrencyCodeOccurrence,
     UblTaxTotalOccurrence,
 )
+# R20, lot 2 : remises, charges et lignes lues par les règles Peppol de l'avoir.
+from models.credit_note import CreditNoteLineContext, CreditNotePriceBaseQuantity
+from models.ubl_invoice import UblAllowanceChargeValues, UblQuantityOccurrence
 
 NS_CREDITNOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
 NS = {
@@ -449,6 +452,114 @@ def _tax_currency_code_occurrence(node, root) -> UblTaxCurrencyCodeOccurrence:
 
 
 # ============================================================
+# R20, lot 2 — remises, charges et lignes lues par les règles Peppol (ajout)
+# ============================================================
+# Même principe que le lot 1 : lecture seulement, là où l'assertion officielle
+# vise l'élément ; valeurs du modèle de données XPath (valeur textuelle entière
+# d'un élément, nœuds texte un par un). Même lecture que la facture Peppol
+# (parsers/ubl_invoice_parser.py, R16-b lot 2), avec la quantité de l'avoir
+# (cbc:CreditedQuantity). Aucune de ces fonctions ne modifie ce que le parser
+# lisait déjà.
+
+_ALLOWANCE_CHARGE_TAG = "{%s}AllowanceCharge" % NS["cac"]
+_INVOICE_LINE_TAG = "{%s}InvoiceLine" % NS["cac"]
+# Contexte de la règle des lignes : cac:InvoiceLine | cac:CreditNoteLine.
+_PEPPOL_LINE_TAGS = (_INVOICE_LINE_TAG, _LINE_TAG)
+# Ligne de niveau document de chaque élément de document : contextes
+# « ubl-creditnote:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge » et
+# « ubl-invoice:Invoice/cac:InvoiceLine/cac:AllowanceCharge ».
+_DOCUMENT_LINE_TAG = {_CREDITNOTE_ROOT: _LINE_TAG, "{%s}Invoice" % _NS_INVOICE: _INVOICE_LINE_TAG}
+
+
+def _quantity_occurrence(node, root) -> UblQuantityOccurrence:
+    return UblQuantityOccurrence(
+        raw_text=_element_value(node), unit_code=node.get("unitCode"), location=_location(node, root))
+
+
+def _allowance_charge_values(node, root, document=None, line=None) -> UblAllowanceChargeValues:
+    """Lit un cac:AllowanceCharge : valeur textuelle de chacun de ses enfants
+    visés par les assertions. `document` : élément de document dont il relève ;
+    `line` : ligne dont il est un enfant direct."""
+    indicators = node.xpath("cbc:ChargeIndicator", namespaces=NS)
+    return UblAllowanceChargeValues(
+        charge_indicators=[_element_value(indicator) for indicator in indicators],
+        charge_indicator_text_nodes=[_text_nodes([indicator]) for indicator in indicators],
+        multiplier_factors=[
+            _element_value(factor) for factor in node.xpath("cbc:MultiplierFactorNumeric", namespaces=NS)],
+        amounts=[_amount_occurrence(amount, root) for amount in node.xpath("cbc:Amount", namespaces=NS)],
+        base_amounts=[_amount_occurrence(amount, root) for amount in node.xpath("cbc:BaseAmount", namespaces=NS)],
+        document_is_root=(document is root) if document is not None else None,
+        line_location=_location(line, root) if line is not None else None,
+        line_element=_occurrence_name(line) if line is not None else None,
+        location=_location(node, root),
+    )
+
+
+def _allowance_charge_contexts(root) -> list:
+    """Chaque cac:AllowanceCharge visé par les contextes des assertions
+    PEPPOL-EN16931-R040 à R043, dans l'ordre du document : enfant direct d'un
+    élément de document, ou enfant direct d'une ligne elle-même enfant direct
+    de cet élément (cac:CreditNoteLine pour un CreditNote, cac:InvoiceLine pour
+    un Invoice). Une remise ou une charge de prix, de sous-ligne, ou d'une ligne
+    placée ailleurs, n'y figure pas."""
+    contexts = []
+    for node in root.iter(_ALLOWANCE_CHARGE_TAG):
+        parent = node.getparent()
+        if parent is None:
+            continue
+        if parent.tag in _DOCUMENT_ELEMENTS:
+            contexts.append(_allowance_charge_values(node, root, document=parent))
+            continue
+        document = parent.getparent()
+        if document is not None and _DOCUMENT_LINE_TAG.get(document.tag) == parent.tag:
+            contexts.append(_allowance_charge_values(node, root, document=document, line=parent))
+    return contexts
+
+
+def _line_context(node, root) -> CreditNoteLineContext:
+    """Lit une ligne (cac:CreditNoteLine ou cac:InvoiceLine), où qu'elle soit :
+    ce que lisent les variables de la règle de contexte des lignes."""
+    return CreditNoteLineContext(
+        element=_occurrence_name(node),
+        line_ids=[_element_value(identifier) for identifier in node.xpath("cbc:ID", namespaces=NS)],
+        line_extension_amounts=[
+            _amount_occurrence(amount, root) for amount in node.xpath("cbc:LineExtensionAmount", namespaces=NS)],
+        credited_quantities=[
+            _quantity_occurrence(quantity, root) for quantity in node.xpath("cbc:CreditedQuantity", namespaces=NS)],
+        price_amounts=[
+            _amount_occurrence(amount, root) for amount in node.xpath("cac:Price/cbc:PriceAmount", namespaces=NS)],
+        base_quantities=[
+            _quantity_occurrence(quantity, root)
+            for quantity in node.xpath("cac:Price/cbc:BaseQuantity", namespaces=NS)],
+        allowance_charges=[
+            _allowance_charge_values(item, root, line=node)
+            for item in node.xpath("cac:AllowanceCharge", namespaces=NS)],
+        location=_location(node, root),
+    )
+
+
+def _price_base_quantity(node, root) -> CreditNotePriceBaseQuantity:
+    """Lit un cac:Price/cbc:BaseQuantity[@unitCode] et, dans l'élément qui porte
+    le cac:Price (« ../.. »), les quantités auxquelles l'assertion le compare."""
+    holder = node.getparent().getparent()
+    return CreditNotePriceBaseQuantity(
+        raw_text=_element_value(node),
+        unit_code=node.get("unitCode"),
+        holder_element=_occurrence_name(holder) if holder is not None else None,
+        holder_location=_location(holder, root) if holder is not None else None,
+        holder_ids=(
+            [_element_value(identifier) for identifier in holder.xpath("cbc:ID", namespaces=NS)]
+            if holder is not None else []),
+        credited_quantities=(
+            [_quantity_occurrence(quantity, root) for quantity in holder.xpath("cbc:CreditedQuantity", namespaces=NS)]
+            if holder is not None else []),
+        invoiced_quantity_count=(
+            len(holder.xpath("cbc:InvoicedQuantity", namespaces=NS)) if holder is not None else 0),
+        location=_location(node, root),
+    )
+
+
+# ============================================================
 # Point d'entrée
 # ============================================================
 
@@ -581,5 +692,19 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
     ]
     credit_note.amount_occurrences = [
         _amount_occurrence(node, root) for node in root.iter(*_AMOUNT_TAGS)
+    ]
+
+    # --- R20, lot 2 : remises, charges et lignes lues par les règles Peppol (ajout) ---
+    # Contextes des assertions : remises et charges d'un élément de document ou
+    # d'une de ses lignes de niveau document (chemins à deux niveaux) ; toute
+    # ligne et toute quantité de base de prix, où qu'elles soient (chemins
+    # relatifs). Rien de ce qui précède n'est modifié.
+    credit_note.allowance_charge_contexts = _allowance_charge_contexts(root)
+    credit_note.line_contexts = [
+        _line_context(node, root) for node in root.iter(*_PEPPOL_LINE_TAGS)
+    ]
+    credit_note.price_base_quantities = [
+        _price_base_quantity(node, root)
+        for node in root.xpath(".//cac:Price/cbc:BaseQuantity[@unitCode]", namespaces=NS)
     ]
     return credit_note

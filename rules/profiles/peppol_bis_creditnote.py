@@ -36,6 +36,14 @@
 #   PEPPOL-EN16931-R051 (devise des montants),
 #   PEPPOL-EN16931-R053, R054, R055 (totaux de TVA),
 #   PEPPOL-EN16931-R005 (devise de comptabilisation de la TVA).
+# Lot 2 (sept règles, dans l'ordre d'exécution, celui de la facture Peppol) :
+#   PEPPOL-EN16931-R040 (montant d'une remise ou d'une charge = base × pourcentage ÷ 100),
+#   PEPPOL-EN16931-R041 (pourcentage sans montant de base),
+#   PEPPOL-EN16931-R042 (montant de base sans pourcentage),
+#   PEPPOL-EN16931-R043 (indicateur de remise ou de charge : « true » ou « false »),
+#   PEPPOL-EN16931-R120 (montant net de ligne d'avoir),
+#   PEPPOL-EN16931-R121 (quantité de base du prix supérieure à zéro),
+#   PEPPOL-EN16931-R130 (unité de la quantité de base du prix = celle de la quantité créditée).
 #
 # Reconnaissance du profil et règles R001, R007, R004. L'avoir n'est reconnu
 # que s'il porte un cbc:CustomizationID conforme à R004 et le cbc:ProfileID du
@@ -62,7 +70,7 @@
 #   l.274  cbc:TaxCurrencyCode                                   (R005)
 #   l.278  cac:AccountingCustomerParty/cac:Party                 (R010)
 #   l.282  cac:AccountingSupplierParty/cac:Party                 (R020)
-#   l.286, l.289, l.292  …/cac:AllowanceCharge[…]                (non livrées à ce lot)
+#   l.286, l.289, l.292  …/cac:AllowanceCharge[…]                (lot 2 : R041, R042, R040, R043)
 #   l.301  cac:PaymentMeans[…]                                   (non livrée)
 #   l.307  cbc:Amount | cbc:BaseAmount | … | cbc:PayableAmount   (R051)
 # Aucun de ces contextes ne peut désigner le même nœud qu'un contexte placé
@@ -101,11 +109,14 @@
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional
+from decimal import Decimal
+from fractions import Fraction
+from typing import Callable, Dict, List, Optional, Tuple
 
 from messages.message_templates import PEPPOL_CREDITNOTE_REGISTRY, peppol_template_id
-from models.credit_note import CreditNote
+from models.credit_note import CreditNote, CreditNoteLineContext, CreditNotePriceBaseQuantity
 from models.ubl_invoice import (
+    UblAllowanceChargeValues,
     UblAmountOccurrence,
     UblDocumentContext,
     UblPartyOccurrence,
@@ -150,12 +161,63 @@ from rules.profiles.peppol_bis_invoice import (
     _shown_value,
     _xs_double,
 )
+# Lot 2 — désignation d'une ligne d'avoir et rang (« 1re », « 2e ») : utilitaires
+# des règles EN 16931 de l'avoir, importés tels quels (aucune copie, aucune
+# modification) ; les lignes de niveau document sont désignées comme ces règles
+# les désignent (« ligne d'avoir n° 2 »).
+from rules.common.en16931_creditnote import _credit_note_lines as _en16931_credit_note_lines
+from rules.common.en16931_creditnote import _ordinal
+# Lot 2 — primitives pures des règles Peppol de la facture, sans lien avec le
+# type de document (importées telles quelles, aucune copie) :
+#   MOTIF_DIVISION_PRECISION, _NotEvaluable : motif et signal « non évaluable » ;
+#   _xs_decimal, _decimal_operand, _raw_texts : lecture xs:decimal d'une valeur ;
+#   _slack : fonction u:slack (lignes 62 à 67 du fichier source) ;
+#   _rounded_sum : round(sum(…) * 10 * 10) div 100 (fn:round, demis vers +infini) ;
+#   _LineOperands, _expected_net, _r120_satisfied : variables de la règle des
+#     lignes et réponse de l'assertion R120 (encadrements de la division) ;
+#   _percentage_without_base, _base_without_percentage, _reaches_general_rule :
+#     prédicats des règles des lignes 286, 289, 292 ; _r040_operands : opérandes
+#     de R040 ; _item_kind, _item_parent, _ItemDesignation, _TERM_* : nature,
+#     parent et termes métier d'une remise ou d'une charge ;
+#   _money, _with_currency, _shared_currency, _computed, _percent, _unit_phrase :
+#     montants, résultats et unités cités dans les messages.
+from rules.profiles.peppol_bis_invoice import (
+    MOTIF_DIVISION_PRECISION,
+    _TERM_AMOUNT,
+    _TERM_BASE,
+    _TERM_GROUP,
+    _TERM_PERCENT,
+    _ItemDesignation,
+    _LineOperands,
+    _NotEvaluable,
+    _base_without_percentage,
+    _computed,
+    _decimal_operand,
+    _expected_net,
+    _item_kind,
+    _item_parent,
+    _money,
+    _percent,
+    _percentage_without_base,
+    _r040_operands,
+    _r120_satisfied,
+    _raw_texts,
+    _reaches_general_rule,
+    _rounded_sum,
+    _shared_currency,
+    _slack,
+    _unit_phrase,
+    _with_currency,
+    _xs_decimal,
+)
 
 __all__ = [
     "RULESET_ID", "SOURCE_REF", "SOURCE_REF_BY_IMPLEMENTATION",
     "IMPLEMENTATIONS", "IMPLEMENTATION_IDS", "RULE_ID_BY_IMPLEMENTATION",
     "INTERCEPTED_UPSTREAM", "MOTIF_FRAGMENTED_TEXT", "SCOPE_EVALUATED",
     "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
+    # Lot 2
+    "MOTIF_DIVISION_PRECISION",
 ]
 
 RULESET_ID = "PEPPOL_BIS_CREDITNOTE"
@@ -758,6 +820,638 @@ def check_peppol_cn_r005(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# LOT 2 — remises, charges et lignes
+# ============================================================
+# Sept règles, dans l'ordre d'exécution (celui de la facture Peppol, R16-b
+# lot 2) : PEPPOL-EN16931-R040, R041, R042, R043 (remises et charges), R120,
+# R121 (lignes), R130 (unité de la quantité de base du prix).
+#
+# Même pattern que le lot 1 (lignes 262 à 437 du fichier source). Règles de ce
+# pattern qui portent les sept assertions du lot, avec celles qui les
+# précèdent :
+#   l.264, l.274, l.278, l.282   document, cbc:TaxCurrencyCode, parties (lot 1)
+#   l.286  …/cac:AllowanceCharge[cbc:MultiplierFactorNumeric and not(cbc:BaseAmount)]   (R041)
+#   l.289  …/cac:AllowanceCharge[not(cbc:MultiplierFactorNumeric) and cbc:BaseAmount]   (R042)
+#   l.292  …/cac:AllowanceCharge                                                        (R040, R043)
+#   l.301  cac:PaymentMeans[…]                                    (non livrée)
+#   l.307  montants                                               (R051, lot 1)
+#   l.311, l.314  …/cac:InvoicePeriod/cbc:StartDate, …/cbc:EndDate (non livrées)
+#   l.318  cac:InvoiceLine | cac:CreditNoteLine                   (R120, R121 ; R100 et R101 : lot 3)
+#   l.361  cac:Price/cac:AllowanceCharge                          (non livrée)
+#   l.366  cac:Price/cbc:BaseQuantity[@unitCode]                  (R130)
+# Dans un pattern, un nœud n'est traité que par la PREMIÈRE règle dont le
+# contexte lui correspond.
+#   - Les contextes des lignes 286, 289 et 292 désignent les mêmes éléments
+#     (chemins ci-dessous), départagés par leurs prédicats : une remise ou une
+#     charge qui porte un pourcentage sans montant de base est captée par la
+#     règle 286 (R041 échoue : son test est false()) et n'atteint PAS la règle
+#     292 — R040 et R043 ne sont pas évaluées pour elle. De même, un montant de
+#     base sans pourcentage est capté par la règle 289 (R042). Seules les remises
+#     et charges qui portent les deux, ou aucun des deux, atteignent la règle 292.
+#   - Les règles placées avant la ligne 286 (document, devise de
+#     comptabilisation, parties) désignent des éléments d'autres noms : aucune ne
+#     capte un cac:AllowanceCharge.
+#   - Aucune règle placée avant la ligne 318 ne capte une ligne, ni avant la
+#     ligne 366 un cbc:BaseQuantity (le contexte des montants, ligne 307, ne
+#     nomme que des éléments de montant ; celui de la ligne 361 désigne un
+#     cac:AllowanceCharge) : ces deux contextes ne perdent aucun nœud.
+#   - Les autres patterns (éléments vides l.239, R080 l.257, règles nationales,
+#     listes de codes) n'ôtent aucun nœud à celui-ci.
+#
+# Contextes des remises et des charges (lignes 286, 289, 292), prédicats mis à
+# part :
+#   ubl-invoice:Invoice/cac:AllowanceCharge
+#   | ubl-invoice:Invoice/cac:InvoiceLine/cac:AllowanceCharge
+#   | ubl-creditnote:CreditNote/cac:AllowanceCharge
+#   | ubl-creditnote:CreditNote/cac:CreditNoteLine/cac:AllowanceCharge
+# Chemins à deux niveaux : la remise ou la charge enfant direct d'un élément de
+# document, et celle d'une ligne elle-même enfant direct de cet élément. Ni celle
+# d'un prix (cac:Price/cac:AllowanceCharge), ni celle d'une sous-ligne
+# (cac:SubCreditNoteLine), ni celle d'une ligne placée ailleurs ne sont visées.
+# Ces chemins ne commencent pas par « / » : ils désignent tout élément
+# CreditNote ou Invoice, où qu'il soit — la racine, et un élément de ce nom
+# placé dans une extension, traité comme au lot 1.
+# Les contextes des lignes (ligne 318) et de la quantité de base (ligne 366)
+# sont relatifs : toute cac:CreditNoteLine ou cac:InvoiceLine du fichier (une
+# cac:SubCreditNoteLine n'en est pas une), tout cac:Price/cbc:BaseQuantity qui
+# porte un attribut unitCode.
+#
+# Ce que le schéma de l'avoir garantit (schemas/oasis_ubl_2_1/, y compris à
+# l'intérieur d'une extension, dont le contenu est validé lorsqu'il est
+# déclaré) :
+#   - cbc:Amount, cbc:BaseAmount, cbc:LineExtensionAmount, cbc:PriceAmount,
+#     cbc:MultiplierFactorNumeric et les quantités sont des xs:decimal : toute
+#     valeur admise est convertible par xs:decimal(…) ; cbc:ChargeIndicator est
+#     un xs:boolean : « true », « false », « 1 » et « 0 » seulement ;
+#   - un cac:AllowanceCharge porte exactement un cbc:ChargeIndicator et un
+#     cbc:Amount, au plus un cbc:MultiplierFactorNumeric et un cbc:BaseAmount ;
+#     une ligne d'avoir porte AU PLUS un cbc:LineExtensionAmount et une
+#     cbc:CreditedQuantity (les deux sont facultatifs dans le schéma de l'avoir,
+#     contrairement à la facture), au plus un cac:Price ; un cac:Price porte
+#     exactement un cbc:PriceAmount et au plus un cbc:BaseQuantity.
+# Une valeur que xs:decimal(…) refuserait, ou plusieurs éléments là où
+# l'assertion en attend un, ne peuvent donc pas survenir après le schéma ; s'ils
+# survenaient, l'assertion échouerait sur une erreur : la règle est NON
+# ÉVALUABLE, jamais violée ni satisfaite. Restent atteignables : un commentaire
+# placé dans un cbc:ChargeIndicator (R043), une division qui ne tombe pas juste
+# (R120), et l'absence du montant net, de la quantité ou du prix d'une ligne
+# d'avoir (R120 compte alors 0, 1 ou 0, comme l'assertion).
+#
+# Signes : les montants, quantités et prix sont pris tels qu'ils sont écrits ;
+# aucune règle n'inverse un signe (un avoir n'est pas une facture négative).
+# Arithmétique : valeurs décimales exactes (aucun flottant), fractions pour les
+# comparaisons. Primitives communes avec la facture Peppol (importées telles
+# quelles, voir l'en-tête du module) : lecture xs:decimal, u:slack, sommes
+# arrondies au centime, affichage des montants.
+
+def _allowance_charge_contexts(credit_note: CreditNote) -> List[UblAllowanceChargeValues]:
+    return _determined(credit_note.allowance_charge_contexts, "ALLOWANCE_CHARGE_CONTEXTS_UNDETERMINED")
+
+
+def _line_contexts(credit_note: CreditNote) -> List[CreditNoteLineContext]:
+    return _determined(credit_note.line_contexts, "LINE_CONTEXTS_UNDETERMINED")
+
+
+def _price_base_quantities(credit_note: CreditNote) -> List[CreditNotePriceBaseQuantity]:
+    return _determined(credit_note.price_base_quantities, "PRICE_BASE_QUANTITIES_UNDETERMINED")
+
+
+# ------------------------------------------------------------
+# Désignation des lignes, des remises et des charges
+# ------------------------------------------------------------
+# Une ligne d'avoir de niveau document est désignée comme dans les règles
+# EN 16931 de l'avoir (même fonction) : « ligne d'avoir n° 2 », avec son
+# identifiant s'il diffère de sa position. Une autre ligne est désignée par sa
+# situation : « ligne d'avoir placée à l'intérieur d'un autre élément » (une
+# cac:CreditNoteLine d'un avoir placé dans une extension), « ligne d'un
+# document placé à l'intérieur de l'avoir » (une cac:InvoiceLine, qui ne peut
+# figurer dans un avoir qu'à l'intérieur d'une extension) ; précédée de son rang
+# lorsque le document en porte plusieurs, suivie de son identifiant lorsqu'il
+# est lisible.
+
+_NESTED_CREDIT_NOTE_LINE = "ligne d'avoir placée à l'intérieur d'un autre élément"
+_NESTED_INVOICE_LINE = "ligne d'un document placé à l'intérieur de l'avoir"
+_NESTED_ITEM_DOCUMENT = "d'un document placé à l'intérieur de l'avoir"
+
+
+def _line_labels(credit_note: CreditNote) -> Dict[str, str]:
+    """Emplacement XML réel d'une ligne -> sa désignation."""
+    labels = {xpath: label for xpath, label, _line in _en16931_credit_note_lines(credit_note)}
+    others = [line for line in (credit_note.line_contexts or [])
+              if line.location is not None and line.location.path not in labels]
+    for position, line in enumerate(others, 1):
+        label = _NESTED_INVOICE_LINE if line.element == "cac:InvoiceLine" else _NESTED_CREDIT_NOTE_LINE
+        if len(others) > 1:
+            label = f"{_ordinal(position)} {label}"
+        identifier = _normalize_space(line.line_ids[0]) if line.line_ids else ""
+        if identifier:
+            label += f" (identifiant « {identifier} »)"
+        labels[line.location.path] = label
+    return labels
+
+
+def _line_label(labels: Dict[str, str], location, element: Optional[str]) -> str:
+    if location is not None and location.path in labels:
+        return labels[location.path]
+    return _NESTED_INVOICE_LINE if element == "cac:InvoiceLine" else _NESTED_CREDIT_NOTE_LINE
+
+
+def _item_designations(credit_note: CreditNote, items: List[UblAllowanceChargeValues]) -> List[_ItemDesignation]:
+    """Désignation de chaque remise ou charge reçue, dans l'ordre (même
+    construction que pour la facture Peppol).
+
+    Niveau document : « remise appliquée à l'ensemble de l'avoir (20.00 EUR) ».
+    Ligne : « remise de 20.00 EUR appliquée à la ligne d'avoir n° 1 ». Lorsque le
+    même élément porte plusieurs remises (ou plusieurs charges), chacune est
+    précédée de son rang (« 2e remise… »)."""
+    labels = _line_labels(credit_note)
+    kinds = [_item_kind(item) for item in items]
+    groups = [(_item_parent(item), kind) for item, kind in zip(items, kinds)]
+    sizes: Dict[tuple, int] = {}
+    for group in groups:
+        sizes[group] = sizes.get(group, 0) + 1
+    ranks: Dict[tuple, int] = {}
+    designations: List[_ItemDesignation] = []
+    for index, item in enumerate(items):
+        kind, group = kinds[index], groups[index]
+        noun = "remise ou charge" if kind is None else ("charge" if kind else "remise")
+        ranks[group] = ranks.get(group, 0) + 1
+        prefix = f"{_ordinal(ranks[group])} " if sizes[group] > 1 else ""
+        money = _money(item.amounts[0]) if item.amounts and _normalize_space(item.amounts[0].raw_text) else ""
+        line_level = item.line_location is not None
+        if line_level:
+            line = _line_label(labels, item.line_location, item.line_element)
+            label = f"{prefix}{noun}" + (f" de {money}" if money else "") + f" appliquée à la {line}"
+        else:
+            wording = _NESTED_ITEM_DOCUMENT if item.document_is_root is False else _ROOT_WORDING.de_document
+            label = f"{prefix}{noun} appliquée à l'ensemble {wording}" + (f" ({money})" if money else "")
+        designations.append(_ItemDesignation(label=label, noun=noun, charge=kind, line_level=line_level))
+    return designations
+
+
+def _item_path(item: UblAllowanceChargeValues) -> str:
+    return _path(item.location, "/cn:CreditNote//cac:AllowanceCharge")
+
+
+def _designated(credit_note: CreditNote, selected: Callable[[UblAllowanceChargeValues], bool]):
+    """(élément, désignation) pour chaque remise ou charge retenue ; le rang
+    d'une remise se compte parmi TOUTES celles du même élément parent."""
+    items = _allowance_charge_contexts(credit_note)
+    return [(item, designation) for item, designation in zip(items, _item_designations(credit_note, items))
+            if selected(item)]
+
+
+# ------------------------------------------------------------
+# Remises et charges — PEPPOL-EN16931-R041, R042, R040, R043
+# ------------------------------------------------------------
+# Prédicats des règles des lignes 286 et 289, et élément qui atteint la règle
+# 292 : primitives de la facture Peppol (_percentage_without_base,
+# _base_without_percentage, _reaches_general_rule), lues sur les mêmes données.
+
+def _scope_r041(credit_note: CreditNote) -> Scope:
+    items = _allowance_charge_contexts(credit_note)
+    return _EVALUATED if any(map(_percentage_without_base, items)) else _NOT_APPLICABLE
+
+
+def _scope_r042(credit_note: CreditNote) -> Scope:
+    items = _allowance_charge_contexts(credit_note)
+    return _EVALUATED if any(map(_base_without_percentage, items)) else _NOT_APPLICABLE
+
+
+def check_peppol_cn_r041(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R041 (ligne 287), contexte ligne 286 (remise ou charge qui
+    porte un pourcentage sans montant de base) :
+        false()
+    L'assertion échoue pour chaque élément du contexte : une violation par
+    remise ou charge qui indique un pourcentage sans montant de base. Sans
+    aucun élément de ce contexte, la règle est NON APPLICABLE."""
+    credit_note = _require_credit_note(model)
+    return [
+        _violation(
+            "PEPPOL-EN16931-R041", bt=designation.term(_TERM_BASE),
+            field_name=f"Montant de base {designation.de_la}",
+            xpath=_item_path(item) + "/cbc:BaseAmount", line=_line(item.location),
+            values={"element": designation.label, "cette": designation.cette, "percent": _percent(item)},
+        )
+        for item, designation in _designated(credit_note, _percentage_without_base)
+    ]
+
+
+def check_peppol_cn_r042(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R042 (ligne 290), contexte ligne 289 (remise ou charge qui
+    porte un montant de base sans pourcentage, et que la règle 286 n'a pas
+    captée) :
+        false()
+    Une violation par remise ou charge qui indique un montant de base sans
+    pourcentage. Sans aucun élément de ce contexte, la règle est NON
+    APPLICABLE."""
+    credit_note = _require_credit_note(model)
+    return [
+        _violation(
+            "PEPPOL-EN16931-R042", bt=designation.term(_TERM_PERCENT),
+            field_name=f"Pourcentage {designation.de_la}",
+            xpath=_item_path(item) + "/cbc:MultiplierFactorNumeric", line=_line(item.location),
+            values={"element": designation.label, "cette": designation.cette,
+                    "base": " et ".join(_money(amount) for amount in item.base_amounts)},
+        )
+        for item, designation in _designated(credit_note, _base_without_percentage)
+    ]
+
+
+# PEPPOL-EN16931-R040 (lignes 293 à 297), contexte ligne 292 :
+#   not(cbc:MultiplierFactorNumeric and cbc:BaseAmount)
+#   or u:slack(if (cbc:Amount) then cbc:Amount else 0,
+#              (xs:decimal(cbc:BaseAmount) * xs:decimal(cbc:MultiplierFactorNumeric)) div 100, 0.02)
+# Le contexte ne reçoit que les éléments que les règles 286 et 289 n'ont pas
+# captés : ils portent un pourcentage ET un montant de base, ou aucun des deux.
+# Sans pourcentage ni montant de base, le premier membre est vrai : l'assertion
+# est satisfaite. Avec les deux : le montant (0 s'il est absent) est comparé à
+# « montant de base × pourcentage ÷ 100 », à 0.02 près, bornes incluses ;
+# aucun arrondi (la division par 100 est exacte). Un montant négatif reste
+# négatif : il n'est jamais comparé à la valeur absolue du calcul.
+# NON ÉVALUABLE (impossible après le schéma) : plusieurs cbc:Amount,
+# cbc:BaseAmount ou cbc:MultiplierFactorNumeric, ou une valeur que xs:decimal
+# refuse. Lecture des opérandes : _r040_operands (primitive de la facture
+# Peppol, mêmes données).
+
+def _scope_r040(credit_note: CreditNote) -> Scope:
+    items = [item for item in _allowance_charge_contexts(credit_note) if _reaches_general_rule(item)]
+    if not items:
+        return _NOT_APPLICABLE
+    try:
+        for item in items:
+            _r040_operands(item)
+    except _NotEvaluable as obstacle:
+        return (SCOPE_NOT_EVALUABLE, obstacle.motif)
+    return _EVALUATED
+
+
+def check_peppol_cn_r040(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R040 (lignes 293 à 297), contexte ligne 292 : le montant
+    d'une remise ou d'une charge qui porte un pourcentage et un montant de base
+    est égal à ce montant de base multiplié par le pourcentage et divisé par
+    100, à 0.02 près (texte de l'assertion : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_r040(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for item, designation in _designated(credit_note, _reaches_general_rule):
+        operands = _r040_operands(item)
+        if operands is None or _slack(*operands):
+            continue
+        _declared_value, expected = operands
+        declared = item.amounts[0] if item.amounts else None
+        currency = _shared_currency(list(item.amounts) + list(item.base_amounts))
+        errors.append(_violation(
+            "PEPPOL-EN16931-R040", bt=designation.term(_TERM_AMOUNT),
+            field_name=f"Montant {designation.de_la}",
+            xpath=_path(declared.location if declared is not None else None, _item_path(item) + "/cbc:Amount"),
+            line=_line(declared.location) if declared is not None else _line(item.location),
+            values={"element": designation.label, "cette": designation.cette, "percent": _percent(item),
+                    "base": _money(item.base_amounts[0]), "expected": _with_currency(_computed(expected), currency)},
+            received=_shown_value(declared.raw_text) if declared is not None else None,
+            expected=_computed(expected),
+        ))
+    return errors
+
+
+# PEPPOL-EN16931-R043 (ligne 298), contexte ligne 292 :
+#   normalize-space(cbc:ChargeIndicator/text()) = 'true'
+#   or normalize-space(cbc:ChargeIndicator/text()) = 'false'
+# Comparaison de CHAÎNES : seules les écritures « true » et « false » (espaces
+# XML de bord ignorés) satisfont l'assertion. Le schéma admet aussi « 1 » et
+# « 0 » (xs:boolean) : ce sont les deux valeurs fautives qu'un avoir conforme au
+# schéma peut porter. « cbc:ChargeIndicator/text() » désigne les nœuds texte un
+# par un : un commentaire placé dans l'élément en sépare deux, normalize-space
+# échoue sur une erreur de type — la règle est NON ÉVALUABLE (ce cas passe le
+# schéma, qui lit la valeur entière) ; de même avec plusieurs
+# cbc:ChargeIndicator (refusé par le schéma).
+# Comme R040, la règle ne reçoit que les éléments que les règles 286 et 289
+# n'ont pas captés : un indicateur « 1 » porté par une remise qui n'indique
+# qu'un pourcentage n'est pas signalé par cette règle (R041 l'est).
+
+def _scope_r043(credit_note: CreditNote) -> Scope:
+    items = [item for item in _allowance_charge_contexts(credit_note) if _reaches_general_rule(item)]
+    if not items:
+        return _NOT_APPLICABLE
+    for item in items:
+        if sum(len(nodes) for nodes in item.charge_indicator_text_nodes) > 1:
+            return _FRAGMENTED_TEXT if len(item.charge_indicator_text_nodes) == 1 else _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def check_peppol_cn_r043(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R043 (ligne 298), contexte ligne 292 : l'indicateur de
+    remise ou de charge est écrit « true » ou « false » (texte de l'assertion
+    et portée : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_r043(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    errors: List[RuleError] = []
+    for item, designation in _designated(credit_note, _reaches_general_rule):
+        nodes = [node for element in item.charge_indicator_text_nodes for node in element]
+        value = _normalize_space(nodes[0]) if nodes else ""
+        if value in ("true", "false"):
+            continue
+        errors.append(_violation(
+            "PEPPOL-EN16931-R043", bt=designation.term(_TERM_GROUP),
+            field_name="Indicateur de remise ou de charge",
+            xpath=_item_path(item) + "/cbc:ChargeIndicator", line=_line(item.location),
+            values={"element": designation.label,
+                    "constat": f"est écrit « {value} »" if value else "n'est pas renseigné"},
+            received=value or None,
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Lignes — PEPPOL-EN16931-R120, R121
+# ------------------------------------------------------------
+# Règle de contexte (ligne 318) : cac:InvoiceLine | cac:CreditNoteLine — toute
+# ligne du fichier. Variables de la règle (lignes 319 à 354) :
+#   lineExtensionAmount  if (cbc:LineExtensionAmount) then xs:decimal(cbc:LineExtensionAmount) else 0
+#   quantity             if (/ubl-invoice:Invoice) then
+#                          (if (cbc:InvoicedQuantity) then xs:decimal(cbc:InvoicedQuantity) else 1)
+#                        else (if (cbc:CreditedQuantity) then xs:decimal(cbc:CreditedQuantity) else 1)
+#   priceAmount          if (cac:Price/cbc:PriceAmount) then xs:decimal(cac:Price/cbc:PriceAmount) else 0
+#   baseQuantity         if (cac:Price/cbc:BaseQuantity and xs:decimal(cac:Price/cbc:BaseQuantity) != 0)
+#                        then xs:decimal(cac:Price/cbc:BaseQuantity) else 1
+#   allowancesTotal      if (cac:AllowanceCharge[normalize-space(cbc:ChargeIndicator) = 'false']) then
+#                          round(sum(cac:AllowanceCharge[normalize-space(cbc:ChargeIndicator) = 'false']
+#                                    /cbc:Amount/xs:decimal(.)) * 10 * 10) div 100
+#                        else 0
+#   chargesTotal         même expression avec 'true'
+# Lecture :
+#   - « /ubl-invoice:Invoice » teste la racine du fichier : ce module ne reçoit
+#     que des avoirs, la quantité est donc TOUJOURS cbc:CreditedQuantity (BT-129),
+#     y compris pour une cac:InvoiceLine placée dans une extension (qui n'en
+#     porte normalement pas : sa quantité vaut alors 1, sa quantité facturée
+#     n'est pas lue) ;
+#   - valeurs par défaut : montant net absent → 0, quantité absente → 1, prix
+#     absent → 0, quantité de base absente OU NULLE → 1 ;
+#   - remises et charges : celles de la ligne (enfants directs), retenues par
+#     comparaison de CHAÎNES sur la valeur entière de l'indicateur — « false »
+#     pour une remise, « true » pour une charge. « 0 » et « 1 », que les règles
+#     EN 16931 reconnaissent, ne le sont pas ici : une remise ou une charge
+#     ainsi écrite n'entre dans aucune des deux sommes ;
+#   - chaque somme est arrondie au centime (fn:round : demis vers +infini, donc
+#     -0.245 donne -0.24) ; ni le montant net, ni la quantité, ni le prix ne sont
+#     arrondis ;
+#   - aucun signe n'est inversé : une quantité créditée négative, un prix ou un
+#     montant net négatifs entrent tels quels dans le calcul.
+#
+# PEPPOL-EN16931-R120 (ligne 355) :
+#   u:slack($lineExtensionAmount,
+#           ($quantity * ($priceAmount div $baseQuantity)) + $chargesTotal - $allowancesTotal, 0.02)
+# Le montant net est comparé, à 0.02 près (bornes incluses), à « quantité ×
+# (prix ÷ quantité de base) + charges − remises ». Division : en XPath 2.0, le
+# nombre de décimales d'un quotient xs:decimal qui n'a pas d'écriture décimale
+# finie est « défini par l'implémentation » ; la règle calcule le quotient exact
+# et ses encadrements à dix-huit chiffres (primitive _r120_satisfied de la
+# facture Peppol) : si les réponses diffèrent, la règle est NON ÉVALUABLE
+# (motif PRECISION_DE_DIVISION), jamais satisfaite ni violée.
+# NON ÉVALUABLE aussi (impossible après le schéma) : plusieurs éléments là où
+# une variable en attend un, ou une valeur que xs:decimal refuse.
+
+def _line_operands(line: CreditNoteLineContext) -> _LineOperands:
+    """Valeurs des six variables de la règle de contexte des lignes, pour une
+    ligne d'un avoir (la quantité est la quantité créditée)."""
+    net = _decimal_operand(_raw_texts(line.line_extension_amounts), Decimal(0))
+    quantity = _decimal_operand(_raw_texts(line.credited_quantities), Decimal(1))
+    price = _decimal_operand(_raw_texts(line.price_amounts), Decimal(0))
+    declared_base = _decimal_operand(_raw_texts(line.base_quantities), None)
+    base_is_zero = declared_base is not None and declared_base == 0
+    kinds: List[str] = []
+    for item in line.allowance_charges:
+        if len(item.charge_indicators) > 1:
+            # normalize-space(cbc:ChargeIndicator) reçoit plusieurs éléments.
+            raise _NotEvaluable(MOTIF_MULTIPLE_VALUES)
+        kinds.append(_normalize_space(item.charge_indicators[0]) if item.charge_indicators else "")
+
+    def total(kind: str) -> Tuple[Decimal, Tuple[UblAllowanceChargeValues, ...]]:
+        selected = tuple(item for item, value in zip(line.allowance_charges, kinds) if value == kind)
+        values: List[Decimal] = []
+        for item in selected:
+            for amount in item.amounts:
+                value = _xs_decimal(amount.raw_text)
+                if value is None:
+                    raise _NotEvaluable(MOTIF_UNREADABLE_VALUE)
+                values.append(value)
+        return (_rounded_sum(values) if selected else Decimal(0)), selected
+
+    allowances, allowance_items = total("false")
+    charges, charge_items = total("true")
+    return _LineOperands(
+        net=net, quantity=quantity, price=price,
+        base=declared_base if declared_base is not None and not base_is_zero else Decimal(1),
+        base_is_zero=base_is_zero, allowances=allowances, charges=charges,
+        allowance_items=allowance_items, charge_items=charge_items,
+        ignored=sum(1 for value in kinds if value not in ("true", "false")),
+    )
+
+
+def _scope_r120(credit_note: CreditNote) -> Scope:
+    lines = _line_contexts(credit_note)
+    if not lines:
+        return _NOT_APPLICABLE
+    try:
+        for line in lines:
+            _r120_satisfied(_line_operands(line))
+    except _NotEvaluable as obstacle:
+        return (SCOPE_NOT_EVALUABLE, obstacle.motif)
+    return _EVALUATED
+
+
+def _r120_values(line: CreditNoteLineContext, operands: _LineOperands, label: str) -> dict:
+    """Valeurs du gabarit : ce que l'avoir déclare, et le résultat calculé."""
+    net = line.line_extension_amounts[0] if line.line_extension_amounts else None
+    quantity = line.credited_quantities[0] if line.credited_quantities else None
+    price = line.price_amounts[0] if line.price_amounts else None
+    base = line.base_quantities[0] if line.base_quantities else None
+    summed = [amount for item in operands.allowance_items + operands.charge_items for amount in item.amounts]
+    currency = _shared_currency([amount for amount in (net, price) if amount is not None] + summed)
+    if price is None:
+        price_text = "non indiqué, compté pour 0"
+    elif base is None:
+        price_text = _money(price)
+    elif operands.base_is_zero:
+        price_text = f"{_money(price)}, la quantité de base, nulle, étant comptée pour 1"
+    else:
+        price_text = f"{_money(price)} pour une quantité de base de {_shown_value(base.raw_text)}"
+    adjustments = ""
+    if operands.charge_items:
+        noun = "la charge" if len(operands.charge_items) == 1 else "les charges"
+        adjustments += f", plus {noun} ({_with_currency(_computed(Fraction(operands.charges)), currency)})"
+    if operands.allowance_items:
+        noun = "la remise" if len(operands.allowance_items) == 1 else "les remises"
+        adjustments += f", moins {noun} ({_with_currency(_computed(Fraction(operands.allowances)), currency)})"
+    expected = _expected_net(operands, Fraction(operands.price) / Fraction(operands.base))
+    return {
+        "ligne": label,
+        "observed": _money(net) if net is not None else "non indiqué, compté pour 0",
+        "quantite": _shown_value(quantity.raw_text) if quantity is not None else "non indiquée, comptée pour 1",
+        "prix": price_text,
+        "ajustements": adjustments,
+        "expected": _with_currency(_computed(expected), currency),
+    }
+
+
+def check_peppol_cn_r120(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R120 (ligne 355), contexte ligne 318 (toute ligne du
+    fichier) : le montant net de la ligne est égal à « quantité créditée × (prix
+    ÷ quantité de base) + charges − remises », à 0.02 près (texte de
+    l'assertion, variables et portée : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_r120(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for line in _line_contexts(credit_note):
+        operands = _line_operands(line)
+        if _r120_satisfied(operands):
+            continue
+        net = line.line_extension_amounts[0] if line.line_extension_amounts else None
+        base_path = _path(line.location, "/cn:CreditNote//" + line.element)
+        expected = _expected_net(operands, Fraction(operands.price) / Fraction(operands.base))
+        errors.append(_violation(
+            "PEPPOL-EN16931-R120", bt="BT-131", field_name="Montant net de ligne",
+            xpath=_path(net.location if net is not None else None, base_path + "/cbc:LineExtensionAmount"),
+            line=_line(net.location) if net is not None else _line(line.location),
+            variant="indicateur" if operands.ignored else None,
+            values=_r120_values(line, operands, _line_label(labels, line.location, line.element)),
+            received=_shown_value(net.raw_text) if net is not None else None,
+            expected=_computed(expected),
+        ))
+    return errors
+
+
+# PEPPOL-EN16931-R121 (ligne 356), contexte ligne 318 (toute ligne du fichier) :
+#   not(cac:Price/cbc:BaseQuantity) or xs:decimal(cac:Price/cbc:BaseQuantity) > 0
+# Sans quantité de base, l'assertion est satisfaite. Avec : sa valeur est
+# strictement supérieure à zéro. Zéro et les valeurs négatives, que le schéma
+# admet, violent la règle (aucune valeur absolue n'est prise).
+# NON ÉVALUABLE (impossible après le schéma) : plusieurs cbc:BaseQuantity, ou
+# une valeur que xs:decimal refuse. La règle ne lit aucune des autres variables
+# de R120 : elle reste évaluable lorsque R120 ne l'est pas.
+
+def _scope_r121(credit_note: CreditNote) -> Scope:
+    lines = _line_contexts(credit_note)
+    if not lines:
+        return _NOT_APPLICABLE
+    try:
+        for line in lines:
+            _decimal_operand(_raw_texts(line.base_quantities), None)
+    except _NotEvaluable as obstacle:
+        return (SCOPE_NOT_EVALUABLE, obstacle.motif)
+    return _EVALUATED
+
+
+def check_peppol_cn_r121(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R121 (ligne 356), contexte ligne 318 : la quantité de base
+    du prix, lorsqu'elle est indiquée, est supérieure à zéro (texte de
+    l'assertion : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_r121(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for line in _line_contexts(credit_note):
+        value = _decimal_operand(_raw_texts(line.base_quantities), None)
+        if value is None or value > 0:
+            continue
+        quantity = line.base_quantities[0]
+        errors.append(_violation(
+            "PEPPOL-EN16931-R121", bt="BT-149", field_name="Quantité de base du prix unitaire",
+            xpath=_path(quantity.location, _path(line.location, "/cn:CreditNote//" + line.element)
+                        + "/cac:Price/cbc:BaseQuantity"),
+            line=_line(quantity.location) if quantity.location is not None else _line(line.location),
+            values={"ligne": _line_label(labels, line.location, line.element),
+                    "observed": _shown_value(quantity.raw_text),
+                    "constat": "nulle" if value == 0 else "négative"},
+            received=_shown_value(quantity.raw_text),
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Quantité de base du prix — PEPPOL-EN16931-R130
+# ------------------------------------------------------------
+# Règle de contexte (ligne 366) : cac:Price/cbc:BaseQuantity[@unitCode] — toute
+# quantité de base de prix qui porte un attribut unitCode, où qu'elle soit (un
+# attribut vide existe). Variables (lignes 367 à 372) :
+#   hasQuantity  ../../cbc:InvoicedQuantity or ../../cbc:CreditedQuantity
+#   quantity     if (/ubl-invoice:Invoice) then ../../cbc:InvoicedQuantity else ../../cbc:CreditedQuantity
+# Assertion (ligne 373) :
+#   not($hasQuantity) or @unitCode = $quantity/@unitCode
+# « ../.. » est l'élément qui porte le cac:Price (la ligne d'avoir, une
+# sous-ligne d'avoir…). S'il ne porte aucune quantité, l'assertion est
+# satisfaite. Sinon, l'unité de la quantité de base est comparée, caractère pour
+# caractère, à celle de la quantité CRÉDITÉE (la racine du fichier est un avoir) :
+# comparaison générale avec une séquence éventuellement vide — fausse lorsque la
+# quantité créditée ne porte pas d'attribut unitCode, et fausse lorsque
+# l'élément ne porte qu'une quantité facturée (cas d'une cac:InvoiceLine placée
+# dans une extension). Une quantité de base sans attribut unitCode n'est pas
+# dans le contexte. Aucune conversion : la règle est toujours évaluable.
+
+def _scope_r130(credit_note: CreditNote) -> Scope:
+    return _EVALUATED if _price_base_quantities(credit_note) else _NOT_APPLICABLE
+
+
+def _holder_place(occurrence: CreditNotePriceBaseQuantity, labels: Dict[str, str]) -> str:
+    """Élément qui porte le prix, en tête de phrase."""
+    location = occurrence.holder_location
+    if location is not None and location.path in labels:
+        return "Sur la " + labels[location.path]
+    if occurrence.holder_element in ("cac:InvoiceLine", "cac:CreditNoteLine"):
+        return "Sur la " + _line_label(labels, location, occurrence.holder_element)
+    if occurrence.holder_element == "cac:SubCreditNoteLine":
+        identifier = _normalize_space(occurrence.holder_ids[0]) if occurrence.holder_ids else ""
+        return "Dans une sous-ligne d'avoir" + (f" (identifiant « {identifier} »)" if identifier else "")
+    return "Dans un élément placé à l'intérieur de l'avoir"
+
+
+def check_peppol_cn_r130(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R130 (ligne 373), contexte ligne 366 : l'unité de la
+    quantité de base du prix est celle de la quantité créditée (texte de
+    l'assertion et variables : commentaire ci-dessus). Formulations propres à
+    l'avoir (variantes « avoir » et « ecriture_avoir ») : celles de la facture
+    parlent de la quantité facturée."""
+    credit_note = _require_credit_note(model)
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for occurrence in _price_base_quantities(credit_note):
+        quantities = occurrence.credited_quantities
+        if not quantities and not occurrence.invoiced_quantity_count:
+            continue                                  # not($hasQuantity)
+        units = [quantity.unit_code for quantity in quantities if quantity.unit_code is not None]
+        if occurrence.unit_code in units:
+            continue
+        base_unit = _normalize_space(occurrence.unit_code)
+        values = {"lieu": _holder_place(occurrence, labels)}
+        same_code = [unit for unit in units if base_unit and _normalize_space(unit) == base_unit]
+        if same_code:
+            # Mêmes codes aux espaces près : la comparaison officielle porte sur le texte exact.
+            variant = "ecriture_avoir"
+            values["unit"] = base_unit
+        else:
+            variant = "avoir"
+            if not quantities:
+                compared = "qu'aucune quantité créditée n'y est indiquée"
+            elif not units:
+                compared = "que la quantité créditée n'indique aucune unité de mesure"
+            else:
+                compared = "que la quantité créditée " + _unit_phrase(units[0])
+            values.update(base_unit=_unit_phrase(occurrence.unit_code), compared=compared)
+        errors.append(_violation(
+            "PEPPOL-EN16931-R130", bt="BT-150", field_name="Unité de mesure de la quantité de base du prix unitaire",
+            xpath=_path(occurrence.location, "/cn:CreditNote//cac:Price/cbc:BaseQuantity") + "/@unitCode",
+            line=_line(occurrence.location), variant=variant, values=values,
+            received=occurrence.unit_code, expected=units[0] if units else None,
+        ))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -779,6 +1473,14 @@ IMPLEMENTATIONS = (
     ("PEPPOL-CN.PEPPOL-EN16931-R054", "PEPPOL-EN16931-R054", "COV-PEP-17", check_peppol_cn_r054),
     ("PEPPOL-CN.PEPPOL-EN16931-R055", "PEPPOL-EN16931-R055", "COV-PEP-17", check_peppol_cn_r055),
     ("PEPPOL-CN.PEPPOL-EN16931-R005", "PEPPOL-EN16931-R005", "COV-PEP-17", check_peppol_cn_r005),
+    # Lot 2 — remises, charges et lignes
+    ("PEPPOL-CN.PEPPOL-EN16931-R040", "PEPPOL-EN16931-R040", "COV-PEP-19", check_peppol_cn_r040),
+    ("PEPPOL-CN.PEPPOL-EN16931-R041", "PEPPOL-EN16931-R041", "COV-PEP-19", check_peppol_cn_r041),
+    ("PEPPOL-CN.PEPPOL-EN16931-R042", "PEPPOL-EN16931-R042", "COV-PEP-19", check_peppol_cn_r042),
+    ("PEPPOL-CN.PEPPOL-EN16931-R043", "PEPPOL-EN16931-R043", "COV-PEP-19", check_peppol_cn_r043),
+    ("PEPPOL-CN.PEPPOL-EN16931-R120", "PEPPOL-EN16931-R120", "COV-PEP-20", check_peppol_cn_r120),
+    ("PEPPOL-CN.PEPPOL-EN16931-R121", "PEPPOL-EN16931-R121", "COV-PEP-20", check_peppol_cn_r121),
+    ("PEPPOL-CN.PEPPOL-EN16931-R130", "PEPPOL-EN16931-R130", "COV-PEP-20", check_peppol_cn_r130),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -799,6 +1501,13 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "PEPPOL-CN.PEPPOL-EN16931-R054": _scope_document_contexts,
     "PEPPOL-CN.PEPPOL-EN16931-R055": _scope_r055,
     "PEPPOL-CN.PEPPOL-EN16931-R005": _scope_r005,
+    "PEPPOL-CN.PEPPOL-EN16931-R040": _scope_r040,
+    "PEPPOL-CN.PEPPOL-EN16931-R041": _scope_r041,
+    "PEPPOL-CN.PEPPOL-EN16931-R042": _scope_r042,
+    "PEPPOL-CN.PEPPOL-EN16931-R043": _scope_r043,
+    "PEPPOL-CN.PEPPOL-EN16931-R120": _scope_r120,
+    "PEPPOL-CN.PEPPOL-EN16931-R121": _scope_r121,
+    "PEPPOL-CN.PEPPOL-EN16931-R130": _scope_r130,
 }
 
 

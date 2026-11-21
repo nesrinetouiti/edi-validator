@@ -174,8 +174,10 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             # les dix implémentations du lot, pour l'avoir lu par le parser de l'avoir (modèle CreditNote). Aucune liste
             # de codes ; source : le fichier de validation Peppol 3.0.21.
             assert ruleset.enabled is True and ruleset.kind == "SPECIFIC" and ruleset.order == 20
+            # R20, lot 2 — attendu actualisé (avant : les dix implémentations du lot 1) : les sept du lot 2 à la suite.
             assert ruleset.implementation_ids == tuple("PEPPOL-CN.PEPPOL-EN16931-" + rule for rule in (
-                "R007", "R004", "R003", "R010", "R020", "R051", "R053", "R054", "R055", "R005"))
+                "R007", "R004", "R003", "R010", "R020", "R051", "R053", "R054", "R055", "R005",
+                "R040", "R041", "R042", "R043", "R120", "R121", "R130"))
             assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_CREDITNOTE",)
             assert ruleset.required_parser_ids == ("ubl_creditnote",)
             assert ruleset.required_model_types == ("CreditNote",)
@@ -260,7 +262,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R18, lot 8 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 65 identifiants) : soixante-quatorze identifiants de la facture CII.
     # R20, lot 1 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 identifiants) : dix identifiants des règles Peppol de
     # l'avoir.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74 + 10  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R20, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 + 10) : dix-sept identifiants des règles Peppol de l'avoir.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74 + 17  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

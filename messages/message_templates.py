@@ -1295,6 +1295,19 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     la variante « devise_absente » de la facture ; sa recommandation accorde
 #     « établi » avec « l'avoir » (celle de la facture dit « établie »).
 #   PEPPOL-EN16931-R004 n'a pas de gabarit : elle n'émet jamais de violation.
+#
+# Lot 2 (remises, charges et lignes) :
+#   - repris tels quels : PEPPOL-EN16931-R040, R041, R042, R043 (la remise ou la
+#     charge est désignée par la règle : « remise appliquée à l'ensemble de
+#     l'avoir », « … à la ligne d'avoir n° 1 »), R120 (ses deux formulations :
+#     la quantité citée est la quantité créditée, le texte ne dit pas
+#     « facturée ») et R121 ;
+#   - PEPPOL-EN16931-R130, variantes « avoir » et « ecriture_avoir » : la règle
+#     compare l'unité de la quantité de base à celle de la quantité CRÉDITÉE (la
+#     racine est un avoir) ; les formulations de la facture parlent de la
+#     quantité facturée (recommandation de la première, message de la seconde).
+#     Le message de la variante « avoir » est celui de la facture, mot pour mot
+#     (la comparaison est dite par la règle, `compared`).
 
 # Templates Peppol de la facture repris tels quels (liste fermée).
 _PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
@@ -1307,6 +1320,11 @@ _PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "peppol.PEPPOL-EN16931-R054.sans_devise",
     "peppol.PEPPOL-EN16931-R055.signe", "peppol.PEPPOL-EN16931-R055.operande",
     "peppol.PEPPOL-EN16931-R005", "peppol.PEPPOL-EN16931-R005.vide",
+    # Lot 2
+    "peppol.PEPPOL-EN16931-R040", "peppol.PEPPOL-EN16931-R041", "peppol.PEPPOL-EN16931-R042",
+    "peppol.PEPPOL-EN16931-R043",
+    "peppol.PEPPOL-EN16931-R120", "peppol.PEPPOL-EN16931-R120.indicateur",
+    "peppol.PEPPOL-EN16931-R121",
 )
 
 # (règle, variante, message, recommandation) — formulations propres à l'avoir.
@@ -1319,6 +1337,15 @@ _PEPPOL_CREDITNOTE_TEXTS: tuple[tuple[str, str, str, str], ...] = (
      "{montant} ({observed}) {constat}, mais la devise {de_document} n'est pas indiquée : les deux devises ne "
      "peuvent pas être comparées.",
      "Indiquez le code de la devise dans laquelle {document} est établi, " + _RELANCER),
+    # ---- Lot 2 — unité de la quantité de base du prix, comparée à la quantité créditée
+    ("PEPPOL-EN16931-R130", "avoir",
+     "{lieu}, la quantité de base du prix unitaire {base_unit}, alors {compared}.",
+     "Exprimez la quantité créditée et la quantité de base du prix unitaire dans la même unité de mesure, "
+     + _RELANCER),
+    ("PEPPOL-EN16931-R130", "ecriture_avoir",
+     "{lieu}, l'unité de la quantité de base du prix unitaire et celle de la quantité créditée (« {unit} ») ne sont "
+     "pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
+     "Écrivez les codes d'unité de mesure sans espace, " + _RELANCER),
 )
 
 PEPPOL_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

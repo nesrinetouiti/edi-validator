@@ -66,3 +66,23 @@ avoir dont tous les montants sont négatifs : signes conservés tels qu'écrits)
 (un second élément `CreditNote`, un élément `Invoice`, une partie), les cas non évaluables (texte coupé par un
 commentaire) et les erreurs multiples. Les règles violées attendues sont dans la colonne `regles_violees` du catalogue,
 dans l'ordre du rapport ; les règles EN 16931 qui y figurent sont la conséquence du défaut introduit.
+
+## R20, lot 2 : remises, charges et lignes
+
+Le lot 2 ajoute, à la suite des dix règles du lot 1, sept règles de `PEPPOL_BIS_CREDITNOTE` : PEPPOL-EN16931-R040,
+R041, R042, R043 (remises et charges de l'avoir et de ses lignes), R120, R121 (lignes d'avoir) et R130 (unité de la
+quantité de base du prix, comparée à celle de la quantité créditée). Un avoir reconnu reçoit donc 30 + 17 règles. Les
+cinq fixtures de R19 reconnues et lues n'en violent aucune (catalogue actualisé : colonne `regles_concernees`).
+
+Les 38 fichiers du lot 2 (`cnp_r20_r040_*` à `cnp_r20_r130_*`, `cnp_r20_lot2_multi_erreurs.xml`) sont dérivés de
+`cnp_valide_billing_01.xml` de la même façon. Tous sont conformes au schéma et reconnus. Ils couvrent, pour chaque
+règle : le cas invalide, le cas valide, l'écart égal à la marge de 0.02 (admis) et l'écart supérieur, les signes tels
+qu'ils sont écrits (remise ou montant net écrit négatif, charge et base négatives cohérentes, quantité de base
+négative : aucune inversion), les données absentes (quantité créditée comptée pour 1, prix et montant net comptés pour
+0), l'arrondi au centime des sommes de remises et de charges d'une ligne (demis vers plus l'infini : -0.245 donne
+-0.24), une division sans écriture décimale finie (règle non évaluable), un indicateur coupé par un commentaire (non
+évaluable), la « première règle du pattern » (une remise qui ne porte qu'un pourcentage n'est contrôlée que par R041),
+les éléments hors contexte (remise de prix, sous-ligne d'avoir pour R120, quantité de base sans unité) et les éléments
+placés dans une extension (avoir, ligne de facture dont la quantité facturée n'est pas lue : la racine est un avoir).
+Lorsqu'une remise ou une charge de niveau document est ajoutée, les totaux de l'avoir sont recalculés pour rester
+cohérents. Les règles violées attendues sont dans la colonne `regles_violees` du catalogue.

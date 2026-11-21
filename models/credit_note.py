@@ -30,6 +30,12 @@ if TYPE_CHECKING:
         UblTaxCurrencyCodeOccurrence,
     )
 
+if TYPE_CHECKING:
+    # R20, lot 2 : classes de données de la facture UBL réutilisées pour les
+    # remises, charges et quantités lues par les règles Peppol de l'avoir (même
+    # lecture, mêmes éléments UBL). Import pour l'annotation seulement.
+    from models.ubl_invoice import UblAllowanceChargeValues, UblQuantityOccurrence
+
 
 @dataclass
 class XmlLocation:
@@ -215,6 +221,54 @@ class CreditNoteLine:
 
 
 @dataclass
+class CreditNoteLineContext:
+    """R20, lot 2 (ajout) — une ligne, cac:CreditNoteLine ou cac:InvoiceLine, où
+    qu'elle soit dans l'avoir (ligne de niveau document, ligne d'un document placé
+    dans une extension), telle que la lisent les variables de la règle de contexte
+    des lignes Peppol (PEPPOL-EN16931-R120, R121). Chaque liste porte CHAQUE
+    occurrence de l'élément enfant, telle que déclarée ; [] s'il est absent.
+
+    `element` : « cac:CreditNoteLine » ou « cac:InvoiceLine ». `line_ids` : valeur
+    textuelle de chaque cbc:ID. `credited_quantities` : chaque cbc:CreditedQuantity
+    (la racine étant un avoir, c'est la quantité que lit l'assertion, même pour une
+    cac:InvoiceLine). `price_amounts`, `base_quantities` : chaque
+    cac:Price/cbc:PriceAmount et chaque cac:Price/cbc:BaseQuantity.
+    `allowance_charges` : chaque cac:AllowanceCharge enfant direct de la ligne."""
+
+    element: str = "cac:CreditNoteLine"
+    line_ids: List[str] = field(default_factory=list)
+    line_extension_amounts: List["UblAmountOccurrence"] = field(default_factory=list)
+    credited_quantities: List["UblQuantityOccurrence"] = field(default_factory=list)
+    price_amounts: List["UblAmountOccurrence"] = field(default_factory=list)
+    base_quantities: List["UblQuantityOccurrence"] = field(default_factory=list)
+    allowance_charges: List["UblAllowanceChargeValues"] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
+class CreditNotePriceBaseQuantity:
+    """R20, lot 2 (ajout) — un cac:Price/cbc:BaseQuantity qui porte un attribut
+    unitCode, où qu'il soit dans l'avoir (PEPPOL-EN16931-R130), avec ce que
+    l'assertion lit dans l'élément qui porte le cac:Price (« ../.. »).
+
+    `unit_code` : attribut unitCode de la quantité de base, tel quel.
+    `holder_element` : nom de l'élément qui porte le cac:Price
+    (« cac:CreditNoteLine », « cac:SubCreditNoteLine »…) ; `holder_location` :
+    son emplacement ; `holder_ids` : valeur textuelle de chacun de ses cbc:ID.
+    `credited_quantities` : chaque cbc:CreditedQuantity de cet élément ;
+    `invoiced_quantity_count` : nombre de ses cbc:InvoicedQuantity."""
+
+    raw_text: str = ""
+    unit_code: str = ""
+    holder_element: Optional[str] = None
+    holder_location: Optional[XmlLocation] = None
+    holder_ids: List[str] = field(default_factory=list)
+    credited_quantities: List["UblQuantityOccurrence"] = field(default_factory=list)
+    invoiced_quantity_count: int = 0
+    location: Optional[XmlLocation] = None
+
+
+@dataclass
 class CreditNote:
     """Avoir UBL 2.1 tel que lu après une validation XSD réussie."""
 
@@ -293,6 +347,20 @@ class CreditNote:
     customer_parties: Optional[List["UblPartyOccurrence"]] = None
     tax_currency_code_occurrences: Optional[List["UblTaxCurrencyCodeOccurrence"]] = None
     amount_occurrences: Optional[List["UblAmountOccurrence"]] = None
+
+    # --- R20, lot 2 : remises, charges et lignes lues par les règles Peppol de
+    # l'avoir (ajout ; aucun champ ci-dessus n'est modifié). None = non
+    # déterminé (modèle non rempli par le parser), jamais « aucun ».
+    #   allowance_charge_contexts : chaque cac:AllowanceCharge enfant direct d'un
+    #     élément de document (CreditNote, Invoice), ou d'une de ses lignes de
+    #     niveau document (contextes de PEPPOL-EN16931-R040 à R043) ;
+    #   line_contexts : chaque cac:CreditNoteLine et chaque cac:InvoiceLine, où
+    #     qu'elle soit (R120, R121) ;
+    #   price_base_quantities : chaque cac:Price/cbc:BaseQuantity qui porte un
+    #     attribut unitCode, où qu'il soit (R130).
+    allowance_charge_contexts: Optional[List["UblAllowanceChargeValues"]] = None
+    line_contexts: Optional[List[CreditNoteLineContext]] = None
+    price_base_quantities: Optional[List[CreditNotePriceBaseQuantity]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

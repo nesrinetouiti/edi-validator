@@ -117,6 +117,11 @@ _PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-CN.PEPPOL-EN16931-R003", "PEPPOL-CN.PEPPOL-EN16931-R010", "PEPPOL-CN.PEPPOL-EN16931-R020",
     "PEPPOL-CN.PEPPOL-EN16931-R051", "PEPPOL-CN.PEPPOL-EN16931-R053", "PEPPOL-CN.PEPPOL-EN16931-R054",
     "PEPPOL-CN.PEPPOL-EN16931-R055", "PEPPOL-CN.PEPPOL-EN16931-R005",
+    # R20, lot 2 — remises, charges et lignes (mêmes assertions que la facture
+    # Peppol, R16-b lot 2 ; fonctions propres au modèle de l'avoir).
+    "PEPPOL-CN.PEPPOL-EN16931-R040", "PEPPOL-CN.PEPPOL-EN16931-R041",
+    "PEPPOL-CN.PEPPOL-EN16931-R042", "PEPPOL-CN.PEPPOL-EN16931-R043",
+    "PEPPOL-CN.PEPPOL-EN16931-R120", "PEPPOL-CN.PEPPOL-EN16931-R121", "PEPPOL-CN.PEPPOL-EN16931-R130",
 )
 
 # R18, lot 1 — implémentations du ruleset EN16931_CORE_CII_INVOICE (facture CII
@@ -399,7 +404,8 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # du profil. Composition partielle et déclarée comme telle (lot livré
         # ci-dessus) : ce n'est pas une couverture exhaustive de Peppol BIS
         # Billing 3.0. Aucune liste de codes à ce lot. Avant R20 : vide et
-        # désactivé.
+        # désactivé. R20, lot 2 : sept règles ajoutées à la suite (remises,
+        # charges et lignes) ; toujours aucune liste de codes.
         required_parser_ids=("ubl_creditnote",),
         required_model_types=("CreditNote",),
         implementation_ids=_PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS,

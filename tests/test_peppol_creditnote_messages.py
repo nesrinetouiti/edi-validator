@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""R20, lot 1 — messages et recommandations des règles Peppol de l'avoir (profil PEPPOL_BIS_UBL_CREDITNOTE).
+"""R20, lots 1 et 2 — messages et recommandations des règles Peppol de l'avoir (profil PEPPOL_BIS_UBL_CREDITNOTE).
 
-Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le rapport pour les dix règles du lot 1
-(ruleset PEPPOL_BIS_CREDITNOTE). Même critère anti-artefacts que pour l'avoir EN 16931 et la facture Peppol :
+Ce fichier fixe, mot pour mot, les phrases réellement sérialisées dans le rapport pour les dix règles du lot 1 et les
+sept règles du lot 2 (ruleset PEPPOL_BIS_CREDITNOTE). Même critère anti-artefacts que pour l'avoir EN 16931 et la facture Peppol :
 français courant, phrase complète, aucun identifiant de règle ou de champ, aucun chemin XML, aucun marqueur de
 gabarit ; les identifiants restent publiés dans leurs champs techniques.
 
 Registre : messages/message_templates.py, PEPPOL_CREDITNOTE_REGISTRY. Les gabarits Peppol de la facture dont le
 texte convient à un avoir sont repris tels quels (mêmes objets) ; deux formulations sont propres à l'avoir :
 R010 (« documents électroniques » au lieu de « factures électroniques ») et R051 lorsque la devise de l'avoir
-n'est pas indiquée (« dans laquelle l'avoir est établi »). Aucun texte ne parle de « facture ».
+n'est pas indiquée (« dans laquelle l'avoir est établi »). Lot 2 : les gabarits de R040, R041, R042, R043, R120 (ses
+deux formulations) et R121 sont repris tels quels ; R130 a deux formulations propres à l'avoir (« quantité créditée »
+au lieu de « quantité facturée »). Aucun texte ne parle de « facture » ni de quantité « facturée ».
 
 La table RULE_MESSAGES a été écrite à la main d'après les gabarits et le contenu des fixtures, puis confrontée au
 vrai pipeline ; elle n'est jamais régénérée pour faire passer un test. Chaque gabarit du registre y figure au moins
@@ -36,7 +38,10 @@ CN_FIX = PROJECT_ROOT / "tests" / "fixtures" / "creditnote"
 R007, R004, R003 = "PEPPOL-EN16931-R007", "PEPPOL-EN16931-R004", "PEPPOL-EN16931-R003"
 R010, R020, R051 = "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R020", "PEPPOL-EN16931-R051"
 R053, R054, R055, R005 = "PEPPOL-EN16931-R053", "PEPPOL-EN16931-R054", "PEPPOL-EN16931-R055", "PEPPOL-EN16931-R005"
-LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005)
+R040, R041, R042, R043 = "PEPPOL-EN16931-R040", "PEPPOL-EN16931-R041", "PEPPOL-EN16931-R042", "PEPPOL-EN16931-R043"
+R120, R121, R130 = "PEPPOL-EN16931-R120", "PEPPOL-EN16931-R121", "PEPPOL-EN16931-R130"
+# R20, lot 2 — attendu actualisé (avant : les dix règles du lot 1) : lot 1 puis lot 2.
+LOT_RULE_IDS = (R007, R004, R003, R010, R020, R051, R053, R054, R055, R005, R040, R041, R042, R043, R120, R121, R130)
 # R004 n'émet jamais de violation (elle peut seulement être non évaluable) : ni message ni gabarit.
 RULES_WITH_MESSAGES = tuple(rule for rule in LOT_RULE_IDS if rule != R004)
 
@@ -82,6 +87,26 @@ ADVICE_EMPTY_CURRENCIES = (
     "retirez-la si la TVA est comptabilisée dans la devise de l'avoir. Relancez ensuite la validation.")
 
 SIGN_PREFIX = "Le signe du montant total de TVA dans la devise de comptabilisation ne peut pas être vérifié : "
+# R20, lot 2
+ADVICE_ALLOWANCE = ("Vérifiez le montant, le montant de base et le pourcentage de cette remise, puis corrigez la donnée "
+                    "erronée. Relancez ensuite la validation.")
+ADVICE_ADD_BASE = "Indiquez le montant de base de cette remise, ou retirez son pourcentage, " + RELAUNCH
+ADVICE_ADD_PERCENT = "Indiquez le pourcentage de cette remise, ou retirez son montant de base, " + RELAUNCH
+ADVICE_ADD_PERCENT_CHARGE = "Indiquez le pourcentage de cette charge, ou retirez son montant de base, " + RELAUNCH
+ADVICE_INDICATOR = "Écrivez « true » s'il s'agit d'une charge ou « false » s'il s'agit d'une remise, " + RELAUNCH
+ADVICE_NET = ("Vérifiez la quantité, le prix unitaire, les remises et les charges de cette ligne, puis corrigez son "
+              "montant net ou la donnée erronée. Relancez ensuite la validation.")
+ADVICE_NET_INDICATOR = (
+    "Écrivez « true » ou « false » dans l'indicateur de chaque remise ou charge de cette ligne : toute autre valeur "
+    "l'exclut de ce calcul. Vérifiez aussi la quantité, le prix unitaire et le montant net de la ligne. Relancez "
+    "ensuite la validation.")
+ADVICE_BASE_QUANTITY = ("Indiquez la quantité à laquelle se rapporte le prix unitaire de cette ligne, ou retirez la "
+                        "quantité de base si le prix vaut pour une seule unité, " + RELAUNCH)
+ADVICE_UNIT = ("Exprimez la quantité créditée et la quantité de base du prix unitaire dans la même unité de mesure, "
+               + RELAUNCH)
+ADVICE_UNIT_WRITING = "Écrivez les codes d'unité de mesure sans espace, " + RELAUNCH
+NET = "Le montant net ({}) de la {} ne correspond pas à la quantité ({}) multipliée par le prix unitaire ({}), soit {}."
+LINE1 = "ligne d'avoir n° 1"
 
 # (fixture, règle, gabarit, message, recommandation) — une ligne par formulation rencontrée.
 RULE_MESSAGES = [
@@ -171,6 +196,91 @@ RULE_MESSAGES = [
     ("cnp_r20_r005_devises_vides.xml", R005, "peppol.PEPPOL-EN16931-R005.vide",
      "La devise de comptabilisation de la TVA est déclarée sans valeur, et la devise de l'avoir n'est pas renseignée "
      "non plus : elles ne sont pas différentes l'une de l'autre.", ADVICE_EMPTY_CURRENCIES),
+    # ---- R20, lot 2 — remises et charges
+    ("cnp_r20_r040_document_montant_errone.xml", R040, "peppol.PEPPOL-EN16931-R040",
+     "Le montant de la remise appliquée à l'ensemble de l'avoir (20.00 EUR) ne correspond pas à 5 % de son montant de "
+     "base (200.00 EUR), soit 10.00 EUR.", ADVICE_ALLOWANCE),
+    ("cnp_r20_r040_ligne_hors_marge.xml", R040, "peppol.PEPPOL-EN16931-R040",
+     "Le montant de la remise de 20.03 EUR appliquée à la ligne d'avoir n° 1 ne correspond pas à 10 % de son montant "
+     "de base (200.00 EUR), soit 20.00 EUR.", ADVICE_ALLOWANCE),
+    ("cnp_r20_r040_signe_inverse.xml", R040, "peppol.PEPPOL-EN16931-R040",
+     "Le montant de la remise de -20.00 EUR appliquée à la ligne d'avoir n° 1 ne correspond pas à 10 % de son montant "
+     "de base (200.00 EUR), soit 20.00 EUR.", ADVICE_ALLOWANCE),
+    ("cnp_r20_r041_pourcentage_sans_base.xml", R041, "peppol.PEPPOL-EN16931-R041",
+     "La remise de 20.00 EUR appliquée à la ligne d'avoir n° 1 indique un pourcentage (10 %) sans le montant de base "
+     "auquel il s'applique.", ADVICE_ADD_BASE),
+    ("cnp_r20_r041_capte_avant_r043.xml", R041, "peppol.PEPPOL-EN16931-R041",
+     "La remise de 20.00 EUR appliquée à la ligne d'avoir n° 1 indique un pourcentage (10 %) sans le montant de base "
+     "auquel il s'applique.", ADVICE_ADD_BASE),
+    ("cnp_r20_r041_document_dans_extension.xml", R041, "peppol.PEPPOL-EN16931-R041",
+     "La remise appliquée à l'ensemble d'un document placé à l'intérieur de l'avoir (0.00 EUR) indique un pourcentage "
+     "(10 %) sans le montant de base auquel il s'applique.", ADVICE_ADD_BASE),
+    ("cnp_r20_r042_base_sans_pourcentage.xml", R042, "peppol.PEPPOL-EN16931-R042",
+     "La remise de 20.00 EUR appliquée à la ligne d'avoir n° 1 indique un montant de base (200.00 EUR) sans le "
+     "pourcentage qui s'y applique.", ADVICE_ADD_PERCENT),
+    ("cnp_r20_r042_document_charge.xml", R042, "peppol.PEPPOL-EN16931-R042",
+     "La charge appliquée à l'ensemble de l'avoir (10.00 EUR) indique un montant de base (200.00 EUR) sans le "
+     "pourcentage qui s'y applique.", ADVICE_ADD_PERCENT_CHARGE),
+    ("cnp_r20_lot2_multi_erreurs.xml", R042, "peppol.PEPPOL-EN16931-R042",
+     "La remise appliquée à l'ensemble de l'avoir (20.00 EUR) indique un montant de base (200.00 EUR) sans le "
+     "pourcentage qui s'y applique.", ADVICE_ADD_PERCENT),
+    ("cnp_r20_r043_indicateur_zero.xml", R043, "peppol.PEPPOL-EN16931-R043",
+     "L'indicateur qui distingue une remise d'une charge est écrit « 0 » pour la remise de 0.00 EUR appliquée à la "
+     "ligne d'avoir n° 1, alors que seules les valeurs « true » et « false » sont admises.", ADVICE_INDICATOR),
+    ("cnp_r20_r043_indicateur_un_et_montant_net.xml", R043, "peppol.PEPPOL-EN16931-R043",
+     "L'indicateur qui distingue une remise d'une charge est écrit « 1 » pour la charge de 20.00 EUR appliquée à la "
+     "ligne d'avoir n° 1, alors que seules les valeurs « true » et « false » sont admises.", ADVICE_INDICATOR),
+    ("cnp_r20_lot2_multi_erreurs.xml", R043, "peppol.PEPPOL-EN16931-R043",
+     "L'indicateur qui distingue une remise d'une charge est écrit « 1 » pour la charge de 5.00 EUR appliquée à la "
+     "ligne d'avoir n° 1, alors que seules les valeurs « true » et « false » sont admises.", ADVICE_INDICATOR),
+    # ---- R20, lot 2 — lignes
+    ("cnp_r20_r120_montant_net_errone.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("210.00 EUR", LINE1, "2", "100.00 EUR", "200.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_ecart_hors_marge.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("200.03 EUR", LINE1, "2", "100.00 EUR", "200.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_quantite_absente.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("200.00 EUR", LINE1, "non indiquée, comptée pour 1", "100.00 EUR", "100.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_prix_absent.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("200.00 EUR", LINE1, "2", "non indiqué, compté pour 0", "0.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_montant_net_absent.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("non indiqué, compté pour 0", LINE1, "2", "100.00 EUR", "200.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_signe_inverse.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("-200.00 EUR", LINE1, "2", "100.00 EUR", "200.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_deuxieme_ligne.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("60.00 EUR", "ligne d'avoir n° 2", "1", "50.00 EUR", "50.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r120_ligne_de_facture_dans_extension.xml", R120, "peppol.PEPPOL-EN16931-R120",
+     NET.format("20.00 EUR", "ligne d'un document placé à l'intérieur de l'avoir (identifiant « B1 »)",
+                "non indiquée, comptée pour 1", "10.00 EUR", "10.00 EUR"), ADVICE_NET),
+    ("cnp_r20_r043_indicateur_un_et_montant_net.xml", R120, "peppol.PEPPOL-EN16931-R120.indicateur",
+     NET.format("200.00 EUR", LINE1, "2", "110.00 EUR", "220.00 EUR"), ADVICE_NET_INDICATOR),
+    ("cnp_r20_lot2_multi_erreurs.xml", R120, "peppol.PEPPOL-EN16931-R120.indicateur",
+     NET.format("210.00 EUR", LINE1, "2", "100.00 EUR, la quantité de base, nulle, étant comptée pour 1",
+                "200.00 EUR"), ADVICE_NET_INDICATOR),
+    ("cnp_r20_r121_quantite_de_base_nulle.xml", R121, "peppol.PEPPOL-EN16931-R121",
+     "La quantité de base du prix unitaire (0) de la ligne d'avoir n° 1 est nulle : elle doit être supérieure à zéro.",
+     ADVICE_BASE_QUANTITY),
+    ("cnp_r20_lot2_multi_erreurs.xml", R121, "peppol.PEPPOL-EN16931-R121",
+     "La quantité de base du prix unitaire (0) de la ligne d'avoir n° 1 est nulle : elle doit être supérieure à zéro.",
+     ADVICE_BASE_QUANTITY),
+    ("cnp_r20_r121_quantite_de_base_negative.xml", R121, "peppol.PEPPOL-EN16931-R121",
+     "La quantité de base du prix unitaire (-1) de la ligne d'avoir n° 1 est négative : elle doit être supérieure à "
+     "zéro.", ADVICE_BASE_QUANTITY),
+    ("cnp_r20_r130_unite_differente.xml", R130, "peppol.PEPPOL-EN16931-R130.avoir",
+     "Sur la ligne d'avoir n° 1, la quantité de base du prix unitaire est exprimée dans l'unité « HUR », alors que la "
+     "quantité créditée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    ("cnp_r20_lot2_multi_erreurs.xml", R130, "peppol.PEPPOL-EN16931-R130.avoir",
+     "Sur la ligne d'avoir n° 1, la quantité de base du prix unitaire est exprimée dans l'unité « HUR », alors que la "
+     "quantité créditée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    ("cnp_r20_r130_quantite_sans_unite.xml", R130, "peppol.PEPPOL-EN16931-R130.avoir",
+     "Sur la ligne d'avoir n° 1, la quantité de base du prix unitaire est exprimée dans l'unité « C62 », alors que la "
+     "quantité créditée n'indique aucune unité de mesure.", ADVICE_UNIT),
+    ("cnp_r20_r130_sous_ligne.xml", R130, "peppol.PEPPOL-EN16931-R130.avoir",
+     "Dans une sous-ligne d'avoir (identifiant « 1.1 »), la quantité de base du prix unitaire est exprimée dans l'unité "
+     "« KGM », alors que la quantité créditée est exprimée dans l'unité « C62 ».", ADVICE_UNIT),
+    ("cnp_r20_r130_unite_espaces.xml", R130, "peppol.PEPPOL-EN16931-R130.ecriture_avoir",
+     "Sur la ligne d'avoir n° 1, l'unité de la quantité de base du prix unitaire et celle de la quantité créditée "
+     "(« C62 ») ne sont pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
+     ADVICE_UNIT_WRITING),
 ]
 
 SHARED_TEMPLATE_IDS = (
@@ -181,14 +291,22 @@ SHARED_TEMPLATE_IDS = (
     "peppol.PEPPOL-EN16931-R054.sans_devise",
     "peppol.PEPPOL-EN16931-R055.signe", "peppol.PEPPOL-EN16931-R055.operande",
     "peppol.PEPPOL-EN16931-R005", "peppol.PEPPOL-EN16931-R005.vide",
+    # R20, lot 2
+    "peppol.PEPPOL-EN16931-R040", "peppol.PEPPOL-EN16931-R041", "peppol.PEPPOL-EN16931-R042",
+    "peppol.PEPPOL-EN16931-R043", "peppol.PEPPOL-EN16931-R120", "peppol.PEPPOL-EN16931-R120.indicateur",
+    "peppol.PEPPOL-EN16931-R121",
 )
-OWN_TEMPLATE_IDS = ("peppol.PEPPOL-EN16931-R010.avoir", "peppol.PEPPOL-EN16931-R051.devise_absente_avoir")
+OWN_TEMPLATE_IDS = ("peppol.PEPPOL-EN16931-R010.avoir", "peppol.PEPPOL-EN16931-R051.devise_absente_avoir",
+                    # R20, lot 2
+                    "peppol.PEPPOL-EN16931-R130.avoir", "peppol.PEPPOL-EN16931-R130.ecriture_avoir")
 TEMPLATE_IDS = tuple(sorted(SHARED_TEMPLATE_IDS + OWN_TEMPLATE_IDS))
 
 _ARTEFACT = re.compile(
     r"PEPPOL-|\bR\d{3}\b|currencyID|TaxTotal|TaxCurrencyCode|EndpointID|ProfileID|CustomizationID|Schematron|XPath"
-    r"|CreditNote")
+    r"|CreditNote|AllowanceCharge|ChargeIndicator|BaseQuantity|unitCode|LineExtensionAmount|MultiplierFactorNumeric")
 _INVOICE_WORD = re.compile(r"\bfactures?\b", re.IGNORECASE)
+# R20, lot 2 : ni « facturée », ni « facturé » dans un texte de l'avoir (la quantité d'un avoir est créditée).
+_INVOICED_WORD = re.compile(r"\bfactur(?:é|ée|és|ées)\b", re.IGNORECASE)
 FIELD_NAMES = {
     R007: {"Identifiant du processus de facturation"},
     R003: {"Référence de l'acheteur ou du bon de commande"},
@@ -198,6 +316,12 @@ FIELD_NAMES = {
            "Total des lignes", "Montant total hors TVA", "Montant total TTC", "Montant net"},
     R053: {"Total de TVA détaillé par ventilations"}, R054: {"Total de TVA dans la devise de comptabilisation"},
     R055: {"Montant total de TVA dans la devise de comptabilisation"}, R005: {"Devise de comptabilisation de la TVA"},
+    # R20, lot 2
+    R040: {"Montant de la remise", "Montant de la charge"},
+    R041: {"Montant de base de la remise", "Montant de base de la charge"},
+    R042: {"Pourcentage de la remise", "Pourcentage de la charge"},
+    R043: {"Indicateur de remise ou de charge"}, R120: {"Montant net de ligne"},
+    R121: {"Quantité de base du prix unitaire"}, R130: {"Unité de mesure de la quantité de base du prix unitaire"},
 }
 
 
@@ -215,7 +339,7 @@ def _peppol_entries(report):
 
 def test_the_table_covers_every_delivered_rule_and_every_template():
     assert {rule for _f, rule, _t, _m, _r in RULE_MESSAGES} == set(RULES_WITH_MESSAGES)
-    assert len(LOT_RULE_IDS) == 10 and len(RULES_WITH_MESSAGES) == 9
+    assert len(LOT_RULE_IDS) == 17 and len(RULES_WITH_MESSAGES) == 16      # R20, lot 2 — avant : 10 et 9
     assert {template for _f, _rule, template, _m, _r in RULE_MESSAGES} == set(TEMPLATE_IDS)
     assert all(template.startswith("peppol." + rule) for _f, rule, template, _m, _r in RULE_MESSAGES)
 
@@ -247,6 +371,7 @@ def test_every_published_peppol_text_reads_like_plain_french_and_never_speaks_of
         for entry in report["erreurs"]:
             for text in (entry["message"], entry["recommandation"]):
                 assert _INVOICE_WORD.search(text) is None, (path.name, text)
+                assert _INVOICED_WORD.search(text) is None, (path.name, text)          # R20, lot 2
         for entry in _peppol_entries(report):
             for text in (entry["message"], entry["recommandation"]):
                 assert_reads_like_plain_french(text, context=path.name)
@@ -291,10 +416,12 @@ def test_peppol_creditnote_templates_are_a_closed_registry():
         assert shared is mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)        # aucune copie du texte
         template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
         assert _INVOICE_WORD.search(template.message_pattern + " " + template.recommendation_pattern) is None
+        assert _INVOICED_WORD.search(template.message_pattern + " " + template.recommendation_pattern) is None
     # Gabarits propres à l'avoir : absents de tout autre registre, terminés par « puis relancez la validation. ».
     for template_id in OWN_TEMPLATE_IDS:
         template = mt.PEPPOL_CREDITNOTE_REGISTRY.get_template(template_id)
         assert template.recommendation_pattern.endswith(RELAUNCH) and template.message_type == "BUSINESS"
+        assert _INVOICED_WORD.search(template.message_pattern + " " + template.recommendation_pattern) is None
         for registry in (mt.PILOT_REGISTRY, mt.EN16931_REGISTRY, mt.EN16931_INVOICE_REGISTRY,
                          mt.PEPPOL_INVOICE_REGISTRY, mt.CII_INVOICE_REGISTRY):
             assert template_id not in registry
@@ -308,6 +435,22 @@ def test_peppol_creditnote_templates_are_a_closed_registry():
     own = mt.PEPPOL_CREDITNOTE_REGISTRY.get_template("peppol.PEPPOL-EN16931-R051.devise_absente_avoir")
     assert own.message_pattern == invoice_r051.message_pattern
     assert own.recommendation_pattern == invoice_r051.recommendation_pattern.replace("est établie", "est établi")
+    # R20, lot 2 : les deux formulations de R130 de la facture (quantité « facturée ») ne sont pas reprises ; celles de
+    # l'avoir gardent le message de la facture quand il convient, et disent « quantité créditée » sinon.
+    for template_id in ("peppol.PEPPOL-EN16931-R130", "peppol.PEPPOL-EN16931-R130.ecriture"):
+        assert template_id not in mt.PEPPOL_CREDITNOTE_REGISTRY
+        invoice_template = mt.PEPPOL_INVOICE_REGISTRY.get_template(template_id)
+        assert "quantité facturée" in invoice_template.message_pattern + invoice_template.recommendation_pattern
+    own_r130 = mt.PEPPOL_CREDITNOTE_REGISTRY.get_template("peppol.PEPPOL-EN16931-R130.avoir")
+    invoice_r130 = mt.PEPPOL_INVOICE_REGISTRY.get_template("peppol.PEPPOL-EN16931-R130")
+    assert own_r130.message_pattern == invoice_r130.message_pattern
+    assert own_r130.recommendation_pattern == invoice_r130.recommendation_pattern.replace(
+        "quantité facturée", "quantité créditée")
+    own_writing = mt.PEPPOL_CREDITNOTE_REGISTRY.get_template("peppol.PEPPOL-EN16931-R130.ecriture_avoir")
+    invoice_writing = mt.PEPPOL_INVOICE_REGISTRY.get_template("peppol.PEPPOL-EN16931-R130.ecriture")
+    assert own_writing.message_pattern == invoice_writing.message_pattern.replace(
+        "quantité facturée", "quantité créditée")
+    assert own_writing.recommendation_pattern == invoice_writing.recommendation_pattern
     # Registres existants : nombre de gabarits inchangé.
     assert len(mt.PEPPOL_INVOICE_TEMPLATES) == 65 and len(mt.PILOT_TEMPLATES) == 3
 

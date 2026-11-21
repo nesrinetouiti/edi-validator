@@ -695,7 +695,9 @@ def test_the_credit_note_model_has_no_nested_line_field():
         # R20, lot 1 — attendu actualisé (avant : « "document_contexts", "supplier_parties", "customer_parties",
         # "tax_currency_code_occurrences", "amount_occurrences", » figuraient ici) : ces cinq champs sont ajoutés aussi
         # au modèle de l'avoir (règles Peppol de l'avoir, mêmes classes), sans modifier ses autres champs.
-        "allowance_charge_contexts", "line_contexts", "price_base_quantities",
+        # R20, lot 2 — attendu actualisé (avant : « "allowance_charge_contexts", "line_contexts",
+        # "price_base_quantities", » figuraient ici) : ces trois champs sont ajoutés aussi au modèle de l'avoir (règles
+        # Peppol des remises, charges et lignes de l'avoir), sans modifier ses autres champs.
         # R16-b, lot 3 — attendu actualisé (avant : les seize premiers) : sept champs ajoutés pour les compléments
         # syntaxiques du profil Peppol (dates, éléments vides, pays et enregistrements fiscaux des parties,
         # éléments de montant), sans modifier les autres.
