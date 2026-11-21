@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from lxml import etree
+from config.settings import Settings
 
 from pipeline.format_detector import (
     FORMAT_CII,
@@ -270,6 +271,9 @@ class ExecutionTrace:
     # choisi (selected_profile_id). None : observation non tentée (une des sept
     # conditions de l'exception R9-A4 n'est pas réunie ; aucun schéma exécuté).
     structural_compatibility: "StructuralCompatibility | None" = None
+    # X1/X2 — réglages validés injectés par l'appelant (config/settings.py) ;
+    # jamais sérialisés. None : réglages par défaut (contrat V3 Core).
+    settings: "Settings | None" = field(default=None, repr=False, compare=False)
 
     def step(self, name: str) -> None:
         self.executed_steps.append(name)
@@ -388,6 +392,7 @@ def _finish(
         document_type=document_type,
         xsd_used=xsd_used,
         execution_trace=trace,
+        settings=trace.settings,
     )
     return DocumentValidation(report=report, trace=trace)
 
@@ -882,6 +887,7 @@ def validate_document(
     inventory: ResourceInventory | None = None,
     ruleset_registry: Mapping[str, RulesetDefinition] | None = None,
     project_root: Path | None = None,
+    settings: Settings | None = None,
 ) -> DocumentValidation:
     """Pipeline canonique multiprofil (une seule chaîne, un seul rapport).
 
@@ -891,7 +897,9 @@ def validate_document(
     """
     if service_context is not None and not isinstance(service_context, ValidationTargetContext):
         raise ValueError("SERVICE_CONTEXT_INVALID")
-    trace = ExecutionTrace(service_context=service_context)
+    if settings is not None and not isinstance(settings, Settings):
+        raise ValueError("SETTINGS_INVALID")
+    trace = ExecutionTrace(service_context=service_context, settings=settings)
     root = _PROJECT_ROOT if project_root is None else Path(project_root)
 
     # ---- 1. Input Handler --------------------------------------------------

@@ -10,6 +10,7 @@ import re
 
 from pipeline.input_handler import InputError
 from pipeline.xsd_validator import XsdError, XsdValidationResult
+from config.settings import DEFAULT_SETTINGS, Settings
 from pipeline.rules_validator import RulesValidationResult
 from rules.business_rules import RuleError
 from rules.dispatcher import RuleValidationResult
@@ -782,6 +783,7 @@ def generate_report(
     xsd_used:        Optional[str]                  = None,
     *,
     execution_trace: Optional[Any]                  = None,
+    settings:        Optional[Settings]             = None,
 ) -> dict:
     """Génère le rapport JSON legacy et, lorsque `execution_trace` (contexte
     d'exécution réel de l'orchestrateur, keyword-only, optionnel) est fourni,
@@ -814,6 +816,7 @@ def generate_report(
         })
 
     # Erreurs XSD
+    _xsd_pairs = []
     if xsd_result is not None and xsd_result.has_errors():
         _xsd_name = (
             xsd_used
@@ -821,7 +824,7 @@ def generate_report(
                 "F1BASE_UBL-invoice-2.1.xsd")
         )
         for err in xsd_result.errors:
-            all_errors.append({
+            _xsd_pairs.append(({
                 "niveau": (
                     "DETECTION FORMAT"
                     if err.code == "UNSUPPORTED_DOCUMENT_TYPE"
@@ -853,7 +856,28 @@ def generate_report(
                            f"{_xsd_name} (AIFE v3.1)."
                     )
                 ),
-            })
+            }, err))
+
+    # X1 (guide X1-D) : champs additifs, uniquement avec l'indicateur principal
+    # actif et un contexte d'exécution réel ; sinon entrées V3 Core inchangées.
+    _x1_extras: dict = {}
+    _settings = DEFAULT_SETTINGS if settings is None else settings
+    if _xsd_pairs and _context is not None and _settings.xsd_advanced_enabled:
+        from pipeline.xsd_advanced import X1Context, enrich_xsd_entries
+        _schema_resolution = getattr(execution_trace, "schema_resolution", None)
+        _detection = getattr(execution_trace, "detection", None)
+        _profile = getattr(execution_trace, "profile", None)
+        _x1_context = X1Context(
+            profile_id=_profile.profile_id if _profile is not None else None,
+            document_type=(document_type or xsd_result.document_type),
+            syntax=(_detection.syntax.value if _detection is not None else None),
+            xsd_used=(xsd_used or xsd_result.xsd_used),
+            xsd_path=(_schema_resolution.xsd_path if _schema_resolution is not None else None),
+        )
+        _x1_entries, _x1_extras = enrich_xsd_entries(_xsd_pairs, _x1_context, _settings)
+        all_errors.extend(_x1_entries)
+    else:
+        all_errors.extend(entry for entry, _err in _xsd_pairs)
 
     # Erreurs métier — ligne maintenant lue depuis err.line
     if rules_result is not None and rules_result.has_errors():
@@ -982,6 +1006,9 @@ def generate_report(
         _scope_notice = _partial_scope_notice(_context, execution_trace)
         if _scope_notice is not None:
             report[PARTIAL_SCOPE_KEY] = _scope_notice
+
+    # X1 : champ de rapport additionnel (cascade), seulement sous indicateur.
+    report.update(_x1_extras)
 
     os.makedirs(output_dir, exist_ok=True)
     filepath = _write_report_file(output_dir, _build_filename(invoice_id, status_code), report)
