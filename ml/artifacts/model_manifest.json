@@ -1,7 +1,7 @@
 {
   "model_file": "model.joblib",
-  "model_sha256": "1c614a4072907483afdb098c4c4b4e5b7803a5ccfd2ded3e79ea793bf34b4987",
-  "model_version": "edi-isolation-forest-v2",
+  "model_sha256": "f91e27755a43ccd916912678640da31a45f77496a75c24a5d6bf13898f56481e",
+  "model_version": "edi-isolation-forest-v3",
   "algorithm": "sklearn.ensemble.IsolationForest",
   "parameters": {
     "n_estimators": 500,
@@ -10,12 +10,13 @@
     "n_jobs": 1,
     "max_samples": 256,
     "max_features": 0.8,
-    "preprocessing": "raw"
+    "preprocessing": "raw",
+    "population": "tout_le_train"
   },
   "preprocessing": "raw",
   "preprocessing_params": null,
   "threshold": {
-    "decision_offset_shift": -0.1838808910402237,
+    "decision_offset_shift": -0.030094606575989724,
     "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"
   },
   "feature_schema_version": "edi-features-v1",
@@ -33,8 +34,9 @@
   "dataset_file": "ml/data/dataset.csv",
   "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
   "reference_population": {
-    "rows": 5068,
-    "definition": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0"
+    "rows": 5412,
+    "population": "tout_le_train",
+    "definition": "partition train, EUR, synthétique, développement, toutes étiquettes ignorées"
   },
   "score_convention": "decision_function : < 0 atypique, > 0 normal, = 0 frontière à revoir",
   "status": "indicatif : ne modifie ni la conformité ni le code du rapport",
@@ -42,38 +44,38 @@
   "joblib_version": "1.5.3",
   "numpy_version": "2.4.4",
   "python_version": "3.12.10",
-  "protocol_sha256": "ceec3d166e120ceadc215e0eeb331a471659c1d869be22a0dd420850121ffb71",
+  "protocol_sha256": "988446b0c815fbd47a80a34d42db3c98bee9b8d670e2abe889aa34851127c329",
   "selection": {
-    "search_budget": 24,
+    "search_budget": 108,
     "validation": {
       "n": 1188,
       "positives": 91,
       "prevalence": 0.0765993265993266,
-      "tp": 87,
-      "fp": 260,
-      "tn": 837,
-      "fn": 4,
-      "accuracy": 0.7777777777777778,
-      "balanced_accuracy": 0.8595169643483227,
-      "precision": 0.2507204610951009,
-      "recall": 0.9560439560439561,
-      "f1": 0.3972602739726027,
-      "false_positive_rate": 0.23701002734731086,
-      "false_negative_rate": 0.04395604395604396,
-      "flagged": 347,
-      "flagged_share": 0.29208754208754206,
+      "tp": 80,
+      "fp": 26,
+      "tn": 1071,
+      "fn": 11,
+      "accuracy": 0.9688552188552189,
+      "balanced_accuracy": 0.927709938193074,
+      "precision": 0.7547169811320755,
+      "recall": 0.8791208791208791,
+      "f1": 0.8121827411167513,
+      "false_positive_rate": 0.023701002734731084,
+      "false_negative_rate": 0.12087912087912088,
+      "flagged": 106,
+      "flagged_share": 0.08922558922558922,
       "boundary": 0,
-      "average_precision": 0.7688166617610726,
-      "roc_auc": 0.9607170404800305
+      "average_precision": 0.9330877254511857,
+      "roc_auc": 0.9867971590852174
     },
     "validation_operational": {
-      "recall_under_constraints": 0.5934065934065934,
-      "threshold": -0.1838808910402237,
+      "recall_under_constraints": 0.8461538461538461,
+      "threshold": -0.030094606575989724,
       "rule": "RAPPEL_SOUS_CONTRAINTES",
-      "recall": 0.5934065934065934,
-      "precision": 0.9642857142857143,
-      "false_positive_rate": 0.0018231540565177757,
-      "f1": 0.7346938775510204,
+      "recall": 0.8461538461538461,
+      "precision": 0.9506172839506173,
+      "false_positive_rate": 0.0036463081130355514,
+      "f1": 0.8953488372093024,
       "feasible_under_constraints": true
     }
   }
