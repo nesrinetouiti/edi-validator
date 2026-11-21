@@ -1,0 +1,13 @@
+# Configuration canonique d'EDI Validator.
+# Valeurs par défaut : elles reproduisent le contrat V3 Core (aucun champ X1).
+# Chaque sous-indicateur X1 exige l'indicateur principal ; une combinaison
+# incohérente est refusée au chargement (ConfigurationError).
+
+# X1 — analyse XSD avancée (Guide V1, X1-D.1)
+xsd_advanced_enabled: false
+xsd_consolidation_enabled: false
+xsd_details_enabled: false
+xsd_confidence_visible: false
+xsd_xml_snippet_enabled: false
+xsd_priority_enabled: false
+xsd_cascade_enabled: false
