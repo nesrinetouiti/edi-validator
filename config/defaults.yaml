@@ -11,3 +11,11 @@ xsd_confidence_visible: false
 xsd_xml_snippet_enabled: false
 xsd_priority_enabled: false
 xsd_cascade_enabled: false
+
+# X2 — correction assistée XML (Guide X2-D.1). L'application exige l'indicateur
+# principal ; l'application groupée exige l'application.
+xml_correction_enabled: false
+xml_correction_apply_enabled: false
+xml_correction_bulk_apply_enabled: false
+# Durée de conservation des candidats et rapports de revalidation (jours).
+xml_correction_retention_days: 7

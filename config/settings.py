@@ -21,6 +21,9 @@ X1_SUB_FLAGS = (
     "xsd_priority_enabled",
     "xsd_cascade_enabled",
 )
+X2_MASTER_FLAG = "xml_correction_enabled"
+X2_APPLY_FLAG = "xml_correction_apply_enabled"
+X2_BULK_FLAG = "xml_correction_bulk_apply_enabled"
 
 
 class ConfigurationError(ValueError):
@@ -46,16 +49,26 @@ class Settings:
     xsd_xml_snippet_enabled: bool = False
     xsd_priority_enabled: bool = False
     xsd_cascade_enabled: bool = False
+    xml_correction_enabled: bool = False
+    xml_correction_apply_enabled: bool = False
+    xml_correction_bulk_apply_enabled: bool = False
+    xml_correction_retention_days: int = 7
 
     def __post_init__(self) -> None:
         for f in fields(self):
             value = getattr(self, f.name)
             if f.type in ("bool", bool) and type(value) is not bool:
                 raise ConfigurationError("CONFIG_TYPE_INVALID", f.name, "booléen attendu")
+            if f.type in ("int", int) and (type(value) is not int or value < 0):
+                raise ConfigurationError("CONFIG_TYPE_INVALID", f.name, "entier positif ou nul attendu")
         if not self.xsd_advanced_enabled:
             for key in X1_SUB_FLAGS:
                 if getattr(self, key):
                     raise ConfigurationError("CONFIG_SUBFLAG_REQUIRES_MASTER", key, X1_MASTER_FLAG)
+        if self.xml_correction_apply_enabled and not self.xml_correction_enabled:
+            raise ConfigurationError("CONFIG_SUBFLAG_REQUIRES_MASTER", X2_APPLY_FLAG, X2_MASTER_FLAG)
+        if self.xml_correction_bulk_apply_enabled and not self.xml_correction_apply_enabled:
+            raise ConfigurationError("CONFIG_SUBFLAG_REQUIRES_MASTER", X2_BULK_FLAG, X2_APPLY_FLAG)
 
     # Vues dérivées : un sous-indicateur n'a d'effet que si l'indicateur principal
     # est actif (garanti par la validation ci-dessus).
