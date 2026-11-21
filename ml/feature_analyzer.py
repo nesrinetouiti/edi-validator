@@ -1,8 +1,8 @@
 """R27 — explications statistiques indicatives par z-score.
 
 Les moyennes et écarts types (population, ddof = 0) sont calculés sur la population
-d'entraînement réellement retenue par le modèle livré (partition `train` uniquement, population
-lue dans son manifeste) et versionnés dans
+d'entraînement réellement retenue par le modèle livré (partitions de développement `train` et
+`validation`, jamais le test ni les confirmations ; population lue dans son manifeste) et versionnés dans
 `ml/artifacts/feature_stats.json` avec les empreintes du dataset et du schéma. Un écart type
 nul donne `NON_VARIANT` et `z_score = None` (jamais un zéro inventé). Seuils indicatifs
 |z| > 2 (atypique) et |z| > 3 (très atypique), tolérance de calcul de 1e-9 aux frontières.
@@ -36,9 +36,10 @@ SUSPECT_LEVELS = ("ATYPIQUE", "TRES_ATYPIQUE")
 DOMAIN_CURRENCY = "EUR"
 MODEL_MANIFEST = ROOT / "ml" / "artifacts" / "model_manifest.json"
 POPULATION_DEFINITIONS = {
-    "etiquette_0": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
-    "tout_le_train": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes "
-                     "(ignorées), population d'entraînement du modèle livré",
+    "etiquette_0": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, "
+                   "étiquette 0",
+    "tout_le_train": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, "
+                     "toutes étiquettes (ignorées), population d'entraînement du modèle livré",
 }
 LABELS = {
     "total_ht": "Total hors TVA", "total_tva": "Total de TVA", "taux_tva": "Taux de TVA dominant",

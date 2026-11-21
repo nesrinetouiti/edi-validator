@@ -1,7 +1,8 @@
 """Isolation Forest : reproductibilité, manifeste, convention du score, pannes contrôlées,
-prétraitements appris, populations d'entraînement, calibration du seuil, protocole v3 figé,
-sélection et seuil sur la validation, règle d'arrêt, ensemble de confirmation figé, indépendant et
-lu une seule fois, protocoles v1/v2 conservés, cohérence document par document des artefacts livrés.
+prétraitements appris, populations d'entraînement, calibration du seuil, protocole v4 figé, plis
+groupés par famille, sélection robuste multi-graines, estimation imbriquée, règle d'arrêt, ensemble
+de confirmation figé, indépendant et lu une seule fois, protocoles v1 à v3 conservés, cohérence
+document par document des artefacts livrés.
 
 Les tests d'entraînement utilisent un petit dataset construit ici et des dossiers temporaires ;
 le modèle livré n'est jamais réécrit par les tests.
@@ -31,8 +32,9 @@ from ml.models import FEATURE_NAMES, FeatureRecord
 
 ROOT = Path(__file__).resolve().parent.parent
 SHIPPED = ROOT / "ml" / "artifacts"
-EVALUATION = ROOT / "ml" / "evaluation" / "v3"
+EVALUATION = ROOT / "ml" / "evaluation" / "v4"
 HISTORICAL_PROTOCOL_SHA = "b3d7aafb80081b7299fb3e09523433e2aec7d553ddb8a10dc803f5c21723166d"
+HISTORICAL_PROTOCOL_V3_SHA = "988446b0c815fbd47a80a34d42db3c98bee9b8d670e2abe889aa34851127c329"
 HISTORICAL_PROTOCOL_V2_SHA = "ceec3d166e120ceadc215e0eeb331a471659c1d869be22a0dd420850121ffb71"
 
 
@@ -103,7 +105,8 @@ def test_manifest_hash(trained):
                 "feature_schema_sha256", "features", "reference_population", "score_convention", "status",
                 "preprocessing_params", "threshold"):
         assert key in manifest
-    expected = [r for r in trainer.load_rows(dataset) if r["split"] == "train" and r["label_anomalie"] == "0"]
+    expected = [r for r in trainer.load_rows(dataset) if r["split"] in ("train", "validation")
+                and r["label_anomalie"] == "0"]
     assert manifest["reference_population"]["rows"] == len(expected)
     assert not list(artifacts.glob(".model_*")) and not list(artifacts.glob(".model_manifest*"))
 
@@ -266,43 +269,79 @@ def test_reference_population_excludes_labels_holdout_and_out_of_domain():
     rows[2]["evaluation_subset"] = "gabarits_inedits"
     reference = trainer.reference_population(rows)
     assert reference == trainer.reference_population(rows, "etiquette_0")
-    assert all(r["split"] == "train" and r["label_anomalie"] == "0" and r["currency"] == "EUR"
+    assert all(r["split"] in ("train", "validation") and r["label_anomalie"] == "0" and r["currency"] == "EUR"
                and r["origin"] == "SYNTHETIQUE_GENERE" and not r["evaluation_subset"] for r in reference)
+    assert {r["split"] for r in reference} == {"train", "validation"}
     assert rows[0] not in reference and rows[1] not in reference and rows[2] not in reference
     everything = trainer.reference_population(rows, "tout_le_train")  # étiquettes ignorées, mêmes exclusions
     assert {r["label_anomalie"] for r in everything} == {"0", "1"} and set(map(id, reference)) < set(map(id, everything))
-    assert all(r["split"] == "train" and r["currency"] == "EUR" and r["origin"] == "SYNTHETIQUE_GENERE"
-               and not r["evaluation_subset"] for r in everything)
-    assert len(everything) == len([r for r in rows[3:] if r["split"] == "train"])
+    assert len(everything) == len([r for r in rows[3:] if r["split"] in ("train", "validation")])
+    assert not [r for r in everything if r["split"] == "test"]
     with pytest.raises(ValueError, match="POPULATION_UNKNOWN"):
         trainer.reference_population(rows, "validation")
 
 
-def test_population_changes_the_fitted_model_but_never_feeds_labels():
-    rows = _rows()
-    base = trainer.evaluate_config(rows, trainer.BASELINE_CONFIG)
-    other = trainer.evaluate_config(rows, dict(trainer.BASELINE_CONFIG, population="tout_le_train"))
-    assert base["reference_rows"] < other["reference_rows"]
-    flipped = [dict(r, label_anomalie="0" if r["label_anomalie"] == "1" else "1") if r["split"] == "train" else r
-               for r in rows]  # les étiquettes du train ne changent pas le modèle « tout_le_train »
-    again = trainer.evaluate_config(flipped, dict(trainer.BASELINE_CONFIG, population="tout_le_train"))
-    assert again["validation"] == other["validation"]
+def test_folds_are_grouped_by_family_stratified_and_deterministic():
+    rows = trainer.development_rows(_rows())
+    for r in rows[::3]:  # familles de plusieurs documents
+        r["family_id"] = "shared-" + r["family_id"][-2:]
+    folds = trainer.assign_folds(rows)
+    assert folds == trainer.assign_folds(rows) and set(folds) == set(range(trainer.N_FOLDS))
+    by_family = {}
+    for r, f in zip(rows, folds):
+        by_family.setdefault(r["family_id"], set()).add(f)
+    assert all(len(v) == 1 for v in by_family.values())
+    positives = [sum(1 for r, f in zip(rows, folds) if f == k and r["label_anomalie"] == "1") for k in range(5)]
+    mean = sum(positives) / len(positives)  # stratification approchée : les familles ne sont jamais coupées
+    assert all(0.5 * mean <= p <= 1.5 * mean for p in positives)
+    assert {r["split"] for r in rows} == {"train", "validation"}
 
 
-def test_selection_prefers_operational_recall_then_ap_then_simplest():
-    def exp(config, recall, ap):
-        return {"config": config, "validation": {"average_precision": ap},
-                "validation_operational": {"recall_under_constraints": recall}}
-    simple = dict(trainer.BASELINE_CONFIG, n_estimators=200, max_samples=256)
-    complex_ = dict(trainer.BASELINE_CONFIG, n_estimators=500, max_samples=1024, preprocessing="signed_log_pca")
-    assert trainer.choose([exp(complex_, 0.8, 0.9), exp(simple, 0.8, 0.9)])["config"] == simple
-    assert trainer.choose([exp(simple, 0.7, 0.99), exp(complex_, 0.8, 0.5)])["config"] == complex_
-    assert trainer.choose([exp(simple, 0.8, 0.7), exp(complex_, 0.8, 0.9)])["config"] == complex_
-    assert len(trainer.SEARCH_SPACE) == 108 and len({json.dumps(c, sort_keys=True) for c in trainer.SEARCH_SPACE}) == 108
-    assert {c["population"] for c in trainer.SEARCH_SPACE} == set(trainer.POPULATIONS)
-    assert trainer.PROTOCOL["search_budget"] == 108
+def test_out_of_fold_scores_never_train_on_the_scored_fold_and_ignore_labels():
+    rows = trainer.development_rows(_rows())
+    folds = trainer.assign_folds(rows)
+    config = dict(trainer.BASELINE_CONFIG, population="tout_le_train")
+    scores = trainer.oof_scores(rows, folds, config, 42)
+    flipped = [dict(r, label_anomalie="0" if r["label_anomalie"] == "1" else "1") for r in rows]
+    assert np.array_equal(trainer.oof_scores(flipped, folds, config, 42), scores)  # étiquettes jamais lues
+    assert not np.array_equal(trainer.oof_scores(rows, folds, trainer.BASELINE_CONFIG, 42), scores)
+    seen = []
+    original = trainer.fit_on
+    def spy(population, cfg):
+        seen.append({r["doc_id"] for r in population})
+        return original(population, cfg)
+    import unittest.mock
+    with unittest.mock.patch.object(trainer, "fit_on", spy):
+        trainer.oof_scores(rows, folds, config, 42)
+    for k, ids in enumerate(seen):
+        assert not ids & {r["doc_id"] for r, f in zip(rows, folds) if f == k}
+
+
+def test_robust_selection_uses_the_worst_seed_then_ap_then_simplest():
+    def res(config, recalls, ap):
+        return {"config": config, "robust_recall": min(recalls), "mean_average_precision": ap}
+    simple = dict(trainer.BASELINE_CONFIG, n_estimators=500, max_samples=256)
+    complex_ = dict(trainer.BASELINE_CONFIG, n_estimators=1000, max_samples=1024, preprocessing="signed_log")
+    assert trainer.choose([res(complex_, [0.9, 0.7], 0.95), res(simple, [0.8, 0.8], 0.5)])["config"] == simple
+    assert trainer.choose([res(complex_, [0.8, 0.8], 0.9), res(simple, [0.8, 0.8], 0.9)])["config"] == simple
+    assert trainer.choose([res(simple, [0.8, 0.9], 0.7), res(complex_, [0.8, 0.85], 0.9)])["config"] == complex_
     other_pop = dict(simple, population="tout_le_train")
-    assert trainer.choose([exp(other_pop, 0.8, 0.9), exp(simple, 0.8, 0.9)])["config"] == simple
+    assert trainer.choose([res(other_pop, [0.8], 0.9), res(simple, [0.8], 0.9)])["config"] == simple
+    assert len(trainer.SEARCH_SPACE) == 32 and len({json.dumps(c, sort_keys=True) for c in trainer.SEARCH_SPACE}) == 32
+    assert trainer.V3_SELECTED_CONFIG in trainer.SEARCH_SPACE
+    assert trainer.PROTOCOL["search_budget"]["configurations"] == 32
+
+
+def test_cv_evaluate_reports_every_seed_and_a_median_threshold():
+    rows = trainer.development_rows(_rows())
+    folds = trainer.assign_folds(rows)
+    result = trainer.cv_evaluate(rows, folds, dict(trainer.BASELINE_CONFIG, n_estimators=50))
+    assert [s["seed"] for s in result["per_seed"]] == list(trainer.SELECTION_SEEDS)
+    recalls = [s["recall_under_constraints"] for s in result["per_seed"]]
+    assert result["robust_recall"] == min(recalls) and result["mean_recall"] == pytest.approx(np.mean(recalls))
+    assert result["threshold"] == np.median([s["calibration"]["threshold"] for s in result["per_seed"]])
+    assert all(s["pooled_at_threshold"]["n"] == len(rows) and len(s["per_fold_at_threshold"]) == 5
+               for s in result["per_seed"])
 
 
 def test_protocol_is_frozen_before_measurement(tmp_path):
@@ -344,7 +383,7 @@ def _predictions(path):
 def _assert_predictions_match(predicted: dict, rows: dict, detector, split: str) -> None:
     """Comparaison document par document par identifiant : ni ligne manquante, ni ligne en trop."""
     expected = {d for d, r in rows.items() if r["split"] == split and r["currency"] == trainer.DOMAIN_CURRENCY
-                and (split == "test" or r["label_anomalie"] in ("0", "1"))}
+                and r["label_anomalie"] in ("0", "1")}
     assert set(predicted) == expected
     ordered = sorted(predicted)
     scores = detector.score_vectors(trainer.feature_matrix([rows[d] for d in ordered]))
@@ -380,70 +419,93 @@ def test_confirmation_is_checked_for_integrity_and_independence(tmp_path):
         trainer.load_confirmation(shared, hashlib.sha256(shared.read_bytes()).hexdigest(), rows)
 
 
+SMALL_SPACE = [dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128),
+               dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128, population="tout_le_train")]
+
+
 def test_stopping_rule_leaves_the_confirmation_unread(tmp_path, monkeypatch):
     rows = _rows()
     dataset = _write(rows, tmp_path / "dataset.csv")
-    monkeypatch.setattr(trainer, "SEARCH_SPACE", [trainer.BASELINE_CONFIG])
+    monkeypatch.setattr(trainer, "BASELINE_CONFIG", SMALL_SPACE[0])
+    monkeypatch.setattr(trainer, "V3_SELECTED_CONFIG", SMALL_SPACE[1])
     monkeypatch.setattr(trainer, "QUALIFICATION", dict(trainer.QUALIFICATION, recall_min=1.01))
     monkeypatch.setattr(trainer, "load_confirmation", lambda *a: pytest.fail("confirmation lue malgré l'arrêt"))
     result = trainer.run_experiment(dataset, tmp_path / "artifacts", tmp_path / "evaluation", tmp_path / "absent.csv",
-                                    "0" * 64)
-    assert result["confirmation"]["evaluations"] == 0
+                                    "0" * 64, search_space=SMALL_SPACE)
+    assert result["confirmation"]["evaluations"] == 0 and not result["gate"]["open"]
     assert result["qualification"]["verdict"] == "NON_QUALIFIE"
-    assert result["qualification"]["reason"] == "SEUIL_VALIDATION_NON_ATTEINT"
+    assert result["qualification"]["reason"] == "REGLE_D_ARRET"
     assert not (tmp_path / "evaluation" / "confirmation_predictions.csv").exists()
 
 
-def test_run_experiment_end_to_end_uses_validation_for_selection(tmp_path, monkeypatch):
+def test_run_experiment_end_to_end_selects_on_development_folds_only(tmp_path, monkeypatch):
     rows = _rows()
     dataset = _write(rows, tmp_path / "dataset.csv")
     confirmation, confirmation_sha = _confirmation(tmp_path)
-    space = [c for c in trainer.SEARCH_SPACE if c["n_estimators"] == 500 and c["max_samples"] == 256
-             and c["max_features"] == 1.0]
-    monkeypatch.setattr(trainer, "SEARCH_SPACE", space)  # budget réduit pour la durée du test
-    monkeypatch.setattr(trainer, "QUALIFICATION", dict(trainer.QUALIFICATION, recall_min=0.0))  # confirmation lue
+    monkeypatch.setattr(trainer, "BASELINE_CONFIG", SMALL_SPACE[0])
+    monkeypatch.setattr(trainer, "V3_SELECTED_CONFIG", SMALL_SPACE[1])
+    monkeypatch.setattr(trainer, "QUALIFICATION", dict(trainer.QUALIFICATION, recall_min=0.0, accuracy_min=0.0,
+                                                       precision_min=0.0, false_positive_rate_max=1.0))
     result = trainer.run_experiment(dataset, tmp_path / "artifacts", tmp_path / "evaluation", confirmation,
-                                    confirmation_sha)
-    validation_n = len([r for r in rows if r["split"] == "validation"])
+                                    confirmation_sha, search_space=SMALL_SPACE)
+    development = trainer.development_rows(rows)
     experiments = json.loads((tmp_path / "evaluation" / "experiments.json").read_text(encoding="utf-8"))
-    assert len(experiments) == len(space) == 6 and all(e["validation"]["n"] == validation_n for e in experiments)
-    assert result["confirmation"]["evaluations"] == 1 and result["confirmation"]["metrics"]["n"] == 160
+    assert [e["config"] for e in experiments] == SMALL_SPACE
+    assert all(s["pooled_at_threshold"]["n"] == len(development) for e in experiments for s in e["per_seed"])
+    assert result["development"]["documents"] == len(development)
+    assert not {r["split"] for r in development} - {"train", "validation"}
+    assert result["nested_estimate"]["pooled"]["n"] == len(development)
+    assert len(result["nested_estimate"]["by_outer_fold"]) == trainer.N_FOLDS
+    assert result["gate"]["open"] and result["confirmation"]["evaluations"] == 1
+    assert result["confirmation"]["metrics"]["n"] == 160
     assert result["qualification"]["verdict"] == trainer.qualification_verdict(result["confirmation"]["metrics"])["verdict"]
-    assert "historique" in result["test"]["status"]
-    assert set(result["test"]["subsets"]) == {"gabarits_inedits", "distribution_decalee"}
-    assert result["test"]["combined"]["metrics"]["n"] == len([r for r in rows if r["split"] == "test"])
     assert result["protocol_sha256"] == hashlib.sha256(trainer.protocol_text().encode()).hexdigest()
-    assert result["qualification"]["verdict"] in ("NON_QUALIFIE", "QUALIFIE", "CIBLE_ATTEINTE")
+    folds = trainer.load_rows(tmp_path / "evaluation" / "folds.csv")
+    assert hashlib.sha256((tmp_path / "evaluation" / "folds.csv").read_bytes()).hexdigest() == result["folds_sha256"]
+    assert [r["doc_id"] for r in folds] == [r["doc_id"] for r in development]
     detector = AnomalyDetector.load(tmp_path / "artifacts")
     assert not isinstance(detector, str)
     assert detector.manifest["threshold"]["decision_offset_shift"] == result["threshold"]["threshold"]
+    assert detector.manifest["parameters"]["random_state"] == trainer.DELIVERED_SEED
     by_id = {r["doc_id"]: r for r in rows}
-    _assert_predictions_match(_predictions(tmp_path / "evaluation" / "test_predictions.csv"), by_id, detector, "test")
-    _assert_predictions_match(_predictions(tmp_path / "evaluation" / "validation_predictions.csv"), by_id, detector,
-                              "validation")
-    assert len(result["stability_validation"]) == len(trainer.STABILITY_SEEDS)
+    _assert_predictions_match(_predictions(tmp_path / "evaluation" / "historical_test_predictions.csv"), by_id,
+                              detector, "test")
     predicted = _predictions(tmp_path / "evaluation" / "confirmation_predictions.csv")
-    assert set(predicted) == {r["doc_id"] for r in trainer.load_rows(confirmation)}
+    _assert_predictions_match(predicted, {r["doc_id"]: r for r in trainer.load_rows(confirmation)}, detector,
+                              "confirmation")
+    assert "historique" in result["historical"]["dataset_test"]["status"]
 
 
-def test_historical_v1_and_v2_protocols_are_preserved():
+def test_historical_protocols_v1_to_v3_are_preserved():
     data = trainer.HISTORICAL_PROTOCOL.read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(data).hexdigest() == HISTORICAL_PROTOCOL_SHA
     assert (ROOT / "ml" / "evaluation" / "evaluation.json").is_file()
     v2 = trainer.HISTORICAL_PROTOCOL_V2.read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(v2).hexdigest() == HISTORICAL_PROTOCOL_V2_SHA
-    evaluation_v2 = json.loads((ROOT / "ml" / "evaluation" / "v2" / "evaluation.json").read_text(encoding="utf-8"))
-    assert evaluation_v2["qualification"]["verdict"] == "NON_QUALIFIE"  # résultat historique conservé tel quel
+    v3 = trainer.HISTORICAL_PROTOCOL_V3.read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(v3).hexdigest() == HISTORICAL_PROTOCOL_V3_SHA
+    for version in ("v2", "v3"):  # résultats historiques conservés tels quels
+        evaluation = json.loads((ROOT / "ml" / "evaluation" / version / "evaluation.json").read_text(encoding="utf-8"))
+        assert evaluation["qualification"]["verdict"] == "NON_QUALIFIE"
+    v1_confirmation = ROOT / "ml" / "data" / "confirmation" / "confirmation.csv"
+    assert trainer.sha256_file(v1_confirmation) == trainer.CONFIRMATION_V1_SHA256
 
 
 def test_shipped_confirmation_set_is_frozen_and_independent():
-    path = ROOT / "ml" / "data" / "confirmation" / "confirmation.csv"
+    path = trainer.CONFIRMATION
     assert trainer.sha256_file(path) == trainer.CONFIRMATION_SHA256 == trainer.PROTOCOL["confirmation"]["sha256"]
     dataset = trainer.load_rows(ROOT / "ml" / "data" / "dataset.csv")
     rows = trainer.load_confirmation(path, trainer.CONFIRMATION_SHA256, dataset)
+    previous = trainer.load_rows(trainer.HISTORICAL_CONFIRMATION_V1)
     manifest = json.loads((path.parent / "confirmation_manifest.json").read_text(encoding="utf-8"))
     assert manifest["files"]["confirmation.csv"] == trainer.CONFIRMATION_SHA256 and len(rows) == manifest["counts"]["rows"]
     assert all(v == 0 for k, v in manifest["independence"].items() if isinstance(v, int))
+    assert manifest["generator_sha256_lf"] == __import__("ml.data_generator", fromlist=["x"]).text_sha256(
+        ROOT / "ml" / "confirmation_generator.py")
+    others = dataset + previous
+    assert not {r["source_document_sha256"] for r in rows} & {r["source_document_sha256"] for r in others}
+    assert not {r["family_id"] for r in rows} & {r["family_id"] for r in others}
+    assert len({r["family_id"] for r in rows}) == len(rows)  # un document par famille
     dev_templates = {r["template_id"] for r in dataset if r["split"] != "test" and r["template_id"]}
     assert not dev_templates & {r["template_id"] for r in rows}
     dev_vectors = {tuple(r[n] for n in FEATURE_NAMES) for r in dataset if r["split"] != "test"}
@@ -465,15 +527,16 @@ def test_shipped_model_matches_its_manifest_and_published_evaluation():
     assert evaluation["selected_config"] in trainer.SEARCH_SPACE
     assert evaluation["selected_config"] == {k: manifest["parameters"][k] for k in trainer.BASELINE_CONFIG}
     assert evaluation["threshold"]["threshold"] == manifest["threshold"]["decision_offset_shift"]
+    assert hashlib.sha256((EVALUATION / "folds.csv").read_bytes()).hexdigest() == evaluation["folds_sha256"] \
+        == manifest["folds_sha256"]
     rows = {r["doc_id"]: r for r in trainer.load_rows(ROOT / "ml" / "data" / "dataset.csv")}
-    _assert_predictions_match(_predictions(EVALUATION / "test_predictions.csv"), rows, detector, "test")
-    _assert_predictions_match(_predictions(EVALUATION / "validation_predictions.csv"), rows, detector, "validation")
+    _assert_predictions_match(_predictions(EVALUATION / "historical_test_predictions.csv"), rows, detector, "test")
     assert evaluation["confirmation"]["sha256"] == trainer.CONFIRMATION_SHA256
     if evaluation["confirmation"]["evaluations"] == 1:
-        confirmation = {r["doc_id"]: r for r in trainer.load_rows(ROOT / "ml" / "data" / "confirmation" / "confirmation.csv")}
+        confirmation = {r["doc_id"]: r for r in trainer.load_rows(trainer.CONFIRMATION)}
         _assert_predictions_match(_predictions(EVALUATION / "confirmation_predictions.csv"), confirmation, detector,
                                   "confirmation")
         assert evaluation["qualification"]["verdict"] == \
             trainer.qualification_verdict(evaluation["confirmation"]["metrics"])["verdict"]
     else:
-        assert evaluation["qualification"]["reason"] == "SEUIL_VALIDATION_NON_ATTEINT"
+        assert evaluation["qualification"]["reason"] == "REGLE_D_ARRET" and not evaluation["gate"]["open"]

@@ -1,0 +1,433 @@
+{
+  "version": "edi-if-protocol-v4",
+  "previous_versions": {
+    "v1": "ml/evaluation/protocol.json",
+    "v2": "ml/evaluation/v2/protocol.json",
+    "v3": "ml/evaluation/v3/protocol.json",
+    "note": "résultats historiques conservés ; le test du dataset et la confirmation v1 ont été consultés et ne servent à aucune décision"
+  },
+  "motivation": "v3 NON_QUALIFIE sur la confirmation v1 (rappel 0,752) : ce résultat a motivé la campagne, il ne sert ni au choix des paramètres ni au seuil. Rappel de validation v3 entre 0,747 et 0,846 selon la graine : sélection trop dépendante d'une graine et d'une validation de 91 anomalies",
+  "diagnosis_development_only": {
+    "identical_vectors_with_opposite_labels": 0,
+    "feature_extraction": "ratio = total_tva / total_ht exact sur tous les documents ; nb_lignes = 0 pour AIFE ; ordre contractuel vérifié ; qualification indépendante du dataset : 0 écart",
+    "labels": "étiquette 1 = anomalie injectée (5 familles) ; violations ordinaires et variantes étiquetées 0 ; contrôle indépendant dans le XML : TVA totale ≠ somme des ventilations pour 100 % des familles de TVA incohérente, égalité pour 100 % des autres",
+    "signal": "la coordonnée log(ratio_tva_ht / (taux_tva / 100)), calculée depuis les cinq features, sépare 97 % des TVA incohérentes mono-taux et 80 % des multi-taux au seuil laissant passer 1 % des normaux : l'information est présente dans les entrées",
+    "model": "l'Isolation Forest donne aux TVA incohérentes des scores atteints par 4 à 12 % des normaux (montants légitimement élevés) : difficulté du modèle, pas information absente ; 1 TVA incohérente détectée sur 8 en validation quelle que soit la configuration",
+    "exploratory_probes": "sondes déclarées sur la validation, hors budget de sélection : coordonnée de cohérence ajoutée aux entrées (brutes ou log), reparamétrisations sans perte d'information (montant, cohérence, taux, lignes), avec les deux populations : toutes moins bonnes que les entrées brutes (rappel sous contraintes 0 à 0,64 contre 0,75 à 0,85) ; non retenues"
+  },
+  "populations": {
+    "etiquette_0": "partitions train et validation, EUR, synthétique, développement, étiquette 0",
+    "tout_le_train": "partitions train et validation, EUR, synthétique, développement, toutes étiquettes ignorées"
+  },
+  "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes"
+  ],
+  "preprocessings": {
+    "raw": "valeurs brutes",
+    "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes"
+  },
+  "search_space": [
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    }
+  ],
+  "search_budget": {
+    "configurations": 32,
+    "fits_selection": 480,
+    "fits_nested": 640,
+    "baselines": [
+      "IsolationForest par défaut (200 arbres, étiquette 0, brut)",
+      "configuration retenue en v3",
+      "z-score -max|z|"
+    ],
+    "resources": "un processus, n_jobs = 1, durée cible inférieure à deux heures"
+  },
+  "cross_validation": {
+    "partitions": [
+      "train",
+      "validation"
+    ],
+    "folds": 5,
+    "seed": 20261124,
+    "method": "StratifiedGroupKFold (sklearn), groupes = familles, strates = étiquette",
+    "groups_note": "une famille regroupe un document, ses variantes et ses dérivés ; les features ne dépendent pas du gabarit (qualification : features attendues calculées depuis la spécification seule), le gabarit n'est donc pas un groupe distinct",
+    "fit_rule": "prétraitement et modèle appris sur les plis d'entraînement seulement"
+  },
+  "selection": {
+    "seeds": [
+      42,
+      0,
+      1
+    ],
+    "primary": "rappel sous contraintes de la plus mauvaise graine (scores hors pli regroupés)",
+    "tie_break": "average precision moyenne des graines, puis configuration la plus simple",
+    "seeds_role": "mesure de stabilité ; le modèle livré est un seul Isolation Forest de graine 42"
+  },
+  "threshold": {
+    "rule": "par graine : plus grand rappel sous contraintes sur les scores hors pli ; à défaut, plus grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1 ; seuil livré = médiane des trois graines",
+    "constraints": {
+      "min_precision": 0.95,
+      "max_false_positive_rate": 0.01
+    },
+    "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée",
+    "comparability": "contamination « auto » : offset_ = -0,5 et normalisation par max_samples, les scores des modèles de plis et du modèle final sont sur la même échelle"
+  },
+  "final_model": "configuration retenue, graine 42, appris sur toute la population de développement",
+  "nested_estimate": {
+    "outer_folds": 5,
+    "inner_folds": 4,
+    "inner_seed": 42,
+    "rule": "dans chaque pli externe : sélection et seuil par la même règle sur les plis internes (une graine), modèle appris sur le reste du développement, pli externe noté"
+  },
+  "stopping_rule": "une seule passe sur le budget ; confirmation lue seulement si le critère robuste ≥ 0,80 et si l'estimation imbriquée satisfait les quatre minima ; sinon NON_QUALIFIE, confirmation non lue et conservée, aucune recherche supplémentaire sans décision de la responsable",
+  "comparator": "z-score : -max |z| (statistiques de la population d'entraînement), seuil calibré hors pli",
+  "confirmation": {
+    "file": "ml/data/confirmation_v2/confirmation.csv",
+    "sha256": "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4",
+    "generator": "ml/confirmation_generator.py (lois propres, voir son manifeste)",
+    "rule": "lue une seule fois après figement du modèle, du prétraitement et du seuil"
+  },
+  "historical_evaluations": {
+    "dataset_test": "consulté pour v2 et v3",
+    "confirmation_v1": "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23",
+    "use": "rapportés après la décision, jamais utilisés pour une décision"
+  },
+  "uncertainty": "intervalles percentiles 95 % par rééchantillonnage des familles (1000 tirages)",
+  "qualification": {
+    "subset": "confirmation_v2",
+    "accuracy_min": 0.9,
+    "precision_min": 0.9,
+    "recall_min": 0.8,
+    "false_positive_rate_max": 0.01,
+    "accuracy_target": 0.95,
+    "precision_target": 0.95
+  },
+  "qualification_rule": "QUALIFIE si, sur la confirmation v2, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; sinon NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)",
+  "justification": {
+    "recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
+    "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"
+  },
+  "limits": "population « tout_le_train » contaminée par des anomalies du même mécanisme de génération que le développement ; la confirmation v2 change les lois des documents normaux mais garde les définitions des anomalies, qui définissent la classe positive"
+}

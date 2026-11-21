@@ -1,0 +1,66 @@
+{
+  "version": "edi-confirmation-v2",
+  "generator_sha256_lf": "b812641adde1cc30fd31c5a75d845bd41f4e68b703ce91b9affe8886832b074f",
+  "rendering_and_qualification_sha256_lf": "766a8caecfcbde061d9c55645198087ea969cb0d74c07ab3b9258173cd1fc994",
+  "seed": 20261123,
+  "command": "python -m ml.confirmation_generator",
+  "purpose": "évaluation finale du protocole v4, générée et figée avant la sélection ; lue une seule fois, après figement du modèle, des transformations et du seuil",
+  "independence": {
+    "documents_shared_with_dataset_or_confirmation_v1": 0,
+    "families_shared_with_dataset_or_confirmation_v1": 0,
+    "feature_vectors_shared_with_development": 0,
+    "templates_shared_with_development": 0,
+    "families": "un document par famille ; aucune variante ni paire base / anomalie",
+    "templates": "gabarits réservés, jamais vus en développement (déjà utilisés par des évaluations consultées)",
+    "generation_mechanism": "lois des documents normaux propres à ce module (voir laws) ; définitions des anomalies communes au dataset"
+  },
+  "laws": {
+    "lines": "1 + binomiale négative (r = 2, p = 0,4 ; moyenne 3), plafonnée à 30",
+    "unit_price": "log-logistique (médiane 80, forme 1,8), bornée à [0,5 ; 2 000 000]",
+    "quantity": "60 % entier 1 + géométrique (p = 0,15) plafonné à 50 ; 40 % décimal log-uniforme [0,25 ; 60]",
+    "rate_groups": "1, 2 ou 3 groupes de taux (0,72 / 0,22 / 0,06), taux tirés sans remise selon les poids du profil, lignes réparties par parts de Dirichlet(1)",
+    "exemption": "5 % des documents : 1 à 3 lignes exonérées (catégorie E, taux 0)",
+    "allowances": "12 % des documents à niveau ligne : remise de 1 à 15 % d'une ventilation au taux normal, charge log-uniforme de 5 à 300, ou les deux",
+    "anomalies": "définitions du dataset : montants × U(300, 3000) ; taux rare de la région ; 120 à 220 lignes au prix réduit d'un facteur 0,15 ; TVA totale × U(0,2 ; 0,45) ou U(1,8 ; 3,0) ; combinée",
+    "banal_violations": "TVA d'une ventilation décalée de 2 à 5 unités (étiquette 0, comme dans le dataset)"
+  },
+  "files": {
+    "confirmation.csv": "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4",
+    "non_extractibles.csv": "1e04bf83da72d1e041d1ecce9c16f76c0697d8afaf903a27d34c854969e46e15"
+  },
+  "generated_xml": {
+    "count": 2450,
+    "sha256_of_listing": "31a04afd72f72534b33b1d9c007194831870e682376a6af8b99a54926189f599"
+  },
+  "counts": {
+    "rows": 2450,
+    "excluded": 0,
+    "by_profile": {
+      "AIFE_BASE_UBL_INVOICE": 400,
+      "CII_D16B_INVOICE": 410,
+      "EN16931_CORE_UBL_CREDITNOTE": 410,
+      "EN16931_CORE_UBL_INVOICE": 410,
+      "PEPPOL_BIS_UBL_CREDITNOTE": 410,
+      "PEPPOL_BIS_UBL_INVOICE": 410
+    },
+    "by_label": {
+      "0": 2160,
+      "1": 290
+    },
+    "by_kind": {
+      "": 2100,
+      "COMBINEE_EXTREME_ET_TVA": 60,
+      "LIGNES_TRES_NOMBREUSES": 50,
+      "MONTANTS_EXTREMES_COHERENTS": 60,
+      "TAUX_RARE_COHERENT": 60,
+      "TVA_INCOHERENTE": 60,
+      "VIOLATION_TVA_VENTILATION_ECART": 60
+    },
+    "families": 2450
+  },
+  "qualification": {
+    "documents_generated": 2450,
+    "feature_or_compliance_discrepancies": 0,
+    "rejected_identical_to_development": 0
+  }
+}
