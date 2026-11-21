@@ -370,6 +370,12 @@ def _situations(rows, scores) -> dict:
     return {f"{k[0]} | {k[1]}": v for k, v in sorted(counter.items())}
 
 
+def zscore_reference_metrics(labels: np.ndarray, zscores: np.ndarray) -> dict:
+    """Référence z-score aux repères du protocole : signalé si max |z| > 2 (resp. > 3) ;
+    l'average precision (rang par max |z|) ne dépend d'aucun seuil."""
+    return {"threshold_2": metrics(labels, zscores + 2.0), "threshold_3": metrics(labels, zscores + 3.0)}
+
+
 def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                    evaluation_dir: Path = EVALUATION_DIR) -> dict:
     """Sélection (validation) → modèle figé → stabilité → évaluation unique du test."""
@@ -407,7 +413,7 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     stats = reference_stats(reference_population(rows))
     validation_rows = labelled(in_domain(split_rows(rows, "validation")))
     validation_labels = np.array([int(r["label_anomalie"]) for r in validation_rows])
-    zscore_validation = metrics(validation_labels, zscore_scores(stats, feature_matrix(validation_rows)))
+    zscore_validation = zscore_reference_metrics(validation_labels, zscore_scores(stats, feature_matrix(validation_rows)))
 
     # --- Partition test : lue une seule fois, modèle figé -------------------------------------
     test_all = in_domain(split_rows(rows, "test"))
@@ -425,7 +431,7 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                                     lambda y, s: float(((s < 0) & (y == 1)).sum() / max(1, (y == 1).sum()))),
           "false_positive_rate": group_bootstrap(test_labels, test_scores, families,
                                                  lambda y, s: float(((s < 0) & (y == 0)).sum() / max(1, (y == 0).sum())))}
-    zscore_test = metrics(test_labels, zscore_scores(stats, feature_matrix(test_rows)))
+    zscore_test = zscore_reference_metrics(test_labels, zscore_scores(stats, feature_matrix(test_rows)))
     unlabelled_rows = [r for r in test_all if str(r["label_anomalie"]) not in ("0", "1")]
     unlabelled_scores = np.array([s for r, s in zip(test_all, test_scores_all)
                                   if str(r["label_anomalie"]) not in ("0", "1")])
