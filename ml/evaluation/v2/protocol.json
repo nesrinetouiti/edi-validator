@@ -1,0 +1,279 @@
+{
+  "version": "edi-if-protocol-v2",
+  "previous_version": "edi-if-protocol-v1 (ml/evaluation/protocol.json), résultats historiques conservés",
+  "reference_population": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
+  "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes"
+  ],
+  "preprocessings": {
+    "raw": "valeurs brutes",
+    "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes",
+    "signed_log_pca": "signed_log puis centrage et rotation sur les composantes principales de la population de référence (appris sur le train seul)"
+  },
+  "search_space": [
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca"
+    }
+  ],
+  "search_budget": 24,
+  "selection": {
+    "partition": "validation",
+    "primary": "rappel maximal sous contraintes (précision ≥ 0,95 et faux positifs ≤ 1 %)",
+    "tie_break": "average precision, puis configuration la plus simple"
+  },
+  "threshold": {
+    "partition": "validation",
+    "rule": "plus grand rappel sous contraintes ; à défaut, plus grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1",
+    "constraints": {
+      "min_precision": 0.95,
+      "max_false_positive_rate": 0.01
+    },
+    "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"
+  },
+  "stability": {
+    "partition": "validation",
+    "random_states": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      42
+    ]
+  },
+  "comparator": "z-score : -max |z| (statistiques de la population de référence), seuil calibré sur la validation par la même règle",
+  "test": "lu une seule fois après figement du modèle, du prétraitement et du seuil ; sous-ensembles « gabarits_inedits » (qualification) et « distribution_decalee » (robustesse) rapportés séparément",
+  "uncertainty": "intervalles percentiles 95 % par rééchantillonnage des familles (1000 tirages)",
+  "qualification": {
+    "subset": "gabarits_inedits",
+    "accuracy_min": 0.9,
+    "precision_min": 0.9,
+    "recall_min": 0.8,
+    "false_positive_rate_max": 0.01,
+    "accuracy_target": 0.95,
+    "precision_target": 0.95
+  },
+  "qualification_rule": "QUALIFIE si, sur les gabarits inédits, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; sinon NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)",
+  "justification": {
+    "recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
+    "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"
+  }
+}

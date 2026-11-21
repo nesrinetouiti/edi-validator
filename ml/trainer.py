@@ -1,25 +1,29 @@
-"""R26 — Isolation Forest : protocole figé, sélection, entraînement reproductible, évaluation.
+"""Isolation Forest : protocole figé, sélection, calibration du seuil, entraînement reproductible
+et évaluation finale sur un holdout réservé.
 
-Population de référence : documents synthétiques étiquetés 0 de la partition `train`, en
-devise du domaine (EUR). Les anomalies injectées, les documents non étiquetés et les autres
-partitions ne servent jamais à l'ajustement ; l'étiquette n'est jamais une entrée du modèle.
+Population de référence : documents synthétiques de développement étiquetés 0, partition `train`,
+devise du domaine (EUR). Les anomalies injectées, les documents non étiquetés, la validation et le
+test ne servent jamais à l'ajustement ; l'étiquette n'est jamais une entrée du modèle, qui ne voit
+que les cinq features contractuelles.
 
-Protocole (`PROTOCOL`, écrit et haché dans `ml/evaluation/protocol.json` avant toute mesure) :
-sélection parmi un budget figé de 12 configurations sur la partition `validation` (average
-precision, classe positive = anomalie étiquetée, rang par -score) ; modèle final entraîné sur
-la population de référence ; stabilité par graines sur la validation ; partition `test` lue
-une seule fois, après figement du modèle.
+Protocole v2 (`PROTOCOL`, écrit et haché dans `ml/evaluation/v2/protocol.json` avant toute mesure) :
+budget figé de configurations ; pour chacune, entraînement sur la référence puis mesure sur la
+validation ; sélection par le rappel atteignable sous les contraintes opérationnelles (précision
+≥ 0,95 et taux de faux positifs ≤ 1 % sur la validation), départage par l'average precision puis
+par la simplicité ; seuil de décision calibré sur la validation et intégré au modèle (décalage de
+`offset_`) ; test (gabarits inédits, distribution décalée) lu une seule fois, modèle, prétraitement
+et seuil figés. Le protocole v1 (`ml/evaluation/protocol.json`) et ses résultats restent l'historique.
 
-Convention du score (avenant §4) : `decision_function` ; < 0 atypique, > 0 normal, = 0
-frontière à revoir statistiquement. Le score est indicatif : il ne modifie jamais la
-conformité ni le code du rapport.
+Convention du score inchangée : `decision_function` ; < 0 atypique (signalé), > 0 normal, = 0
+frontière à revoir. Le score est indicatif : il ne modifie jamais la conformité ni le code du rapport.
 
-Commande : `python -m ml.trainer` (depuis la racine, dataset R25 présent).
+Commande : `python -m ml.trainer` (depuis la racine, dataset présent).
 """
 from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import os
 import platform
@@ -38,47 +42,61 @@ from ml.models import FEATURE_NAMES, FEATURE_SCHEMA_VERSION, feature_schema_sha2
 ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "ml" / "data" / "dataset.csv"
 ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
-EVALUATION_DIR = ROOT / "ml" / "evaluation"
+EVALUATION_DIR = ROOT / "ml" / "evaluation" / "v2"
+HISTORICAL_PROTOCOL = ROOT / "ml" / "evaluation" / "protocol.json"   # protocole v1, conservé
 MODEL_FILE = "model.joblib"
 MANIFEST_FILE = "model_manifest.json"
 PROTOCOL_FILE = "protocol.json"
-MODEL_VERSION = "edi-isolation-forest-v1"
+MODEL_VERSION = "edi-isolation-forest-v2"
 DOMAIN_CURRENCY = "EUR"
+PREPROCESSINGS = ("raw", "signed_log", "signed_log_pca")
 
-# Décision groupée du 21/11/2026 (avenant §4) : baseline à évaluer, pas une performance garantie.
 BASELINE_CONFIG = {"n_estimators": 200, "contamination": "auto", "random_state": 42, "n_jobs": 1,
                    "max_samples": "auto", "max_features": 1.0, "preprocessing": "raw"}
 SEARCH_SPACE = [
-    dict(BASELINE_CONFIG, preprocessing=pre, n_estimators=n, max_samples=ms)
-    for pre in ("raw", "signed_log")
-    for n in (100, 200, 400)
-    for ms in ("auto", 512)
+    dict(BASELINE_CONFIG, preprocessing=pre, n_estimators=n, max_samples=ms, max_features=mf)
+    for pre in PREPROCESSINGS
+    for n in (200, 500)
+    for ms in (256, 1024)
+    for mf in (1.0, 0.8)
 ]
-SELECTION_METRIC = "average_precision"
+CONSTRAINTS = {"min_precision": 0.95, "max_false_positive_rate": 0.01}
+QUALIFICATION = {"subset": "gabarits_inedits", "accuracy_min": 0.90, "precision_min": 0.90, "recall_min": 0.80,
+                 "false_positive_rate_max": 0.01, "accuracy_target": 0.95, "precision_target": 0.95}
 STABILITY_SEEDS = (0, 1, 2, 3, 4, 42)
 BOOTSTRAP_REPLICATES = 1000
-PREDICTION_COLUMNS = ("doc_id", "family_id", "profile_id", "generation_method", "anomaly_kind", "label_anomalie",
-                      "compliance_status", "score", "is_suspect")
+PREDICTION_COLUMNS = ("doc_id", "family_id", "profile_id", "evaluation_subset", "generation_method", "anomaly_kind",
+                      "label_anomalie", "compliance_status", "split", "score", "is_suspect")
 PROTOCOL = {
-    "version": "edi-if-protocol-v1",
-    "reference_population": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, étiquette 0",
-    "labels": "étiquettes de génération R25, utilisées pour la sélection et l'évaluation seulement",
+    "version": "edi-if-protocol-v2",
+    "previous_version": "edi-if-protocol-v1 (ml/evaluation/protocol.json), résultats historiques conservés",
+    "reference_population": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
+    "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
     "features": list(FEATURE_NAMES),
-    "baseline": BASELINE_CONFIG,
+    "preprocessings": {"raw": "valeurs brutes",
+                       "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes",
+                       "signed_log_pca": "signed_log puis centrage et rotation sur les composantes principales "
+                                         "de la population de référence (appris sur le train seul)"},
     "search_space": SEARCH_SPACE,
     "search_budget": len(SEARCH_SPACE),
-    "selection": {"partition": "validation", "metric": SELECTION_METRIC, "positive_class": "anomalie étiquetée (1)",
-                  "ranking": "-score", "tie_break": "configuration la plus simple : raw avant signed_log, "
-                                                     "moins d'arbres, max_samples auto"},
-    "decision_threshold": "score < 0 (frontière du modèle, contamination='auto'), jamais ajusté sur le test",
+    "selection": {"partition": "validation",
+                  "primary": "rappel maximal sous contraintes (précision ≥ 0,95 et faux positifs ≤ 1 %)",
+                  "tie_break": "average precision, puis configuration la plus simple"},
+    "threshold": {"partition": "validation", "rule": "plus grand rappel sous contraintes ; à défaut, plus grand F1 "
+                  "avec faux positifs ≤ 1 % ; à défaut, plus grand F1", "constraints": CONSTRAINTS,
+                  "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"},
     "stability": {"partition": "validation", "random_states": list(STABILITY_SEEDS)},
-    "comparator": "référence z-score : -max |z| sur les cinq features, moyennes et écarts types de la "
-                  "population de référence ; repères indicatifs |z| > 2 et |z| > 3",
-    "test": "lu une seule fois, après figement du modèle ; aucune décision n'en dépend",
-    "uncertainty": f"intervalle percentile 95 % par rééchantillonnage des familles ({BOOTSTRAP_REPLICATES} tirages, "
-                   "graine 42)",
-    "acceptance": ("modèle retenu pour la suite si la borne basse de l'IC 95 % de l'average precision du test "
-                   "dépasse la prévalence du test ; sinon livré comme NON_CONCLUANT, signal purement indicatif"),
+    "comparator": "z-score : -max |z| (statistiques de la population de référence), seuil calibré sur la "
+                  "validation par la même règle",
+    "test": "lu une seule fois après figement du modèle, du prétraitement et du seuil ; sous-ensembles "
+            "« gabarits_inedits » (qualification) et « distribution_decalee » (robustesse) rapportés séparément",
+    "uncertainty": f"intervalles percentiles 95 % par rééchantillonnage des familles ({BOOTSTRAP_REPLICATES} tirages)",
+    "qualification": QUALIFICATION,
+    "qualification_rule": ("QUALIFIE si, sur les gabarits inédits, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 "
+                           "et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; "
+                           "sinon NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)"),
+    "justification": {"recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
+                      "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"},
 }
 
 
@@ -128,26 +146,56 @@ def split_rows(rows, split: str) -> list[dict]:
 
 def reference_population(rows) -> list[dict]:
     return [r for r in in_domain(split_rows(rows, "train"))
-            if str(r.get("label_anomalie")) == "0" and r.get("origin") == "SYNTHETIQUE_GENERE"]
+            if str(r.get("label_anomalie")) == "0" and r.get("origin") == "SYNTHETIQUE_GENERE"
+            and not r.get("evaluation_subset")]
 
 
 # ---------------------------------------------------------------------------
-# Prétraitement déterministe (sans ajustement : identique à l'inférence)
+# Prétraitements (paramètres appris sur la référence uniquement, sérialisés en JSON)
 # ---------------------------------------------------------------------------
 
 def _signed_log(x: np.ndarray) -> np.ndarray:
     return np.sign(x) * np.log1p(np.abs(x))
 
 
-def preprocess(matrix: np.ndarray, name: str) -> np.ndarray:
+def _log_features(matrix: np.ndarray) -> np.ndarray:
+    out = matrix.copy()
+    out[:, 0] = _signed_log(out[:, 0])   # total_ht
+    out[:, 1] = _signed_log(out[:, 1])   # total_tva
+    out[:, 4] = np.log1p(out[:, 4])      # nb_lignes
+    return out
+
+
+def fit_preprocessing(name: str, reference: np.ndarray) -> Optional[dict]:
+    if name in ("raw", "signed_log"):
+        return None
+    if name == "signed_log_pca":
+        logged = _log_features(reference)
+        mean = logged.mean(axis=0)
+        eigenvalues, eigenvectors = np.linalg.eigh(np.cov(logged - mean, rowvar=False))
+        order = np.argsort(eigenvalues)[::-1]
+        components = eigenvectors[:, order].T
+        for i, row in enumerate(components):  # signe déterministe : plus grande composante positive
+            if row[np.argmax(np.abs(row))] < 0:
+                components[i] = -row
+        return {"mean": [float(v) for v in mean], "components": [[float(v) for v in row] for row in components]}
+    raise ValueError("PREPROCESSING_UNKNOWN")
+
+
+def preprocess(matrix: np.ndarray, name: str, params: Optional[Mapping[str, Any]] = None) -> np.ndarray:
     if name == "raw":
         return matrix.copy()
     if name == "signed_log":
-        out = matrix.copy()
-        out[:, 0] = _signed_log(out[:, 0])   # total_ht
-        out[:, 1] = _signed_log(out[:, 1])   # total_tva
-        out[:, 4] = np.log1p(out[:, 4])      # nb_lignes
-        return out
+        return _log_features(matrix)
+    if name == "signed_log_pca":
+        if not params:
+            raise ValueError("PREPROCESSING_PARAMS_MISSING")
+        mean = np.asarray(params["mean"], dtype=np.float64)
+        components = np.asarray(params["components"], dtype=np.float64)
+        if mean.shape != (len(FEATURE_NAMES),) or components.shape != (len(FEATURE_NAMES), len(FEATURE_NAMES)) \
+                or not np.isfinite(mean).all() or not np.isfinite(components).all():
+            raise ValueError("PREPROCESSING_PARAMS_INVALID")
+        return (_log_features(matrix) - mean) @ components.T
     raise ValueError("PREPROCESSING_UNKNOWN")
 
 
@@ -156,7 +204,7 @@ def preprocess(matrix: np.ndarray, name: str) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 def metrics(labels: np.ndarray, scores: np.ndarray) -> dict:
-    """Matrice de confusion au seuil 0 (score < 0 = signalé) et métriques de rang (-score)."""
+    """Matrice de confusion au seuil du modèle (score < 0 = signalé) et métriques de rang (-score)."""
     from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score
 
     labels = np.asarray(labels).astype(int)
@@ -164,14 +212,18 @@ def metrics(labels: np.ndarray, scores: np.ndarray) -> dict:
     if not len(labels):
         return {"n": 0}
     predicted = (scores < 0).astype(int)
-    tn, fp, fn, tp = confusion_matrix(labels, predicted, labels=[0, 1]).ravel()
+    tn, fp, fn, tp = (int(v) for v in confusion_matrix(labels, predicted, labels=[0, 1]).ravel())
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
+    specificity = tn / (tn + fp) if tn + fp else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     out = {"n": int(len(labels)), "positives": int(labels.sum()), "prevalence": float(labels.mean()),
-           "tp": int(tp), "fp": int(fp), "tn": int(tn), "fn": int(fn), "precision": float(precision),
-           "recall": float(recall), "f1": float(f1), "false_positive_rate": float(fp / (fp + tn)) if fp + tn else 0.0,
-           "flagged_share": float(predicted.mean()), "boundary": int((scores == 0).sum())}
+           "tp": tp, "fp": fp, "tn": tn, "fn": fn, "accuracy": float((tp + tn) / len(labels)),
+           "balanced_accuracy": float((recall + specificity) / 2) if 0 < labels.sum() < len(labels) else None,
+           "precision": float(precision), "recall": float(recall), "f1": float(f1),
+           "false_positive_rate": float(fp / (fp + tn)) if fp + tn else 0.0,
+           "false_negative_rate": float(fn / (fn + tp)) if fn + tp else 0.0,
+           "flagged": int(predicted.sum()), "flagged_share": float(predicted.mean()), "boundary": int((scores == 0).sum())}
     if 0 < labels.sum() < len(labels):
         out["average_precision"] = float(average_precision_score(labels, -scores))
         out["roc_auc"] = float(roc_auc_score(labels, -scores))
@@ -202,6 +254,38 @@ def group_bootstrap(labels, scores, groups, metric: Callable, n_boot: int = BOOT
             "replicates": len(values)}
 
 
+def calibrate_threshold(labels: np.ndarray, scores: np.ndarray, constraints: Mapping[str, float] = CONSTRAINTS) -> dict:
+    """Seuil t (signalé si score < t) : plus grand rappel sous contraintes ; à défaut, plus grand F1
+    avec faux positifs ≤ max ; à défaut, plus grand F1. Candidats : milieux entre scores distincts."""
+    labels = np.asarray(labels).astype(int)
+    scores = np.asarray(scores, dtype=np.float64)
+    unique = np.unique(scores)
+    candidates = np.concatenate([[unique[0] - 1e-6], (unique[:-1] + unique[1:]) / 2, [unique[-1] + 1e-6]])
+    order = np.argsort(scores)
+    sorted_scores, sorted_labels = scores[order], labels[order]
+    positives, negatives = int(labels.sum()), int(len(labels) - labels.sum())
+    flagged = np.searchsorted(sorted_scores, candidates, side="left")      # nombre de scores < t
+    tp = np.concatenate([[0], np.cumsum(sorted_labels)])[flagged]
+    fp = flagged - tp
+    precision = np.where(flagged > 0, tp / np.maximum(flagged, 1), 0.0)
+    recall = tp / max(positives, 1)
+    fpr = fp / max(negatives, 1)
+    f1 = np.where(precision + recall > 0, 2 * precision * recall / np.maximum(precision + recall, 1e-12), 0.0)
+    feasible = (flagged > 0) & (precision >= constraints["min_precision"]) & (fpr <= constraints["max_false_positive_rate"])
+    if feasible.any():
+        rule, mask, key = "RAPPEL_SOUS_CONTRAINTES", feasible, recall
+    elif (fpr <= constraints["max_false_positive_rate"]).any():
+        rule, mask, key = "F1_SOUS_BUDGET_FAUX_POSITIFS", fpr <= constraints["max_false_positive_rate"], f1
+    else:
+        rule, mask, key = "F1", np.ones(len(candidates), dtype=bool), f1
+    best_value = key[mask].max()
+    chosen = np.flatnonzero(mask & (key == best_value))
+    i = chosen[np.argmax(precision[chosen])]  # départage : précision la plus haute
+    return {"threshold": float(candidates[i]), "rule": rule, "recall": float(recall[i]),
+            "precision": float(precision[i]), "false_positive_rate": float(fpr[i]), "f1": float(f1[i]),
+            "feasible_under_constraints": bool(feasible.any())}
+
+
 def reference_stats(rows) -> dict:
     """Moyennes et écarts types (population, ddof=0) de la population de référence."""
     matrix = feature_matrix(rows)
@@ -222,53 +306,60 @@ def zscore_scores(stats: Mapping[str, Mapping[str, float]], matrix: np.ndarray) 
 
 
 # ---------------------------------------------------------------------------
-# Entraînement, sérialisation, sélection
+# Entraînement, sélection, sérialisation
 # ---------------------------------------------------------------------------
 
 def fit_model(rows, config: Mapping[str, Any]):
+    """IsolationForest ajusté sur la population de référence ; rend (modèle, effectif, paramètres
+    du prétraitement)."""
     from sklearn.ensemble import IsolationForest
 
     reference = reference_population(rows)
     if len(reference) < 50:
         raise ValueError("REFERENCE_POPULATION_TOO_SMALL")
-    params = {k: config[k] for k in ("n_estimators", "contamination", "random_state", "n_jobs",
-                                     "max_samples", "max_features")}
-    model = IsolationForest(**params)
-    model.fit(preprocess(feature_matrix(reference), config["preprocessing"]))
-    return model, len(reference)
+    matrix = feature_matrix(reference)
+    params = fit_preprocessing(config["preprocessing"], matrix)
+    model = IsolationForest(**{k: config[k] for k in ("n_estimators", "contamination", "random_state", "n_jobs",
+                                                      "max_samples", "max_features")})
+    model.fit(preprocess(matrix, config["preprocessing"], params))
+    return model, len(reference), params
 
 
-def score(model, rows, preprocessing: str) -> np.ndarray:
+def score(model, rows, preprocessing: str, params: Optional[Mapping[str, Any]] = None) -> np.ndarray:
     if not rows:
         return np.zeros(0)
-    return model.decision_function(preprocess(feature_matrix(rows), preprocessing))
+    return model.decision_function(preprocess(feature_matrix(rows), preprocessing, params))
 
 
-def evaluate_split(model, rows, preprocessing: str) -> dict:
+def _xy(rows) -> tuple[list[dict], np.ndarray]:
     data = labelled(in_domain(rows))
-    labels = np.array([int(r["label_anomalie"]) for r in data])
-    return metrics(labels, score(model, data, preprocessing))
+    return data, np.array([int(r["label_anomalie"]) for r in data])
 
 
 def _complexity(config: Mapping[str, Any]) -> tuple:
-    return (config["preprocessing"] != "raw", config["n_estimators"], config["max_samples"] != "auto")
-
-
-def select_model(rows, search_space=SEARCH_SPACE) -> tuple[dict, list[dict]]:
-    """Configuration de plus grande average precision sur la validation ; à égalité, la plus simple."""
-    validation = split_rows(rows, "validation")
-    experiments = []
-    for config in search_space:
-        model, n_ref = fit_model(rows, config)
-        experiments.append({"config": dict(config), "validation": evaluate_split(model, validation,
-                                                                                  config["preprocessing"]),
-                            "reference_rows": n_ref})
-    return choose(experiments)["config"], experiments
+    return (PREPROCESSINGS.index(config["preprocessing"]), config["n_estimators"], config["max_samples"],
+            -config["max_features"])
 
 
 def choose(experiments: list[dict]) -> dict:
-    """Plus grande métrique de sélection ; à égalité, la configuration la plus simple."""
-    return min(experiments, key=lambda e: (-(e["validation"][SELECTION_METRIC] or 0.0), _complexity(e["config"])))
+    """Plus grand rappel sous contraintes, puis average precision, puis configuration la plus simple."""
+    return min(experiments, key=lambda e: (-e["validation_operational"]["recall_under_constraints"],
+                                           -(e["validation"]["average_precision"] or 0.0), _complexity(e["config"])))
+
+
+def evaluate_config(rows, config: Mapping[str, Any]) -> dict:
+    model, n_ref, params = fit_model(rows, config)
+    data, labels = _xy(split_rows(rows, "validation"))
+    scores = score(model, data, config["preprocessing"], params)
+    calibration = calibrate_threshold(labels, scores)
+    return {"config": dict(config), "reference_rows": n_ref, "validation": metrics(labels, scores),
+            "validation_operational": {"recall_under_constraints": calibration["recall"]
+                                       if calibration["feasible_under_constraints"] else 0.0, **calibration}}
+
+
+def select_model(rows, search_space=SEARCH_SPACE) -> tuple[dict, list[dict]]:
+    experiments = [evaluate_config(rows, config) for config in search_space]
+    return choose(experiments)["config"], experiments
 
 
 def sha256_file(path: Path) -> str:
@@ -283,6 +374,8 @@ def versions() -> dict:
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     os.close(fd)
     try:
@@ -294,14 +387,15 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 
 def train_model(dataset: Path, config: Mapping[str, Any], artifacts_dir: Path = ARTIFACTS_DIR,
-                extra_manifest: Optional[Mapping[str, Any]] = None) -> ModelArtifact:
-    """Entraîne sur la population de référence, sérialise atomiquement le modèle et son
-    manifeste (empreintes, versions, paramètres). Jamais appelé pendant une requête."""
+                extra_manifest: Optional[Mapping[str, Any]] = None, threshold: float = 0.0) -> ModelArtifact:
+    """Entraîne sur la population de référence, intègre le seuil calibré (offset_ += seuil), puis
+    sérialise atomiquement le modèle et son manifeste. Jamais appelé pendant une requête."""
     import joblib
 
     dataset = Path(dataset)
     rows = load_rows(dataset)
-    model, n_ref = fit_model(rows, config)
+    model, n_ref, params = fit_model(rows, config)
+    model.offset_ = float(model.offset_ + threshold)
     artifacts_dir = Path(artifacts_dir)
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".model_", dir=str(artifacts_dir))
@@ -316,7 +410,9 @@ def train_model(dataset: Path, config: Mapping[str, Any], artifacts_dir: Path = 
     manifest = {
         "model_file": MODEL_FILE, "model_sha256": sha256_file(artifacts_dir / MODEL_FILE),
         "model_version": MODEL_VERSION, "algorithm": "sklearn.ensemble.IsolationForest",
-        "parameters": dict(config), "preprocessing": config["preprocessing"],
+        "parameters": dict(config), "preprocessing": config["preprocessing"], "preprocessing_params": params,
+        "threshold": {"decision_offset_shift": float(threshold),
+                      "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"},
         "feature_schema_version": FEATURE_SCHEMA_VERSION, "feature_schema_sha256": feature_schema_sha256(),
         "features": list(FEATURE_NAMES), "domain": {"currency": DOMAIN_CURRENCY},
         "dataset_file": "ml/data/dataset.csv", "dataset_sha256": sha256_file(dataset),
@@ -359,7 +455,7 @@ def freeze_protocol(evaluation_dir: Path = EVALUATION_DIR) -> str:
 def _by(rows, scores, key) -> dict:
     groups = defaultdict(list)
     for row, value in zip(rows, scores):
-        groups[row[key] or "AUCUNE"].append((int(row["label_anomalie"]), value))
+        groups[row.get(key) or "AUCUN"].append((int(row["label_anomalie"]), value))
     return {name: metrics(np.array([i[0] for i in items]), np.array([i[1] for i in items]))
             for name, items in sorted(groups.items())}
 
@@ -370,17 +466,54 @@ def _situations(rows, scores) -> dict:
     return {f"{k[0]} | {k[1]}": v for k, v in sorted(counter.items())}
 
 
-def zscore_reference_metrics(labels: np.ndarray, zscores: np.ndarray) -> dict:
-    """Référence z-score aux repères du protocole : signalé si max |z| > 2 (resp. > 3) ;
-    l'average precision (rang par max |z|) ne dépend d'aucun seuil."""
-    return {"threshold_2": metrics(labels, zscores + 2.0), "threshold_3": metrics(labels, zscores + 3.0)}
+def _evaluate(rows, scores, labels) -> dict:
+    from sklearn.metrics import average_precision_score
+
+    families = [r["family_id"] for r in rows]
+    out = {"metrics": metrics(labels, scores),
+           "ci95_family_bootstrap": {
+               "accuracy": group_bootstrap(labels, scores, families, lambda y, s: float(((s < 0) == (y == 1)).mean())),
+               "precision": group_bootstrap(labels, scores, families,
+                                            lambda y, s: float(((s < 0) & (y == 1)).sum() / max(1, (s < 0).sum()))),
+               "recall": group_bootstrap(labels, scores, families,
+                                         lambda y, s: float(((s < 0) & (y == 1)).sum() / max(1, (y == 1).sum()))),
+               "false_positive_rate": group_bootstrap(labels, scores, families,
+                                                      lambda y, s: float(((s < 0) & (y == 0)).sum() / max(1, (y == 0).sum()))),
+               "average_precision": group_bootstrap(labels, scores, families, lambda y, s: average_precision_score(y, -s))},
+           "by_profile": _by(rows, scores, "profile_id"), "by_anomaly_kind": _by(rows, scores, "anomaly_kind"),
+           "by_generation_method": _by(rows, scores, "generation_method"),
+           "by_document_type": _by(rows, scores, "document_type"),
+           "situations_rules_x_signal": _situations(rows, scores)}
+    return out
+
+
+def qualification_verdict(subset_metrics: Mapping[str, Any]) -> dict:
+    q = QUALIFICATION
+    if not subset_metrics.get("n"):
+        return {"checks": {}, "target_95_met": False, "verdict": "NON_QUALIFIE", "reason": "SOUS_ENSEMBLE_VIDE"}
+    checks = {"accuracy": subset_metrics["accuracy"] >= q["accuracy_min"],
+              "precision": subset_metrics["precision"] >= q["precision_min"],
+              "recall": subset_metrics["recall"] >= q["recall_min"],
+              "false_positive_rate": subset_metrics["false_positive_rate"] <= q["false_positive_rate_max"]}
+    target = subset_metrics["accuracy"] >= q["accuracy_target"] and subset_metrics["precision"] >= q["precision_target"]
+    verdict = "NON_QUALIFIE" if not all(checks.values()) else ("CIBLE_ATTEINTE" if target else "QUALIFIE")
+    return {"checks": checks, "target_95_met": bool(target and all(checks.values())), "verdict": verdict}
+
+
+def _write_predictions(path: Path, rows, scores) -> None:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(PREDICTION_COLUMNS)
+    for row, value in zip(rows, scores):
+        writer.writerow([row["doc_id"], row["family_id"], row["profile_id"], row.get("evaluation_subset", ""),
+                         row["generation_method"], row["anomaly_kind"], row["label_anomalie"], row["compliance_status"],
+                         row["split"], f"{value:.9f}", int(value < 0)])
+    _atomic_write_text(path, buffer.getvalue())
 
 
 def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                    evaluation_dir: Path = EVALUATION_DIR) -> dict:
-    """Sélection (validation) → modèle figé → stabilité → évaluation unique du test."""
-    from sklearn.metrics import average_precision_score
-
+    """Sélection et calibration sur la validation → modèle figé → stabilité → test lu une fois."""
     from ml.detector import AnomalyDetector
 
     protocol_sha = freeze_protocol(evaluation_dir)
@@ -391,100 +524,80 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     start = time.perf_counter()
     best, experiments = select_model(rows)
     timings["selection_seconds"] = round(time.perf_counter() - start, 2)
-    baseline_validation = next(e["validation"] for e in experiments if e["config"] == BASELINE_CONFIG)
-    selected_validation = next(e["validation"] for e in experiments if e["config"] == best)
+    selected = next(e for e in experiments if e["config"] == best)
+    threshold = selected["validation_operational"]["threshold"]
 
-    start = time.perf_counter()
-    artifact = train_model(dataset, best, artifacts_dir, extra_manifest={
+    artifact = train_model(dataset, best, artifacts_dir, threshold=threshold, extra_manifest={
         "protocol_sha256": protocol_sha,
-        "selection": {"metric": SELECTION_METRIC, "search_budget": len(SEARCH_SPACE),
-                      "validation_average_precision": selected_validation[SELECTION_METRIC]}})
-    timings["final_fit_seconds"] = round(time.perf_counter() - start, 2)
+        "selection": {"search_budget": len(SEARCH_SPACE), "validation": selected["validation"],
+                      "validation_operational": selected["validation_operational"]}})
     detector = AnomalyDetector.load(artifacts_dir)
     if isinstance(detector, str):
         raise RuntimeError(f"MODEL_NOT_LOADABLE: {detector}")
 
+    validation_rows, validation_labels = _xy(split_rows(rows, "validation"))
+    validation_scores = detector.score_vectors(feature_matrix(validation_rows))
     stability = []
     for seed in STABILITY_SEEDS:
-        model, _n = fit_model(rows, dict(best, random_state=seed))
-        stability.append({"random_state": seed, "validation": evaluate_split(model, split_rows(rows, "validation"),
-                                                                             best["preprocessing"])})
-
+        stability.append(evaluate_config(rows, dict(best, random_state=seed)) | {"random_state": seed})
     stats = reference_stats(reference_population(rows))
-    validation_rows = labelled(in_domain(split_rows(rows, "validation")))
-    validation_labels = np.array([int(r["label_anomalie"]) for r in validation_rows])
-    zscore_validation = zscore_reference_metrics(validation_labels, zscore_scores(stats, feature_matrix(validation_rows)))
+    z_validation = zscore_scores(stats, feature_matrix(validation_rows))
+    z_calibration = calibrate_threshold(validation_labels, z_validation)
 
-    # --- Partition test : lue une seule fois, modèle figé -------------------------------------
+    # --- Partition test : lue une seule fois, modèle, prétraitement et seuil figés -------------
     test_all = in_domain(split_rows(rows, "test"))
     start = time.perf_counter()
     test_scores_all = detector.score_vectors(feature_matrix(test_all))
     timings["test_inference_seconds_per_document"] = (time.perf_counter() - start) / max(1, len(test_all))
-    test_rows = [r for r in test_all if str(r["label_anomalie"]) in ("0", "1")]
-    test_scores = np.array([s for r, s in zip(test_all, test_scores_all) if str(r["label_anomalie"]) in ("0", "1")])
+    keep = [str(r["label_anomalie"]) in ("0", "1") for r in test_all]
+    test_rows = [r for r, k in zip(test_all, keep) if k]
+    test_scores = test_scores_all[np.array(keep, dtype=bool)]
     test_labels = np.array([int(r["label_anomalie"]) for r in test_rows])
-    test_metrics = metrics(test_labels, test_scores)
-    families = [r["family_id"] for r in test_rows]
-    ci = {"average_precision": group_bootstrap(test_labels, test_scores, families,
-                                               lambda y, s: average_precision_score(y, -s)),
-          "recall": group_bootstrap(test_labels, test_scores, families,
-                                    lambda y, s: float(((s < 0) & (y == 1)).sum() / max(1, (y == 1).sum()))),
-          "false_positive_rate": group_bootstrap(test_labels, test_scores, families,
-                                                 lambda y, s: float(((s < 0) & (y == 0)).sum() / max(1, (y == 0).sum())))}
-    zscore_test = zscore_reference_metrics(test_labels, zscore_scores(stats, feature_matrix(test_rows)))
-    unlabelled_rows = [r for r in test_all if str(r["label_anomalie"]) not in ("0", "1")]
-    unlabelled_scores = np.array([s for r, s in zip(test_all, test_scores_all)
-                                  if str(r["label_anomalie"]) not in ("0", "1")])
-    out_of_domain = [r for r in rows if r["currency"] != DOMAIN_CURRENCY]
-    ap_low = (ci["average_precision"] or {}).get("low")
-    verdict = "ACCEPTE" if ap_low is not None and ap_low > test_metrics["prevalence"] else "NON_CONCLUANT"
+    z_test = zscore_scores(stats, feature_matrix(test_rows)) - z_calibration["threshold"]
+    subsets = {}
+    for name in ("gabarits_inedits", "distribution_decalee"):
+        mask = np.array([r.get("evaluation_subset") == name for r in test_rows], dtype=bool)
+        subsets[name] = _evaluate([r for r, m in zip(test_rows, mask) if m], test_scores[mask], test_labels[mask])
+        subsets[name]["zscore_reference"] = metrics(test_labels[mask], z_test[mask])
+    combined = _evaluate(test_rows, test_scores, test_labels)
+    combined["zscore_reference"] = metrics(test_labels, z_test)
+    unlabelled = [(r, s) for r, s, k in zip(test_all, test_scores_all, keep) if not k]
+    verdict = qualification_verdict(subsets[QUALIFICATION["subset"]]["metrics"])
 
     evaluation = {
         "protocol_sha256": protocol_sha, "dataset_sha256": dataset_sha, "model_sha256": artifact.model_sha256,
-        "model_version": MODEL_VERSION, "selected_config": best, "baseline_config": BASELINE_CONFIG,
-        "validation": {"selected": selected_validation, "baseline": baseline_validation,
-                       "zscore_reference": zscore_validation},
-        "stability_validation": stability,
-        "test": {"evaluations": 1, "metrics": test_metrics, "ci95_family_bootstrap": ci,
-                 "by_profile": _by(test_rows, test_scores, "profile_id"),
-                 "by_anomaly_kind": _by(test_rows, test_scores, "anomaly_kind"),
-                 "by_generation_method": _by(test_rows, test_scores, "generation_method"),
-                 "by_document_type": _by(test_rows, test_scores, "document_type"),
-                 "zscore_reference": zscore_test,
-                 "situations_rules_x_signal": _situations(test_rows, test_scores),
+        "model_version": MODEL_VERSION, "selected_config": best, "threshold": selected["validation_operational"],
+        "validation": {"metrics_at_threshold": metrics(validation_labels, validation_scores),
+                       "zscore_reference": metrics(validation_labels, z_validation - z_calibration["threshold"]),
+                       "zscore_calibration": z_calibration},
+        "stability_validation": [{"random_state": s["random_state"], "validation": s["validation"],
+                                  "validation_operational": s["validation_operational"]} for s in stability],
+        "test": {"evaluations": 1, "subsets": subsets, "combined": combined,
                  "unlabelled_repository_documents": {
-                     "documents": len(unlabelled_rows),
-                     "flagged_share": float((unlabelled_scores < 0).mean()) if len(unlabelled_scores) else None,
-                     "situations_rules_x_signal": _situations(unlabelled_rows, unlabelled_scores)}},
-        "out_of_domain": {"documents": len(out_of_domain), "currencies": dict(Counter(r["currency"] for r in out_of_domain)),
+                     "documents": len(unlabelled),
+                     "flagged_share": float(np.mean([s < 0 for _r, s in unlabelled])) if unlabelled else None}},
+        "out_of_domain": {"documents": len(rows) - len(in_domain(rows)),
                           "behaviour": "IA indisponible (OUT_OF_DOMAIN_CURRENCY), aucun score"},
         "reference_stats": stats,
-        "acceptance": {"rule": PROTOCOL["acceptance"], "ap_ci_low": ap_low,
-                       "test_prevalence": test_metrics["prevalence"], "verdict": verdict},
+        "qualification": {"rule": PROTOCOL["qualification_rule"], "criteria": QUALIFICATION, **verdict},
+        "historical_v1": {"protocol": "ml/evaluation/protocol.json", "evaluation": "ml/evaluation/evaluation.json",
+                          "note": "évaluation v1 consultée, conservée comme historique, jamais réutilisée comme test"},
         "environment": versions(),
     }
     evaluation_dir = Path(evaluation_dir)
-    _atomic_write_text(evaluation_dir / "experiments.json",
-                       json.dumps(experiments, ensure_ascii=False, indent=2) + "\n")
-    _atomic_write_text(evaluation_dir / "evaluation.json",
-                       json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n")
+    _atomic_write_text(evaluation_dir / "experiments.json", json.dumps(experiments, ensure_ascii=False, indent=2) + "\n")
+    _atomic_write_text(evaluation_dir / "evaluation.json", json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n")
     _atomic_write_text(evaluation_dir / "timings.json", json.dumps(timings, indent=2) + "\n")
-    import io
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(PREDICTION_COLUMNS)
-    for row, value in zip(test_all, test_scores_all):
-        writer.writerow([row["doc_id"], row["family_id"], row["profile_id"], row["generation_method"],
-                         row["anomaly_kind"], row["label_anomalie"], row["compliance_status"], f"{value:.9f}",
-                         int(value < 0)])
-    _atomic_write_text(evaluation_dir / "test_predictions.csv", buffer.getvalue())
+    _write_predictions(evaluation_dir / "test_predictions.csv", test_all, test_scores_all)
+    _write_predictions(evaluation_dir / "validation_predictions.csv", validation_rows, validation_scores)
     return evaluation
 
 
 def main(argv: list[str]) -> int:
     result = run_experiment()
-    print(json.dumps({"selected_config": result["selected_config"], "validation": result["validation"]["selected"],
-                      "test": result["test"]["metrics"], "acceptance": result["acceptance"]},
+    main_subset = result["test"]["subsets"][QUALIFICATION["subset"]]["metrics"]
+    print(json.dumps({"selected_config": result["selected_config"], "threshold": result["threshold"],
+                      "test_gabarits_inedits": main_subset, "qualification": result["qualification"]},
                      ensure_ascii=False, indent=2))
     return 0
 

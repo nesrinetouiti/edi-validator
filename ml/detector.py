@@ -28,7 +28,7 @@ SCHEMA_MISMATCH = "FEATURE_SCHEMA_MISMATCH"
 OUT_OF_DOMAIN = "OUT_OF_DOMAIN_CURRENCY"
 FEATURES_UNAVAILABLE = "FEATURES_UNAVAILABLE"
 SCORE_NOT_FINITE = "SCORE_NOT_FINITE"
-KNOWN_PREPROCESSING = ("raw", "signed_log")
+KNOWN_PREPROCESSING = ("raw", "signed_log", "signed_log_pca")
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,7 @@ class AnomalyDetector:
         self.manifest = manifest
         self.model_version = manifest.get("model_version")
         self.preprocessing = manifest["preprocessing"]
+        self.preprocessing_params = manifest.get("preprocessing_params")
         self.domain_currency = (manifest.get("domain") or {}).get("currency")
 
     @classmethod
@@ -105,6 +106,13 @@ class AnomalyDetector:
             return SCHEMA_MISMATCH
         if manifest.get("preprocessing") not in KNOWN_PREPROCESSING:
             return MODEL_INCOMPATIBLE
+        try:  # paramètres du prétraitement (JSON) contrôlés avant tout chargement du modèle
+            import numpy as np
+
+            from ml.trainer import preprocess
+            preprocess(np.zeros((1, len(FEATURE_NAMES))), manifest["preprocessing"], manifest.get("preprocessing_params"))
+        except (ValueError, KeyError, TypeError):
+            return MODEL_INCOMPATIBLE
         try:
             import joblib
             import sklearn
@@ -130,7 +138,8 @@ class AnomalyDetector:
         from ml.trainer import preprocess
 
         vector = np.array([record.to_vector()], dtype=np.float64)
-        value = float(self._model.decision_function(preprocess(vector, self.preprocessing))[0])
+        value = float(self._model.decision_function(preprocess(vector, self.preprocessing,
+                                                                 self.preprocessing_params))[0])
         if not math.isfinite(value):
             return AnomalyResult.unavailable(SCORE_NOT_FINITE, self.model_version)
         return AnomalyResult.from_score(value, self.model_version)
@@ -139,7 +148,7 @@ class AnomalyDetector:
         """Scores d'une matrice déjà extraite (évaluation, notebook) ; même prétraitement."""
         from ml.trainer import preprocess
 
-        return self._model.decision_function(preprocess(matrix, self.preprocessing))
+        return self._model.decision_function(preprocess(matrix, self.preprocessing, self.preprocessing_params))
 
 
 def detect(record: Optional[FeatureRecord], artifacts_dir: Path = DEFAULT_ARTIFACTS_DIR) -> AnomalyResult:
