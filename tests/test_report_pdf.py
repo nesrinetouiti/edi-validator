@@ -229,3 +229,192 @@ def test_pdf_text_stays_inside_the_printable_area(tmp_path):
                     for span in line["spans"]:
                         assert span["bbox"][2] <= width - 30, span["text"][:40]
     assert "cbc:Element39" in _pdf_text(out)
+
+
+# --- Correctif visuel (feature/pdf-report-visual-improvements) -------------------------------
+
+MM = 72 / 25.4
+NAVY_INT = 0x1F3864
+
+
+def _spans(page):
+    return [s for b in page.get_text("dict")["blocks"] for line in b.get("lines", [])
+            for s in line["spans"] if s["text"].strip()]
+
+
+def _synthesis(text: str) -> str:
+    return text.split("Synthèse", 1)[1].split("Identification du document", 1)[0]
+
+
+def test_pdf_synthesis_distinguishes_no_violation_from_no_rule_evaluated(tmp_path):
+    valid = _normalise(_pdf_text(generate_pdf_report(_report("cii", tmp_path), tmp_path / "v.pdf")))
+    failed = _normalise(_pdf_text(generate_pdf_report(_report("xsd_fail", tmp_path), tmp_path / "f.pdf")))
+    unknown = _normalise(_pdf_text(generate_pdf_report(_report("unknown", tmp_path), tmp_path / "u.pdf")))
+    assert "aucune violation détectée sur les règles évaluées" in _synthesis(valid)
+    assert "Aucune règle métier évaluée" not in _synthesis(valid)
+    assert "Aucune règle métier évaluée : le contrôle de structure (XSD) a échoué" in _synthesis(failed)
+    assert "aucune violation" not in _synthesis(failed).lower()
+    assert "Aucune règle métier évaluée : le traitement s'est arrêté avant les règles métier." in _synthesis(unknown)
+    assert "aucune violation" not in _synthesis(unknown).lower()
+
+
+def test_pdf_codes_keep_their_value_next_to_a_readable_label(tmp_path):
+    report = _report("xsd_fail", tmp_path)
+    text = _normalise(_pdf_text(generate_pdf_report(report, tmp_path / "l.pdf")))
+    assert f"Rejetée (REJETEE) — code {report['code_statut']}" in text
+    assert "Non conforme (NON_COMPLIANT)" in text
+    assert "Échec (FAILED)" in text
+    assert "Structure (XSD) (XSD_ONLY)" in text
+    assert "Erreur de structure (XSD) (IRR_SYNTAX)" in text
+
+
+@pytest.mark.parametrize("name, expected", [("cii", report_pdf.STATE_OK), ("xsd_fail", report_pdf.STATE_KO),
+                                            ("unknown", report_pdf.STATE_NEUTRAL)])
+def test_pdf_verdict_colour_always_comes_with_its_label(name, expected, tmp_path):
+    report = _report(name, tmp_path)
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "c.pdf"))) as doc:
+        verdict = [s for s in _spans(doc[0]) if s["text"].startswith(report_pdf.STATUS_LABELS[report["statut"]])]
+    assert verdict and f"({report['statut']})" in verdict[0]["text"]
+    assert verdict[0]["color"] & 0xFFFFFF == int(expected.hexval(), 16)
+
+
+def test_pdf_every_page_has_header_and_numbered_footer(tmp_path):
+    report = copy.deepcopy(_report("en_inv_rules", tmp_path))
+    report["erreurs"] = report["erreurs"] * 6
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "h.pdf"))) as doc:
+        total = doc.page_count
+        assert total > 2
+        for number, page in enumerate(doc, start=1):
+            text = page.get_text()
+            assert "EDI Validator" in text and "Rapport de validation EDI" in text
+            assert "Document non officiel" in text
+            assert f"Page {number} / {total}" in text
+
+
+def _layout_report(tmp_path, errors: int, filler: int):
+    report = copy.deepcopy(_report("en_inv_rules", tmp_path))
+    base = report["erreurs"][0]
+    report["erreurs"] = [dict(base, message=base["message"] + " Détail." * (filler * (i % 3)))
+                         for i in range(errors)]
+    return report
+
+
+@pytest.mark.parametrize("errors, filler", [(1, 0), (2, 9), (3, 25), (4, 4), (5, 40), (7, 15)])
+def test_pdf_no_heading_left_alone_at_the_bottom_of_a_page(errors, filler, tmp_path):
+    out = generate_pdf_report(_layout_report(tmp_path, errors, filler), tmp_path / "o.pdf")
+    with fitz.open(str(out)) as doc:
+        for number, page in enumerate(doc, start=1):
+            body = [s for s in _spans(page) if 25 * MM < s["bbox"][1] < page.rect.height - 15 * MM]
+            if number == doc.page_count or not body:
+                continue
+            bottom = max(s["bbox"][3] for s in body)
+            last = [s for s in body if abs(s["bbox"][3] - bottom) < 1]
+            assert not all(s["color"] & 0xFFFFFF == NAVY_INT and s["size"] >= 9.4 and "Bold" in s["font"] for s in last), \
+                (number, [s["text"] for s in last])
+
+
+def test_pdf_content_is_aligned_on_the_18_mm_margins(tmp_path):
+    report = copy.deepcopy(_report("xsd_fail", tmp_path))
+    report["erreurs"][0]["chemin"] = "/Invoice/" + "/".join(f"cac:BlocImbrique{i}" for i in range(25))
+    report["erreurs"][0]["message"] = "Message " + "accentué, « répété » ; " * 60
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "m.pdf"))) as doc:
+        for page in doc:
+            width = page.rect.width
+            for span in _spans(page):
+                assert span["bbox"][0] >= 18 * MM - 0.5, span["text"][:40]
+                assert span["bbox"][2] <= width - 18 * MM + 0.5, span["text"][:40]
+            drawings = [d["rect"] for d in page.get_drawings() if d["rect"].width > 100]
+            assert drawings
+            assert all(r.x0 >= 18 * MM - 0.5 and r.x1 <= width - 18 * MM + 0.5 for r in drawings)
+
+
+def test_pdf_long_xml_path_wraps_at_separators_without_altering_it(tmp_path):
+    report = copy.deepcopy(_report("xsd_fail", tmp_path))
+    path = "/Invoice/" + "/".join(f"cac:BlocImbrique{i}" for i in range(18))
+    report["erreurs"] = [dict(report["erreurs"][0], chemin=path, details=None)]
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "p.pdf"))) as doc:
+        lines = [line for page in doc for line in page.get_text().splitlines() if "BlocImbrique" in line]
+    assert len(lines) > 1
+    assert all(line.startswith("/") for line in lines)
+    assert "".join(line.strip() for line in lines) == path
+
+
+def test_pdf_long_xml_snippet_continues_on_next_page_with_indentation(tmp_path):
+    report = copy.deepcopy(_report("xsd_fail", tmp_path))
+    body = "\n".join(f"    <cbc:Note>ligne {i} é</cbc:Note>" for i in range(160))
+    report["erreurs"][0]["extrait_xml"] = f"<cac:Bloc>\n{body}\n</cac:Bloc>"
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "s.pdf"))) as doc:
+        spans = [s for page in doc for s in _spans(page) if "cbc:Note" in s["text"] or "cac:Bloc" in s["text"]]
+        pages = {page.number for page in doc for s in _spans(page) if "cbc:Note" in s["text"]}
+    joined = " ".join(s["text"] for s in spans)
+    assert all(f"ligne {i} é" in joined for i in range(160))
+    assert len(pages) >= 2
+    outer = next(s for s in spans if s["text"].strip() == "<cac:Bloc>")
+    inner = next(s for s in spans if "ligne 0 é" in s["text"])
+    indent = len(inner["text"]) - len(inner["text"].lstrip(" \xa0"))
+    assert indent == 4 and not outer["text"][0].isspace()
+
+
+def test_pdf_split_table_repeats_its_header_row(tmp_path):
+    report = copy.deepcopy(_report("cii", tmp_path))
+    scope = report["portee_validation"]
+    scope["detail_non_evaluees"] = [dict(scope["detail_non_evaluees"][0], regle=f"BR-X-{i:03d}") for i in range(120)]
+    out = generate_pdf_report(report, tmp_path / "t.pdf")
+    with fitz.open(str(out)) as doc:
+        pages_with_rules = [page.get_text() for page in doc if "BR-X-" in page.get_text()]
+    assert len(pages_with_rules) >= 2
+    for text in pages_with_rules:
+        assert "Règle" in text and "Statut" in text and "Explication" in text
+    full = _pdf_text(out)
+    assert all(f"BR-X-{i:03d}" in full for i in range(120))
+
+
+def _orphan_headings(path: Path) -> list:
+    found = []
+    with fitz.open(str(path)) as doc:
+        for number, page in enumerate(doc, start=1):
+            body = [s for s in _spans(page) if 25 * MM < s["bbox"][1] < page.rect.height - 15 * MM]
+            if number == doc.page_count or not body:
+                continue
+            bottom = max(s["bbox"][3] for s in body)
+            last = [s for s in body if abs(s["bbox"][3] - bottom) < 1]
+            if all(s["color"] & 0xFFFFFF == NAVY_INT and s["size"] >= 9.4 and "Bold" in s["font"] for s in last):
+                found.append((number, " ".join(s["text"] for s in last)))
+    return found
+
+
+def test_pdf_headings_are_never_orphaned_whatever_the_preceding_length(tmp_path):
+    # Le texte de portée (avant « Exigences non évaluées » et « Erreurs ») est allongé pas à pas :
+    # chaque titre passe ainsi par toutes les positions possibles en bas de page.
+    report = copy.deepcopy(_report("en_inv_rules", tmp_path))
+    report["erreurs"] = report["erreurs"][:2]
+    mention = report["portee_validation"]["mention"]
+    orphans = []
+    for step in range(0, 64, 2):
+        report["portee_validation"]["mention"] = mention + " Phrase de décalage de la mise en page." * step
+        out = generate_pdf_report(report, tmp_path / f"d{step}.pdf")
+        orphans += [(step, *o) for o in _orphan_headings(out)]
+    assert orphans == []
+
+
+def test_pdf_errors_section_has_its_heading(tmp_path):
+    with fitz.open(str(generate_pdf_report(_report("en_inv_rules", tmp_path), tmp_path / "e.pdf"))) as doc:
+        headings = [s["text"] for page in doc for s in _spans(page)
+                    if s["color"] & 0xFFFFFF == NAVY_INT and s["size"] >= 11.5]
+    assert "Erreurs" in headings
+
+
+def test_pdf_tag_names_are_not_cut_in_the_occurrence_table(tmp_path):
+    report = copy.deepcopy(_report("xsd_fail", tmp_path))
+    tags = ("cbc:InvoiceTypeCode", "cbc:IssueDate", "cbc:PayableAmount", "cac:AccountingSupplierParty")
+    report["erreurs"] = [dict(report["erreurs"][0], details=[
+        {"chemin": "/Invoice", "ligne": 9, "colonne": None, "message_detail": "détail",
+         "balise_trouvee": found, "balise_attendue": expected}
+        for found, expected in zip(tags, reversed(tags))])]
+    with fitz.open(str(generate_pdf_report(report, tmp_path / "b.pdf"))) as doc:
+        lines = [line.strip() for page in doc for line in page.get_text().splitlines()]
+    # Un nom de balise coupé laisse un préfixe strict en fin de ligne (ex. « cbc:Pay »).
+    for tag in tags:
+        cut = [line for line in lines if line.split() and line.split()[-1] != tag
+               and len(line.split()[-1]) > 4 and tag.startswith(line.split()[-1])]
+        assert cut == [], (tag, cut)
