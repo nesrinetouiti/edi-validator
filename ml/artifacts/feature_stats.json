@@ -1,0 +1,41 @@
+{
+  "features": {
+    "total_ht": {
+      "mean": 7814.093663929248,
+      "std": 8472.711632733039,
+      "n": 1583
+    },
+    "total_tva": {
+      "mean": 1379.4043588123816,
+      "std": 1642.2956540260348,
+      "n": 1583
+    },
+    "taux_tva": {
+      "mean": 17.54030322173089,
+      "std": 5.566777674685496,
+      "n": 1583
+    },
+    "ratio_tva_ht": {
+      "mean": 0.17303050200749476,
+      "std": 0.05346308126269316,
+      "n": 1583
+    },
+    "nb_lignes": {
+      "mean": 3.356917245735944,
+      "std": 2.174820264160211,
+      "n": 1583
+    }
+  },
+  "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285",
+  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "definition": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, étiquette 0 (population du modèle R26)",
+  "ddof": 0,
+  "domain": {
+    "currency": "EUR"
+  },
+  "thresholds": {
+    "atypical": 2.0,
+    "very_atypical": 3.0,
+    "tolerance": 1e-09
+  }
+}
