@@ -1010,6 +1010,20 @@ def generate_report(
     # X1 : champ de rapport additionnel (cascade), seulement sous indicateur.
     report.update(_x1_extras)
 
+    # X2 (guide X2-D.6) : champs additifs, absents lorsque l'indicateur principal est
+    # désactivé. Un candidat corrigé porte en plus son lien vers l'original.
+    if _context is not None and _settings.xml_correction_enabled:
+        _proposals = getattr(execution_trace, "correction_proposals", None) or ()
+        _link = getattr(execution_trace, "correction_link", None)
+        report["corrections_proposees"] = [p.to_public_dict() for p in _proposals]
+        report["corrections_appliquees"] = []
+        report["xml_corrige_disponible"] = _link is not None
+        report["fichier_corrige"] = _link["fichier_corrige"] if _link is not None else None
+        if _link is not None:
+            report["correction_run_id"] = _link["correction_run_id"]
+            report["original_sha256"] = _link["original_sha256"]
+            report["corrected_sha256"] = _link["corrected_sha256"]
+
     os.makedirs(output_dir, exist_ok=True)
     filepath = _write_report_file(output_dir, _build_filename(invoice_id, status_code), report)
 

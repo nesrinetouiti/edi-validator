@@ -274,6 +274,12 @@ class ExecutionTrace:
     # X1/X2 — réglages validés injectés par l'appelant (config/settings.py) ;
     # jamais sérialisés. None : réglages par défaut (contrat V3 Core).
     settings: "Settings | None" = field(default=None, repr=False, compare=False)
+    # X2 — chemin local du document accepté (mémoire seulement, jamais publié),
+    # propositions de correction calculées (None : X2 désactivée) et lien d'un
+    # candidat corrigé vers son original (None : document original).
+    source_path: str | None = field(default=None, repr=False, compare=False)
+    correction_proposals: tuple | None = field(default=None, repr=False, compare=False)
+    correction_link: Mapping | None = field(default=None, repr=False, compare=False)
 
     def step(self, name: str) -> None:
         self.executed_steps.append(name)
@@ -381,6 +387,7 @@ def _finish(
     if input_error is not None:
         trace.input_error = input_error
     trace.step(STEP_REPORT)
+    _propose_corrections(trace, xsd_result)
     report = generate_report(
         invoice_id=invoice_id,
         format_detected=format_detected,
@@ -395,6 +402,31 @@ def _finish(
         settings=trace.settings,
     )
     return DocumentValidation(report=report, trace=trace)
+
+
+CORRECTION_LINK_KEYS = ("correction_run_id", "original_sha256", "corrected_sha256", "fichier_corrige")
+_DOCUMENT_TYPE_LABELS = {DocumentType.INVOICE: "Invoice", DocumentType.CREDIT_NOTE: "CreditNote"}
+
+
+def _propose_corrections(trace: ExecutionTrace, xsd_result: Optional[XsdValidationResult]) -> None:
+    """X2 — propositions calculées une fois, avant le rapport, seulement si l'indicateur
+    principal est actif et qu'un XSD du profil réellement résolu a échoué."""
+    settings = trace.settings
+    if settings is None or not settings.xml_correction_enabled:
+        return
+    proposals: tuple = ()
+    resolution = trace.schema_resolution
+    if (xsd_result is not None and xsd_result.has_errors() and trace.profile is not None
+            and resolution is not None and trace.source_path and trace.detection is not None):
+        from pipeline.xml_correction import CorrectionContext, propose_corrections
+        context = CorrectionContext(
+            profile_id=trace.profile.profile_id,
+            document_type=_DOCUMENT_TYPE_LABELS.get(trace.detection.document_type),
+            syntax=trace.detection.syntax.value, xsd_used=trace.xsd_used,
+            xsd_path=resolution.xsd_path, schema_ref=resolution.schema_ref,
+            ruleset_used=tuple(trace.ruleset_used))
+        proposals = propose_corrections(trace.source_path, xsd_result.errors, context)
+    trace.correction_proposals = proposals
 
 
 def _cii_version_sentence_applies(trace: ExecutionTrace) -> bool:
@@ -888,6 +920,7 @@ def validate_document(
     ruleset_registry: Mapping[str, RulesetDefinition] | None = None,
     project_root: Path | None = None,
     settings: Settings | None = None,
+    correction_link: Mapping | None = None,
 ) -> DocumentValidation:
     """Pipeline canonique multiprofil (une seule chaîne, un seul rapport).
 
@@ -899,13 +932,17 @@ def validate_document(
         raise ValueError("SERVICE_CONTEXT_INVALID")
     if settings is not None and not isinstance(settings, Settings):
         raise ValueError("SETTINGS_INVALID")
-    trace = ExecutionTrace(service_context=service_context, settings=settings)
+    if correction_link is not None and set(correction_link) != set(CORRECTION_LINK_KEYS):
+        raise ValueError("CORRECTION_LINK_INVALID")
+    trace = ExecutionTrace(service_context=service_context, settings=settings,
+                           correction_link=dict(correction_link) if correction_link is not None else None)
     root = _PROJECT_ROOT if project_root is None else Path(project_root)
 
     # ---- 1. Input Handler --------------------------------------------------
     trace.step(STEP_CHECK_FILE)
     try:
         accepted = check_file(filepath)
+        trace.source_path = str(accepted)
     except InputError as e:
         return _finish(
             trace, output_dir=output_dir,
