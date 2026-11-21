@@ -1,0 +1,46 @@
+{
+  "model_file": "model.joblib",
+  "model_sha256": "e3395485a31bca3784125e155f50bbfd0179038d05335504d6ed3dd998ff49a2",
+  "model_version": "edi-isolation-forest-v1",
+  "algorithm": "sklearn.ensemble.IsolationForest",
+  "parameters": {
+    "n_estimators": 100,
+    "contamination": "auto",
+    "random_state": 42,
+    "n_jobs": 1,
+    "max_samples": 512,
+    "max_features": 1.0,
+    "preprocessing": "raw"
+  },
+  "preprocessing": "raw",
+  "feature_schema_version": "edi-features-v1",
+  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes"
+  ],
+  "domain": {
+    "currency": "EUR"
+  },
+  "dataset_file": "ml/data/dataset.csv",
+  "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285",
+  "reference_population": {
+    "rows": 1583,
+    "definition": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, étiquette 0"
+  },
+  "score_convention": "decision_function : < 0 atypique, > 0 normal, = 0 frontière à revoir",
+  "status": "indicatif : ne modifie ni la conformité ni le code du rapport",
+  "sklearn_version": "1.6.1",
+  "joblib_version": "1.5.3",
+  "numpy_version": "2.4.4",
+  "python_version": "3.12.10",
+  "protocol_sha256": "b3d7aafb80081b7299fb3e09523433e2aec7d553ddb8a10dc803f5c21723166d",
+  "selection": {
+    "metric": "average_precision",
+    "search_budget": 12,
+    "validation_average_precision": 0.7318425207422784
+  }
+}

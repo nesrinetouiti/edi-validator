@@ -1,0 +1,350 @@
+[
+  {
+    "config": {
+      "n_estimators": 100,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 40,
+      "fp": 76,
+      "tn": 269,
+      "fn": 4,
+      "precision": 0.3448275862068966,
+      "recall": 0.9090909090909091,
+      "f1": 0.5000000000000001,
+      "false_positive_rate": 0.22028985507246376,
+      "flagged_share": 0.2982005141388175,
+      "boundary": 0,
+      "average_precision": 0.6564569276189732,
+      "roc_auc": 0.9255599472990776
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 100,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 39,
+      "fp": 62,
+      "tn": 283,
+      "fn": 5,
+      "precision": 0.38613861386138615,
+      "recall": 0.8863636363636364,
+      "f1": 0.5379310344827587,
+      "false_positive_rate": 0.17971014492753623,
+      "flagged_share": 0.2596401028277635,
+      "boundary": 0,
+      "average_precision": 0.7318425207422784,
+      "roc_auc": 0.9405797101449275
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 80,
+      "tn": 265,
+      "fn": 3,
+      "precision": 0.33884297520661155,
+      "recall": 0.9318181818181818,
+      "f1": 0.496969696969697,
+      "false_positive_rate": 0.2318840579710145,
+      "flagged_share": 0.3110539845758355,
+      "boundary": 0,
+      "average_precision": 0.6754651672411428,
+      "roc_auc": 0.9274703557312253
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 40,
+      "fp": 63,
+      "tn": 282,
+      "fn": 4,
+      "precision": 0.3883495145631068,
+      "recall": 0.9090909090909091,
+      "f1": 0.5442176870748299,
+      "false_positive_rate": 0.1826086956521739,
+      "flagged_share": 0.2647814910025707,
+      "boundary": 0,
+      "average_precision": 0.7245654078268234,
+      "roc_auc": 0.9395256916996048
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 400,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 75,
+      "tn": 270,
+      "fn": 3,
+      "precision": 0.35344827586206895,
+      "recall": 0.9318181818181818,
+      "f1": 0.5125000000000001,
+      "false_positive_rate": 0.21739130434782608,
+      "flagged_share": 0.2982005141388175,
+      "boundary": 0,
+      "average_precision": 0.695480966484864,
+      "roc_auc": 0.9269433465085639
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 400,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "raw"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 40,
+      "fp": 65,
+      "tn": 280,
+      "fn": 4,
+      "precision": 0.38095238095238093,
+      "recall": 0.9090909090909091,
+      "f1": 0.5369127516778524,
+      "false_positive_rate": 0.18840579710144928,
+      "flagged_share": 0.2699228791773779,
+      "boundary": 0,
+      "average_precision": 0.719925891663716,
+      "roc_auc": 0.9394598155467722
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 100,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 96,
+      "tn": 249,
+      "fn": 3,
+      "precision": 0.29927007299270075,
+      "recall": 0.9318181818181818,
+      "f1": 0.4530386740331492,
+      "false_positive_rate": 0.2782608695652174,
+      "flagged_share": 0.35218508997429304,
+      "boundary": 0,
+      "average_precision": 0.5476740916952365,
+      "roc_auc": 0.9103425559947299
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 100,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 86,
+      "tn": 259,
+      "fn": 3,
+      "precision": 0.3228346456692913,
+      "recall": 0.9318181818181818,
+      "f1": 0.47953216374269,
+      "false_positive_rate": 0.2492753623188406,
+      "flagged_share": 0.3264781491002571,
+      "boundary": 0,
+      "average_precision": 0.6217002132608151,
+      "roc_auc": 0.927536231884058
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 96,
+      "tn": 249,
+      "fn": 3,
+      "precision": 0.29927007299270075,
+      "recall": 0.9318181818181818,
+      "f1": 0.4530386740331492,
+      "false_positive_rate": 0.2782608695652174,
+      "flagged_share": 0.35218508997429304,
+      "boundary": 0,
+      "average_precision": 0.5726662341610269,
+      "roc_auc": 0.9153491436100132
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 78,
+      "tn": 267,
+      "fn": 3,
+      "precision": 0.3445378151260504,
+      "recall": 0.9318181818181818,
+      "f1": 0.5030674846625767,
+      "false_positive_rate": 0.22608695652173913,
+      "flagged_share": 0.3059125964010283,
+      "boundary": 0,
+      "average_precision": 0.6616205068554948,
+      "roc_auc": 0.9361660079051383
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 400,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": "auto",
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 92,
+      "tn": 253,
+      "fn": 3,
+      "precision": 0.3082706766917293,
+      "recall": 0.9318181818181818,
+      "f1": 0.4632768361581921,
+      "false_positive_rate": 0.26666666666666666,
+      "flagged_share": 0.34190231362467866,
+      "boundary": 0,
+      "average_precision": 0.5674078843683946,
+      "roc_auc": 0.9154808959156786
+    },
+    "reference_rows": 1583
+  },
+  {
+    "config": {
+      "n_estimators": 400,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 512,
+      "max_features": 1.0,
+      "preprocessing": "signed_log"
+    },
+    "validation": {
+      "n": 389,
+      "positives": 44,
+      "prevalence": 0.11311053984575835,
+      "tp": 41,
+      "fp": 79,
+      "tn": 266,
+      "fn": 3,
+      "precision": 0.3416666666666667,
+      "recall": 0.9318181818181818,
+      "f1": 0.5,
+      "false_positive_rate": 0.2289855072463768,
+      "flagged_share": 0.30848329048843187,
+      "boundary": 0,
+      "average_precision": 0.665595923508196,
+      "roc_auc": 0.9340579710144928
+    },
+    "reference_rows": 1583
+  }
+]

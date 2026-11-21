@@ -39,7 +39,8 @@ def _rows(n_normal=360, n_anomaly=60, seed=7):
     for i in range(n_normal + n_anomaly):
         anomaly = i >= n_normal
         ht = float(rng.lognormal(7, 0.8)) * (500 if anomaly else 1)
-        split = ("train", "train", "train", "validation", "test")[i % 5]
+        # Partitions de tailles différentes : une sélection lue sur le test serait détectée.
+        split = ("train", "train", "train", "train", "validation", "validation", "test")[i % 7]
         rows.append({
             "doc_id": f"d{i}", "family_id": f"f{i}", "origin": "SYNTHETIQUE_GENERE", "currency": "EUR",
             "label_anomalie": "1" if anomaly else "0", "anomaly_kind": "X" if anomaly else "",
@@ -131,6 +132,19 @@ def test_corrupt_model_skips_ai(trained):
     assert AnomalyDetector.load(artifacts) == MODEL_CORRUPT  # empreinte vérifiée avant chargement
     (artifacts / "model_manifest.json").write_text("{pas du json", encoding="utf-8")
     assert AnomalyDetector.load(artifacts) == MODEL_CORRUPT
+
+
+def test_substituted_model_is_refused_before_deserialization(trained, tmp_path, monkeypatch):
+    dataset, artifacts = trained
+    other = tmp_path / "other"
+    trainer.train_model(dataset, dict(trainer.BASELINE_CONFIG, random_state=7), other)
+    (artifacts / "model.joblib").write_bytes((other / "model.joblib").read_bytes())  # modèle valide, autre empreinte
+    import joblib
+    calls = []
+    real_load = joblib.load
+    monkeypatch.setattr(joblib, "load", lambda *a, **k: calls.append(a) or real_load(*a, **k))
+    assert AnomalyDetector.load(artifacts) == MODEL_CORRUPT
+    assert calls == []  # refusé avant toute désérialisation
 
 
 def test_tampered_model_with_matching_hash_is_not_trusted_beyond_type(trained, tmp_path):
@@ -265,3 +279,52 @@ def test_run_experiment_end_to_end_uses_validation_for_selection(tmp_path):
     scores = detector.score_vectors(trainer.feature_matrix([test_rows[p["doc_id"]] for p in published]))
     assert np.allclose(scores, [float(p["score"]) for p in published], atol=1e-8)
     assert len(result["stability_validation"]) == len(trainer.STABILITY_SEEDS)
+
+
+def test_zscore_reference_uses_the_protocol_thresholds():
+    labels = np.array([0, 0, 1, 1])
+    zscores = np.array([-1.5, -2.5, -2.5, -3.5])  # -max |z|
+    reference = trainer.zscore_reference_metrics(labels, zscores)
+    assert reference["threshold_2"]["flagged_share"] == pytest.approx(0.75)  # max |z| > 2
+    assert reference["threshold_3"]["flagged_share"] == pytest.approx(0.25)  # max |z| > 3
+    assert reference["threshold_2"]["average_precision"] == reference["threshold_3"]["average_precision"]
+
+
+def test_shipped_model_matches_its_manifest_and_published_evaluation():
+    detector = AnomalyDetector.load(SHIPPED)
+    assert not isinstance(detector, str), detector
+    manifest = detector.manifest
+    assert manifest["dataset_sha256"] == hashlib.sha256((ROOT / "ml" / "data" / "dataset.csv").read_bytes()).hexdigest()
+    protocol = (EVALUATION / trainer.PROTOCOL_FILE).read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(protocol).hexdigest() == manifest["protocol_sha256"]
+    assert protocol.decode("utf-8") == trainer.protocol_text()
+    evaluation = json.loads((EVALUATION / "evaluation.json").read_text(encoding="utf-8"))
+    assert evaluation["model_sha256"] == manifest["model_sha256"]
+    assert evaluation["selected_config"] in trainer.SEARCH_SPACE
+    rows = {r["doc_id"]: r for r in trainer.load_rows(ROOT / "ml" / "data" / "dataset.csv")}
+    with (EVALUATION / "test_predictions.csv").open(encoding="utf-8") as h:
+        published = list(csv.DictReader(h))
+    assert {p["doc_id"] for p in published} == {d for d, r in rows.items() if r["split"] == "test"
+                                                 and r["currency"] == trainer.DOMAIN_CURRENCY}
+    sample = published[::25]
+    scores = detector.score_vectors(trainer.feature_matrix([rows[p["doc_id"]] for p in sample]))
+    assert np.allclose(scores, [float(p["score"]) for p in sample], atol=1e-8)
+
+
+def test_notebook_phases_4_and_5_read_the_shipped_model():
+    import nbformat  # dépendance du notebook, présente dans le venv du projet (pas de skip)
+    nb = nbformat.read(str(ROOT / "ml" / "notebooks" / "edi_anomaly_detection_crispdm.ipynb"), as_version=4)
+    code = [c for c in nb.cells if c.cell_type == "code"]
+    assert [c.execution_count for c in code] == list(range(1, len(code) + 1))
+    outputs = [o for c in code for o in c.get("outputs", [])]
+    assert not [o for o in outputs if o.get("output_type") == "error"]
+    text = "".join(o.get("text", "") for o in outputs if o.get("output_type") == "stream")
+    manifest = json.loads((SHIPPED / "model_manifest.json").read_text(encoding="utf-8"))
+    assert f"modèle : {manifest['model_sha256']} | dataset conforme : True" in text
+    assert "conforme au manifeste du modèle : True" in text
+    assert "scores recalculés identiques aux prédictions publiées : True" in text
+    markdown = "\n".join(c.source for c in nb.cells if c.cell_type == "markdown")
+    assert "Phase 4 — Modélisation (R26)" in markdown and "Phase 5 — Évaluation (R26)" in markdown
+    assert "Commentaire à compléter" not in markdown
+    for name in ("fig06_selection_validation.png", "fig07_scores_test.png", "fig08_strates_test.png"):
+        assert (ROOT / "ml" / "figures" / name).stat().st_size > 10_000
