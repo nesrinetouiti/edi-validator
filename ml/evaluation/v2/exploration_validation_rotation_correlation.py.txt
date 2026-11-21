@@ -1,0 +1,39 @@
+"""Exploration sur la VALIDATION seule : rotation ACP sur corrélation (features log standardisées).
+Aucune lecture de la partition test."""
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, r"C:\Users\GIGABYTE\Desktop\edi-validator")
+from ml import trainer as t  # noqa: E402
+from sklearn.ensemble import IsolationForest  # noqa: E402
+
+rows = t.load_rows(Path(r"C:\Users\GIGABYTE\Desktop\edi-validator\ml\data\dataset.csv"))
+assert not any(r["split"] == "test" for r in t.reference_population(rows))
+ref = t.feature_matrix(t.reference_population(rows))
+val_rows, y = t._xy(t.split_rows(rows, "validation"))
+val = t.feature_matrix(val_rows)
+
+
+def corr_pca(fit, x):
+    lf, lx = t._log_features(fit), t._log_features(x)
+    mu, sd = lf.mean(0), lf.std(0)
+    zf, zx = (lf - mu) / sd, (lx - mu) / sd
+    w, v = np.linalg.eigh(np.cov(zf, rowvar=False))
+    return zx @ v[:, np.argsort(w)[::-1]]
+
+
+for name, transform in (("raw", lambda f, x: x), ("signed_log", lambda f, x: t._log_features(x)),
+                        ("corr_pca", corr_pca)):
+    for n, ms, mf in ((500, 256, 1.0), (500, 1024, 1.0), (500, 256, 0.8), (500, 1024, 0.8)):
+        m = IsolationForest(n_estimators=n, max_samples=ms, max_features=mf, random_state=42, n_jobs=1).fit(transform(ref, ref))
+        s = m.decision_function(transform(ref, val))
+        c = t.calibrate_threshold(y, s)
+        flagged = s < c["threshold"]
+        kinds = Counter(r["anomaly_kind"] for r, f in zip(val_rows, flagged) if f and r["label_anomalie"] == "1")
+        total = Counter(r["anomaly_kind"] for r in val_rows if r["label_anomalie"] == "1")
+        print(f"{name:10s} n={n} ms={ms} mf={mf} AP={t.metrics(y, s)['average_precision']:.3f} "
+              f"R@C={c['recall'] if c['feasible_under_constraints'] else 0:.3f} rule={c['rule']} "
+              + " ".join(f"{k[:8]}={kinds[k]}/{total[k]}" for k in sorted(total)))

@@ -149,7 +149,7 @@ def test_shipped_stats_come_from_the_train_reference_population_only():
         assert stats["features"][name]["n"] == len(reference)
     everything = fa.compute_reference_stats([r for r in rows if r["currency"] == "EUR"], "x")
     assert everything["features"]["total_ht"]["mean"] != stats["features"]["total_ht"]["mean"]  # pas de fuite
-    evaluation = json.loads((ROOT / "ml" / "evaluation" / "evaluation.json").read_text(encoding="utf-8"))
+    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v2" / "evaluation.json").read_text(encoding="utf-8"))
     for name in FEATURE_NAMES:  # même population que le comparateur z-score de R26
         assert stats["features"][name]["mean"] == pytest.approx(evaluation["reference_stats"][name]["mean"], rel=1e-9)
         assert stats["features"][name]["std"] == pytest.approx(evaluation["reference_stats"][name]["std"], rel=1e-9)
@@ -161,10 +161,11 @@ def test_notebook_presents_the_explanations():
     code = [c for c in nb.cells if c.cell_type == "code"]
     assert [c.execution_count for c in code] == list(range(1, len(code) + 1))
     text = "".join(o.get("text", "") for c in code for o in c.get("outputs", []) if o.get("output_type") == "stream")
-    assert "statistiques : population 1583 | dataset conforme : True" in text
     assert "ni une erreur constatée ni une obligation fiscale" in text
+    assert not [o for c in code for o in c.get("outputs", []) if o.get("output_type") == "error"]
     markdown = "\n".join(c.source for c in nb.cells if c.cell_type == "markdown")
-    assert "Explications par feature (R27)" in markdown and "Commentaire à compléter" not in markdown
+    assert "### Explications par caractéristique" in markdown and "Commentaire à compléter" not in markdown
+    assert any("feature_analyzer.load_stats" in c.source and "len(reference)" in c.source for c in code)
 
 
 def test_build_stats_reproduces_the_shipped_file(tmp_path):

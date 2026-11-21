@@ -51,10 +51,15 @@ from lxml import etree
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "ml" / "data"
 GENERATED_DIR = DATA_DIR / "generated_xml"
-GENERATOR_VERSION = "edi-dataset-generator-v2"
-DATASET_VERSION = "edi-dataset-v2"
+GENERATOR_VERSION = "edi-dataset-generator-v3"
+DATASET_VERSION = "edi-dataset-v3"
 SEED = 42
-SPLIT_RATIOS = (0.70, 0.15, 0.15)
+# Familles de développement réparties entre train et validation ; la partition test ne contient que
+# les sous-ensembles réservés à l'évaluation finale (gabarits inédits, distribution décalée).
+SPLIT_RATIOS = (0.82, 0.18)
+HOLDOUT_SUBSETS = ("gabarits_inedits", "distribution_decalee")
+PREVIOUS_VERSION = {"dataset_version": "edi-dataset-v2", "rows": 3026, "commit": "cf75d6c0",
+                    "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"}
 DOMAIN_CURRENCY = "EUR"
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
@@ -83,17 +88,74 @@ TEMPLATES = {
 # les remises et charges de document, n'y sont pas générées.
 LINE_LEVEL = {profile: kind != "AIFE" for profile, (_t, kind, _c, _s) in TEMPLATES.items()}
 
+# Gabarits du dépôt dont le rendu produit des documents conformes aux features attendues (sonde du
+# 21/11/2026 sur 59 candidats : 44 retenus). Ceux de « holdout » ne servent qu'aux documents de la
+# partition test (gabarits jamais vus en développement).
+_V = "tests/manual_validation/"
+TEMPLATE_POOLS = {
+    "AIFE_BASE_UBL_INVOICE": {
+        "dev": ["data/valid/ubl_valide_complet.xml", "data/a10_tests/valid/ubl_valid_01_standard.xml",
+                "data/a10_tests/valid/ubl_valid_02_avoir.xml", "data/a10_tests/valid/ubl_valid_04_invoice_lines (2).xml"],
+        "holdout": ["data/a10_tests/valid/ubl_valid_03_devise_usd.xml",
+                    "data/a10_tests/valid/ubl_valid_05_totals_allowance (2).xml"]},
+    "EN16931_CORE_UBL_INVOICE": {
+        "dev": [_V + "EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide.xml",
+                _V + "EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide_ubl_2_1.xml",
+                _V + "EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_brco14_plusieurs_ventilations.xml"],
+        "holdout": [_V + "EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_br50_compte_avec_identifiant.xml",
+                    _V + "EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_brco16_acompte_deduit.xml"]},
+    "PEPPOL_BIS_UBL_INVOICE": {
+        "dev": [_V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_r16_cl001_type_valide.xml",
+                _V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_01.xml",
+                _V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_02_reponse.xml",
+                _V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_france_non_regulated.xml",
+                _V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_version_ubl_2_1.xml",
+                "data/real_cases/peppol/valid/vat-category-E.xml"],
+        "holdout": [_V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_r16_r002_deux_notes_parties_allemandes.xml",
+                    _V + "PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_france_regulated.xml",
+                    "data/real_cases/peppol/valid/vat-category-Z.xml"]},
+    "EN16931_CORE_UBL_CREDITNOTE": {
+        "dev": [_V + "EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide.xml",
+                _V + "EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide_ubl_2_1.xml",
+                _V + "EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_r14_lot5_montants_negatifs.xml"],
+        "holdout": [_V + "EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_r14_lot4_virement_et_periode_valides.xml"]},
+    "PEPPOL_BIS_UBL_CREDITNOTE": {
+        "dev": [_V + "PEPPOL_BIS_UBL_CREDITNOTE/01_valides/" + n for n in (
+            "cnp_r20_cl001_type_conforme.xml", "cnp_r20_cl002_code_conforme.xml", "cnp_r20_cl006_code_conforme.xml",
+            "cnp_r20_f001_dates_conformes.xml", "cnp_r20_lot3_donnees_conformes.xml",
+            "cnp_r20_r002_deux_notes_allemagne.xml", "cnp_r20_r040_document_conforme.xml",
+            "cnp_r20_r120_quantite_de_base.xml", "cnp_valide_billing_01.xml")],
+        "holdout": [_V + "PEPPOL_BIS_UBL_CREDITNOTE/01_valides/" + n for n in (
+            "cnp_r20_r080_une_reference_de_projet.xml", "cnp_r20_r101_reference_conforme.xml",
+            "cnp_version_ubl_2_1.xml")]},
+    "CII_D16B_INVOICE": {
+        "dev": [_V + "CII_D16B_INVOICE/01_valides/" + n for n in (
+            "cii_cen_CII_example1.xml", "cii_cen_CII_example4.xml", "cii_cen_CII_example6.xml",
+            "cii_cen_CII_example9.xml", "cii_valide_reference.xml")],
+        "holdout": [_V + "CII_D16B_INVOICE/01_valides/" + n for n in (
+            "cii_cen_CII_example8.xml", "cii_cen_huf_example_cii.xml", "cii_plusieurs_devises_ordre_a.xml")]},
+}
+
 
 @dataclass(frozen=True)
 class GenerationConfig:
     """Hypothèses de génération déclarées (non observées). Les tests utilisent une
     configuration réduite ; le dataset livré utilise les valeurs par défaut."""
 
-    n_normal_per_profile: int = 320
+    n_normal_per_profile: int = 900
     near_duplicate_rate: float = 0.10
-    anomalies_per_kind_per_profile: int = 8
-    banal_violations_per_profile: int = 20
+    anomalies_per_kind_per_profile: int = 15
+    banal_violations_per_profile: int = 40
     out_of_domain_per_profile: int = 6
+    # Évaluation finale : gabarits jamais vus en développement (même mécanisme de génération) ...
+    holdout_normal_per_profile: int = 150
+    holdout_anomalies_per_kind: int = 3
+    holdout_banal_per_profile: int = 6
+    # ... et distribution décalée (montants plus élevés, plus de lignes, plus de multi-taux).
+    shift_normal_per_profile: int = 80
+    shift_anomalies_per_kind: int = 2
+    shift_banal_per_profile: int = 4
+    min_admissible: int = 5000
     cross_profile_creditnote_rate: float = 0.05
     allowance_share: float = 0.15
     multi_rate_share: float = 0.25
@@ -108,7 +170,11 @@ RATES_EU = [(Decimal("20"), 0.30), (Decimal("21"), 0.20), (Decimal("19"), 0.20),
 PROFILE_RATES = {"AIFE_BASE_UBL_INVOICE": RATES_FR, "EN16931_CORE_UBL_INVOICE": RATES_FR,
                  "EN16931_CORE_UBL_CREDITNOTE": RATES_FR, "CII_D16B_INVOICE": RATES_FR,
                  "PEPPOL_BIS_UBL_INVOICE": RATES_EU, "PEPPOL_BIS_UBL_CREDITNOTE": RATES_EU}
-RARE_RATES = [Decimal("3"), Decimal("7"), Decimal("13"), Decimal("33")]
+# Taux rares choisis hors du support des taux du profil (observables dans `taux_tva` et
+# `ratio_tva_ht`) ; ils restent des taux plausibles d'un point de vue arithmétique.
+RARE_RATES = {"FR": [Decimal("27"), Decimal("30"), Decimal("33")], "EU": [Decimal("30"), Decimal("33"), Decimal("36")]}
+PROFILE_REGION = {p: ("EU" if table is RATES_EU else "FR") for p, table in PROFILE_RATES.items()}
+SHIFT = {"price_mu": 4.9, "price_sigma": 0.8, "lines_lambda": 5.0, "lines_cap": 40, "multi_rate_share": 0.4}
 ANOMALY_KINDS = ("MONTANTS_EXTREMES_COHERENTS", "TAUX_RARE_COHERENT", "LIGNES_TRES_NOMBREUSES",
                  "TVA_INCOHERENTE", "COMBINEE_EXTREME_ET_TVA")
 LINE_ANOMALY_KINDS = frozenset({"LIGNES_TRES_NOMBREUSES"})
@@ -122,7 +188,8 @@ DATASET_COLUMNS = (
     "doc_id", "family_id", "origin", "generation_method", "template_profile", "profile_id", "syntax",
     "document_type", "currency", "source_document_sha256", "total_ht", "total_tva", "taux_tva",
     "ratio_tva_ht", "nb_lignes", "label_anomalie", "anomaly_kind", "generation_traits", "injected_violation",
-    "expected_compliance", "compliance_status", "code_statut", "nb_erreurs", "rules_violated", "licence", "split",
+    "expected_compliance", "compliance_status", "code_statut", "nb_erreurs", "rules_violated", "template_id",
+    "evaluation_subset", "licence", "split",
 )
 EXCLUSION_COLUMNS = ("doc_id", "origin", "generation_method", "profile_id", "reason", "processing_status",
                      "xsd_status")
@@ -171,6 +238,8 @@ class Spec:
     tax_factor: Decimal = Decimal("1")       # total de TVA incohérent avec la ventilation si ≠ 1
     subtotal_offset: Decimal = Decimal("0")  # TVA d'une ventilation décalée (violation ordinaire)
     meta: dict = field(default_factory=dict)
+    template: Optional[str] = None           # gabarit du dépôt (chemin relatif) ; défaut : modèle du profil
+    subset: str = ""                          # "", "gabarits_inedits" ou "distribution_decalee"
 
     @property
     def lines_total(self) -> Decimal:
@@ -305,12 +374,13 @@ def _poisson(rng: random.Random, lam: float) -> int:
         k += 1
 
 
-def _line(rng: random.Random, rate: Decimal, *, price_scale: float = 1.0) -> Line:
+def _line(rng: random.Random, rate: Decimal, *, price_scale: float = 1.0, mu: float = 4.38,
+          sigma: float = 1.0) -> Line:
     if rng.random() < 0.7:
         quantity = Decimal(rng.randint(1, 20))
     else:
         quantity = q2(Decimal(str(rng.uniform(0.5, 50))))
-    price = q2(Decimal(str(min(max(rng.lognormvariate(4.38, 1.0) * price_scale, 1.0), 5_000_000.0))))
+    price = q2(Decimal(str(min(max(rng.lognormvariate(mu, sigma) * price_scale, 1.0), 5_000_000.0))))
     return Line(quantity, price, rate)
 
 
@@ -319,16 +389,24 @@ def _number(profile_id: str, index: int) -> str:
 
 
 def normal_spec(rng: random.Random, profile_id: str, index: int, currency: str = DOMAIN_CURRENCY,
-                config: GenerationConfig = DEFAULT_CONFIG) -> Spec:
+                config: GenerationConfig = DEFAULT_CONFIG, template: Optional[str] = None,
+                shift: bool = False) -> Spec:
     table = PROFILE_RATES[profile_id]
-    n_lines = min(1 + _poisson(rng, 3.0), 25)
-    multi = rng.random() < config.multi_rate_share
+    if shift:
+        n_lines = min(1 + _poisson(rng, SHIFT["lines_lambda"]), SHIFT["lines_cap"])
+        multi = rng.random() < SHIFT["multi_rate_share"]
+        mu, sigma = SHIFT["price_mu"], SHIFT["price_sigma"]
+    else:
+        n_lines = min(1 + _poisson(rng, 3.0), 25)
+        multi = rng.random() < config.multi_rate_share
+        mu, sigma = 4.38, 1.0
     base_rate = _weighted(rng, table)
-    lines = [_line(rng, _weighted(rng, table) if multi else base_rate) for _ in range(n_lines)]
+    lines = [_line(rng, _weighted(rng, table) if multi else base_rate, mu=mu, sigma=sigma) for _ in range(n_lines)]
     if rng.random() < config.exempt_share:
         lines.append(Line(Decimal(rng.randint(1, 5)), q2(Decimal(str(rng.uniform(10, 400)))), Decimal("0"), "E"))
     month, day = rng.randint(1, 12), rng.randint(1, 28)
-    spec = Spec(profile_id, _number(profile_id, index), f"2025-{month:02d}-{day:02d}", currency, lines)
+    spec = Spec(profile_id, _number(profile_id, index), f"2025-{month:02d}-{day:02d}", currency, lines,
+                template=template, subset="distribution_decalee" if shift else "")
     if LINE_LEVEL[profile_id] and rng.random() < config.allowance_share:
         spec.allowances = _allowances(rng, spec)
     return spec
@@ -358,7 +436,7 @@ def anomaly_spec(rng: random.Random, base: Spec, kind: str) -> Spec:
         spec.lines = [Line(l.quantity, q2(l.price * factor), l.rate, l.category) for l in spec.lines]
         spec.allowances = [replace(a, amount=q2(a.amount * factor)) for a in spec.allowances]
     if kind == "TAUX_RARE_COHERENT":
-        rate = rng.choice(RARE_RATES)
+        rate = rng.choice(RARE_RATES[PROFILE_REGION[spec.profile_id]])
         spec.lines = [Line(l.quantity, l.price, rate if l.category == "S" else l.rate, l.category) for l in spec.lines]
         spec.allowances = [replace(a, rate=rate) for a in spec.allowances]
     if kind == "LIGNES_TRES_NOMBREUSES":
@@ -366,7 +444,7 @@ def anomaly_spec(rng: random.Random, base: Spec, kind: str) -> Spec:
         spec.lines = [_line(rng, rate, price_scale=0.15) for _ in range(rng.randint(120, 220))]
         spec.allowances = []
     if kind in ("TVA_INCOHERENTE", "COMBINEE_EXTREME_ET_TVA"):
-        spec.tax_factor = Decimal(str(round(rng.choice([rng.uniform(0.25, 0.55), rng.uniform(1.7, 2.6)]), 3)))
+        spec.tax_factor = Decimal(str(round(rng.choice([rng.uniform(0.2, 0.45), rng.uniform(1.8, 3.0)]), 3)))
     spec.meta = {"anomaly_kind": kind}
     return spec
 
@@ -391,10 +469,11 @@ def near_duplicate_spec(rng: random.Random, base: Spec) -> Spec:
     return spec
 
 
-def cross_profile_spec(base: Spec, profile_id: str) -> Spec:
+def cross_profile_spec(base: Spec, profile_id: str, template: Optional[str] = None) -> Spec:
     """Le même avoir rendu dans un autre profil (EN 16931 → Peppol) : même famille."""
     spec = deepcopy(base)
     spec.profile_id = profile_id
+    spec.template = template
     spec.number = base.number + "-P"
     spec.meta = {"variant_of": base.number}
     return spec
@@ -611,6 +690,8 @@ def render_cii(spec: Spec, template: Path) -> etree._ElementTree:
 
 def render(spec: Spec) -> bytes:
     template, kind, _context, _short = TEMPLATES[spec.profile_id]
+    if spec.template:
+        template = ROOT / spec.template
     tree = render_cii(spec, template) if kind == "CII" else render_ubl(spec, template, kind)
     return etree.tostring(tree, xml_declaration=True, encoding="UTF-8")
 
@@ -636,50 +717,84 @@ def avoid_half_cent_ties(spec: Spec) -> None:
     l'arrondi au centime le plus proche donne 275,16. Pour qu'un document AIFE « normal » le
     reste, le prix d'une ligne de la ventilation concernée est relevé d'un centime jusqu'à
     disparition de l'égalité (déterministe, sans tirage aléatoire)."""
-    for _ in range(20):
+    for attempt in range(200):
         ties = [(cat, rate) for cat, rate, base, _tax in spec.breakdown() if (base * rate) % 1 == Decimal("0.5")]
         if not ties:
             return
         category, rate = ties[0]
-        line = next(l for l in spec.lines if (l.category, l.rate) == (category, rate))
-        line.price += CENT
+        group = [l for l in spec.lines if (l.category, l.rate) == (category, rate)]
+        group[attempt % len(group)].price += CENT  # une quantité < 0,5 peut laisser le montant inchangé
     raise ValueError(f"HALF_CENT_TIE_UNRESOLVED: {spec.number}")
 
 
+def _group_documents(rng: random.Random, profile_id: str, config: GenerationConfig, *, first_index: int,
+                     n_normal: int, per_kind: int, n_banal: int, templates: list, subset: str,
+                     cross_profile: bool) -> list[dict]:
+    """Documents normaux d'un groupe, leurs variantes et les anomalies / violations dérivées."""
+    shift = subset == "distribution_decalee"
+    bases = []
+    for i in range(n_normal):
+        base = normal_spec(rng, profile_id, first_index + i, config=config, template=rng.choice(templates), shift=shift)
+        base.subset = subset
+        bases.append(base)
+    docs = []
+    for base in bases:
+        family = f"F-{base.number}"
+        docs.append(_doc(base, family, "NORMAL", 0))
+        if rng.random() < config.near_duplicate_rate:
+            docs.append(_doc(near_duplicate_spec(rng, base), family, "VARIANTE_PROCHE", 0))
+        if cross_profile and profile_id == "EN16931_CORE_UBL_CREDITNOTE" \
+                and rng.random() < config.cross_profile_creditnote_rate:
+            target = rng.choice(TEMPLATE_POOLS["PEPPOL_BIS_UBL_CREDITNOTE"]["dev"])
+            docs.append(_doc(cross_profile_spec(base, "PEPPOL_BIS_UBL_CREDITNOTE", target), family,
+                             "VARIANTE_AUTRE_PROFIL", 0))
+    pool = list(bases)
+    rng.shuffle(pool)
+    cursor = 0
+    kinds = [k for k in ANOMALY_KINDS if LINE_LEVEL[profile_id] or k not in LINE_ANOMALY_KINDS]
+    for kind in kinds:
+        for _ in range(per_kind):
+            base = pool[cursor % len(pool)]
+            cursor += 1
+            spec = anomaly_spec(rng, base, kind)
+            spec.number = f"{base.number}-A{cursor:03d}"  # unique même si une base sert deux fois
+            docs.append(_doc(spec, f"F-{base.number}", "ANOMALIE_INJECTEE", 1, kind,
+                             "BR-CO-14" if "TVA" in kind else ""))
+    for _ in range(n_banal):
+        base = pool[cursor % len(pool)]
+        cursor += 1
+        spec = banal_violation_spec(rng, base)
+        spec.number = f"{base.number}-V{cursor:03d}"
+        docs.append(_doc(spec, f"F-{base.number}", "VIOLATION_INJECTEE", 0, BANAL_VIOLATION, "BR-CO-17;BR-S-09"))
+    return docs
+
+
 def plan_documents(seed: int = SEED, config: GenerationConfig = DEFAULT_CONFIG) -> list[dict]:
-    """Descripteurs des documents synthétiques, dans un ordre déterministe (sans écriture)."""
+    """Descripteurs des documents synthétiques, dans un ordre déterministe (sans écriture).
+
+    Par profil : un groupe de développement (gabarits « dev »), un groupe « gabarits inédits »
+    (gabarits « holdout », même mécanisme de génération) et un groupe « distribution décalée »
+    (gabarits « holdout », paramètres de génération différents) ; ces deux derniers groupes sont
+    réservés à la partition test."""
     rng = random.Random(seed)
     docs = []
     for profile_id in TEMPLATES:
-        bases = [normal_spec(rng, profile_id, i, config=config) for i in range(config.n_normal_per_profile)]
-        for base in bases:
-            family = f"F-{base.number}"
-            docs.append(_doc(base, family, "NORMAL", 0))
-            if rng.random() < config.near_duplicate_rate:
-                docs.append(_doc(near_duplicate_spec(rng, base), family, "VARIANTE_PROCHE", 0))
-            if profile_id == "EN16931_CORE_UBL_CREDITNOTE" and rng.random() < config.cross_profile_creditnote_rate:
-                docs.append(_doc(cross_profile_spec(base, "PEPPOL_BIS_UBL_CREDITNOTE"), family,
-                                 "VARIANTE_AUTRE_PROFIL", 0))
-        pool = list(bases)
-        rng.shuffle(pool)
-        cursor = 0
-        kinds = [k for k in ANOMALY_KINDS if LINE_LEVEL[profile_id] or k not in LINE_ANOMALY_KINDS]
-        for kind in kinds:
-            for _ in range(config.anomalies_per_kind_per_profile):
-                base = pool[cursor % len(pool)]
-                cursor += 1
-                violation = "BR-CO-14" if "TVA" in kind else ""
-                spec = anomaly_spec(rng, base, kind)
-                spec.number = f"{base.number}-A{cursor:03d}"  # unique même si une base sert deux fois
-                docs.append(_doc(spec, f"F-{base.number}", "ANOMALIE_INJECTEE", 1, kind, violation))
-        for _ in range(config.banal_violations_per_profile):
-            base = pool[cursor % len(pool)]
-            cursor += 1
-            spec = banal_violation_spec(rng, base)
-            spec.number = f"{base.number}-V{cursor:03d}"
-            docs.append(_doc(spec, f"F-{base.number}", "VIOLATION_INJECTEE", 0, BANAL_VIOLATION,
-                             "BR-CO-17;BR-S-09"))
+        pools = TEMPLATE_POOLS[profile_id]
+        docs += _group_documents(rng, profile_id, config, first_index=0, n_normal=config.n_normal_per_profile,
+                                 per_kind=config.anomalies_per_kind_per_profile,
+                                 n_banal=config.banal_violations_per_profile, templates=pools["dev"], subset="",
+                                 cross_profile=True)
+        docs += _group_documents(rng, profile_id, config, first_index=20000,
+                                 n_normal=config.holdout_normal_per_profile, per_kind=config.holdout_anomalies_per_kind,
+                                 n_banal=config.holdout_banal_per_profile, templates=pools["holdout"],
+                                 subset="gabarits_inedits", cross_profile=False)
+        docs += _group_documents(rng, profile_id, config, first_index=30000,
+                                 n_normal=config.shift_normal_per_profile, per_kind=config.shift_anomalies_per_kind,
+                                 n_banal=config.shift_banal_per_profile, templates=pools["holdout"],
+                                 subset="distribution_decalee", cross_profile=False)
         for i in range(config.out_of_domain_per_profile):
+            # Modèle par défaut du profil : d'autres gabarits portent des montants résiduels en EUR que le
+            # rendu ne remplace pas (règle PEPPOL-EN16931-R051 sur une devise étrangère).
             spec = normal_spec(rng, profile_id, 90000 + i, currency="USD", config=config)
             docs.append(_doc(spec, f"F-{spec.number}", "HORS_DOMAINE_DEVISE", 0))
     for doc in docs:
@@ -760,7 +875,7 @@ def _rules(report: dict) -> list[str]:
 
 
 def _row(doc_id, family_id, origin, method, template_profile, report, record, *, label=None, kind="", traits="",
-         violation="", expected="", licence=LICENCE_PROJECT) -> dict:
+         violation="", expected="", licence=LICENCE_PROJECT, template="", subset="") -> dict:
     return {
         "doc_id": doc_id, "family_id": family_id, "origin": origin, "generation_method": method,
         "template_profile": template_profile or "", "profile_id": record.profile_id, "syntax": record.syntax,
@@ -771,8 +886,8 @@ def _row(doc_id, family_id, origin, method, template_profile, report, record, *,
         "label_anomalie": "" if label is None else int(label), "anomaly_kind": kind, "generation_traits": traits,
         "injected_violation": violation, "expected_compliance": expected,
         "compliance_status": report.get("compliance_status"), "code_statut": report.get("code_statut"),
-        "nb_erreurs": report.get("nb_erreurs"), "rules_violated": ";".join(_rules(report)), "licence": licence,
-        "split": "",
+        "nb_erreurs": report.get("nb_erreurs"), "rules_violated": ";".join(_rules(report)),
+        "template_id": template, "evaluation_subset": subset, "licence": licence, "split": "",
     }
 
 
@@ -834,21 +949,21 @@ def merge_families(rows: list[dict], corpus_keys: dict) -> None:
 
 
 def assign_splits(rows: list[dict], seed: int = SEED, ratios=SPLIT_RATIOS) -> None:
-    """Partition 70/15/15 par famille, stratifiée par profil du modèle (ou détecté) ; une
-    famille n'est jamais partagée entre deux partitions."""
+    """Les familles des sous-ensembles réservés à l'évaluation finale vont en test ; les autres
+    familles sont réparties entre train et validation (82/18), stratifiées par profil. Une famille
+    n'est jamais partagée entre deux partitions."""
     rng = random.Random(seed)
+    family_split = {row["family_id"]: "test" for row in rows if row.get("evaluation_subset") in HOLDOUT_SUBSETS}
     strata: dict = {}
     for row in rows:
-        stratum = row["template_profile"] or row["profile_id"]
-        strata.setdefault(stratum, set()).add(row["family_id"])
-    family_split: dict = {}
+        if row["family_id"] not in family_split:
+            strata.setdefault(row["template_profile"] or row["profile_id"], set()).add(row["family_id"])
     for stratum in sorted(strata):
-        families = sorted(f for f in strata[stratum] if f not in family_split)
+        families = sorted(strata[stratum])
         rng.shuffle(families)
-        n = len(families)
-        n_train, n_val = round(n * ratios[0]), round(n * ratios[1])
+        n_train = round(len(families) * ratios[0])
         for i, fam in enumerate(families):
-            family_split[fam] = "train" if i < n_train else ("validation" if i < n_train + n_val else "test")
+            family_split.setdefault(fam, "train" if i < n_train else "validation")
     for row in rows:
         row["split"] = family_split[row["family_id"]]
 
@@ -914,7 +1029,9 @@ def build_dataset(seed: int = SEED, out_dir: Path = DATA_DIR, report_dir: Option
         expectation_counts[(doc["method"], status, "ECART" if found else "CONFORME")] += 1
         rows.append(_row(doc_id, doc["family_id"], "SYNTHETIQUE_GENERE", doc["method"], spec.profile_id, report,
                          record, label=doc["label"], kind=doc["kind"], traits=spec.traits(),
-                         violation=doc["violation"], expected=status))
+                         violation=doc["violation"], expected=status,
+                         template=spec.template or TEMPLATES[spec.profile_id][0].relative_to(ROOT).as_posix(),
+                         subset=spec.subset))
         seen_sha.add(record.source_document_sha256)
     corpus_total = 0
     if config.include_project_corpus:
@@ -943,6 +1060,9 @@ def build_dataset(seed: int = SEED, out_dir: Path = DATA_DIR, report_dir: Option
     merge_families(rows, corpus_keys)
     assign_splits(rows, seed)
     issues = validate_dataset(rows, qualification)
+    admissible = sum(1 for r in rows if r["currency"] == DOMAIN_CURRENCY)
+    if admissible < config.min_admissible:
+        issues.append(f"observations admissibles insuffisantes : {admissible} < {config.min_admissible}")
     if issues:
         raise ValueError(f"DATASET_INVALID ({len(issues)}): " + " | ".join(issues[:8]))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -982,8 +1102,16 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
 
     listing = "".join(f"{d['path'].name}:{file_sha256(d['path'])}\n" for d in docs)
     traits = Counter(t for r in rows for t in str(r["generation_traits"]).split(";") if t)
+    admissible = [r for r in rows if r["currency"] == DOMAIN_CURRENCY]
+    vectors = Counter(tuple(str(r[n]) for n in FEATURE_NAMES) for r in admissible)
+    split_docs = Counter(r["split"] for r in rows)
+    split_families: dict = {}
+    for r in rows:
+        split_families.setdefault(r["split"], set()).add(r["family_id"])
+    n_families = len({r["family_id"] for r in rows})
     return {
         "dataset_version": DATASET_VERSION,
+        "previous_version": PREVIOUS_VERSION,
         "generator_version": GENERATOR_VERSION,
         "generator_sha256_lf": text_sha256(Path(__file__)),
         "command": "python -m ml.data_generator",
@@ -999,7 +1127,13 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
         "generated_xml": {"count": len(docs), "sha256_of_listing": hashlib.sha256(listing.encode()).hexdigest(),
                           "location": "ml/data/generated_xml/ (reproductible par la commande, non publié)"},
         "split": {"method": "groupé par family_id (union : dérivés, copies, valeurs identiques, numéro du "
-                            "corpus), stratifié par profil du modèle", "ratios": list(SPLIT_RATIOS), "seed": seed},
+                            "corpus) ; familles des sous-ensembles réservés (gabarits inédits, distribution "
+                            "décalée) en test ; autres familles train / validation, stratifiées par profil",
+                  "development_ratios_train_validation": list(SPLIT_RATIOS), "holdout_subsets": list(HOLDOUT_SUBSETS),
+                  "seed": seed,
+                  "proportions_documents": {k: round(v / len(rows), 4) for k, v in sorted(split_docs.items())},
+                  "proportions_families": {k: round(len(v) / n_families, 4) for k, v in sorted(split_families.items())}},
+        "templates": {p: {"dev": list(v["dev"]), "holdout": list(v["holdout"])} for p, v in TEMPLATE_POOLS.items()},
         "domain": {"currency": DOMAIN_CURRENCY,
                    "note": "les documents d'une autre devise sont conservés et marqués, hors domaine d'entraînement"},
         "label_method": ("1 : atypicité statistique injectée par le générateur ; 0 : aucune atypicité injectée "
@@ -1017,7 +1151,8 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
             **{k: v for k, v in config.__dict__.items()},
             "anomaly_kinds": list(ANOMALY_KINDS), "line_anomaly_kinds_skipped_without_line_level": sorted(LINE_ANOMALY_KINDS),
             "rates_fr": [[str(r), w] for r, w in RATES_FR], "rates_eu": [[str(r), w] for r, w in RATES_EU],
-            "rare_rates": [str(r) for r in RARE_RATES], "lines": "1 + Poisson(3), plafond 25",
+            "rare_rates": {k: [str(r) for r in v] for k, v in RARE_RATES.items()}, "lines": "1 + Poisson(3), plafond 25",
+            "shifted_distribution": SHIFT,
             "unit_price": "lognormale(μ=4,38 ; σ=1,0), bornée [1 ; 5e6]",
             "quantity": "entier 1–20 (70 %) ou décimal 0,5–50",
             "allowances": "remise 2–12 % de la base d'une ventilation au taux normal, charge 5–150, ou les deux",
@@ -1029,7 +1164,13 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
         },
         "counts": {
             "rows": len(rows), "excluded": len(exclusions), "project_corpus_documents": corpus_total,
-            "families": len({r["family_id"] for r in rows}),
+            "admissible_in_domain": len(admissible), "out_of_domain": len(rows) - len(admissible),
+            "distinct_feature_vectors_in_domain": len(vectors),
+            "rows_sharing_a_feature_vector_in_domain": sum(v for v in vectors.values() if v > 1),
+            "families": n_families, "families_by_split": {k: len(v) for k, v in sorted(split_families.items())},
+            "templates_used": len({r["template_id"] for r in rows if r["template_id"]}),
+            "by_subset": _counts(rows, "split", "evaluation_subset"),
+            "by_subset_label": _counts(rows, "evaluation_subset", "label_anomalie"),
             "by_origin": _counts(rows, "origin"), "by_profile": _counts(rows, "profile_id"),
             "by_profile_origin": _counts(rows, "profile_id", "origin"),
             "by_flow": _counts(rows, "syntax", "document_type"),
@@ -1043,7 +1184,7 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
             "exclusions_by_origin": dict(sorted(Counter(e["origin"] for e in exclusions).items())),
         },
         "sources": {
-            "templates": {p: TEMPLATES[p][0].relative_to(ROOT).as_posix() for p in TEMPLATES},
+            "templates": "voir la clé « templates » (gabarits de développement et réservés au test)",
             "project_corpus": ["tests/manual_validation/*/0*/*.xml", "data/**/*.xml"],
             "licences": {"PROJET": LICENCE_PROJECT, "CEN": LICENCE_CEN, "PEPPOL": LICENCE_PEPPOL},
             "real_production_data": "aucune",

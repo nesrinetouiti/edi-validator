@@ -27,7 +27,10 @@ V1 = ("AIFE_BASE_UBL_INVOICE", "EN16931_CORE_UBL_INVOICE", "EN16931_CORE_UBL_CRE
       "PEPPOL_BIS_UBL_INVOICE", "PEPPOL_BIS_UBL_CREDITNOTE", "CII_D16B_INVOICE")
 SMALL = g.GenerationConfig(n_normal_per_profile=4, near_duplicate_rate=0.5, anomalies_per_kind_per_profile=1,
                            banal_violations_per_profile=1, out_of_domain_per_profile=1,
-                           cross_profile_creditnote_rate=0.5, allowance_share=0.5, include_project_corpus=False)
+                           holdout_normal_per_profile=2, holdout_anomalies_per_kind=1, holdout_banal_per_profile=1,
+                           shift_normal_per_profile=2, shift_anomalies_per_kind=1, shift_banal_per_profile=1,
+                           cross_profile_creditnote_rate=0.5, allowance_share=0.5, include_project_corpus=False,
+                           min_admissible=0)
 
 
 def _read(path: Path) -> list[dict]:
@@ -154,7 +157,8 @@ def test_stats_manifest(rows, manifest):
     assert manifest["columns"] == list(g.DATASET_COLUMNS)
     assert manifest["counts"]["rows"] == len(rows)
     assert manifest["features"] == list(FEATURE_NAMES) and manifest["seed"] == g.SEED
-    assert manifest["split"]["ratios"] == [0.7, 0.15, 0.15]
+    assert manifest["split"]["development_ratios_train_validation"] == [0.82, 0.18]
+    assert manifest["previous_version"]["rows"] == 3026  # version historique conservée comme référence
     by_split = Counter(r["split"] for r in rows)
     assert manifest["counts"]["by_split"] == {k: by_split[k] for k in sorted(by_split)}
     assert manifest["qualification"]["feature_or_compliance_discrepancies"] == 0
@@ -228,8 +232,13 @@ def test_seed_reproducible(tmp_path):
     g.assign_splits(split_rows, 42)
     g.assign_splits(copy, 42)
     assert [r["split"] for r in split_rows] == [r["split"] for r in copy]
-    shares = Counter(r["split"] for r in split_rows if r["family_id"] in {f"f{i}" for i in range(50)})
-    assert shares["train"] > shares["validation"] > 0 and shares["test"] > 0
+    shares = Counter(r["split"] for r in split_rows)
+    assert shares["train"] > shares["validation"] > 0 and shares["test"] == 0  # développement : train / validation
+    held = [{"family_id": "h", "template_profile": "X", "profile_id": "X", "split": "",
+             "evaluation_subset": "gabarits_inedits"}, {"family_id": "h", "template_profile": "X", "profile_id": "X",
+                                                        "split": "", "evaluation_subset": ""}]
+    g.assign_splits(held, 42)
+    assert [r["split"] for r in held] == ["test", "test"]  # la famille entière suit le sous-ensemble réservé
 
 
 # --- Référence indépendante et contrôles unitaires ---------------------------------------------
@@ -380,14 +389,17 @@ def test_crispdm_notebook_was_executed_on_the_delivered_dataset(manifest):
     outputs = [o for c in code for o in c.get("outputs", [])]
     assert not [o for o in outputs if o.get("output_type") == "error"]
     text = "".join(o.get("text", "") for o in outputs if o.get("output_type") == "stream")
-    assert f"SHA-256 dataset.csv : {manifest['files']['dataset.csv']}" in text
-    assert "conforme au manifeste : True" in text
+    assert f"dataset     {manifest['dataset_version']} {manifest['files']['dataset.csv']}" in text
+    assert "chaîne d'intégrité vérifiée" in text and "synthèse conforme aux résultats publiés" in text
     markdown = "\n".join(c.source for c in nb.cells if c.cell_type == "markdown")
-    for heading in ("Phase 1 — Compréhension métier", "Phase 2 — Compréhension des données",
-                    "Phase 3 — Préparation des données"):
-        assert heading in markdown
+    for heading in ("## 1. Compréhension métier", "## 2. Compréhension des données", "## 3. Préparation des données",
+                    "## 4. Modélisation", "## 5. Évaluation", "## 6. Déploiement et suivi", "## Conclusion",
+                    "## Bibliographie"):
+        assert heading in markdown, heading
+    for internal in ("R24", "R25", "R26", "R27", "R28", "R30", "WP09", "WP10", "workpack"):
+        assert internal not in markdown, internal  # aucun identifiant de pilotage dans le récit
     assert "Commentaire à compléter" not in markdown
-    assert sum("image/png" in o.get("data", {}) for o in outputs) >= 5
+    assert sum("image/png" in o.get("data", {}) for o in outputs) >= 9
 
 
 def test_aife_expectations_use_the_historical_service_composition():
@@ -399,3 +411,20 @@ def test_aife_expectations_use_the_historical_service_composition():
     assert g.covered_rules("AIFE_BASE_UBL_INVOICE") == frozenset(
         g._rule_name(i) for i in get_ruleset("AIFE_BASE_INVOICE_V3_19").implementation_ids)
     assert len(g.covered_rules("AIFE_BASE_UBL_INVOICE")) == 19
+
+
+def test_at_least_5000_admissible_observations_and_reserved_templates(rows, manifest):
+    admissible = [r for r in rows if r["currency"] == "EUR"]
+    assert len(admissible) >= 5000 and manifest["counts"]["admissible_in_domain"] == len(admissible)
+    assert len({tuple(r[n] for n in FEATURE_NAMES) for r in admissible}) == \
+        manifest["counts"]["distinct_feature_vectors_in_domain"]
+    for profile in V1:
+        assert sum(1 for r in admissible if r["profile_id"] == profile) >= 800, profile
+        pools = g.TEMPLATE_POOLS[profile]
+        assert not set(pools["dev"]) & set(pools["holdout"]), profile
+    held = [r for r in rows if r["evaluation_subset"]]
+    assert {r["split"] for r in held} == {"test"} and {r["evaluation_subset"] for r in held} == set(g.HOLDOUT_SUBSETS)
+    dev_templates = {r["template_id"] for r in rows if r["split"] != "test" and r["template_id"]}
+    assert not dev_templates & {r["template_id"] for r in held}  # gabarits du test jamais vus en développement
+    for profile in V1:
+        assert {r["evaluation_subset"] for r in held if r["profile_id"] == profile} == set(g.HOLDOUT_SUBSETS)

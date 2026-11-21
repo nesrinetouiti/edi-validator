@@ -355,3 +355,24 @@ def test_historical_v1_protocol_is_preserved():
     data = trainer.HISTORICAL_PROTOCOL.read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(data).hexdigest() == HISTORICAL_PROTOCOL_SHA
     assert (ROOT / "ml" / "evaluation" / "evaluation.json").is_file()
+
+
+def test_shipped_model_matches_its_manifest_and_published_evaluation():
+    detector = AnomalyDetector.load(SHIPPED)
+    assert not isinstance(detector, str), detector
+    manifest = detector.manifest
+    assert manifest["model_version"] == trainer.MODEL_VERSION
+    assert manifest["dataset_sha256"] == hashlib.sha256((ROOT / "ml" / "data" / "dataset.csv").read_bytes()).hexdigest()
+    protocol = (EVALUATION / trainer.PROTOCOL_FILE).read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(protocol).hexdigest() == manifest["protocol_sha256"]
+    assert protocol.decode("utf-8") == trainer.protocol_text()
+    evaluation = json.loads((EVALUATION / "evaluation.json").read_text(encoding="utf-8"))
+    assert evaluation["model_sha256"] == manifest["model_sha256"]
+    assert evaluation["selected_config"] in trainer.SEARCH_SPACE
+    assert evaluation["selected_config"] == {k: manifest["parameters"][k] for k in trainer.BASELINE_CONFIG}
+    assert evaluation["threshold"]["threshold"] == manifest["threshold"]["decision_offset_shift"]
+    rows = {r["doc_id"]: r for r in trainer.load_rows(ROOT / "ml" / "data" / "dataset.csv")}
+    _assert_predictions_match(_predictions(EVALUATION / "test_predictions.csv"), rows, detector, "test")
+    _assert_predictions_match(_predictions(EVALUATION / "validation_predictions.csv"), rows, detector, "validation")
+    main = evaluation["test"]["subsets"][trainer.QUALIFICATION["subset"]]["metrics"]
+    assert evaluation["qualification"]["verdict"] == trainer.qualification_verdict(main)["verdict"]

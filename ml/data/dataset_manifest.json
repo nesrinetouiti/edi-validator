@@ -1,7 +1,13 @@
 {
-  "dataset_version": "edi-dataset-v2",
-  "generator_version": "edi-dataset-generator-v2",
-  "generator_sha256_lf": "5aa333ca6dbe0b9d97504b84d293a7c0c06a4b8625b0f6f140042b581b745bb0",
+  "dataset_version": "edi-dataset-v3",
+  "previous_version": {
+    "dataset_version": "edi-dataset-v2",
+    "rows": 3026,
+    "commit": "cf75d6c0",
+    "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"
+  },
+  "generator_version": "edi-dataset-generator-v3",
+  "generator_sha256_lf": "d82ce3e55805818dcbe842d852f0c4a98d3a7fbe4b2c9a8647b6edabfd4dd388",
   "command": "python -m ml.data_generator",
   "seed": 42,
   "feature_schema_version": "edi-features-v1",
@@ -38,26 +44,123 @@
     "code_statut",
     "nb_erreurs",
     "rules_violated",
+    "template_id",
+    "evaluation_subset",
     "licence",
     "split"
   ],
   "files": {
-    "dataset.csv": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285",
+    "dataset.csv": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
     "non_extractibles.csv": "4dc2926e4125df8a10fdf246a5969b193f42c165211902446cb012d17d94b5fd"
   },
   "generated_xml": {
-    "count": 2528,
-    "sha256_of_listing": "bcdd371b9308115eb4b568f8be82480331f35a577b04f774abd3190ce0b64afc",
+    "count": 8353,
+    "sha256_of_listing": "78a51fc3161d5b045ecc9c2c8c63ed1089ab5c327f7565612cee1198b8690b9d",
     "location": "ml/data/generated_xml/ (reproductible par la commande, non publié)"
   },
   "split": {
-    "method": "groupé par family_id (union : dérivés, copies, valeurs identiques, numéro du corpus), stratifié par profil du modèle",
-    "ratios": [
-      0.7,
-      0.15,
-      0.15
+    "method": "groupé par family_id (union : dérivés, copies, valeurs identiques, numéro du corpus) ; familles des sous-ensembles réservés (gabarits inédits, distribution décalée) en test ; autres familles train / validation, stratifiées par profil",
+    "development_ratios_train_validation": [
+      0.82,
+      0.18
     ],
-    "seed": 42
+    "holdout_subsets": [
+      "gabarits_inedits",
+      "distribution_decalee"
+    ],
+    "seed": 42,
+    "proportions_documents": {
+      "test": 0.194,
+      "train": 0.6704,
+      "validation": 0.1356
+    },
+    "proportions_families": {
+      "test": 0.2019,
+      "train": 0.6546,
+      "validation": 0.1435
+    }
+  },
+  "templates": {
+    "AIFE_BASE_UBL_INVOICE": {
+      "dev": [
+        "data/valid/ubl_valide_complet.xml",
+        "data/a10_tests/valid/ubl_valid_01_standard.xml",
+        "data/a10_tests/valid/ubl_valid_02_avoir.xml",
+        "data/a10_tests/valid/ubl_valid_04_invoice_lines (2).xml"
+      ],
+      "holdout": [
+        "data/a10_tests/valid/ubl_valid_03_devise_usd.xml",
+        "data/a10_tests/valid/ubl_valid_05_totals_allowance (2).xml"
+      ]
+    },
+    "EN16931_CORE_UBL_INVOICE": {
+      "dev": [
+        "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide.xml",
+        "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide_ubl_2_1.xml",
+        "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_brco14_plusieurs_ventilations.xml"
+      ],
+      "holdout": [
+        "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_br50_compte_avec_identifiant.xml",
+        "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_r16_brco16_acompte_deduit.xml"
+      ]
+    },
+    "PEPPOL_BIS_UBL_INVOICE": {
+      "dev": [
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_r16_cl001_type_valide.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_01.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_02_reponse.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_france_non_regulated.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_version_ubl_2_1.xml",
+        "data/real_cases/peppol/valid/vat-category-E.xml"
+      ],
+      "holdout": [
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_r16_r002_deux_notes_parties_allemandes.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_france_regulated.xml",
+        "data/real_cases/peppol/valid/vat-category-Z.xml"
+      ]
+    },
+    "EN16931_CORE_UBL_CREDITNOTE": {
+      "dev": [
+        "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide.xml",
+        "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide_ubl_2_1.xml",
+        "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_r14_lot5_montants_negatifs.xml"
+      ],
+      "holdout": [
+        "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_r14_lot4_virement_et_periode_valides.xml"
+      ]
+    },
+    "PEPPOL_BIS_UBL_CREDITNOTE": {
+      "dev": [
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_cl001_type_conforme.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_cl002_code_conforme.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_cl006_code_conforme.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_f001_dates_conformes.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_lot3_donnees_conformes.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_r002_deux_notes_allemagne.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_r040_document_conforme.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_r120_quantite_de_base.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_valide_billing_01.xml"
+      ],
+      "holdout": [
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_r080_une_reference_de_projet.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_r20_r101_reference_conforme.xml",
+        "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_version_ubl_2_1.xml"
+      ]
+    },
+    "CII_D16B_INVOICE": {
+      "dev": [
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_CII_example1.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_CII_example4.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_CII_example6.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_CII_example9.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_valide_reference.xml"
+      ],
+      "holdout": [
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_CII_example8.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_cen_huf_example_cii.xml",
+        "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_plusieurs_devises_ordre_a.xml"
+      ]
+    }
   },
   "domain": {
     "currency": "EUR",
@@ -66,24 +169,31 @@
   "label_method": "1 : atypicité statistique injectée par le générateur ; 0 : aucune atypicité injectée (violation ordinaire comprise) ; vide : corpus du dépôt non étiqueté. Étiquette synthétique, distincte de la conformité, pas une vérité terrain réelle.",
   "qualification": {
     "method": "features attendues calculées depuis la spécification de génération sans l'extracteur ; conformité attendue déduite de la violation injectée et des règles exécutées par la composition déclarée du profil (expected_outcome), comparée au rapport réel",
-    "documents_generated": 2528,
+    "documents_generated": 8353,
     "feature_or_compliance_discrepancies": 0,
     "by_method_expectation": {
-      "ANOMALIE_INJECTEE | COMPLIANT | CONFORME": 182,
-      "ANOMALIE_INJECTEE | NON_COMPLIANT | CONFORME": 50,
+      "ANOMALIE_INJECTEE | COMPLIANT | CONFORME": 440,
+      "ANOMALIE_INJECTEE | NON_COMPLIANT | CONFORME": 140,
       "HORS_DOMAINE_DEVISE | COMPLIANT | CONFORME": 36,
-      "NORMAL | COMPLIANT | CONFORME": 1920,
-      "VARIANTE_AUTRE_PROFIL | COMPLIANT | CONFORME": 16,
-      "VARIANTE_PROCHE | COMPLIANT | CONFORME": 204,
-      "VIOLATION_INJECTEE | NON_COMPLIANT | CONFORME": 120
+      "NORMAL | COMPLIANT | CONFORME": 6780,
+      "VARIANTE_AUTRE_PROFIL | COMPLIANT | CONFORME": 39,
+      "VARIANTE_PROCHE | COMPLIANT | CONFORME": 618,
+      "VIOLATION_INJECTEE | NON_COMPLIANT | CONFORME": 300
     }
   },
   "generation_hypotheses": {
-    "n_normal_per_profile": 320,
+    "n_normal_per_profile": 900,
     "near_duplicate_rate": 0.1,
-    "anomalies_per_kind_per_profile": 8,
-    "banal_violations_per_profile": 20,
+    "anomalies_per_kind_per_profile": 15,
+    "banal_violations_per_profile": 40,
     "out_of_domain_per_profile": 6,
+    "holdout_normal_per_profile": 150,
+    "holdout_anomalies_per_kind": 3,
+    "holdout_banal_per_profile": 6,
+    "shift_normal_per_profile": 80,
+    "shift_anomalies_per_kind": 2,
+    "shift_banal_per_profile": 4,
+    "min_admissible": 5000,
     "cross_profile_creditnote_rate": 0.05,
     "allowance_share": 0.15,
     "multi_rate_share": 0.25,
@@ -139,13 +249,26 @@
         0.15
       ]
     ],
-    "rare_rates": [
-      "3",
-      "7",
-      "13",
-      "33"
-    ],
+    "rare_rates": {
+      "FR": [
+        "27",
+        "30",
+        "33"
+      ],
+      "EU": [
+        "30",
+        "33",
+        "36"
+      ]
+    },
     "lines": "1 + Poisson(3), plafond 25",
+    "shifted_distribution": {
+      "price_mu": 4.9,
+      "price_sigma": 0.8,
+      "lines_lambda": 5.0,
+      "lines_cap": 40,
+      "multi_rate_share": 0.4
+    },
     "unit_price": "lognormale(μ=4,38 ; σ=1,0), bornée [1 ; 5e6]",
     "quantity": "entier 1–20 (70 %) ou décimal 0,5–50",
     "allowances": "remise 2–12 % de la base d'une ventilation au taux normal, charge 5–150, ou les deux",
@@ -162,102 +285,126 @@
     }
   },
   "counts": {
-    "rows": 3026,
+    "rows": 8851,
     "excluded": 176,
     "project_corpus_documents": 674,
-    "families": 1976,
+    "admissible_in_domain": 8803,
+    "out_of_domain": 48,
+    "distinct_feature_vectors_in_domain": 7727,
+    "rows_sharing_a_feature_vector_in_domain": 1752,
+    "families": 6835,
+    "families_by_split": {
+      "test": 1380,
+      "train": 4474,
+      "validation": 981
+    },
+    "templates_used": 44,
+    "by_subset": {
+      "test | distribution_decalee": 603,
+      "test | gabarits_inedits": 1114,
+      "train | ": 5934,
+      "validation | ": 1200
+    },
+    "by_subset_label": {
+      " | ": 498,
+      " | 0": 6201,
+      " | 1": 435,
+      "distribution_decalee | 0": 545,
+      "distribution_decalee | 1": 58,
+      "gabarits_inedits | 0": 1027,
+      "gabarits_inedits | 1": 87
+    },
     "by_origin": {
       "FIXTURE_PROJET": 482,
       "OFFICIEL": 16,
-      "SYNTHETIQUE_GENERE": 2528
+      "SYNTHETIQUE_GENERE": 8353
     },
     "by_profile": {
-      "AIFE_BASE_UBL_INVOICE": 427,
-      "CII_D16B_INVOICE": 534,
-      "EN16931_CORE_UBL_CREDITNOTE": 476,
-      "EN16931_CORE_UBL_INVOICE": 503,
-      "PEPPOL_BIS_UBL_CREDITNOTE": 570,
-      "PEPPOL_BIS_UBL_INVOICE": 516
+      "AIFE_BASE_UBL_INVOICE": 1368,
+      "CII_D16B_INVOICE": 1518,
+      "EN16931_CORE_UBL_CREDITNOTE": 1454,
+      "EN16931_CORE_UBL_INVOICE": 1465,
+      "PEPPOL_BIS_UBL_CREDITNOTE": 1557,
+      "PEPPOL_BIS_UBL_INVOICE": 1489
     },
     "by_profile_origin": {
       "AIFE_BASE_UBL_INVOICE | FIXTURE_PROJET": 14,
-      "AIFE_BASE_UBL_INVOICE | SYNTHETIQUE_GENERE": 413,
+      "AIFE_BASE_UBL_INVOICE | SYNTHETIQUE_GENERE": 1354,
       "CII_D16B_INVOICE | FIXTURE_PROJET": 116,
       "CII_D16B_INVOICE | OFFICIEL": 8,
-      "CII_D16B_INVOICE | SYNTHETIQUE_GENERE": 410,
+      "CII_D16B_INVOICE | SYNTHETIQUE_GENERE": 1394,
       "EN16931_CORE_UBL_CREDITNOTE | FIXTURE_PROJET": 55,
-      "EN16931_CORE_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 421,
+      "EN16931_CORE_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 1399,
       "EN16931_CORE_UBL_INVOICE | FIXTURE_PROJET": 75,
-      "EN16931_CORE_UBL_INVOICE | SYNTHETIQUE_GENERE": 428,
+      "EN16931_CORE_UBL_INVOICE | SYNTHETIQUE_GENERE": 1390,
       "PEPPOL_BIS_UBL_CREDITNOTE | FIXTURE_PROJET": 129,
       "PEPPOL_BIS_UBL_CREDITNOTE | OFFICIEL": 1,
-      "PEPPOL_BIS_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 440,
+      "PEPPOL_BIS_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 1427,
       "PEPPOL_BIS_UBL_INVOICE | FIXTURE_PROJET": 93,
       "PEPPOL_BIS_UBL_INVOICE | OFFICIEL": 7,
-      "PEPPOL_BIS_UBL_INVOICE | SYNTHETIQUE_GENERE": 416
+      "PEPPOL_BIS_UBL_INVOICE | SYNTHETIQUE_GENERE": 1389
     },
     "by_flow": {
-      "CII | Invoice": 534,
-      "UBL | CreditNote": 1046,
-      "UBL | Invoice": 1446
+      "CII | Invoice": 1518,
+      "UBL | CreditNote": 3011,
+      "UBL | Invoice": 4322
     },
     "by_split": {
-      "test": 853,
-      "train": 1770,
-      "validation": 403
+      "test": 1717,
+      "train": 5934,
+      "validation": 1200
     },
     "by_split_label": {
-      "test | ": 476,
-      "test | 0": 339,
-      "test | 1": 38,
-      "train | ": 16,
-      "train | 0": 1604,
-      "train | 1": 150,
-      "validation | ": 6,
-      "validation | 0": 353,
-      "validation | 1": 44
+      "test | 0": 1572,
+      "test | 1": 145,
+      "train | ": 491,
+      "train | 0": 5099,
+      "train | 1": 344,
+      "validation | ": 7,
+      "validation | 0": 1102,
+      "validation | 1": 91
     },
     "by_profile_split": {
-      "AIFE_BASE_UBL_INVOICE | test": 65,
-      "AIFE_BASE_UBL_INVOICE | train": 296,
-      "AIFE_BASE_UBL_INVOICE | validation": 66,
-      "CII_D16B_INVOICE | test": 180,
-      "CII_D16B_INVOICE | train": 289,
-      "CII_D16B_INVOICE | validation": 65,
-      "EN16931_CORE_UBL_CREDITNOTE | test": 117,
-      "EN16931_CORE_UBL_CREDITNOTE | train": 289,
-      "EN16931_CORE_UBL_CREDITNOTE | validation": 70,
-      "EN16931_CORE_UBL_INVOICE | test": 139,
-      "EN16931_CORE_UBL_INVOICE | train": 299,
-      "EN16931_CORE_UBL_INVOICE | validation": 65,
-      "PEPPOL_BIS_UBL_CREDITNOTE | test": 195,
-      "PEPPOL_BIS_UBL_CREDITNOTE | train": 307,
-      "PEPPOL_BIS_UBL_CREDITNOTE | validation": 68,
-      "PEPPOL_BIS_UBL_INVOICE | test": 157,
-      "PEPPOL_BIS_UBL_INVOICE | train": 290,
-      "PEPPOL_BIS_UBL_INVOICE | validation": 69
+      "AIFE_BASE_UBL_INVOICE | test": 276,
+      "AIFE_BASE_UBL_INVOICE | train": 894,
+      "AIFE_BASE_UBL_INVOICE | validation": 198,
+      "CII_D16B_INVOICE | test": 285,
+      "CII_D16B_INVOICE | train": 1035,
+      "CII_D16B_INVOICE | validation": 198,
+      "EN16931_CORE_UBL_CREDITNOTE | test": 300,
+      "EN16931_CORE_UBL_CREDITNOTE | train": 963,
+      "EN16931_CORE_UBL_CREDITNOTE | validation": 191,
+      "EN16931_CORE_UBL_INVOICE | test": 284,
+      "EN16931_CORE_UBL_INVOICE | train": 974,
+      "EN16931_CORE_UBL_INVOICE | validation": 207,
+      "PEPPOL_BIS_UBL_CREDITNOTE | test": 289,
+      "PEPPOL_BIS_UBL_CREDITNOTE | train": 1058,
+      "PEPPOL_BIS_UBL_CREDITNOTE | validation": 210,
+      "PEPPOL_BIS_UBL_INVOICE | test": 283,
+      "PEPPOL_BIS_UBL_INVOICE | train": 1010,
+      "PEPPOL_BIS_UBL_INVOICE | validation": 196
     },
     "by_method": {
-      "ANOMALIE_INJECTEE": 232,
+      "ANOMALIE_INJECTEE": 580,
       "CORPUS_DEPOT": 498,
       "HORS_DOMAINE_DEVISE": 36,
-      "NORMAL": 1920,
-      "VARIANTE_AUTRE_PROFIL": 16,
-      "VARIANTE_PROCHE": 204,
-      "VIOLATION_INJECTEE": 120
+      "NORMAL": 6780,
+      "VARIANTE_AUTRE_PROFIL": 39,
+      "VARIANTE_PROCHE": 618,
+      "VIOLATION_INJECTEE": 300
     },
     "by_kind": {
-      "": 2674,
-      "COMBINEE_EXTREME_ET_TVA": 48,
-      "LIGNES_TRES_NOMBREUSES": 40,
-      "MONTANTS_EXTREMES_COHERENTS": 48,
-      "TAUX_RARE_COHERENT": 48,
-      "TVA_INCOHERENTE": 48,
-      "VIOLATION_TVA_VENTILATION_ECART": 120
+      "": 7971,
+      "COMBINEE_EXTREME_ET_TVA": 120,
+      "LIGNES_TRES_NOMBREUSES": 100,
+      "MONTANTS_EXTREMES_COHERENTS": 120,
+      "TAUX_RARE_COHERENT": 120,
+      "TVA_INCOHERENTE": 120,
+      "VIOLATION_TVA_VENTILATION_ECART": 300
     },
     "by_currency": {
       "DKK": 4,
-      "EUR": 2978,
+      "EUR": 8803,
       "EUX": 3,
       "GBP": 2,
       "HUF": 1,
@@ -265,23 +412,23 @@
       "eur": 1
     },
     "by_compliance": {
-      "COMPLIANT": 2527,
-      "NON_COMPLIANT": 499
+      "COMPLIANT": 8082,
+      "NON_COMPLIANT": 769
     },
     "by_licence": {
       "EUPL-1.2 (LICENSE.txt joint au dossier)": 8,
       "NON_ETABLIE_LOCALEMENT (exemple Peppol déjà présent dans le dépôt ; seules des valeurs dérivées sont stockées)": 8,
-      "PROJET (données fictives)": 3010
+      "PROJET (données fictives)": 8835
     },
     "generation_traits": {
-      "CHARGE_DOCUMENT": 198,
+      "CHARGE_DOCUMENT": 711,
       "DEVISE_HORS_DOMAINE": 36,
-      "EXONERATION": 111,
-      "LIGNES_NOMBREUSES": 40,
-      "MULTI_TAUX": 542,
-      "QUANTITE_DECIMALE": 1794,
-      "REMISE_DOCUMENT": 220,
-      "SANS_NIVEAU_LIGNE": 413
+      "EXONERATION": 318,
+      "LIGNES_NOMBREUSES": 100,
+      "MULTI_TAUX": 1900,
+      "QUANTITE_DECIMALE": 5995,
+      "REMISE_DOCUMENT": 733,
+      "SANS_NIVEAU_LIGNE": 1354
     },
     "exclusions_by_reason": {
       "CURRENCY_AMBIGUOUS": 1,
@@ -306,14 +453,7 @@
     }
   },
   "sources": {
-    "templates": {
-      "AIFE_BASE_UBL_INVOICE": "data/valid/ubl_valide_complet.xml",
-      "EN16931_CORE_UBL_INVOICE": "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide.xml",
-      "PEPPOL_BIS_UBL_INVOICE": "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_01.xml",
-      "EN16931_CORE_UBL_CREDITNOTE": "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide.xml",
-      "PEPPOL_BIS_UBL_CREDITNOTE": "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_valide_billing_01.xml",
-      "CII_D16B_INVOICE": "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_valide_reference.xml"
-    },
+    "templates": "voir la clé « templates » (gabarits de développement et réservés au test)",
     "project_corpus": [
       "tests/manual_validation/*/0*/*.xml",
       "data/**/*.xml"
