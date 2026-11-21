@@ -867,8 +867,10 @@ def test_ruleset_definition_is_partial_invoice_only_and_sourced():
     # Peppol de la facture (PEPPOL_BIS_INVOICE) est activé à son tour ; aucun autre.
     # R18, lot 1 — attendu actualisé (avant : sorted([BASELINE, CN_RULESET, RULESET, "PEPPOL_BIS_INVOICE"])) : le
     # ruleset des règles de la facture CII D16B (EN16931_CORE_CII_INVOICE) est activé à son tour ; aucun autre.
+    # R20, lot 1 — attendu actualisé (avant : sorted([BASELINE, CN_RULESET, RULESET, "PEPPOL_BIS_INVOICE",
+    # "EN16931_CORE_CII_INVOICE"])) : le ruleset des règles Peppol de l'avoir (PEPPOL_BIS_CREDITNOTE) est activé.
     assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == sorted(
-        [BASELINE, CN_RULESET, RULESET, "PEPPOL_BIS_INVOICE", "EN16931_CORE_CII_INVOICE"])
+        [BASELINE, CN_RULESET, RULESET, "PEPPOL_BIS_INVOICE", "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_CREDITNOTE"])
 
 
 def test_profile_ceiling_is_semantic_rules_and_never_supported():
@@ -4377,8 +4379,12 @@ def test_aife_19_rules_are_untouched(tmp_path):
     # R18, lot 1 — attendu actualisé (avant : … == cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS +
     # peppol_implementation_ids) : les liaisons des règles de la facture CII D16B suivent, et elles seules.
     from rules.common.en16931_cii_invoice import IMPLEMENTATION_IDS as cii_implementation_ids
+    # R20, lot 1 — attendu actualisé (avant : … + cii_implementation_ids) : les liaisons des règles Peppol de l'avoir
+    # suivent, et elles seules.
+    from rules.profiles.peppol_bis_creditnote import IMPLEMENTATION_IDS as peppol_cn_implementation_ids
     assert tuple(IMPLEMENTATION_BINDINGS)[19:] == (
-        cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS + peppol_implementation_ids + cii_implementation_ids)
+        cn_rules.IMPLEMENTATION_IDS + LOT_IMPLEMENTATION_IDS + peppol_implementation_ids + cii_implementation_ids
+        + peppol_cn_implementation_ids)
     assert all(key.startswith("EN16931-CII.") for key in cii_implementation_ids)
 
 

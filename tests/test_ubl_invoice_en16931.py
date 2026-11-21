@@ -162,7 +162,8 @@ def test_the_other_planned_profiles_are_not_activated():
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").profile_status is ProfileStatus.PARTIALLY_SUPPORTED
     # R16-b lot 1 — attendu actualisé (avant : plafond PARSED) : sa composition de règles s'exécute.
     assert get_profile("PEPPOL_BIS_UBL_INVOICE").max_validation_level is ValidationLevel.SEMANTIC_RULES
-    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").max_validation_level is ValidationLevel.PARSED
+    # R20, lot 1 — attendu actualisé (avant : plafond PARSED) : la composition de l'avoir Peppol s'exécute.
+    assert get_profile("PEPPOL_BIS_UBL_CREDITNOTE").max_validation_level is ValidationLevel.SEMANTIC_RULES
     for planned in ("AIFE_FULL_UBL_INVOICE", "OASIS_UBL_INVOICE", "UBL_GENERIC_INVOICE"):
         assert get_profile(planned).profile_status is ProfileStatus.PLANNED, planned
 
@@ -691,8 +692,9 @@ def test_the_credit_note_model_has_no_nested_line_field():
     assert invoice_fields - credit_note_fields == {
         "invoice_id", "invoice_type_code", "due_date", "payment_terms_notes", "nested_lines",
         "all_allowance_charges", "seller_tax_schemes", "tax_representative_tax_schemes",
-        "document_contexts", "supplier_parties", "customer_parties", "tax_currency_code_occurrences",
-        "amount_occurrences",
+        # R20, lot 1 — attendu actualisé (avant : « "document_contexts", "supplier_parties", "customer_parties",
+        # "tax_currency_code_occurrences", "amount_occurrences", » figuraient ici) : ces cinq champs sont ajoutés aussi
+        # au modèle de l'avoir (règles Peppol de l'avoir, mêmes classes), sans modifier ses autres champs.
         "allowance_charge_contexts", "line_contexts", "price_base_quantities",
         # R16-b, lot 3 — attendu actualisé (avant : les seize premiers) : sept champs ajoutés pour les compléments
         # syntaxiques du profil Peppol (dates, éléments vides, pays et enregistrements fiscaux des parties,

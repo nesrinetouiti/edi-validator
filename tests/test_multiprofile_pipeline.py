@@ -94,6 +94,11 @@ from rules.profiles.peppol_bis_invoice import IMPLEMENTATION_IDS as PEPPOL_INVOI
 # attendu ici est toujours 0 (liste fermée et ordre épinglés dans
 # tests/test_cii_invoice_rules.py).
 from rules.common.en16931_cii_invoice import IMPLEMENTATION_IDS as CII_INVOICE_RULE_IDS  # noqa: E402
+# R20, lot 1 : implémentations des règles Peppol de l'avoir liées au dispatcher. Elles ne sont jamais appelées pour
+# une facture (service historique AIFE BASE, facture EN 16931, facture Peppol, facture CII) ni pour un avoir
+# EN 16931 : leur compteur attendu ici est toujours 0 (liste fermée et ordre épinglés dans
+# tests/test_peppol_creditnote_rules.py).
+from rules.profiles.peppol_bis_creditnote import IMPLEMENTATION_IDS as PEPPOL_CREDITNOTE_RULE_IDS  # noqa: E402
 
 
 def expected_rule_counts(baseline_calls):
@@ -102,12 +107,14 @@ def expected_rule_counts(baseline_calls):
     aucune règle CreditNote, aucune règle de la facture EN 16931, aucune règle
     Peppol (R16-b — attendu actualisé : avant, la table s'arrêtait aux règles de
     la facture EN 16931), aucune règle de la facture CII D16B (R18, lot 1 —
-    attendu actualisé : avant, la table s'arrêtait aux règles Peppol)."""
+    attendu actualisé : avant, la table s'arrêtait aux règles Peppol), aucune règle Peppol de l'avoir (R20, lot 1 —
+    attendu actualisé : avant, la table s'arrêtait aux règles de la facture CII D16B)."""
     counts = {rid: baseline_calls for rid in BASELINE_RULE_IDS}
     counts.update({rid: 0 for rid in CREDITNOTE_RULE_IDS})
     counts.update({rid: 0 for rid in EN16931_INVOICE_RULE_IDS})
     counts.update({rid: 0 for rid in PEPPOL_INVOICE_RULE_IDS})
     counts.update({rid: 0 for rid in CII_INVOICE_RULE_IDS})
+    counts.update({rid: 0 for rid in PEPPOL_CREDITNOTE_RULE_IDS})
     return counts
 BASELINE_RULE_IDS = (
     "BR-1", "BR-2", "BR-3", "BR-5", "BR-S-9",
@@ -333,7 +340,11 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # D16B, définies dans leur propre module.
     cii_start = peppol_start + len(PEPPOL_INVOICE_RULE_IDS)
     assert tuple(IMPLEMENTATION_BINDINGS)[peppol_start:cii_start] == PEPPOL_INVOICE_RULE_IDS
-    assert tuple(IMPLEMENTATION_BINDINGS)[cii_start:] == CII_INVOICE_RULE_IDS
+    # R20, lot 1 — attendu actualisé (avant : « [cii_start:] == CII_INVOICE_RULE_IDS », les liaisons de la facture CII
+    # étaient les dernières) : viennent enfin, et seulement elles, les dix liaisons des règles Peppol de l'avoir.
+    peppol_cn_start = cii_start + len(CII_INVOICE_RULE_IDS)
+    assert tuple(IMPLEMENTATION_BINDINGS)[cii_start:peppol_cn_start] == CII_INVOICE_RULE_IDS
+    assert tuple(IMPLEMENTATION_BINDINGS)[peppol_cn_start:] == PEPPOL_CREDITNOTE_RULE_IDS
     # R16-b, lot 2 — attendu actualisé (avant : dix liaisons Peppol, 19 + 30 + 38 + 10 en tout).
     # R16-b, lot 3 — attendu actualisé (avant : 17 liaisons Peppol, 19 + 30 + 38 + 17 en tout).
     # R16-b, lot 4 — attendu actualisé (avant : 26 liaisons Peppol, 19 + 30 + 38 + 26 en tout).
@@ -347,7 +358,8 @@ def test_bindings_are_the_19_historical_functions_in_canonical_order():
     # R18, lot 7 — attendu actualisé (avant : cinquante-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 55 en tout) : soixante-cinq.
     # R18, lot 8 — attendu actualisé (avant : soixante-cinq liaisons de la facture CII, 19 + 30 + 38 + 40 + 65 en tout) : soixante-quatorze.
     assert len(PEPPOL_INVOICE_RULE_IDS) == 40 and len(CII_INVOICE_RULE_IDS) == 74
-    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74
+    # R20, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 74 en tout) : dix liaisons des règles Peppol de l'avoir.
+    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74 + 10
     for rule_id in CII_INVOICE_RULE_IDS:
         assert IMPLEMENTATION_BINDINGS[rule_id].__module__ == 'rules.common.en16931_cii_invoice'
     for rule_id in BASELINE_RULE_IDS:
@@ -818,10 +830,13 @@ def test_peppol_no_aife(monkeypatch, tmp_path):
     counts = spies.rule_counts()
     # R18, lot 1 — attendu actualisé (avant : l'ensemble des liaisons s'arrêtait aux règles Peppol) : les sept
     # liaisons de la facture CII D16B existent et ne sont jamais appelées pour un document Peppol.
-    assert all(counts[rid] == 0 for rid in BASELINE_RULE_IDS + CREDITNOTE_RULE_IDS + CII_INVOICE_RULE_IDS)
+    # R20, lot 1 — attendu actualisé (avant : l'ensemble des liaisons s'arrêtait aux règles de la facture CII) : les dix
+    # liaisons des règles Peppol de l'avoir existent et ne sont jamais appelées pour une facture Peppol.
+    assert all(counts[rid] == 0 for rid in BASELINE_RULE_IDS + CREDITNOTE_RULE_IDS + CII_INVOICE_RULE_IDS
+               + PEPPOL_CREDITNOTE_RULE_IDS)
     assert all(counts[rid] == len(recognised) for rid in EN16931_INVOICE_RULE_IDS + PEPPOL_INVOICE_RULE_IDS)
     assert set(counts) == set(BASELINE_RULE_IDS + CREDITNOTE_RULE_IDS + EN16931_INVOICE_RULE_IDS
-                              + PEPPOL_INVOICE_RULE_IDS + CII_INVOICE_RULE_IDS)
+                              + PEPPOL_INVOICE_RULE_IDS + CII_INVOICE_RULE_IDS + PEPPOL_CREDITNOTE_RULE_IDS)
     assert spies.count("resolve_schema") == len(PEPPOL_FILES)
 
 

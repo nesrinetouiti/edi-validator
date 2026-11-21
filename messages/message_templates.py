@@ -65,6 +65,9 @@ __all__ = [
     "PEPPOL_INVOICE_TEMPLATES",
     "build_peppol_invoice_registry",
     "PEPPOL_INVOICE_REGISTRY",
+    "PEPPOL_CREDITNOTE_TEMPLATES",
+    "build_peppol_creditnote_registry",
+    "PEPPOL_CREDITNOTE_REGISTRY",
     "cii_template_id",
     "CII_INVOICE_TEMPLATES",
     "build_cii_invoice_registry",
@@ -1266,6 +1269,83 @@ def build_peppol_invoice_registry() -> TemplateRegistry:
 
 
 PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
+
+
+# ============================================================
+# Templates Peppol BIS Billing 3.0 — avoir UBL, R20 (ajout ; registres existants inchangés)
+# ============================================================
+# Registre des règles Peppol livrées pour l'avoir (ruleset
+# PEPPOL_BIS_CREDITNOTE, rules/profiles/peppol_bis_creditnote.py), distinct des
+# autres registres, qui ne changent pas. Les assertions Peppol de l'avoir sont
+# celles de la facture : lorsque la phrase de la facture convient telle quelle
+# à un avoir — elle désigne le document par `sujet`, `document` et
+# `de_document` (« L'avoir », « l'avoir », « de l'avoir ») et ne parle jamais de
+# « facture » —, son template est repris tel quel (même définition, même
+# texte). Une formulation propre à l'avoir n'est ajoutée que lorsqu'il le faut.
+#
+# Lot 1 :
+#   - repris tels quels : PEPPOL-EN16931-R007 (la recommandation cite
+#     l'identifiant du processus de facturation courant, qui est aussi celui
+#     d'un avoir Billing 01), R003, R020, R051 (devise différente, écriture),
+#     R053, R054, R055 et R005 (toutes leurs formulations) ;
+#   - PEPPOL-EN16931-R010, variante « avoir » : même message ; la recommandation
+#     de la facture parle des « factures électroniques » que l'acheteur reçoit,
+#     celle de l'avoir de ses « documents électroniques » ;
+#   - PEPPOL-EN16931-R051, variante « devise_absente_avoir » : même message que
+#     la variante « devise_absente » de la facture ; sa recommandation accorde
+#     « établi » avec « l'avoir » (celle de la facture dit « établie »).
+#   PEPPOL-EN16931-R004 n'a pas de gabarit : elle n'émet jamais de violation.
+
+# Templates Peppol de la facture repris tels quels (liste fermée).
+_PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
+    "peppol.PEPPOL-EN16931-R007",
+    "peppol.PEPPOL-EN16931-R003",
+    "peppol.PEPPOL-EN16931-R020",
+    "peppol.PEPPOL-EN16931-R051", "peppol.PEPPOL-EN16931-R051.ecriture",
+    "peppol.PEPPOL-EN16931-R053.aucun", "peppol.PEPPOL-EN16931-R053.plusieurs",
+    "peppol.PEPPOL-EN16931-R054.absent", "peppol.PEPPOL-EN16931-R054.plusieurs",
+    "peppol.PEPPOL-EN16931-R054.sans_devise",
+    "peppol.PEPPOL-EN16931-R055.signe", "peppol.PEPPOL-EN16931-R055.operande",
+    "peppol.PEPPOL-EN16931-R005", "peppol.PEPPOL-EN16931-R005.vide",
+)
+
+# (règle, variante, message, recommandation) — formulations propres à l'avoir.
+_PEPPOL_CREDITNOTE_TEXTS: tuple[tuple[str, str, str, str], ...] = (
+    ("PEPPOL-EN16931-R010", "avoir",
+     "L'adresse électronique de l'acheteur n'est pas indiquée.",
+     "Indiquez l'adresse électronique de l'acheteur, c'est-à-dire l'identifiant sous lequel il reçoit ses "
+     "documents électroniques, " + _RELANCER),
+    ("PEPPOL-EN16931-R051", "devise_absente_avoir",
+     "{montant} ({observed}) {constat}, mais la devise {de_document} n'est pas indiquée : les deux devises ne "
+     "peuvent pas être comparées.",
+     "Indiquez le code de la devise dans laquelle {document} est établi, " + _RELANCER),
+)
+
+PEPPOL_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(
+    PEPPOL_INVOICE_REGISTRY.get_template(template_id) for template_id in _PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS
+) + tuple(
+    MessageTemplate(
+        template_id=peppol_template_id(rule_id, variant),
+        message_type="BUSINESS",
+        required_placeholders=_placeholders(message, recommendation),
+        optional_placeholders=frozenset(),
+        optional_defaults=_NO_DEFAULTS,
+        message_pattern=message,
+        recommendation_pattern=recommendation,
+    )
+    for rule_id, variant, message, recommendation in _PEPPOL_CREDITNOTE_TEXTS
+)
+
+
+def build_peppol_creditnote_registry() -> TemplateRegistry:
+    """Registre des templates Peppol livrés pour l'avoir (sans I/O, sans réseau)."""
+    registry = TemplateRegistry()
+    for template in PEPPOL_CREDITNOTE_TEMPLATES:
+        registry.register(template)
+    return registry
+
+
+PEPPOL_CREDITNOTE_REGISTRY: TemplateRegistry = build_peppol_creditnote_registry()
 
 
 # ============================================================

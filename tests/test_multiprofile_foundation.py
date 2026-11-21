@@ -171,8 +171,10 @@ PROFILE_ROWS = {
     # technique livré (PARTIALLY_SUPPORTED, plafond PARSED, schéma OASIS CreditNote inventorié et activé). Sous
     # cible explicite et document qui ne déclare pas le profil : même contrat que les autres profils à
     # marqueurs — la cible ne force jamais le profil (refus R6 UNKNOWN_PROFILE, refus R8, aucune étape aval).
+    # R20, lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES ; le reste de la ligne est
+    # inchangé (le document de la ligne ne déclare pas le profil : aucune étape aval).
     "PEPPOL_BIS_UBL_CREDITNOTE": ProfileRow(
-        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.PARSED, "enabled",
+        DOC_UBL_CREDITNOTE, ProfileStatus.PARTIALLY_SUPPORTED, ValidationLevel.SEMANTIC_RULES, "enabled",
         "ubl_creditnote", ResolutionReason.OK, ResolutionReason.UNKNOWN_PROFILE,
         ResolutionReason.RULESET_INCOMPATIBLE, EN16931_CN_TARGET_NOT_CONFIRMED),
     "OASIS_UBL_INVOICE": ProfileRow(

@@ -169,6 +169,19 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             assert ruleset.normative_source_refs == (
                 "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH", "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED")
             continue
+        if ruleset.ruleset_id == "PEPPOL_BIS_CREDITNOTE":
+            # R20, lot 1 — attendu actualisé (avant : désactivé et vide) : ruleset des règles Peppol de l'avoir activé avec
+            # les dix implémentations du lot, pour l'avoir lu par le parser de l'avoir (modèle CreditNote). Aucune liste
+            # de codes ; source : le fichier de validation Peppol 3.0.21.
+            assert ruleset.enabled is True and ruleset.kind == "SPECIFIC" and ruleset.order == 20
+            assert ruleset.implementation_ids == tuple("PEPPOL-CN.PEPPOL-EN16931-" + rule for rule in (
+                "R007", "R004", "R003", "R010", "R020", "R051", "R053", "R054", "R055", "R005"))
+            assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_CREDITNOTE",)
+            assert ruleset.required_parser_ids == ("ubl_creditnote",)
+            assert ruleset.required_model_types == ("CreditNote",)
+            assert ruleset.code_list_refs == ()
+            assert ruleset.normative_source_refs == ("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",)
+            continue
         if ruleset.ruleset_id == "EN16931_CORE_CII_INVOICE":
             # R18, lot 1 — attendu actualisé (avant : désactivé, vide, modèle « Invoice ») : ruleset des règles
             # EN 16931 de la facture CII D16B activé avec les sept implémentations du lot (compléments
@@ -233,8 +246,10 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R18, lot 1 — attendu actualisé (avant : quatre rulesets activés, dix désactivés et vides ; 19 + 38 + 30 + 40
     # identifiants) : cinq rulesets activés, neuf désactivés et vides ; aucun identifiant d'implémentation partagé.
     enabled = [r.ruleset_id for r in list_rulesets() if r.enabled]
+    # R20, lot 1 — attendu actualisé (avant : cinq rulesets activés, PEPPOL_BIS_CREDITNOTE désactivé et vide) : le ruleset
+    # des règles Peppol de l'avoir est activé à son tour (dix identifiants), à sa place dans le registre.
     assert enabled == ["AIFE_BASE_INVOICE_V3_19", "EN16931_CORE_INVOICE", "EN16931_CORE_CREDITNOTE",
-                       "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_INVOICE"]
+                       "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_INVOICE", "PEPPOL_BIS_CREDITNOTE"]
     all_ids = [i for r in list_rulesets() for i in r.implementation_ids]
     # R18, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 7 identifiants) : seize identifiants de la facture CII.
     # R18, lot 3 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 16 identifiants) : vingt-cinq identifiants de la facture CII.
@@ -243,7 +258,9 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R18, lot 6 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 45 identifiants) : cinquante-cinq identifiants de la facture CII.
     # R18, lot 7 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 55 identifiants) : soixante-cinq identifiants de la facture CII.
     # R18, lot 8 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 65 identifiants) : soixante-quatorze identifiants de la facture CII.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R20, lot 1 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 identifiants) : dix identifiants des règles Peppol de
+    # l'avoir.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74 + 10  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():

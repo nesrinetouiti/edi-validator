@@ -71,7 +71,10 @@ def _through_pipeline(monkeypatch, tmp_path, path):
 def _model(monkeypatch, tmp_path, path) -> CreditNote:
     report, models = _through_pipeline(monkeypatch, tmp_path, path)
     assert report["profile_id"] == PROFILE_ID and report["xsd_status"] == "PASSED", path.name
-    assert report["validation_level"] == "PARSED" and report["ruleset_used"] == [], path.name
+    # R20, lot 1 — attendu actualisé (avant : niveau PARSED, ruleset_used vide) : la composition déclarée du
+    # profil s'exécute désormais ; la lecture du document (objet de ce fichier) est inchangée.
+    assert report["validation_level"] == "SEMANTIC_RULES", path.name
+    assert report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"], path.name
     (model,) = models                                    # le parser est appelé une fois, et une seule
     assert type(model) is CreditNote
     return model

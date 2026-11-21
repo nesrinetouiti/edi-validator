@@ -16,7 +16,19 @@
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+
+if TYPE_CHECKING:
+    # R20, lot 1 : classes de données de la facture UBL (models/ubl_invoice.py),
+    # réutilisées pour les données lues par les règles Peppol de l'avoir (mêmes
+    # éléments UBL). Import pour l'annotation seulement : models/ubl_invoice.py
+    # importe ce module, aucun import circulaire à l'exécution.
+    from models.ubl_invoice import (
+        UblAmountOccurrence,
+        UblDocumentContext,
+        UblPartyOccurrence,
+        UblTaxCurrencyCodeOccurrence,
+    )
 
 
 @dataclass
@@ -262,6 +274,25 @@ class CreditNote:
 
     # --- Lignes ---
     lines: List[CreditNoteLine] = field(default_factory=list)
+
+    # --- R20, lot 1 : données lues par les règles Peppol de l'avoir (ajout) ---
+    # Mêmes classes et même lecture que la facture Peppol (models/ubl_invoice.py,
+    # R16-b lot 1) : chaque occurrence visée par un contexte officiel, où qu'elle
+    # soit dans le document (les contextes Peppol sont des chemins relatifs), avec
+    # son emplacement réel. Aucun champ ci-dessus n'est modifié. None = non
+    # déterminé (modèle non rempli par le parser), jamais « aucun ».
+    #   document_contexts : chaque élément CreditNote ou Invoice (la racine, et
+    #     tout élément de ce nom placé plus bas, dans une extension) ;
+    #   supplier_parties / customer_parties : chaque cac:Party d'un
+    #     cac:AccountingSupplierParty / cac:AccountingCustomerParty ;
+    #   tax_currency_code_occurrences : chaque cbc:TaxCurrencyCode ;
+    #   amount_occurrences : chaque élément de montant du contexte de
+    #     PEPPOL-EN16931-R051, dans l'ordre du document.
+    document_contexts: Optional[List["UblDocumentContext"]] = None
+    supplier_parties: Optional[List["UblPartyOccurrence"]] = None
+    customer_parties: Optional[List["UblPartyOccurrence"]] = None
+    tax_currency_code_occurrences: Optional[List["UblTaxCurrencyCodeOccurrence"]] = None
+    amount_occurrences: Optional[List["UblAmountOccurrence"]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

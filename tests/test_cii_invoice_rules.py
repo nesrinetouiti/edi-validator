@@ -1314,8 +1314,10 @@ def test_profile_ceiling_is_semantic_rules_and_support_stays_partial():
     assert not any(p.profile_status is ProfileStatus.SUPPORTED for p in list_profiles())
     # Portée partielle publiée : libellé du référentiel du profil.
     assert report_generator.PARTIAL_SCOPE_PROFILES[PROFILE_ID] == REFERENTIAL
+    # R20, lot 1 — attendu actualisé (avant : les quatre premiers profils) : l'avoir Peppol s'ajoute à la table.
     assert set(report_generator.PARTIAL_SCOPE_PROFILES) == {
-        "EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", PROFILE_ID}
+        "EN16931_CORE_UBL_CREDITNOTE", "EN16931_CORE_UBL_INVOICE", "PEPPOL_BIS_UBL_INVOICE", PROFILE_ID,
+        "PEPPOL_BIS_UBL_CREDITNOTE"}
 
 
 def _flat(text):

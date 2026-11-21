@@ -258,8 +258,10 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
     # R18, lot 1 — attendu actualisé (avant : quatre rulesets exécutables) : EN16931_CORE_CII_INVOICE (règles de
     # la facture CII D16B) est le cinquième ; les neuf autres restent non implémentés.
     expected_executable = {
+        # R20, lot 1 — attendu actualisé (avant : cinq rulesets exécutables) : PEPPOL_BIS_CREDITNOTE (règles Peppol de
+        # l'avoir) est le sixième ; les huit autres restent non implémentés.
         ruleset_id: ruleset_id in (BASELINE, "EN16931_CORE_CREDITNOTE", "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE",
-                                   "EN16931_CORE_CII_INVOICE")
+                                   "EN16931_CORE_CII_INVOICE", "PEPPOL_BIS_CREDITNOTE")
         for ruleset_id in registry
     }
     for ruleset_id, definition in registry.items():
@@ -278,7 +280,7 @@ def test_real_fourteen_rulesets_matrix_only_baseline_executable():
         if not expected_executable[ruleset_id]:
             assert not definition.enabled or not definition.implementation_ids
             assert result.reason is ResolutionReason.RULESET_NOT_IMPLEMENTED
-    assert sum(expected_executable.values()) == 5                              # R18, lot 1 — avant : 4
+    assert sum(expected_executable.values()) == 6                              # R20, lot 1 — avant : 5 (R18 : 4)
 
 
 def test_real_fourteen_profiles_with_real_registry():
@@ -297,11 +299,25 @@ def test_real_fourteen_profiles_with_real_registry():
             # directement, sans cible et avec une détection fabriquée pour le
             # profil, le résolveur le retient pour les profils qui le
             # déclarent ; jamais le bundle AIFE historique.
-            assert result.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
+            # R20, lot 1 — attendu actualisé pour PEPPOL_BIS_UBL_CREDITNOTE seulement (avant :
+            # ("EN16931_CORE_CREDITNOTE",) pour tout profil) : son second ruleset déclaré est activé, la
+            # composition est retenue dans l'ordre déclaré. Aucun autre profil ne le reçoit.
+            if profile.profile_id == "PEPPOL_BIS_UBL_CREDITNOTE":
+                assert profile.declared_rulesets == ("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE")
+                assert result.executable_rulesets == ("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE")
+            else:
+                assert result.executable_rulesets == ("EN16931_CORE_CREDITNOTE",)
             assert BASELINE not in result.executable_rulesets
             # Sans ses listes de codes, le ruleset n'est pas exécutable (gate R8).
             without_lists = _resolve(profile, parser=parser, model_type=model, code_lists=BASELINE_CODE_LISTS)
-            assert without_lists.executable_rulesets == () and without_lists.supported is False
+            # R20, lot 1 — attendu actualisé pour PEPPOL_BIS_UBL_CREDITNOTE seulement (avant : rien d'exécutable pour
+            # tout profil) : le ruleset Peppol de l'avoir ne déclare aucune liste de codes (aucune au lot 1) ; le
+            # résolveur, appelé directement avec des listes réduites, le retient seul. Limite déclarée : le pipeline
+            # fournit toujours toutes les listes liées au dispatcher (la composition entière est alors retenue).
+            if profile.profile_id == "PEPPOL_BIS_UBL_CREDITNOTE":
+                assert without_lists.executable_rulesets == ("PEPPOL_BIS_CREDITNOTE",)
+            else:
+                assert without_lists.executable_rulesets == () and without_lists.supported is False
             if profile.profile_status is ProfileStatus.PLANNED:
                 # Garde effective du pipeline : un profil PLANNED n'est jamais
                 # détecté ni sélectionné, et sous cible explicite le résolveur

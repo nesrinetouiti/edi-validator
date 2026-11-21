@@ -750,9 +750,13 @@ def test_real_peppol_credit_note_stays_unrecognised(monkeypatch, tmp_path):
     assert detection.resolved_profile_id == "PEPPOL_BIS_UBL_CREDITNOTE" and detection.reason is None
     spies = _Spies(monkeypatch)
     report = validate_document(str(path), output_dir=str(tmp_path)).report
-    assert report["processing_status"] == "COMPLETED" and _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
-    assert report["profile_id"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "PARSED"
-    assert report["ruleset_used"] == [] and spies.rules_called() == set() and spies.xsd_paths == []
+    # R20, lot 1 — attendus actualisés (avant : carte MAX_VALIDATION_LEVEL_REACHED, niveau PARSED, aucun ruleset,
+    # aucune règle) : la composition de l'avoir Peppol s'exécute (règles de l'avoir EN 16931 puis règles Peppol de
+    # l'avoir), sans violation. Inchangé : jamais une règle de la facture Peppol, ni son schéma, ni son parser.
+    assert report["processing_status"] == "COMPLETED" and _codes(report) == []
+    assert report["profile_id"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "SEMANTIC_RULES"
+    assert report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"] and spies.xsd_paths == []
+    assert spies.rules_called() and all(key.startswith(("EN16931-CN.", "PEPPOL-CN.")) for key in spies.rules_called())
     assert spies.parsers == {"ubl_invoice": 0, "ubl_creditnote": 1, "cii_invoice": 0, "ubl_invoice_en16931": 0}
 
 
@@ -829,7 +833,8 @@ def test_recognised_invoice_is_read_and_stops_at_parsed_without_any_rule(monkeyp
     # R18, lot 6 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 45) : cinquante-cinq liaisons de la facture CII.
     # R18, lot 7 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 55) : soixante-cinq liaisons de la facture CII.
     # R18, lot 8 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 65) : soixante-quatorze liaisons de la facture CII.
-    assert len(spies.rules) == 19 + 30 + 38 + 40 + 74                          # règles AIFE, avoir, facture EN 16931, Peppol, CII
+    # R20, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 74) : dix liaisons des règles Peppol de l'avoir.
+    assert len(spies.rules) == 19 + 30 + 38 + 40 + 74 + 10       # règles AIFE, avoir, facture EN 16931, Peppol, CII, avoir Peppol
     assert all(count == 0 for key, count in spies.rules.items()
                if not key.startswith(("EN16931-INV.", "PEPPOL-INV.")))        # aucune règle AIFE, aucune règle d'avoir
     # Un seul parser appelé, celui de la facture EN 16931 ; le parser AIFE jamais.

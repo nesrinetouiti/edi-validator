@@ -49,3 +49,20 @@ message le dit, sans le déclarer invalide au regard de Peppol.
 Le code de type d'avoir (BT-3) n'intervient pas dans la reconnaissance. La liste PEPPOL-EN16931-P0101 (381, 396, 81, 83,
 532) n'existe que dans l'artefact OpenPeppol (réserve A3) : elle n'est ni copiée ni contrôlée à R19 ; les tests fabriquent
 les variantes de code dans un dossier temporaire et vérifient seulement que le code est lu et conservé.
+
+## R20, lot 1 : règles Peppol de l'avoir
+
+Depuis R20 (lot 1), un avoir reconnu, de structure correcte et de version acceptée reçoit la composition déclarée du
+profil : les 30 règles EN 16931 de l'avoir (`EN16931_CORE_CREDITNOTE`, celles de R14, exécutées une seule fois), puis
+les dix règles du lot 1 de `PEPPOL_BIS_CREDITNOTE` (`rules/profiles/peppol_bis_creditnote.py`) : PEPPOL-EN16931-R007,
+R004, R003, R010, R020, R051, R053, R054, R055 et R005. Les six fixtures de R19 ainsi reconnues et lues ne s'arrêtent
+plus au niveau `PARSED` (catalogue actualisé) ; aucune ne viole une règle. La déclaration « 2.0 » garde ses règles non
+exécutées.
+
+Les 37 fichiers `cnp_r20_*.xml` sont dérivés de `cnp_valide_billing_01.xml` : la ligne de commentaire est remplacée,
+puis une ou quelques modifications sont apportées. Tous sont conformes au schéma et reconnus. Ils couvrent, pour chaque
+règle du lot, le cas invalide, le cas limite (élément vide qui existe, commentaire placé dans une valeur, montant nul,
+avoir dont tous les montants sont négatifs : signes conservés tels qu'écrits), les éléments placés dans une extension
+(un second élément `CreditNote`, un élément `Invoice`, une partie), les cas non évaluables (texte coupé par un
+commentaire) et les erreurs multiples. Les règles violées attendues sont dans la colonne `regles_violees` du catalogue,
+dans l'ordre du rapport ; les règles EN 16931 qui y figurent sont la conséquence du défaut introduit.

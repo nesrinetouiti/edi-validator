@@ -272,8 +272,11 @@ def test_ruleset_definition_is_partial_creditnote_only_and_sourced():
     # règles Peppol de la facture (PEPPOL_BIS_INVOICE) est activé à son tour ; aucun autre.
     # R18, lot 1 — attendu actualisé (avant : [BASELINE, RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]) :
     # le ruleset des règles de la facture CII D16B (EN16931_CORE_CII_INVOICE) est activé à son tour ; aucun autre.
+    # R20, lot 1 — attendu actualisé (avant : [BASELINE, "EN16931_CORE_CII_INVOICE", RULESET, "EN16931_CORE_INVOICE",
+    # "PEPPOL_BIS_INVOICE"]) : le ruleset des règles Peppol de l'avoir (PEPPOL_BIS_CREDITNOTE) est activé à son tour.
     assert sorted(r.ruleset_id for r in list_rulesets() if r.enabled) == [
-        BASELINE, "EN16931_CORE_CII_INVOICE", RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_INVOICE"]
+        BASELINE, "EN16931_CORE_CII_INVOICE", RULESET, "EN16931_CORE_INVOICE", "PEPPOL_BIS_CREDITNOTE",
+        "PEPPOL_BIS_INVOICE"]
 
 
 def test_profile_stays_partially_supported_never_supported():
@@ -288,7 +291,8 @@ def test_profile_stays_partially_supported_never_supported():
         assert get_profile(other).profile_status is ProfileStatus.PLANNED
     peppol = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")
     assert peppol.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert peppol.max_validation_level is ValidationLevel.PARSED
+    # R20, lot 1 — attendu actualisé (avant : plafond PARSED) : la composition du profil s'exécute.
+    assert peppol.max_validation_level is ValidationLevel.SEMANTIC_RULES
 
 
 # ============================================================
@@ -1098,7 +1102,9 @@ def test_peppol_creditnote_profile_on_an_en16931_credit_note_runs_no_rule(monkey
     PLANNED. Cible explicite : inchangé, la cible est refusée sur un avoir EN 16931 reconnu (aucun schéma, aucune
     règle). Détection fabriquée (à tort) désignant l'avoir Peppol : avant, aucun schéma n'était sélectionné ;
     désormais le profil est livré jusqu'à la lecture — schéma de l'avoir et parser de l'avoir, arrêt au
-    plafond PARSED ; toujours aucune règle, conformité non évaluée, 251."""
+    plafond PARSED ; toujours aucune règle, conformité non évaluée, 251. R20, lot 1 (nom conservé) : la
+    détection fabriquée fait désormais exécuter la composition de l'avoir Peppol, arrêtée par la garde R004
+    (défaillance technique, attendu commenté plus bas)."""
     peppol = "PEPPOL_BIS_UBL_CREDITNOTE"
     spies = RuleSpies(monkeypatch)
     result = _run("cn_en16931_valide.xml", tmp_path / "cible", service_context=ValidationTargetContext(profile_id=peppol))
@@ -1115,8 +1121,17 @@ def test_peppol_creditnote_profile_on_an_en16931_credit_note_runs_no_rule(monkey
     result = _run("cn_en16931_valide.xml", tmp_path / "fabrique")
     assert result.trace.detection.resolved_profile_id == peppol and result.trace.selected_profile_id == peppol
     assert result.report["validation_level"] == "PARSED" and result.report["xsd_status"] == "PASSED"
-    assert spies.count("dispatch_rules") == 0 and spies.called() == ()
-    assert result.report["ruleset_used"] == [] and result.report["compliance_status"] == "NOT_EVALUATED"
+    # R20, lot 1 — attendu actualisé (avant : arrêt au plafond PARSED, aucun dispatch, aucune règle) : la
+    # composition de l'avoir Peppol s'exécute désormais ; la garde PEPPOL-EN16931-R004 constate que
+    # l'identifiant de spécification de ce document n'est pas celui d'un avoir Peppol (détection fabriquée) et
+    # lève une défaillance technique — jamais un succès silencieux. Seul le ruleset entièrement achevé (celui de
+    # l'avoir EN 16931, sans violation pour ce document) est conservé ; conformité non évaluée, 251.
+    assert spies.count("dispatch_rules") == 1
+    assert result.report["processing_status"] == "TECHNICAL_FAILURE"
+    assert result.trace.technical_failure.implementation_id == "PEPPOL-CN.PEPPOL-EN16931-R004"
+    assert [e["code"] for e in result.report["erreurs"]] == ["TECHNICAL_FAILURE"]
+    assert result.report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE"]
+    assert result.report["compliance_status"] == "NOT_EVALUATED"
     assert result.report["code_statut"] == 251
 
 

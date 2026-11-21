@@ -40,7 +40,7 @@ from rules.business_rules import (
     check_g1_12, check_g1_15, check_g1_16, check_g6_25,
 )
 from rules.common import en16931_cii_invoice, en16931_creditnote, en16931_invoice
-from rules.profiles import peppol_bis_invoice
+from rules.profiles import peppol_bis_creditnote, peppol_bis_invoice
 from rules.ruleset_registry import list_rulesets
 
 
@@ -174,6 +174,19 @@ IMPLEMENTATION_BINDINGS: Mapping[str, RuleImplementation] = MappingProxyType({
         implementation_id: implementation
         for implementation_id, _rule_id, _coverage_id, implementation
         in en16931_cii_invoice.IMPLEMENTATIONS
+    },
+    # R20, lot 1 — PEPPOL_BIS_CREDITNOTE (rules/profiles/peppol_bis_creditnote.py).
+    # Identifiants propres aux règles Peppol de l'avoir (« PEPPOL-CN.… »), distincts
+    # de ceux des règles Peppol de la facture (mêmes assertions officielles,
+    # fonctions propres au modèle de l'avoir). Pour un avoir Peppol, les 30
+    # implémentations de EN16931_CORE_CREDITNOTE ci-dessus s'exécutent d'abord,
+    # une seule fois (mêmes fonctions, mêmes identifiants que pour l'avoir
+    # EN 16931) ; celles-ci s'y ajoutent. Le ruleset exige le modèle CreditNote et
+    # n'est compatible qu'avec le profil PEPPOL_BIS_UBL_CREDITNOTE.
+    **{
+        implementation_id: implementation
+        for implementation_id, _rule_id, _coverage_id, implementation
+        in peppol_bis_creditnote.IMPLEMENTATIONS
     },
 })
 
@@ -423,7 +436,12 @@ class RuleScopeSummary:
 # (identifiants d'implémentation « EN16931-CII.… » ; ses règles « BR-… » portent
 # le même identifiant officiel que celles d'un document UBL, qu'un même document
 # n'exécute jamais).
-_SCOPED_COMPOSITIONS = (en16931_creditnote, en16931_invoice, peppol_bis_invoice, en16931_cii_invoice)
+# R20, lot 1 : les règles Peppol de l'avoir s'y ajoutent, à la suite
+# (identifiants d'implémentation « PEPPOL-CN.… » ; leurs identifiants officiels
+# sont ceux des règles Peppol de la facture, qu'un même document n'exécute
+# jamais).
+_SCOPED_COMPOSITIONS = (
+    en16931_creditnote, en16931_invoice, peppol_bis_invoice, en16931_cii_invoice, peppol_bis_creditnote)
 
 
 def summarize_rule_scope(model: Any, result: RuleValidationResult) -> RuleScopeSummary | None:

@@ -1107,7 +1107,9 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     # R18, lot 6 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 45, compteur global) : cinquante-cinq liaisons de la facture CII.
     # R18, lot 7 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 55, compteur global) : soixante-cinq liaisons de la facture CII.
     # R18, lot 8 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 65, compteur global) : soixante-quatorze liaisons de la facture CII.
-    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74   # lot 5 — avant : 19 + 30 + 38 + 31
+    # R20, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 74, compteur global) : dix liaisons des règles Peppol de
+    # l'avoir s'ajoutent (autre ruleset, autre modèle ; aucune ne s'exécute sur une facture Peppol).
+    assert len(dispatcher.IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74 + 10   # lot 5 — avant : 19 + 30 + 38 + 31
     # R16-b, lot 5 — attendu actualisé (avant : « official_ids = facture EN 16931 ∪ avoir ; not official_ids & LOT_RULE_IDS ») :
     # aucune règle de la composition d'une facture Peppol ne porte deux fois le même identifiant officiel (facture
     # EN 16931 et règles Peppol : disjoints) ; BR-CL-16 et BR-CL-18, règles du noyau CEN, sont livrées aussi pour l'avoir —
@@ -1121,7 +1123,10 @@ def test_lot_composition_is_closed_ordered_and_traceable():
     # R18, lot 1 — attendu actualisé (avant : (cn_rules, inv_rules, peppol), liste globale des compositions à portée
     # publiée) : la composition de la facture CII D16B s'ajoute, à la suite ; les trois premières sont inchangées.
     from rules.common import en16931_cii_invoice as cii_rules
-    assert dispatcher._SCOPED_COMPOSITIONS == (cn_rules, inv_rules, peppol, cii_rules)
+    # R20, lot 1 — attendu actualisé (avant : (cn_rules, inv_rules, peppol, cii_rules)) : la composition des règles Peppol
+    # de l'avoir s'ajoute, à la suite ; les quatre premières sont inchangées.
+    from rules.profiles import peppol_bis_creditnote as peppol_cn
+    assert dispatcher._SCOPED_COMPOSITIONS == (cn_rules, inv_rules, peppol, cii_rules, peppol_cn)
     assert peppol.SOURCE_REF == "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH"
 
 
@@ -1152,8 +1157,13 @@ def test_ruleset_definition_is_partial_peppol_only_and_sourced():
     en = get_ruleset(EN_RULESET)
     assert en.implementation_ids == inv_rules.IMPLEMENTATION_IDS and len(en.implementation_ids) == 38
     assert PROFILE_ID in en.compatible_profile_ids and en.required_model_types == ("UblInvoice",)
-    # L'avoir Peppol reste hors périmètre.
-    assert get_ruleset("PEPPOL_BIS_CREDITNOTE").enabled is False
+    # R20, lot 1 — attendu actualisé (avant : « L'avoir Peppol reste hors périmètre », ruleset désactivé) : le ruleset
+    # de l'avoir Peppol est activé à son tour, pour le seul profil de l'avoir Peppol et le modèle de l'avoir ; il ne
+    # partage aucun identifiant d'implémentation avec celui de la facture.
+    creditnote = get_ruleset("PEPPOL_BIS_CREDITNOTE")
+    assert creditnote.enabled is True and creditnote.compatible_profile_ids == ("PEPPOL_BIS_UBL_CREDITNOTE",)
+    assert creditnote.required_model_types == ("CreditNote",)
+    assert not set(creditnote.implementation_ids) & set(definition.implementation_ids)
 
 
 def test_profile_ceiling_is_semantic_rules_and_never_supported():
@@ -2327,10 +2337,14 @@ SCOPE_KEYS = ["couverture", "referentiel", "mention", "regles_appelees", "regles
 def test_scope_table_names_the_peppol_referential_and_the_official_prefix():
     # R18, lot 1 — attendu actualisé (avant : les trois premières entrées seulement, table globale des profils à portée
     # partielle) : le profil de la facture CII D16B s'ajoute ; les entrées existantes sont inchangées.
+    # R20, lot 1 — attendus actualisés (avant : quatre entrées dans la première table, la seule facture Peppol dans la
+    # seconde) : l'avoir Peppol s'ajoute aux deux tables, avec le même référentiel et le même préfixe officiel ; les
+    # entrées existantes sont inchangées.
     assert report_generator.PARTIAL_SCOPE_PROFILES == {
         "EN16931_CORE_UBL_CREDITNOTE": "EN 16931", "EN16931_CORE_UBL_INVOICE": "EN 16931",
-        PROFILE_ID: "Peppol BIS Billing 3.0", "CII_D16B_INVOICE": "EN 16931 (CII D16B)"}
-    assert report_generator.SPECIFICATION_PREFIXES == {PROFILE_ID: P}
+        PROFILE_ID: "Peppol BIS Billing 3.0", "CII_D16B_INVOICE": "EN 16931 (CII D16B)",
+        "PEPPOL_BIS_UBL_CREDITNOTE": "Peppol BIS Billing 3.0"}
+    assert report_generator.SPECIFICATION_PREFIXES == {PROFILE_ID: P, "PEPPOL_BIS_UBL_CREDITNOTE": P}
     assert report_generator.SPECIFICATION_PREFIXES[PROFILE_ID] == registry.PEPPOL_BIS_CUSTOMIZATION_PREFIX
     assert report_generator.SCOPE_EXTENSION_KEY == "extension_non_evaluee"
 

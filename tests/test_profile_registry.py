@@ -191,7 +191,8 @@ def test_planned_peppol_profiles_keep_profileid_knowledge_but_no_sufficient_comb
     for profile_id in ("PEPPOL_BIS_UBL_CREDITNOTE",):
         profile = get_profile(profile_id)
         assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-        assert profile.max_validation_level is ValidationLevel.PARSED
+        # R20, lot 1 — attendu actualisé (avant : plafond PARSED) : la composition de l'avoir Peppol s'exécute.
+        assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
         assert registry.PEPPOL_PROFILEID_SOURCE_REF in profile.normative_source_refs   # connaissance conservée
         assert len(profile.normative_source_refs) == 3
         assert profile.marker_combination_policy is MarkerCombinationPolicy.COMPOSITE
@@ -880,7 +881,9 @@ def test_real_registry_statuses_are_exactly_one_partially_supported_and_rest_pla
     # R19 — attendu actualisé (avant : PLANNED) : support technique livré, plafond PARSED, schéma propre.
     peppol_cn = get_profile("PEPPOL_BIS_UBL_CREDITNOTE")
     assert peppol_cn.profile_status is ProfileStatus.PARTIALLY_SUPPORTED
-    assert peppol_cn.max_validation_level is ValidationLevel.PARSED
+    # R20, lot 1 — attendu actualisé (avant : plafond PARSED) : plafond SEMANTIC_RULES (les règles de
+    # EN16931_CORE_CREDITNOTE puis un premier lot de règles Peppol de l'avoir) ; statut inchangé.
+    assert peppol_cn.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert peppol_cn.schema_ref == "PEPPOL_BIS_CREDITNOTE_SCHEMA"
     assert peppol_cn.declared_rulesets == ("EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE")
     invoice = get_profile("EN16931_CORE_UBL_INVOICE")

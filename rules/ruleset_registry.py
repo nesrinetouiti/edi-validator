@@ -103,6 +103,22 @@ _PEPPOL_BIS_INVOICE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-INV.BR-CL-23",
 )
 
+# R20, lot 1 — implémentations du ruleset PEPPOL_BIS_CREDITNOTE (avoir UBL
+# Peppol BIS Billing 3.0), dans l'ordre d'exécution (fonctions :
+# rules/profiles/peppol_bis_creditnote.py ; liaison fermée : rules/dispatcher.py).
+# Identifiants distincts de tous les autres, en particulier de ceux des règles
+# Peppol de la facture (« PEPPOL-INV.… ») : mêmes assertions officielles,
+# fonctions propres au modèle de l'avoir. La règle PEPPOL-EN16931-R001 n'y
+# figure pas : son défaut est arrêté en amont, par la reconnaissance du profil.
+# Les règles EN 16931 de l'avoir que le profil réutilise s'exécutent dans
+# EN16931_CORE_CREDITNOTE, une seule fois : elles ne figurent pas ici.
+_PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
+    "PEPPOL-CN.PEPPOL-EN16931-R007", "PEPPOL-CN.PEPPOL-EN16931-R004",
+    "PEPPOL-CN.PEPPOL-EN16931-R003", "PEPPOL-CN.PEPPOL-EN16931-R010", "PEPPOL-CN.PEPPOL-EN16931-R020",
+    "PEPPOL-CN.PEPPOL-EN16931-R051", "PEPPOL-CN.PEPPOL-EN16931-R053", "PEPPOL-CN.PEPPOL-EN16931-R054",
+    "PEPPOL-CN.PEPPOL-EN16931-R055", "PEPPOL-CN.PEPPOL-EN16931-R005",
+)
+
 # R18, lot 1 — implémentations du ruleset EN16931_CORE_CII_INVOICE (facture CII
 # D16B), dans l'ordre d'exécution (fonctions : rules/common/
 # en16931_cii_invoice.py ; liaison fermée : rules/dispatcher.py). Identifiants
@@ -378,13 +394,19 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         syntaxes=(SyntaxType.UBL,),
         document_types=(DocumentType.CREDIT_NOTE,),
         compatible_profile_ids=("PEPPOL_BIS_UBL_CREDITNOTE",),
+        # R20, lot 1 : exécutable pour l'avoir lu par le parser de l'avoir
+        # (modèle CreditNote), après EN16931_CORE_CREDITNOTE dans la composition
+        # du profil. Composition partielle et déclarée comme telle (lot livré
+        # ci-dessus) : ce n'est pas une couverture exhaustive de Peppol BIS
+        # Billing 3.0. Aucune liste de codes à ce lot. Avant R20 : vide et
+        # désactivé.
         required_parser_ids=("ubl_creditnote",),
         required_model_types=("CreditNote",),
-        implementation_ids=(),
+        implementation_ids=_PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS,
         code_list_refs=(),
-        normative_source_refs=(),
+        normative_source_refs=("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",),
         order=20,
-        enabled=False,
+        enabled=True,
     ),
     RulesetDefinition(
         # R17 : ruleset spécifique du profil CII D16B (avant : `CII_D22B_INVOICE`).

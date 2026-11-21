@@ -705,8 +705,13 @@ _PROFILES: tuple[ProfileDefinition, ...] = (
         # EN16931_CORE_CREDITNOTE : plafond PARSED, conformité non évaluée.
         # Support partiel : jamais SUPPORTED. Avant R19 : PLANNED, plafond
         # FULL_PIPELINE, aucun marqueur, schéma non inventorié.
+        # R20, lot 1 : la composition déclarée s'exécute — les règles de
+        # EN16931_CORE_CREDITNOTE (celles de l'avoir EN 16931, une seule fois),
+        # puis un premier lot de règles de PEPPOL_BIS_CREDITNOTE ; plafond
+        # SEMANTIC_RULES. Support partiel : la conformité publiée ne porte que
+        # sur les règles réellement exécutées.
         profile_status=ProfileStatus.PARTIALLY_SUPPORTED,
-        max_validation_level=ValidationLevel.PARSED,
+        max_validation_level=ValidationLevel.SEMANTIC_RULES,
         marker_combination_policy=MarkerCombinationPolicy.COMPOSITE,
         # Le marqueur CustomizationID est aussi déclaré « requis » : une cible
         # explicite ne complète jamais un avoir que la détection n'a pas reconnu.

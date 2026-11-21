@@ -119,6 +119,10 @@ VERSION_2_0_NOTE = (
 PARSED_RECOMMENDATION = (
     "Aucune correction du document n'est demandée par ce message : le contrôle s'est arrêté à l'étape prévue "
     "pour ce profil. Les vérifications qui n'ont pas été réalisées sont indiquées dans le message.")
+# R20, lot 1 : refus des règles pour une version UBL 2.0 déclarée (texte écrit à la main).
+VERSION_2_0_MESSAGE = (
+    "La structure du document est correcte, mais ses règles métier n'ont pas été contrôlées : le document indique "
+    "la version UBL 2.0, alors que ces contrôles portent sur la version 2.1. Sa conformité n'a donc pas été évaluée.")
 UNRECOGNISED_MESSAGE = (
     "Le profil de facturation de ce document n'a pas pu être reconnu. Le document n'a donc pas été contrôlé : "
     "ni sa structure ni ses règles métier n'ont été vérifiées.")
@@ -201,6 +205,17 @@ class _Spies:
         return (self.schemas == [] and sum(self.parsers.values()) == 0 and self.rules_called() == set()
                 and self.steps == {"resolve_rulesets": 0, "dispatch_rules": 0})
 
+    def read_once_then_composition(self):
+        """R20, lot 1 : schéma de l'avoir exécuté une fois, parser de l'avoir appelé une fois, puis la composition
+        déclarée du profil — les 30 règles de l'avoir EN 16931 et les 10 règles Peppol de l'avoir, chacune une
+        fois ; aucune autre règle (ni AIFE, ni facture, ni CII)."""
+        expected = {key for key in self.rules if key.startswith(("EN16931-CN.", "PEPPOL-CN."))}
+        return (self.schemas == [XSD_PATH]
+                and self.parsers == {key: (1 if key == PARSER_ID_UBL_CREDITNOTE else 0) for key in self.parsers}
+                and len(expected) == 30 + 10 and self.rules_called() == expected
+                and all(self.rules[key] == 1 for key in expected)
+                and self.steps == {"resolve_rulesets": 1, "dispatch_rules": 1})
+
     def read_once_without_rules(self):
         """Schéma de l'avoir exécuté une fois, parser de l'avoir appelé une fois, rien d'autre."""
         return (self.schemas == [XSD_PATH]
@@ -260,7 +275,9 @@ DETECTION = {
     "cnp_entree_doctype_entite_externe.xml": None,
 }
 RECOGNISED = sorted(name for name, expected in DETECTION.items() if expected and expected[0] == PROFILE_ID)
-EXPECTED_FIXTURE_COUNT = 35
+EXPECTED_FIXTURE_COUNT = 35                 # fixtures de R19 (support technique)
+EXPECTED_R20_FIXTURE_COUNT = 37             # fixtures de R20, lot 1 (règles) : cnp_r20_*.xml
+COMPOSITION = ["EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"]
 # Variantes de version et de structure : reconnues, mais arrêtées avant ou au contrôle de structure.
 READ_AND_STOPPED = sorted(set(RECOGNISED) - {
     "cnp_version_ubl_2_2.xml", "cnp_version_ubl_1_0.xml", "cnp_version_ubl_vide.xml", "cnp_version_ubl_espaces.xml",
@@ -269,7 +286,14 @@ READ_AND_STOPPED = sorted(set(RECOGNISED) - {
 
 
 def test_detection_table_covers_every_fixture():
+    # R20, lot 1 — attendu actualisé (avant : la table couvrait tous les fichiers cnp_*.xml) : elle couvre les 35
+    # fixtures de R19 ; les 37 fixtures de règles cnp_r20_*.xml, toutes reconnues, ont leur propre table
+    # (tests/test_peppol_creditnote_rules.py).
     every = sorted(p.name for p in FIX.glob("cnp_*.xml"))
+    r20 = [name for name in every if name.startswith("cnp_r20_")]
+    assert len(r20) == EXPECTED_R20_FIXTURE_COUNT and len(every) == EXPECTED_FIXTURE_COUNT + EXPECTED_R20_FIXTURE_COUNT
+    assert all(detect_document(FIX / name).resolved_profile_id == PROFILE_ID for name in r20)
+    every = [name for name in every if name not in r20]
     assert sorted(DETECTION) == every and len(every) == EXPECTED_FIXTURE_COUNT
     assert len(RECOGNISED) == 14 and len(READ_AND_STOPPED) == 6
     assert sum(1 for e in DETECTION.values() if e and e[1] is UNKNOWN) == 7
@@ -302,7 +326,8 @@ def test_peppol_creditnote_standard_billing_markers():
     validate_registry()
     profile = get_profile(PROFILE_ID)
     assert profile.profile_status is ProfileStatus.PARTIALLY_SUPPORTED                  # jamais SUPPORTED
-    assert profile.max_validation_level is ValidationLevel.PARSED                       # R19 : aucune règle
+    # R20, lot 1 — attendu actualisé (avant : plafond PARSED, aucune règle) : la composition déclarée s'exécute.
+    assert profile.max_validation_level is ValidationLevel.SEMANTIC_RULES
     assert profile.syntax is SyntaxType.UBL and profile.syntax_version is SyntaxVersion.UBL_2_1
     assert profile.document_type is DocumentType.CREDIT_NOTE and profile.container_format is ContainerFormat.XML
     assert profile.schema_ref == "PEPPOL_BIS_CREDITNOTE_SCHEMA" and profile.declared_rulesets == DECLARED_RULESETS
@@ -368,7 +393,9 @@ def test_peppol_creditnote_reuses_r13_parser(monkeypatch, tmp_path):
     monkeypatch.setattr(validator, "PARSER_BINDINGS", spied)
     result = _run(FIX / "cnp_valide_billing_01.xml", tmp_path)
     assert result.trace.parser_used == "ubl_creditnote" and result.trace.model_type == "CreditNote"
-    assert spies.read_once_without_rules()
+    # R20, lot 1 — attendu actualisé (avant : « spies.read_once_without_rules() ») : après la même lecture
+    # unique, la composition déclarée s'exécute ; toujours aucun second parser.
+    assert spies.read_once_then_composition()
     (model,) = models
     assert type(model) is CreditNote and model.document_type == "CreditNote"
     assert model.credit_note_id == "AV-2026-0042" and model.credit_note_type_code == "381"
@@ -423,10 +450,15 @@ def test_peppol_creditnote_xsd_before_parser(monkeypatch, tmp_path):
         monkeypatch.undo()
 
 
+# R20, lot 1 — attendus actualisés pour les trois premières lignes (avant, toutes trois : COMPLETED, PARSED, PASSED,
+# carte MAX_VALIDATION_LEVEL_REACHED, aucune règle). Désormais : déclaration absente ou « 2.1 » — les règles
+# s'exécutent (aucun code) ; « 2.0 » — structure contrôlée, document lu, règles refusées par la version déclarée
+# (RULESET_INCOMPATIBLE), comme pour l'avoir EN 16931 et la facture Peppol. Les quatre refus avant tout contrôle
+# sont inchangés.
 @pytest.mark.parametrize("name, processing, level, xsd_status, code", [
-    ("cnp_valide_billing_01.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),
-    ("cnp_version_ubl_2_1.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),
-    ("cnp_version_ubl_2_0.xml", "COMPLETED", "PARSED", "PASSED", "MAX_VALIDATION_LEVEL_REACHED"),
+    ("cnp_valide_billing_01.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),
+    ("cnp_version_ubl_2_1.xml", "COMPLETED", "SEMANTIC_RULES", "PASSED", None),
+    ("cnp_version_ubl_2_0.xml", "UNSUPPORTED_PROFILE", "PARSED", "PASSED", "RULESET_INCOMPATIBLE"),
     ("cnp_version_ubl_1_0.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
     ("cnp_version_ubl_vide.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
     ("cnp_version_ubl_espaces.xml", "UNSUPPORTED_PROFILE", "DETECTION_ONLY", "NOT_RUN", "SYNTAX_VERSION_UNKNOWN"),
@@ -441,16 +473,24 @@ def test_peppol_creditnote_unknown_version_policy(monkeypatch, tmp_path, name, p
     report = result.report
     assert result.trace.detection.syntax_version is SyntaxVersion.UNKNOWN
     assert report["processing_status"] == processing and report["validation_level"] == level
-    assert report["xsd_status"] == xsd_status and report["compliance_status"] == "NOT_EVALUATED"
-    assert _codes(report) == [code] and report["ruleset_used"] == [] and report["profile_id"] == PROFILE_ID
+    assert report["xsd_status"] == xsd_status and report["profile_id"] == PROFILE_ID
+    if code is None:
+        # Version acceptée : la composition déclarée s'exécute, sans violation.
+        assert report["compliance_status"] == "COMPLIANT" and _codes(report) == []
+        assert report["ruleset_used"] == COMPOSITION and spies.read_once_then_composition()
+        assert report["syntax_version"] == "UBL_2_1"
+        return
+    assert report["compliance_status"] == "NOT_EVALUATED"
+    assert _codes(report) == [code] and report["ruleset_used"] == []
     if xsd_status == "NOT_RUN":
         assert spies.nothing_was_executed() and result.trace.schema_resolution.supported is False
         assert report["xsd_used"] is None and report["syntax_version"] == "UNKNOWN"
         assert report["erreurs"][0]["message"].startswith("La version UBL indiquée dans le document n'est pas acceptée : ")
     else:
         assert spies.read_once_without_rules() and report["syntax_version"] == "UBL_2_1"
-        note = VERSION_2_0_NOTE if name == "cnp_version_ubl_2_0.xml" else ""
-        assert report["erreurs"][0]["message"] == PARSED_MESSAGE + note
+        # R20, lot 1 — attendu actualisé (avant : message du plafond PARSED suivi de VERSION_2_0_NOTE) : le message
+        # de refus des règles pour une version 2.0 déclarée, celui de l'avoir EN 16931 et de la facture Peppol.
+        assert report["erreurs"][0]["message"] == VERSION_2_0_MESSAGE
 
 
 @pytest.mark.parametrize("name, code", [
@@ -581,8 +621,12 @@ def test_peppol_creditnote_type_codes(monkeypatch, tmp_path, code):
     monkeypatch.setattr(validator, "PARSER_BINDINGS", {
         **PARSER_BINDINGS, PARSER_ID_UBL_CREDITNOTE: lambda p: models.append(real(p)) or models[-1]})
     report = _run(path, tmp_path / "out").report
-    assert report["validation_level"] == "PARSED" and _codes(report) == ["MAX_VALIDATION_LEVEL_REACHED"]
-    assert report["compliance_status"] == "NOT_EVALUATED"
+    # R20, lot 1 — attendu actualisé (avant : niveau PARSED, carte MAX_VALIDATION_LEVEL_REACHED, conformité non
+    # évaluée) : la composition s'exécute. Seul le code vide est signalé, par la règle EN 16931 du type de document
+    # (BR-04) ; la liste P0101 reste non livrée (réserve A3) : 380 et 999 ne sont pas signalés.
+    assert report["validation_level"] == "SEMANTIC_RULES"
+    assert [e["regle"] for e in report["erreurs"]] == ([] if code else ["BR-04"])
+    assert report["compliance_status"] == ("COMPLIANT" if code else "NON_COMPLIANT")
     (model,) = models
     # Tel qu'écrit ; un élément vide est lu comme absent (None), jamais remplacé par un code supposé.
     assert model.credit_note_type_code == (code or None)
@@ -590,6 +634,7 @@ def test_peppol_creditnote_type_codes(monkeypatch, tmp_path, code):
     inventory = load_resource_inventory()
     assert not any(re.search(r"PEPPOL|P0101|CL007|CL008", key) for key in inventory.code_lists)
     assert get_ruleset("PEPPOL_BIS_CREDITNOTE").code_list_refs == ()
+    assert not any("P0101" in key for key in dispatcher.IMPLEMENTATION_BINDINGS)
 
 
 def test_peppol_creditnote_technical_report_not_evaluated(monkeypatch, tmp_path):
@@ -599,45 +644,60 @@ def test_peppol_creditnote_technical_report_not_evaluated(monkeypatch, tmp_path)
     report, trace = result.report, result.trace
     assert trace.profile_source == validator.PROFILE_SOURCE_DETECTION
     assert trace.target_provenance == "DETECTION" and trace.internal_target_context == "DETECTION_CONFIRMED"
-    assert trace.selected_profile_id == PROFILE_ID and trace.ruleset_used == ()
+    # R20, lot 1 — attendus actualisés (nom conservé). Avant : plafond PARSED, NOT_EVALUATED, aucun ruleset,
+    # REJETEE/251, une carte MAX_VALIDATION_LEVEL_REACHED, pas de bloc de portée. Désormais : la composition
+    # déclarée s'exécute (niveau SEMANTIC_RULES, aucune violation, ACCEPTEE/250) et le bloc de portée partielle dit
+    # que la conformité complète n'est pas établie. Inchangé : profil, schéma, lecture, JSON écrit = rapport.
+    assert trace.selected_profile_id == PROFILE_ID and trace.ruleset_used == tuple(COMPOSITION)
     assert trace.ubl_version_policy is not None and trace.ubl_version_policy.classification == "ABSENT"
     assert report["profile_id"] == PROFILE_ID and report["profil"] == PROFILE_ID
-    assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["max_validation_level"] == "PARSED"
+    assert report["profile_status"] == "PARTIALLY_SUPPORTED" and report["max_validation_level"] == "SEMANTIC_RULES"
     assert report["document_type"] == "CreditNote" and report["facture_id"] == "AV-2026-0042"
     assert report["container_format"] == "XML" and report["syntax"] == "UBL" and report["syntax_version"] == "UBL_2_1"
     assert report["format_detecte"] == "UBL 2.1"
     assert report["xsd_used"] == "UBL-CreditNote-2.1.xsd" and report["xsd_status"] == "PASSED"
-    assert report["validation_level"] == "PARSED" and report["processing_status"] == "COMPLETED"
-    assert report["compliance_status"] == "NOT_EVALUATED" and report["ruleset_used"] == []
-    assert report["statut"] == "REJETEE" and report["code_statut"] == 251 and report["nb_erreurs"] == 1
-    assert report["sources_validation"] == {"xsd": "UBL-CreditNote-2.1.xsd"}
-    assert "portee_validation" not in report
-    (entry,) = report["erreurs"]
-    assert entry["code"] == entry["regle"] == "MAX_VALIDATION_LEVEL_REACHED"
-    assert entry["message"] == PARSED_MESSAGE and entry["recommandation"] == PARSED_RECOMMENDATION
+    assert report["validation_level"] == "SEMANTIC_RULES" and report["processing_status"] == "COMPLETED"
+    assert report["compliance_status"] == "COMPLIANT" and report["ruleset_used"] == COMPOSITION
+    assert report["statut"] == "ACCEPTEE" and report["code_statut"] == 250 and report["nb_erreurs"] == 0
+    assert report["sources_validation"] == {
+        "xsd": "UBL-CreditNote-2.1.xsd",
+        "regles_metier": "Rulesets exécutés : EN16931_CORE_CREDITNOTE, PEPPOL_BIS_CREDITNOTE"}
+    scope = report["portee_validation"]
+    assert (scope["couverture"], scope["referentiel"], scope["regles_appelees"]) == (
+        "PARTIELLE", "Peppol BIS Billing 3.0", 40)
+    text = json.dumps(report, ensure_ascii=False)
+    assert report["erreurs"] == [] and "MAX_VALIDATION_LEVEL_REACHED" not in text and PARSED_MESSAGE not in text
     assert _written(report) == {k: v for k, v in report.items() if k != "_filepath"}
     text = json.dumps(_written(report), ensure_ascii=False)
     assert "F1BASE" not in text and "AIFE" not in text and str(PROJECT_ROOT) not in text and "schema_used" not in text
     # Exemple d'origine OpenPeppol : même parcours, numéro d'avoir publié.
     real = _run(REAL, tmp_path / "reel").report
-    assert real["profile_id"] == PROFILE_ID and real["validation_level"] == "PARSED" and real["facture_id"] == "Snippet1"
-    assert _codes(real) == ["MAX_VALIDATION_LEVEL_REACHED"] and real["ruleset_used"] == []
+    assert real["profile_id"] == PROFILE_ID and real["validation_level"] == "SEMANTIC_RULES"
+    assert real["facture_id"] == "Snippet1" and _codes(real) == [] and real["ruleset_used"] == COMPOSITION
 
 
 @pytest.mark.parametrize("path", [FIX / name for name in READ_AND_STOPPED] + [REAL], ids=lambda p: p.name)
 def test_peppol_creditnote_no_financial_rules_before_r20(monkeypatch, tmp_path, path):
-    """Aucune règle n'est appelée à R19 — ni règle Peppol, ni règle du noyau EN 16931 de l'avoir (pourtant
-    compatible avec ce profil), ni règle AIFE, ni règle d'une facture ; aucune résolution de rulesets."""
+    """Aucune règle n'était appelée à R19 — ni règle Peppol, ni règle du noyau EN 16931 de l'avoir (pourtant
+    compatible avec ce profil), ni règle AIFE, ni règle d'une facture ; aucune résolution de rulesets.
+    R20, lot 1 — attendus actualisés (nom conservé). Avant : niveau PARSED, aucun ruleset, aucune règle,
+    PEPPOL_BIS_CREDITNOTE désactivé et vide. Désormais : chaque avoir de structure correcte et de version
+    acceptée reçoit exactement la composition déclarée (30 + 10 règles, chacune une fois) ; la version 2.0
+    déclarée ne reçoit toujours aucune règle. Dans tous les cas : aucune règle AIFE, aucune règle de facture."""
     spies = _Spies(monkeypatch)
     report = _run(path, tmp_path).report
-    assert report["profile_id"] == PROFILE_ID and report["validation_level"] == "PARSED"
-    assert report["ruleset_used"] == [] and report["compliance_status"] == "NOT_EVALUATED"
-    assert spies.read_once_without_rules()
+    assert report["profile_id"] == PROFILE_ID
+    if path.name == "cnp_version_ubl_2_0.xml":
+        assert report["validation_level"] == "PARSED" and report["ruleset_used"] == []
+        assert report["compliance_status"] == "NOT_EVALUATED" and spies.read_once_without_rules()
+    else:
+        assert report["validation_level"] == "SEMANTIC_RULES" and report["ruleset_used"] == COMPOSITION
+        assert report["compliance_status"] == "COMPLIANT" and spies.read_once_then_composition()
     assert get_profile(PROFILE_ID).declared_rulesets == DECLARED_RULESETS
     peppol = get_ruleset("PEPPOL_BIS_CREDITNOTE")
-    assert peppol.enabled is False and peppol.implementation_ids == ()
+    assert peppol.enabled is True and len(peppol.implementation_ids) == 10
     core = get_ruleset("EN16931_CORE_CREDITNOTE")
-    assert core.enabled is True and PROFILE_ID in core.compatible_profile_ids      # compatible, jamais exécuté à R19
+    assert core.enabled is True and PROFILE_ID in core.compatible_profile_ids
 
 
 # ============================================================
@@ -737,8 +797,10 @@ def test_explicit_target_is_confirmed_when_the_document_is_recognised(monkeypatc
     result = _target(FIX / "cnp_valide_billing_01.xml", tmp_path, PROFILE_ID)
     assert result.trace.profile_source == validator.PROFILE_SOURCE_EXPLICIT_TARGET
     assert result.trace.target_provenance == "EXPLICIT_TARGET_CONFIRMED_BY_MARKERS"
-    assert result.report["validation_level"] == "PARSED" and _codes(result.report) == ["MAX_VALIDATION_LEVEL_REACHED"]
-    assert spies.read_once_without_rules()
+    # R20, lot 1 — attendu actualisé (avant : niveau PARSED, carte MAX_VALIDATION_LEVEL_REACHED, aucune règle) : la
+    # cible confirmée reçoit la composition déclarée.
+    assert result.report["validation_level"] == "SEMANTIC_RULES" and _codes(result.report) == []
+    assert spies.read_once_then_composition()
 
 
 @pytest.mark.parametrize("name", [
@@ -868,14 +930,29 @@ def _derive(tmp_path, name, old, new):
 def test_catalogue_lists_every_fixture_once():
     rows = _catalogue()
     names = [row["fixture"] for row in rows]
-    assert len(names) == len(set(names)) == EXPECTED_FIXTURE_COUNT and sorted(names) == sorted(DETECTION)
+    # R20, lot 1 — attendu actualisé (avant : 35 lignes, toutes de R19, sans règle violée) : 37 lignes s'ajoutent
+    # pour les fixtures de règles cnp_r20_*.xml (leur colonne « regles_violees » est contrôlée dans
+    # tests/test_peppol_creditnote_rules.py) ; les six lignes de R19 dont le document est reconnu et lu disent
+    # désormais ce que deviennent les règles.
+    r19 = [row for row in rows if not row["fixture"].startswith("cnp_r20_")]
+    assert len(names) == len(set(names)) == EXPECTED_FIXTURE_COUNT + EXPECTED_R20_FIXTURE_COUNT
+    assert sorted(row["fixture"] for row in r19) == sorted(DETECTION) and len(r19) == EXPECTED_FIXTURE_COUNT
     assert sorted(p.name for p in FIX.iterdir()) == sorted(
         [row["fixture"] for row in rows] + ["CATALOGUE_FIXTURES_CREDITNOTE_PEPPOL.csv", "LISEZ_MOI.md"])
-    for row in rows:
+    read_with_rules = {"cnp_valide_billing_01.xml", "cnp_donnees_multi_taux_remises_devises.xml",
+                       "cnp_marqueur_suffixe_extension.xml", "cnp_marqueur_espaces_xml.xml", "cnp_version_ubl_2_1.xml"}
+    for row in r19:
         assert re.fullmatch(r"cnp_[a-z0-9]+_[a-z0-9_]+\.xml", row["fixture"]), row["fixture"]
         assert row["profil_vise"] == PROFILE_ID and row["format_version"] == "UBL 2.1 CreditNote"
         assert row["categorie"] and row["erreurs_introduites"] and row["regles_violees"] == ""
-        assert row["regles_concernees"] == "aucune (R19 : aucune regle metier)"
+        if row["fixture"] in read_with_rules:
+            assert row["regles_concernees"] == (
+                "R20 lot 1 : 30 regles EN 16931 de l avoir puis 10 regles Peppol ; aucune violation attendue")
+        elif row["fixture"] == "cnp_version_ubl_2_0.xml":
+            assert row["regles_concernees"] == (
+                "aucune (version UBL 2.0 declaree : structure controlee, regles non executees)")
+        else:
+            assert row["regles_concernees"] == "aucune (R19 : aucune regle metier)"
         assert row["origine"] in ("synthetique, derivee de tests/fixtures/creditnote/cn_en16931_valide.xml",
                                   "synthetique, derivee de tests/fixtures/creditnote/cn_en16931_multi_taux_remises_devises.xml")
 
@@ -914,7 +991,10 @@ def test_fixture_catalogue_matches_the_observed_outcomes(tmp_path):
             detection = detect_document(path)
             assert (detection.resolved_profile_id or "aucune") == expected["detection"], row["fixture"]
             assert (detection.reason.value if detection.reason else "aucune") == expected["raison"], row["fixture"]
-            assert DETECTION[row["fixture"]][0] == detection.resolved_profile_id, row["fixture"]
+            # R20, lot 1 : les fixtures de règles cnp_r20_*.xml ne figurent pas dans la table de détection de R19 ;
+            # toutes désignent l'avoir Peppol (contrôlé par le catalogue).
+            if not row["fixture"].startswith("cnp_r20_"):
+                assert DETECTION[row["fixture"]][0] == detection.resolved_profile_id, row["fixture"]
         report = _run(path, tmp_path / row["fixture"]).report
         assert report["processing_status"] == expected["traitement"], row["fixture"]
         assert report["validation_level"] == expected["niveau"], row["fixture"]

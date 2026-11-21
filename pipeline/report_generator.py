@@ -1003,6 +1003,7 @@ PARTIAL_SCOPE_PROFILES = {
     "EN16931_CORE_UBL_INVOICE": "EN 16931",       # R16-a
     "PEPPOL_BIS_UBL_INVOICE": "Peppol BIS Billing 3.0",   # R16-b
     "CII_D16B_INVOICE": "EN 16931 (CII D16B)",            # R18, lot 1
+    "PEPPOL_BIS_UBL_CREDITNOTE": "Peppol BIS Billing 3.0",    # R20, lot 1
 }
 
 # R16-b — extension déclarée d'une spécification (décision BT-24 de la
@@ -1019,6 +1020,8 @@ PARTIAL_SCOPE_PROFILES = {
 SCOPE_EXTENSION_KEY = "extension_non_evaluee"
 SPECIFICATION_PREFIXES = {
     "PEPPOL_BIS_UBL_INVOICE": "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0",
+    # R20, lot 1 : l'avoir Peppol, reconnu par la même assertion R004.
+    "PEPPOL_BIS_UBL_CREDITNOTE": "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0",
 }
 _XML_WHITESPACE_RUN = re.compile("[ \t\r\n]+")
 

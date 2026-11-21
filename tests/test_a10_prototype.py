@@ -391,12 +391,16 @@ def test_a10_prototype_peppol_credit_note_is_named_avoir_peppol_bis():
     (plafond PARSED) : contrôle non conclu, jamais « conforme » ; rien ne le nomme avoir EN 16931 ni facture."""
     path = _ROOT / "tests" / "fixtures" / "creditnote_peppol" / "cnp_valide_billing_01.xml"
     report = validate_document(str(path), output_dir=tempfile.mkdtemp()).report
-    assert report["profil"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "PARSED"
+    # R20, lot 1 — attendus actualisés (avant : niveau PARSED, « Structure contrôlée — règles métier non contrôlées »,
+    # statut « NON ÉVALUÉ ») : les règles de la composition s'exécutent ; l'avoir valide est présenté comme l'avoir
+    # EN 16931 valide (« AUCUNE ANOMALIE », mention de portée partielle), jamais « conforme ».
+    assert report["profil"] == "PEPPOL_BIS_UBL_CREDITNOTE" and report["validation_level"] == "SEMANTIC_RULES"
     page = _visible(_render(report))
     line = "Profil appliqué : Avoir Peppol BIS — identifiant technique : PEPPOL_BIS_UBL_CREDITNOTE"
     assert f'<div class="kpi-val" title="{line}">Avoir Peppol BIS</div>' in page and f">{line}</div>" in page
-    assert "Structure contrôlée — règles métier non contrôlées" in page
-    assert '<div class="status-value">NON ÉVALUÉ</div>' in page and "Avoir ID" in page
+    assert "Structure contrôlée — règles métier non contrôlées" not in page
+    assert '<div class="status-value">AUCUNE ANOMALIE</div>' in page and "Avoir ID" in page
+    assert "la conformité complète à Peppol BIS Billing 3.0 n'est pas établie" in page
     assert "Avoir EN 16931" not in page and "Facture Peppol BIS" not in page and "✓\xa0Conforme" not in page
     source = _PROTOTYPE.read_text(encoding="utf-8")
     assert '"PEPPOL_BIS_UBL_CREDITNOTE": "Avoir Peppol BIS",' in source
