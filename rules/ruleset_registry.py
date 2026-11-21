@@ -122,6 +122,17 @@ _PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS: tuple[str, ...] = (
     "PEPPOL-CN.PEPPOL-EN16931-R040", "PEPPOL-CN.PEPPOL-EN16931-R041",
     "PEPPOL-CN.PEPPOL-EN16931-R042", "PEPPOL-CN.PEPPOL-EN16931-R043",
     "PEPPOL-CN.PEPPOL-EN16931-R120", "PEPPOL-CN.PEPPOL-EN16931-R121", "PEPPOL-CN.PEPPOL-EN16931-R130",
+    # R20, lot 3 — compléments syntaxiques (F001, R008, R002, R100, R101 :
+    # assertions de la facture Peppol, R16-b lot 3 ; R080 : propre à l'avoir),
+    # puis listes de codes (CL002, CL003, CL006, CL001 : assertions de la facture
+    # Peppol, R16-b lot 4). Leurs quatre listes sont celles, identiques, des
+    # assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24 (voir
+    # `code_list_refs` plus bas). PEPPOL-EN16931-CL007, CL008 et P0101, dont la
+    # liste n'existe que dans l'artefact Peppol (réserve A3), n'y figurent pas.
+    "PEPPOL-CN.PEPPOL-EN16931-F001", "PEPPOL-CN.PEPPOL-EN16931-R008", "PEPPOL-CN.PEPPOL-EN16931-R002",
+    "PEPPOL-CN.PEPPOL-EN16931-R100", "PEPPOL-CN.PEPPOL-EN16931-R101", "PEPPOL-CN.PEPPOL-EN16931-R080",
+    "PEPPOL-CN.PEPPOL-EN16931-CL002", "PEPPOL-CN.PEPPOL-EN16931-CL003", "PEPPOL-CN.PEPPOL-EN16931-CL006",
+    "PEPPOL-CN.PEPPOL-EN16931-CL001",
 )
 
 # R18, lot 1 — implémentations du ruleset EN16931_CORE_CII_INVOICE (facture CII
@@ -405,12 +416,27 @@ _RULESETS: tuple[RulesetDefinition, ...] = (
         # ci-dessus) : ce n'est pas une couverture exhaustive de Peppol BIS
         # Billing 3.0. Aucune liste de codes à ce lot. Avant R20 : vide et
         # désactivé. R20, lot 2 : sept règles ajoutées à la suite (remises,
-        # charges et lignes) ; toujours aucune liste de codes.
+        # charges et lignes) ; toujours aucune liste de codes. R20, lot 3 : six
+        # compléments syntaxiques et quatre règles de listes de codes ajoutés à
+        # la suite.
         required_parser_ids=("ubl_creditnote",),
         required_model_types=("CreditNote",),
         implementation_ids=_PEPPOL_BIS_CREDITNOTE_IMPLEMENTATION_IDS,
-        code_list_refs=(),
-        normative_source_refs=("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",),
+        # R20, lot 3 — listes de codes des assertions CEN BR-CL-19, BR-CL-20,
+        # BR-CL-06 et BR-CL-24 (artefacts CEN 1.3.16, EUPL 1.2), exécutées par
+        # rules/profiles/peppol_bis_creditnote.py pour PEPPOL-EN16931-CL002,
+        # CL003, CL006 et CL001 : les mêmes identifiants et les mêmes objets que
+        # pour la facture Peppol (R16-b, lot 4), jamais une seconde copie.
+        code_list_refs=(
+            "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
+            "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME",
+        ),
+        # R20, lot 3 — seconde source : le fichier de validation CEN, d'où
+        # viennent les quatre listes (provenance identique à la facture Peppol).
+        normative_source_refs=(
+            "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",
+            "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED",
+        ),
         order=20,
         enabled=True,
     ),

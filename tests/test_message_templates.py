@@ -930,8 +930,10 @@ def test_dispatcher_bindings_unchanged():
     # R20, lot 1 — attendu actualisé (avant : 19 + 30 + 38 + 40 + 74 en tout) : dix liaisons des règles Peppol de l'avoir.
     # R20, lot 2 — attendu actualisé (avant : dix liaisons des règles Peppol de l'avoir, 19 + 30 + 38 + 40 + 74 + 10 en
     # tout) : dix-sept, les sept liaisons du lot 2 à la suite.
-    assert len(peppol_ids) == 40 and len(cii_ids) == 74 and len(peppol_cn_ids) == 17
-    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74 + 17
+    # R20, lot 3 — attendu actualisé (avant : dix-sept liaisons des règles Peppol de l'avoir, 19 + 30 + 38 + 40 + 74
+    # + 17 en tout) : vingt-sept, les dix liaisons du lot 3 à la suite.
+    assert len(peppol_ids) == 40 and len(cii_ids) == 74 and len(peppol_cn_ids) == 27
+    assert len(IMPLEMENTATION_BINDINGS) == 19 + 30 + 38 + 40 + 74 + 27
     for implementation_id, function_name in IMPLEMENTATION_FUNCTIONS.items():
         assert IMPLEMENTATION_BINDINGS[implementation_id] is getattr(business_rules, function_name)
     # R14 lot 4 : les trois listes historiques restent les premières, inchangées ;

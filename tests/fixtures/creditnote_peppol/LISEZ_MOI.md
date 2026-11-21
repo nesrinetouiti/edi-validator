@@ -86,3 +86,36 @@ les éléments hors contexte (remise de prix, sous-ligne d'avoir pour R120, quan
 placés dans une extension (avoir, ligne de facture dont la quantité facturée n'est pas lue : la racine est un avoir).
 Lorsqu'une remise ou une charge de niveau document est ajoutée, les totaux de l'avoir sont recalculés pour rester
 cohérents. Les règles violées attendues sont dans la colonne `regles_violees` du catalogue.
+
+## R20, lot 3 : compléments syntaxiques et listes de codes
+
+Le lot 3 ajoute, à la suite des dix-sept règles des lots 1 et 2, dix règles de `PEPPOL_BIS_CREDITNOTE` : six
+compléments syntaxiques — PEPPOL-EN16931-F001 (dates écrites AAAA-MM-JJ), R008 (aucun élément vide), R002 (une seule
+note de niveau document, sauf vendeur et acheteur établis en Allemagne), R100, R101 (référence de document d'une ligne :
+une seule, de code 130) et R080 (une seule référence de projet, propre à l'avoir) — puis quatre règles de listes de
+codes : CL002, CL003 (code de motif d'une remise, d'une charge), CL006 (code de la date d'exigibilité de la TVA) et
+CL001 (type de fichier d'une pièce jointe). Leurs listes sont celles des assertions CEN BR-CL-19, BR-CL-20, BR-CL-06 et
+BR-CL-24 (artefacts CEN 1.3.16, EUPL 1.2), déjà lues pour la facture Peppol : aucune liste n'est copiée depuis
+l'artefact Peppol. CL007, CL008 et P0101 restent retenues (réserve A3). Un avoir reconnu reçoit donc 30 + 27 règles.
+Les cinq fixtures de R19 reconnues et lues n'en violent aucune (catalogue actualisé : colonne `regles_concernees`).
+
+Huit fixtures des lots 1 et 2 portent un élément vide (référence de l'acheteur, adresse électronique ou devises vides,
+bloc de l'acheteur vide, parties vides d'un document placé dans une extension) : R008 s'ajoute à la fin de leurs règles
+violées, rien d'autre ne change (catalogue actualisé : colonnes `regles_violees`, `resultat_attendu` et mention dans
+`erreurs_introduites`). Les deux cas limites de R003 et de R010 (élément présent et vide) satisfont toujours leur
+règle.
+
+Les 56 fichiers du lot 3 (`cnp_r20_f001_*` à `cnp_r20_cl001_*`, `cnp_r20_lot3_multi_erreurs.xml`,
+`cnp_r20_lot3_donnees_conformes.xml`) sont dérivés de `cnp_valide_billing_01.xml` de la même façon. Tous sont conformes
+au schéma et reconnus. Ils couvrent, pour chaque règle : le cas invalide, le cas valide, les écritures que le schéma
+admet et que la règle refuse (fuseau horaire ou décalage horaire, espaces de bord, année de cinq chiffres ; codes
+entourés d'une espace insécable, en minuscules, attribut suivi d'une espace), les cas limites (élément fait d'espaces
+ou d'un seul commentaire, espace insécable qui n'est pas un espace XML, note vide qui compte, codes de pays « de » et
+« De » normalisés, code 50 entouré d'espaces non compté, code de motif entouré d'espaces XML admis), les données
+absentes (référence sans code de type, code de motif vide : R008 et la règle de liste), les cas non évaluables (date ou
+code de motif coupés par un commentaire), les contextes : période d'une ligne d'avoir (aussi visée par une règle d'un
+autre pattern, non retenue), remise de prix, remise ou charge d'indicateur « 0 » (ni remise ni charge pour CL002 et
+CL003 : seule R043 la signale), élément `Invoice` placé dans une extension (hors contexte de R080), avoir et élément
+inconnu placés dans une extension. Lorsqu'une remise ou une charge est ajoutée, les totaux de l'avoir, ou le prix de la
+ligne, sont ajustés pour rester cohérents. Les règles violées attendues sont dans la colonne `regles_violees` du
+catalogue.

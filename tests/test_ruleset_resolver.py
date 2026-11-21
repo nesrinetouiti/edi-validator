@@ -314,10 +314,10 @@ def test_real_fourteen_profiles_with_real_registry():
             # tout profil) : le ruleset Peppol de l'avoir ne déclare aucune liste de codes (aucune au lot 1) ; le
             # résolveur, appelé directement avec des listes réduites, le retient seul. Limite déclarée : le pipeline
             # fournit toujours toutes les listes liées au dispatcher (la composition entière est alors retenue).
-            if profile.profile_id == "PEPPOL_BIS_UBL_CREDITNOTE":
-                assert without_lists.executable_rulesets == ("PEPPOL_BIS_CREDITNOTE",)
-            else:
-                assert without_lists.executable_rulesets == () and without_lists.supported is False
+            # R20, lot 3 — attendu actualisé (avant : PEPPOL_BIS_CREDITNOTE retenu seul) : le ruleset Peppol de
+            # l'avoir déclare désormais quatre listes de codes ; sans elles, il n'est plus exécutable, comme pour les
+            # autres profils.
+            assert without_lists.executable_rulesets == () and without_lists.supported is False
             if profile.profile_status is ProfileStatus.PLANNED:
                 # Garde effective du pipeline : un profil PLANNED n'est jamais
                 # détecté ni sélectionné, et sous cible explicite le résolveur

@@ -44,6 +44,17 @@ from models.ubl_invoice import (
 # R20, lot 2 : remises, charges et lignes lues par les règles Peppol de l'avoir.
 from models.credit_note import CreditNoteLineContext, CreditNotePriceBaseQuantity
 from models.ubl_invoice import UblAllowanceChargeValues, UblQuantityOccurrence
+# R20, lot 3 : dates, éléments vides, références de document, codes de motif,
+# codes de période et pièces jointes lus par les règles Peppol de l'avoir.
+from models.credit_note import CreditNoteAdditionalReferences
+from models.ubl_invoice import (
+    UblDateOccurrence,
+    UblEmbeddedDocumentOccurrence,
+    UblEmptyElement,
+    UblLineDocumentReference,
+    UblPeriodDescriptionCode,
+    UblReasonCodeOccurrence,
+)
 
 NS_CREDITNOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
 NS = {
@@ -560,6 +571,184 @@ def _price_base_quantity(node, root) -> CreditNotePriceBaseQuantity:
 
 
 # ============================================================
+# R20, lot 3 — données lues par les compléments syntaxiques et les listes de codes (ajout)
+# ============================================================
+# Même principe que les lots 1 et 2 : lecture seulement, là où l'assertion
+# officielle vise l'élément ; valeurs du modèle de données XPath (valeur
+# textuelle entière d'un élément, nœuds texte un par un, attribut tel quel).
+# Même lecture que la facture Peppol (parsers/ubl_invoice_parser.py, R16-b lots
+# 3 et 4), avec les noms et l'emplacement propres à l'avoir. Aucune de ces
+# fonctions ne modifie ce que le parser lisait déjà.
+#
+# Profondeur des contextes (chemins relatifs : l'élément est visé où qu'il soit,
+# mais lorsqu'un chemin a deux niveaux, son PARENT est imposé) :
+#   éléments de date (PEPPOL-EN16931-F001)                 : aucun parent imposé ;
+#   //*[not(*) and not(normalize-space())] (R008)           : tout élément du fichier ;
+#   cbc:Note d'un élément de document (R002)                 : déjà lu (lot 1) ;
+#   cac:DocumentReference d'une ligne (R100, R101)           : enfant direct de la ligne ;
+#   cac:AdditionalDocumentReference d'un CreditNote (R080)   : enfant direct de l'élément CreditNote ;
+#   cac:AllowanceCharge[…]/cbc:AllowanceChargeReasonCode     : enfant direct d'un cac:AllowanceCharge ;
+#   cac:InvoicePeriod/cbc:DescriptionCode                    : enfant direct d'un cac:InvoicePeriod ;
+#   cbc:EmbeddedDocumentBinaryObject[@mimeCode]              : aucun parent imposé ; l'attribut doit exister.
+# Pays des parties (variables de R002) : depuis la racine du fichier (« /*/… »).
+
+_DATE_ELEMENT_NAMES = ("IssueDate", "DueDate", "TaxPointDate", "StartDate", "EndDate", "ActualDeliveryDate")
+_DATE_TAGS = tuple("{%s}%s" % (NS["cbc"], name) for name in _DATE_ELEMENT_NAMES)
+_REASON_CODE_TAG = "{%s}AllowanceChargeReasonCode" % NS["cbc"]
+_INVOICE_PERIOD_TAG = "{%s}InvoicePeriod" % NS["cac"]
+_DESCRIPTION_CODE_TAG = "{%s}DescriptionCode" % NS["cbc"]
+_EMBEDDED_DOCUMENT_TAG = "{%s}EmbeddedDocumentBinaryObject" % NS["cbc"]
+
+
+def _is_element(node) -> bool:
+    """Un élément (ni commentaire, ni instruction de traitement)."""
+    return isinstance(node.tag, str)
+
+
+def _element_parent(node):
+    """Élément parent ; None pour la racine du fichier."""
+    parent = node.getparent()
+    return parent if parent is not None and _is_element(parent) else None
+
+
+def _parent_names(node) -> tuple:
+    """(nom de l'élément parent, nom de l'élément grand-parent) ; None s'il n'y en a pas."""
+    parent = node.getparent()
+    grandparent = parent.getparent() if parent is not None else None
+    return (_occurrence_name(parent) if parent is not None else None,
+            _occurrence_name(grandparent) if grandparent is not None else None)
+
+
+def _date_occurrence(node, root) -> UblDateOccurrence:
+    parent, grandparent = _parent_names(node)
+    return UblDateOccurrence(
+        element=_occurrence_name(node), parent=parent, grandparent=grandparent,
+        text_nodes=_text_nodes([node]), raw_text=_element_value(node), location=_location(node, root))
+
+
+def _empty_elements(root) -> list:
+    """Chaque élément du fichier visé par le contexte de PEPPOL-EN16931-R008,
+    « //*[not(*) and not(normalize-space())] », dans l'ordre du document : aucun
+    enfant élément, et une valeur textuelle vide ou faite des seuls espaces XML
+    (un commentaire n'est ni un enfant élément ni du texte ; une espace
+    insécable n'est pas un espace XML). Tout espace de noms, attributs ignorés."""
+    found = []
+    for node in root.iter():
+        if not _is_element(node) or any(_is_element(child) for child in node):
+            continue
+        value = _element_value(node)
+        if value.strip(XML_WHITESPACE):
+            continue
+        parent = node.getparent()
+        parent_name, grandparent_name = _parent_names(node)
+        found.append(UblEmptyElement(
+            element=_occurrence_name(node),
+            local_name=etree.QName(node).localname,
+            parent=parent_name,
+            parent_local_name=etree.QName(parent).localname if parent is not None else None,
+            grandparent=grandparent_name,
+            has_attributes=bool(node.attrib),
+            raw_text=value,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _document_references(node, root, xpath: str) -> list:
+    """Chaque référence de document enfant direct de `node` (chemin `xpath`),
+    avec la valeur textuelle de chacun de ses cbc:DocumentTypeCode."""
+    return [
+        UblLineDocumentReference(
+            type_codes=[_element_value(code) for code in reference.xpath("cbc:DocumentTypeCode", namespaces=NS)],
+            location=_location(reference, root),
+        )
+        for reference in node.xpath(xpath, namespaces=NS)]
+
+
+def _additional_reference_context(node, root) -> CreditNoteAdditionalReferences:
+    """Un élément CreditNote (contexte de PEPPOL-EN16931-R080) et ses
+    cac:AdditionalDocumentReference enfants directs."""
+    return CreditNoteAdditionalReferences(
+        is_root=node is root,
+        references=_document_references(node, root, "cac:AdditionalDocumentReference"),
+        location=_location(node, root),
+    )
+
+
+def _reason_code_occurrences(root) -> list:
+    """Chaque cbc:AllowanceChargeReasonCode enfant direct d'un
+    cac:AllowanceCharge, dans l'ordre du document, avec ce que les règles de
+    contexte lisent dans ce cac:AllowanceCharge : la valeur textuelle entière
+    de chacun de ses cbc:ChargeIndicator."""
+    found = []
+    for node in root.iter(_REASON_CODE_TAG):
+        item = _element_parent(node)
+        if item is None or item.tag != _ALLOWANCE_CHARGE_TAG:
+            continue
+        holder = _element_parent(item)
+        holder_parent = _element_parent(holder) if holder is not None else None
+        found.append(UblReasonCodeOccurrence(
+            text_nodes=_text_nodes([node]),
+            raw_text=_element_value(node),
+            charge_indicators=[
+                _element_value(indicator) for indicator in item.xpath("cbc:ChargeIndicator", namespaces=NS)],
+            amounts=[_amount_occurrence(amount, root) for amount in item.xpath("cbc:Amount", namespaces=NS)],
+            allowance_charge_location=_location(item, root),
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_location=_location(holder, root) if holder is not None else None,
+            holder_parent_element=_occurrence_name(holder_parent) if holder_parent is not None else None,
+            holder_parent_location=_location(holder_parent, root) if holder_parent is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _period_description_codes(root) -> list:
+    """Chaque cbc:DescriptionCode enfant direct d'un cac:InvoicePeriod, dans
+    l'ordre du document."""
+    found = []
+    for node in root.iter(_DESCRIPTION_CODE_TAG):
+        period = _element_parent(node)
+        if period is None or period.tag != _INVOICE_PERIOD_TAG:
+            continue
+        holder = _element_parent(period)
+        found.append(UblPeriodDescriptionCode(
+            text_nodes=_text_nodes([node]),
+            raw_text=_element_value(node),
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_location=_location(holder, root) if holder is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+def _embedded_documents(root) -> list:
+    """Chaque cbc:EmbeddedDocumentBinaryObject qui porte un attribut mimeCode,
+    dans l'ordre du document. L'élément qui le porte d'ordinaire est un
+    cac:Attachment, lui-même porté par une référence de document : c'est cette
+    référence (« ../.. ») qui est relevée, avec ses cbc:ID."""
+    found = []
+    for node in root.iter(_EMBEDDED_DOCUMENT_TAG):
+        mime_code = node.get("mimeCode")
+        if mime_code is None:
+            continue
+        attachment = _element_parent(node)
+        holder = _element_parent(attachment) if attachment is not None else None
+        holder_parent = _element_parent(holder) if holder is not None else None
+        found.append(UblEmbeddedDocumentOccurrence(
+            mime_code=mime_code,
+            holder_element=_occurrence_name(holder) if holder is not None else None,
+            holder_parent_element=_occurrence_name(holder_parent) if holder_parent is not None else None,
+            holder_ids=(
+                [_element_value(identifier) for identifier in holder.xpath("cbc:ID", namespaces=NS)]
+                if holder is not None else []),
+            holder_location=_location(holder, root) if holder is not None else None,
+            location=_location(node, root),
+        ))
+    return found
+
+
+# ============================================================
 # Point d'entrée
 # ============================================================
 
@@ -707,4 +896,30 @@ def parse_ubl_creditnote(filepath: str) -> CreditNote:
         _price_base_quantity(node, root)
         for node in root.xpath(".//cac:Price/cbc:BaseQuantity[@unitCode]", namespaces=NS)
     ]
+
+    # --- R20, lot 3 : données lues par les compléments syntaxiques et les listes de codes (ajout) ---
+    # Dates, éléments vides, codes de motif, codes de période et pièces jointes :
+    # où qu'ils soient (contextes relatifs ou « //* »), à la profondeur exacte que
+    # fixe chaque contexte. Pays des parties : depuis la racine du fichier
+    # (« /*/… »). Références de document : de chaque ligne déjà relevée (même
+    # ordre du document), de chaque élément CreditNote. Rien de ce qui précède
+    # n'est modifié (les lignes reçoivent seulement leur champ ajouté).
+    credit_note.date_occurrences = [_date_occurrence(node, root) for node in root.iter(*_DATE_TAGS)]
+    credit_note.empty_elements = _empty_elements(root)
+    country = "cac:%s/cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode"
+    credit_note.supplier_country_codes = [
+        _element_value(node) for node in root.xpath(country % "AccountingSupplierParty", namespaces=NS)]
+    credit_note.customer_country_codes = [
+        _element_value(node) for node in root.xpath(country % "AccountingCustomerParty", namespaces=NS)]
+    line_nodes = list(root.iter(*_PEPPOL_LINE_TAGS))
+    if len(line_nodes) != len(credit_note.line_contexts):
+        raise ValueError("LINE_CONTEXTS_MISMATCH")          # défaillance technique, jamais une violation
+    for node, line in zip(line_nodes, credit_note.line_contexts):
+        line.document_references = _document_references(node, root, "cac:DocumentReference")
+    credit_note.additional_reference_contexts = [
+        _additional_reference_context(node, root) for node in root.iter(_CREDITNOTE_ROOT)
+    ]
+    credit_note.allowance_charge_reason_codes = _reason_code_occurrences(root)
+    credit_note.period_description_codes = _period_description_codes(root)
+    credit_note.embedded_documents = _embedded_documents(root)
     return credit_note

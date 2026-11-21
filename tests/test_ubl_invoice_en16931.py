@@ -701,13 +701,17 @@ def test_the_credit_note_model_has_no_nested_line_field():
         # R16-b, lot 3 — attendu actualisé (avant : les seize premiers) : sept champs ajoutés pour les compléments
         # syntaxiques du profil Peppol (dates, éléments vides, pays et enregistrements fiscaux des parties,
         # éléments de montant), sans modifier les autres.
-        "date_occurrences", "empty_elements", "supplier_country_codes", "customer_country_codes",
+        # R20, lot 3 — attendu actualisé (avant : « "date_occurrences", "empty_elements", "supplier_country_codes",
+        # "customer_country_codes", » figuraient ici) : ces quatre champs sont ajoutés aussi au modèle de l'avoir
+        # (compléments syntaxiques Peppol de l'avoir, mêmes classes), sans modifier ses autres champs.
         "amount_named_elements", "root_supplier_tax_schemes", "root_customer_tax_schemes",
         # R16-b, lot 4 — attendu actualisé (avant : les vingt-trois premiers) : quatre champs ajoutés pour les règles de
         # listes de codes du profil Peppol (codes de motif, codes de description de période, codes de type,
         # pièces jointes), sans modifier les autres.
-        "allowance_charge_reason_codes", "period_description_codes", "invoice_type_code_occurrences",
-        "embedded_documents",
+        # R20, lot 3 — attendu actualisé (avant : « "allowance_charge_reason_codes", "period_description_codes", » et
+        # « "embedded_documents", » figuraient ici) : ces trois champs sont ajoutés aussi au modèle de l'avoir (listes
+        # de codes Peppol de l'avoir, mêmes classes), sans modifier ses autres champs.
+        "invoice_type_code_occurrences",
         # R16-b, lot 5 — attendu actualisé (avant : les vingt-sept premiers) : sept champs ajoutés pour les règles de
         # listes de codes du noyau CEN du profil Peppol (devise du document, pays, moyens de paiement, catégories de
         # TVA, motifs d'exonération, unités de mesure), sans modifier les autres.

@@ -36,6 +36,20 @@ if TYPE_CHECKING:
     # lecture, mêmes éléments UBL). Import pour l'annotation seulement.
     from models.ubl_invoice import UblAllowanceChargeValues, UblQuantityOccurrence
 
+if TYPE_CHECKING:
+    # R20, lot 3 : classes de données de la facture UBL réutilisées pour les
+    # dates, éléments vides, références de document, codes de motif, codes de
+    # période et pièces jointes lus par les règles Peppol de l'avoir (même
+    # lecture, mêmes éléments UBL). Import pour l'annotation seulement.
+    from models.ubl_invoice import (
+        UblDateOccurrence,
+        UblEmbeddedDocumentOccurrence,
+        UblEmptyElement,
+        UblLineDocumentReference,
+        UblPeriodDescriptionCode,
+        UblReasonCodeOccurrence,
+    )
+
 
 @dataclass
 class XmlLocation:
@@ -243,6 +257,24 @@ class CreditNoteLineContext:
     base_quantities: List["UblQuantityOccurrence"] = field(default_factory=list)
     allowance_charges: List["UblAllowanceChargeValues"] = field(default_factory=list)
     location: Optional[XmlLocation] = None
+    # R20, lot 3 (ajout) — chaque cac:DocumentReference enfant direct de la ligne,
+    # avec la valeur textuelle de chacun de ses cbc:DocumentTypeCode
+    # (PEPPOL-EN16931-R100, R101). None = non déterminé (modèle non rempli par le
+    # parser), jamais « aucune ».
+    document_references: Optional[List["UblLineDocumentReference"]] = None
+
+
+@dataclass
+class CreditNoteAdditionalReferences:
+    """R20, lot 3 (ajout) — un élément CreditNote, où qu'il soit dans l'avoir (la
+    racine, ou un élément CreditNote placé dans une extension), tel que le lit
+    l'assertion PEPPOL-EN16931-R080 : chacun de ses cac:AdditionalDocumentReference
+    enfants directs, avec la valeur textuelle de chacun de ses cbc:DocumentTypeCode
+    (`type_codes`) et son emplacement. Un élément Invoice n'est pas visé."""
+
+    is_root: bool = False
+    references: List["UblLineDocumentReference"] = field(default_factory=list)
+    location: Optional[XmlLocation] = None
 
 
 @dataclass
@@ -361,6 +393,37 @@ class CreditNote:
     allowance_charge_contexts: Optional[List["UblAllowanceChargeValues"]] = None
     line_contexts: Optional[List[CreditNoteLineContext]] = None
     price_base_quantities: Optional[List[CreditNotePriceBaseQuantity]] = None
+
+    # --- R20, lot 3 : données lues par les compléments syntaxiques et les listes
+    # de codes Peppol de l'avoir (ajout ; aucun champ ci-dessus n'est modifié).
+    # Mêmes classes et même lecture que la facture Peppol (models/ubl_invoice.py,
+    # R16-b lots 3 et 4). None = non déterminé (modèle non rempli par le parser),
+    # jamais « aucun ».
+    #   date_occurrences : chaque élément de date du contexte de
+    #     PEPPOL-EN16931-F001, où qu'il soit, dans l'ordre du document ;
+    #   empty_elements : chaque élément sans enfant élément et sans contenu
+    #     (contexte de PEPPOL-EN16931-R008), tout espace de noms ;
+    #   supplier_country_codes / customer_country_codes : valeur textuelle de
+    #     chaque code de pays de l'adresse postale du vendeur / de l'acheteur de la
+    #     racine (variables de PEPPOL-EN16931-R002) ;
+    #   additional_reference_contexts : chaque élément CreditNote et ses références
+    #     de document additionnelles (PEPPOL-EN16931-R080) ;
+    #   allowance_charge_reason_codes : chaque code de motif enfant direct d'un
+    #     cac:AllowanceCharge (PEPPOL-EN16931-CL002, CL003) ;
+    #   period_description_codes : chaque code de description enfant direct d'un
+    #     cac:InvoicePeriod (PEPPOL-EN16931-CL006) ;
+    #   embedded_documents : chaque pièce jointe qui porte un attribut mimeCode
+    #     (PEPPOL-EN16931-CL001).
+    # Les références de document d'une ligne (R100, R101) sont portées par
+    # chaque ligne (CreditNoteLineContext.document_references).
+    date_occurrences: Optional[List["UblDateOccurrence"]] = None
+    empty_elements: Optional[List["UblEmptyElement"]] = None
+    supplier_country_codes: Optional[List[str]] = None
+    customer_country_codes: Optional[List[str]] = None
+    additional_reference_contexts: Optional[List[CreditNoteAdditionalReferences]] = None
+    allowance_charge_reason_codes: Optional[List["UblReasonCodeOccurrence"]] = None
+    period_description_codes: Optional[List["UblPeriodDescriptionCode"]] = None
+    embedded_documents: Optional[List["UblEmbeddedDocumentOccurrence"]] = None
 
     # --- Métadonnées de traitement ---
     syntax: str = "UBL"

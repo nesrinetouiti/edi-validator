@@ -1308,6 +1308,22 @@ PEPPOL_INVOICE_REGISTRY: TemplateRegistry = build_peppol_invoice_registry()
 #     quantité facturée (recommandation de la première, message de la seconde).
 #     Le message de la variante « avoir » est celui de la facture, mot pour mot
 #     (la comparaison est dite par la règle, `compared`).
+#
+# Lot 3 (compléments syntaxiques et listes de codes) :
+#   - repris tels quels : PEPPOL-EN16931-F001 (ses deux formulations), R008 (la
+#     règle désigne l'élément : « la note de l'avoir », « le numéro de
+#     l'avoir »…), R002 (le document est désigné par `sujet`), R101 variante
+#     « ecriture », CL002, CL003 et CL001 (leurs deux formulations : la remise,
+#     la charge ou la pièce jointe sont désignées par la règle) et CL006 variante
+#     « ecriture » ;
+#   - PEPPOL-EN16931-R100 et R101, variantes « avoir » : même message pour R100,
+#     message de R101 et recommandations qui disent « l'objet de la ligne » (code
+#     130, BT-128) — celles de la facture parlent de « l'objet facturé » ;
+#   - PEPPOL-EN16931-R080 (propre à l'avoir : au plus une référence de projet,
+#     c'est-à-dire une référence de document additionnelle de code 50) ;
+#   - PEPPOL-EN16931-CL006, variante « avoir » : même message ; la
+#     recommandation de la facture décrit le code 3 comme la date d'émission « de
+#     la facture », celle de l'avoir comme la date d'émission « du document ».
 
 # Templates Peppol de la facture repris tels quels (liste fermée).
 _PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
@@ -1325,10 +1341,19 @@ _PEPPOL_CREDITNOTE_SHARED_TEMPLATE_IDS: tuple[str, ...] = (
     "peppol.PEPPOL-EN16931-R043",
     "peppol.PEPPOL-EN16931-R120", "peppol.PEPPOL-EN16931-R120.indicateur",
     "peppol.PEPPOL-EN16931-R121",
+    # Lot 3
+    "peppol.PEPPOL-EN16931-F001", "peppol.PEPPOL-EN16931-F001.espaces",
+    "peppol.PEPPOL-EN16931-R008",
+    "peppol.PEPPOL-EN16931-R002",
+    "peppol.PEPPOL-EN16931-R101.ecriture",
+    "peppol.PEPPOL-EN16931-CL002", "peppol.PEPPOL-EN16931-CL002.ecriture",
+    "peppol.PEPPOL-EN16931-CL003", "peppol.PEPPOL-EN16931-CL003.ecriture",
+    "peppol.PEPPOL-EN16931-CL006.ecriture",
+    "peppol.PEPPOL-EN16931-CL001", "peppol.PEPPOL-EN16931-CL001.ecriture",
 )
 
 # (règle, variante, message, recommandation) — formulations propres à l'avoir.
-_PEPPOL_CREDITNOTE_TEXTS: tuple[tuple[str, str, str, str], ...] = (
+_PEPPOL_CREDITNOTE_TEXTS: tuple[tuple[str, str | None, str, str], ...] = (
     ("PEPPOL-EN16931-R010", "avoir",
      "L'adresse électronique de l'acheteur n'est pas indiquée.",
      "Indiquez l'adresse électronique de l'acheteur, c'est-à-dire l'identifiant sous lequel il reçoit ses "
@@ -1346,6 +1371,27 @@ _PEPPOL_CREDITNOTE_TEXTS: tuple[tuple[str, str, str, str], ...] = (
      "{lieu}, l'unité de la quantité de base du prix unitaire et celle de la quantité créditée (« {unit} ») ne sont "
      "pas écrites exactement de la même façon : l'une des deux comporte des espaces.",
      "Écrivez les codes d'unité de mesure sans espace, " + _RELANCER),
+    # ---- Lot 3 — références de document d'une ligne : l'objet de la ligne (la facture dit « objet facturé »)
+    ("PEPPOL-EN16931-R100", "avoir",
+     "La {ligne} comporte {count} références de document, alors qu'une seule est admise.",
+     "Conservez une seule référence de document sur cette ligne, celle qui identifie l'objet de la ligne, "
+     + _RELANCER),
+    ("PEPPOL-EN16931-R101", "avoir",
+     "{reference} de la {ligne} {constat}, alors que seul le code 130, qui identifie l'objet de la ligne, est admis "
+     "sur une ligne.",
+     "Indiquez le code 130 pour la référence qui identifie l'objet de la ligne, et retirez de la ligne toute autre "
+     "référence de document, " + _RELANCER),
+    # ---- Lot 3 — référence de projet (règle propre à l'avoir)
+    ("PEPPOL-EN16931-R080", None,
+     "{sujet} comporte {count} références de projet (références de document de code 50), alors qu'une seule est "
+     "admise.",
+     "Conservez une seule référence de projet pour {document}, " + _RELANCER),
+    # ---- Lot 3 — code de la date d'exigibilité de la TVA : sens du code 3 dit sans parler de « facture »
+    ("PEPPOL-EN16931-CL006", "avoir",
+     "Le code {code} indiqué {lieu} ne figure pas dans la liste des codes admis pour la date d'exigibilité de la TVA "
+     "(UNCL 2005).",
+     "Indiquez l'un des trois codes admis : 3 (date d'émission du document), 35 (date de livraison effective) ou "
+     "432 (date de paiement), ou retirez ce code s'il n'a pas lieu d'être, " + _RELANCER),
 )
 
 PEPPOL_CREDITNOTE_TEMPLATES: tuple[MessageTemplate, ...] = tuple(

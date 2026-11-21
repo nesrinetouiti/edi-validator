@@ -44,6 +44,16 @@
 #   PEPPOL-EN16931-R120 (montant net de ligne d'avoir),
 #   PEPPOL-EN16931-R121 (quantité de base du prix supérieure à zéro),
 #   PEPPOL-EN16931-R130 (unité de la quantité de base du prix = celle de la quantité créditée).
+# Lot 3 (dix règles, dans l'ordre d'exécution) :
+#   compléments syntaxiques — PEPPOL-EN16931-F001 (dates écrites AAAA-MM-JJ),
+#   R008 (aucun élément vide), R002 (une seule note de niveau document), R100,
+#   R101 (référence de document d'une ligne), R080 (une seule référence de projet,
+#   propre à l'avoir) ;
+#   listes de codes (listes CEN) — PEPPOL-EN16931-CL002, CL003 (code de motif
+#   d'une remise, d'une charge), CL006 (code de la date d'exigibilité de la TVA),
+#   CL001 (type de fichier d'une pièce jointe).
+#   Retenues sans livraison (réserve A3, liste propre à l'artefact Peppol) :
+#   PEPPOL-EN16931-CL007, CL008, P0101.
 #
 # Reconnaissance du profil et règles R001, R007, R004. L'avoir n'est reconnu
 # que s'il porte un cbc:CustomizationID conforme à R004 et le cbc:ProfileID du
@@ -210,6 +220,56 @@ from rules.profiles.peppol_bis_invoice import (
     _with_currency,
     _xs_decimal,
 )
+# Lot 3 — données lues par les compléments syntaxiques et les listes de codes
+# (classes de la facture UBL, mêmes éléments ; classe propre à l'avoir pour R080).
+from models.credit_note import CreditNoteAdditionalReferences
+from models.ubl_invoice import (
+    UblDateOccurrence,
+    UblEmbeddedDocumentOccurrence,
+    UblEmptyElement,
+    UblLineDocumentReference,
+    UblPeriodDescriptionCode,
+    UblReasonCodeOccurrence,
+)
+# Lot 3 — primitives pures des règles Peppol de la facture, sans lien avec le
+# type de document (importées telles quelles, aucune copie) :
+#   _DOCUMENT_ELEMENT_NAMES : noms des éléments de document (« ubl:Invoice »,
+#     « cn:CreditNote ») ;
+#   _castable_as_xs_date : « valeur castable as xs:date » (F001) ;
+#   _enclosing_line_label, _local, _enumeration : ligne qui contient un élément,
+#     nom sans préfixe, énumération « A, B et C » ;
+#   _EMPTY_STATE, _ONLY_SPACES : constats de R008 accordés ;
+#   _is_germany, _shown_country : variables $supplierCountryIsDE et
+#     $customerCountryIsDE de R002, pays cités dans le message ;
+#   _first_text_node, _scope_listed_codes, _code_variant, _ATTRIBUTE_SPACING_GAP :
+#     lecture « normalize-space(text()) = $code », portée et formulation
+#     « écriture » des règles de listes de codes.
+# Listes de codes : les objets de la facture Peppol (listes des assertions CEN
+# BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24, artefacts CEN 1.3.16, EUPL 1.2),
+# importés tels quels sous leurs identifiants — jamais une seconde copie.
+from rules.profiles.peppol_bis_invoice import (
+    CODE_LIST_BR_CL_06,
+    CODE_LIST_BR_CL_06_ID,
+    CODE_LIST_BR_CL_19,
+    CODE_LIST_BR_CL_19_ID,
+    CODE_LIST_BR_CL_20,
+    CODE_LIST_BR_CL_20_ID,
+    CODE_LIST_BR_CL_24,
+    CODE_LIST_BR_CL_24_ID,
+    _ATTRIBUTE_SPACING_GAP,
+    _DOCUMENT_ELEMENT_NAMES,
+    _EMPTY_STATE,
+    _ONLY_SPACES,
+    _castable_as_xs_date,
+    _code_variant,
+    _enclosing_line_label,
+    _enumeration,
+    _first_text_node,
+    _is_germany,
+    _local,
+    _scope_listed_codes,
+    _shown_country,
+)
 
 __all__ = [
     "RULESET_ID", "SOURCE_REF", "SOURCE_REF_BY_IMPLEMENTATION",
@@ -218,6 +278,8 @@ __all__ = [
     "SCOPE_NOT_APPLICABLE", "SCOPE_NOT_EVALUABLE", "evaluation_scope",
     # Lot 2
     "MOTIF_DIVISION_PRECISION",
+    # Lot 3
+    "CODE_LISTS", "WITHHELD_CODE_LIST_RULES", "WITHHELD_CODE_LIST_MOTIF",
 ]
 
 RULESET_ID = "PEPPOL_BIS_CREDITNOTE"
@@ -1452,6 +1514,904 @@ def check_peppol_cn_r130(model: object) -> List[RuleError]:
 
 
 # ============================================================
+# LOT 3 — compléments syntaxiques et listes de codes
+# ============================================================
+# Dix règles, dans l'ordre d'exécution (celui de la facture Peppol, R16-b lots 3
+# et 4, pour les règles qu'elle porte ; R080, propre à l'avoir, à la suite des
+# compléments) :
+#   compléments syntaxiques (comptés à part des couvertures métier) :
+#     PEPPOL-EN16931-F001 (dates écrites AAAA-MM-JJ),
+#     PEPPOL-EN16931-R008 (aucun élément vide),
+#     PEPPOL-EN16931-R002 (une seule note de niveau document),
+#     PEPPOL-EN16931-R100, R101 (référence de document d'une ligne),
+#     PEPPOL-EN16931-R080 (une seule référence de projet de niveau document) ;
+#   listes de codes (listes CEN, voir plus bas) :
+#     PEPPOL-EN16931-CL002, CL003 (code de motif d'une remise, d'une charge),
+#     PEPPOL-EN16931-CL006 (code de la date d'exigibilité de la TVA),
+#     PEPPOL-EN16931-CL001 (type de fichier d'une pièce jointe).
+# Neuf de ces assertions sont celles de la facture Peppol (mêmes contextes, qui
+# désignent l'avoir comme la facture) ; R080 n'existe que pour l'avoir (contexte
+# « ubl-creditnote:CreditNote »).
+#
+# Ordre des règles dans chaque pattern du fichier source (un nœud n'est traité
+# que par la PREMIÈRE règle dont le contexte lui correspond) :
+#   - PEPPOL-EN16931-R008 est la seule règle de son pattern (lignes 239 à 243) ;
+#   - PEPPOL-EN16931-R080 est la seule règle de son pattern (lignes 257 à 261) :
+#     son contexte désigne aussi l'élément CreditNote, comme la règle de la
+#     ligne 264, mais dans un autre pattern — aucune des deux ne prive l'autre de
+#     ce nœud ;
+#   - R002 (ligne 267) est une assertion de la règle de la ligne 264, première
+#     règle de son pattern ; R100 et R101 (lignes 357 et 358) sont des assertions
+#     de la règle des lignes (ligne 318), qu'aucune règle placée avant elle ne
+#     prive d'une ligne (voir la section du lot 2) ;
+#   - F001 (ligne 851, contexte ligne 850) et les quatre listes appartiennent au
+#     pattern des listes de codes (lignes 804 à 882). Règles de ce pattern, dans
+#     l'ordre :
+#       l.813  cbc:EmbeddedDocumentBinaryObject[@mimeCode]                                  (CL001)
+#       l.818  cac:AllowanceCharge[cbc:ChargeIndicator = 'false']/cbc:AllowanceChargeReasonCode   (CL002)
+#       l.823  cac:AllowanceCharge[cbc:ChargeIndicator = 'true']/cbc:AllowanceChargeReasonCode    (CL003)
+#       l.828  cac:InvoicePeriod/cbc:DescriptionCode                                        (CL006)
+#       l.833  éléments de montant                                       (CL007, réservée A3)
+#       l.838  cbc:InvoiceTypeCode                                       (règles de la facture)
+#       l.845  cbc:CreditNoteTypeCode                                    (P0101, réservée A3)
+#       l.850  éléments de date                                                             (F001)
+#       l.853  cbc:EndpointID[@schemeID]                                 (CL008, réservée A3)
+#       l.858 à l.879  cac:TaxCategory[…]                                (non retenues)
+#     Seuls les contextes des lignes 818 et 823 peuvent désigner le même nœud : le
+#     code de motif d'un cac:AllowanceCharge qui porterait à la fois un
+#     indicateur « false » et un indicateur « true » (deux cbc:ChargeIndicator,
+#     refusé par le schéma) est capté par la règle 818 et n'atteint pas la règle
+#     823. Aucune règle placée avant la ligne 850 ne désigne un élément de date ;
+#     aucun autre contexte du lot ne perd de nœud. Les règles des lignes 311 et
+#     314 (dates de la période d'une ligne, R110 et R111, non retenues) sont dans
+#     un autre pattern : une date de période de ligne est aussi visée par F001.
+#
+# Ce que le schéma de l'avoir ne garantit pas (vérifié par des documents conformes
+# au schéma — fixtures du lot) : valeur ajoutée de chaque complément.
+#   F001  xs:date admet un fuseau horaire (« 2026-03-15Z », « +01:00 »), une
+#         année négative ou de plus de quatre chiffres et des espaces de bord : la
+#         valeur n'a alors pas dix caractères. Une date impossible, une heure ou
+#         un autre format sont refusés par le schéma, avant la règle ;
+#   R008  un élément de texte, d'identifiant ou de code, et un agrégat dont tous
+#         les enfants sont facultatifs, peuvent être vides (un montant, une
+#         quantité ou une date vides sont refusés par le schéma) ;
+#   R002  cbc:Note est répétable à la racine de l'avoir ;
+#   R100  cac:DocumentReference est répétable dans une ligne d'avoir ;
+#   R101  cbc:DocumentTypeCode est facultatif et sa valeur est libre ;
+#   R080  cac:AdditionalDocumentReference est répétable à la racine, et son code
+#         de type est libre.
+# Aucune des dix règles n'est interceptée par le schéma.
+
+def _in_nested_document(credit_note: CreditNote, location) -> bool:
+    """L'élément est-il placé dans un élément CreditNote ou Invoice autre que la
+    racine du fichier (document placé dans une extension) ?"""
+    if location is None:
+        return False
+    return any(
+        not context.is_root and context.location is not None
+        and location.path.startswith(context.location.path + "/")
+        for context in _document_contexts(credit_note))
+
+
+_NESTED_DOCUMENT = _NESTED_ITEM_DOCUMENT                # « d'un document placé à l'intérieur de l'avoir »
+_IN_NESTED_DOCUMENT = "dans un document placé à l'intérieur de l'avoir"
+
+
+# ------------------------------------------------------------
+# Dates — PEPPOL-EN16931-F001
+# ------------------------------------------------------------
+# Règle de contexte (ligne 850), où que soit l'élément :
+#   cbc:IssueDate | cbc:DueDate | cbc:TaxPointDate | cbc:StartDate | cbc:EndDate
+#   | cbc:ActualDeliveryDate
+# Assertion (ligne 851) :
+#   string-length(text()) = 10 and (string(.) castable as xs:date)
+# « text() » désigne les nœuds texte enfants de l'élément, un par un :
+#   - un seul nœud texte : sa longueur, en caractères, est comparée à 10 — les
+#     espaces de bord comptent ;
+#   - aucun nœud texte (élément vide, refusé par le schéma) : string-length(())
+#     vaut 0, l'assertion est fausse ;
+#   - plusieurs nœuds texte (un commentaire placé dans l'élément en sépare
+#     deux) : string-length reçoit une séquence de plus d'un élément — erreur de
+#     type, la règle est NON ÉVALUABLE. Ce cas passe le schéma, qui lit la
+#     valeur entière.
+# « string(.) castable as xs:date » lit la valeur entière : une date du
+# calendrier, espaces de bord ignorés par la conversion (primitive
+# _castable_as_xs_date de la facture Peppol). Pour une valeur admise par le
+# schéma, ce second membre est toujours vrai ; l'assertion se ramène alors à « un
+# seul nœud texte de dix caractères », c'est-à-dire AAAA-MM-JJ sans fuseau
+# horaire, sans signe et sans espace.
+# Dans un avoir conforme au schéma, ces éléments figurent à la racine (date
+# d'émission, date d'exigibilité de la TVA), dans la période de facturation de
+# l'avoir et de ses lignes, dans une livraison, dans la référence à une facture
+# antérieure et dans les références de document ; cbc:DueDate ne peut figurer
+# que dans un élément Invoice placé dans une extension.
+
+def _date_occurrences(credit_note: CreditNote) -> List[UblDateOccurrence]:
+    return _determined(credit_note.date_occurrences, "DATE_OCCURRENCES_UNDETERMINED")
+
+
+def _scope_f001(credit_note: CreditNote) -> Scope:
+    occurrences = _date_occurrences(credit_note)
+    if not occurrences:
+        return _NOT_APPLICABLE
+    if any(len(occurrence.text_nodes) > 1 for occurrence in occurrences):
+        return _FRAGMENTED_TEXT
+    return _EVALUATED
+
+
+# (élément, parent) -> (nom de la date, terme métier) pour une date portée par un
+# élément de document, une période de facturation, une livraison ou la référence
+# à une facture antérieure (BG-3 : la facture que l'avoir corrige). La période
+# d'une ligne a ses propres termes (BT-134, BT-135).
+_DATE_NAMES: Dict[Tuple[str, str], Tuple[str, str]] = {
+    ("cbc:IssueDate", "document"): ("date d'émission", "BT-2"),
+    ("cbc:DueDate", "document"): ("date d'échéance", "BT-9"),
+    ("cbc:TaxPointDate", "document"): ("date d'exigibilité de la TVA", "BT-7"),
+    ("cbc:StartDate", "cac:InvoicePeriod"): ("date de début de la période de facturation", "BT-73"),
+    ("cbc:EndDate", "cac:InvoicePeriod"): ("date de fin de la période de facturation", "BT-74"),
+    ("cbc:ActualDeliveryDate", "cac:Delivery"): ("date de livraison", "BT-72"),
+    ("cbc:IssueDate", "cac:InvoiceDocumentReference"): ("date d'émission du document antérieur référencé", "BT-26"),
+}
+_LINE_PERIOD_TERMS = {"cbc:StartDate": "BT-134", "cbc:EndDate": "BT-135"}
+
+
+def _date_designation(credit_note: CreditNote, occurrence: UblDateOccurrence,
+                      labels: Dict[str, str]) -> Tuple[str, str, str]:
+    """(désignation en tête de phrase, nom du champ, terme métier) d'une date."""
+    element, parent, grandparent = occurrence.element, occurrence.parent, occurrence.grandparent
+    nested = f" {_NESTED_DOCUMENT}" if _in_nested_document(credit_note, occurrence.location) else ""
+    if parent in _DOCUMENT_ELEMENT_NAMES and (element, "document") in _DATE_NAMES:
+        noun, term = _DATE_NAMES[(element, "document")]
+        return f"La {noun}{nested}", _capitalized(noun), term
+    if parent == "cac:InvoicePeriod" and grandparent in ("cac:InvoiceLine", "cac:CreditNoteLine") \
+            and element in _LINE_PERIOD_TERMS:
+        noun, _term = _DATE_NAMES[(element, parent)]
+        line_path = occurrence.location.path.rsplit("/", 2)[0] if occurrence.location is not None else None
+        line = labels.get(line_path) or _line_label(labels, None, grandparent)
+        return f"La {noun} de la {line}", _capitalized(noun) + " de la ligne", _LINE_PERIOD_TERMS[element]
+    if (element, parent) in _DATE_NAMES and grandparent in _DOCUMENT_ELEMENT_NAMES + ("cac:BillingReference",):
+        noun, term = _DATE_NAMES[(element, parent)]
+        return f"La {noun}{nested}", _capitalized(noun), term
+    place = f" placée dans « {_local(parent)} »" if parent else ""
+    return f"La date « {_local(element)} »{place}", "Date", ""
+
+
+def check_peppol_cn_f001(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-F001 (ligne 851), contexte ligne 850 (chaque élément de
+    date visé, où qu'il soit) : la date est écrite en dix caractères,
+    AAAA-MM-JJ (texte de l'assertion et portée : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_f001(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for occurrence in _date_occurrences(credit_note):
+        text = occurrence.text_nodes[0] if occurrence.text_nodes else ""
+        if len(text) == 10 and _castable_as_xs_date(occurrence.raw_text):
+            continue
+        designation, field_name, term = _date_designation(credit_note, occurrence, labels)
+        # Une date correcte entourée d'espaces (espace insécable comprise) : la
+        # phrase le dit, plutôt que de citer une valeur qui paraît correcte.
+        core = text.strip()
+        shown = _normalize_space(text)
+        if core != text and len(core) == 10 and _castable_as_xs_date(core):
+            variant, values = "espaces", {"date": designation, "observed": core}
+        else:
+            variant = None
+            values = {"date": designation,
+                      "lecture": f"valeur lue : « {shown} »" if shown else "aucune valeur lue"}
+        errors.append(_violation(
+            "PEPPOL-EN16931-F001", bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/cn:CreditNote//" + occurrence.element),
+            line=_line(occurrence.location), variant=variant, values=values,
+            received=(core if variant else shown) or None, expected="AAAA-MM-JJ",
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Éléments vides — PEPPOL-EN16931-R008
+# ------------------------------------------------------------
+# Règle de contexte (ligne 240), seule règle de son pattern :
+#   //*[not(*) and not(normalize-space())]
+# Assertion (ligne 241) :
+#   false()
+# Tout élément du fichier, quel que soit son espace de noms, qui n'a aucun
+# enfant élément et dont la valeur textuelle, espaces XML normalisés, est vide :
+# élément vide, élément ne contenant que des espaces, des tabulations ou des
+# retours à la ligne, élément ne contenant qu'un commentaire. Le test ne lit
+# pas les attributs : un élément vide qui porte un attribut est visé. Une
+# espace insécable n'est pas un espace XML : un élément qui n'en contient
+# qu'une n'est pas visé.
+# L'assertion échoue pour chaque élément du contexte : une violation par
+# élément vide. Sans aucun élément vide, la règle est NON APPLICABLE (comme
+# R041 et R042, dont l'assertion est aussi « false() »).
+# Recouvrements : un élément vide qu'une règle EN 16931 de l'avoir exige non
+# vide (devise, identifiant…) donne deux messages — celui de la règle EN 16931
+# dit que la donnée n'est pas renseignée, celui-ci dit que l'élément est présent
+# mais vide ; un code de motif vide est aussi hors de la liste de sa règle de
+# liste de codes. Ce sont des assertions officielles distinctes, toutes fausses.
+
+def _empty_elements(credit_note: CreditNote) -> List[UblEmptyElement]:
+    return _determined(credit_note.empty_elements, "EMPTY_ELEMENTS_UNDETERMINED")
+
+
+def _scope_r008(credit_note: CreditNote) -> Scope:
+    return _EVALUATED if _empty_elements(credit_note) else _NOT_APPLICABLE
+
+
+# Libellés métier des éléments que le projet sait nommer :
+# (élément, parent, grand-parent ou None) -> (désignation, accord, terme métier,
+# nom du champ). « {doc} » : « de l'avoir » ou sa variante pour un document
+# placé dans l'avoir ; « {ligne} » : « de la ligne d'avoir n° 2 » lorsque
+# l'élément est dans une ligne. Accord : m, f, mp (masculin pluriel), fp.
+# Mêmes libellés que pour la facture Peppol (R16-b, lots 3 et 5), dits de
+# l'avoir ; les éléments de niveau document sont ceux d'un élément CreditNote
+# (un élément Invoice placé dans une extension est désigné par le nom de ses
+# balises).
+_CN, _CN_LINE = "cn:CreditNote", "cac:CreditNoteLine"
+_EMPTY_LABELS: Dict[Tuple[str, str, Optional[str]], Tuple[str, str, str, str]] = {
+    ("cbc:ID", _CN, None): ("le numéro {doc}", "m", "BT-1", "Numéro de l'avoir"),
+    ("cbc:CreditNoteTypeCode", _CN, None): ("le code de type {doc}", "m", "BT-3", "Code de type de l'avoir"),
+    ("cbc:DocumentCurrencyCode", _CN, None): ("la devise {doc}", "f", "BT-5", "Devise de l'avoir"),
+    ("cbc:TaxCurrencyCode", _CN, None): (
+        "la devise de comptabilisation de la TVA", "f", "BT-6", "Devise de comptabilisation de la TVA"),
+    ("cbc:BuyerReference", _CN, None): ("la référence de l'acheteur", "f", "BT-10", "Référence de l'acheteur"),
+    ("cbc:AccountingCost", _CN, None): (
+        "la référence comptable de l'acheteur", "f", "BT-19", "Référence comptable de l'acheteur"),
+    ("cbc:Note", _CN, None): ("une note {doc}", "f", "BT-22", "Note de l'avoir"),
+    ("cbc:ID", "cac:OrderReference", None): (
+        "la référence du bon de commande", "f", "BT-13", "Référence du bon de commande"),
+    ("cac:AccountingSupplierParty", _CN, None): (
+        "le bloc d'informations sur le vendeur", "m", "BG-4", "Informations sur le vendeur"),
+    ("cac:Party", "cac:AccountingSupplierParty", None): (
+        "le bloc d'informations sur le vendeur", "m", "BG-4", "Informations sur le vendeur"),
+    ("cac:AccountingCustomerParty", _CN, None): (
+        "le bloc d'informations sur l'acheteur", "m", "BG-7", "Informations sur l'acheteur"),
+    ("cac:Party", "cac:AccountingCustomerParty", None): (
+        "le bloc d'informations sur l'acheteur", "m", "BG-7", "Informations sur l'acheteur"),
+    ("cbc:EndpointID", "cac:Party", "cac:AccountingSupplierParty"): (
+        "l'adresse électronique du vendeur", "f", "BT-34", "Adresse électronique du vendeur"),
+    ("cbc:EndpointID", "cac:Party", "cac:AccountingCustomerParty"): (
+        "l'adresse électronique de l'acheteur", "f", "BT-49", "Adresse électronique de l'acheteur"),
+    ("cac:Delivery", _CN, None): ("le bloc d'informations de livraison", "m", "BG-13", "Informations de livraison"),
+    ("cac:InvoicePeriod", _CN, None): ("la période de facturation", "f", "BG-14", "Période de facturation"),
+    ("cac:PaymentTerms", _CN, None): ("le bloc des conditions de paiement", "m", "BT-20", "Conditions de paiement"),
+    ("cbc:Note", "cac:PaymentTerms", None): ("les conditions de paiement", "fp", "BT-20", "Conditions de paiement"),
+    ("cbc:PaymentID", "cac:PaymentMeans", None): ("la référence de paiement", "f", "BT-83", "Référence de paiement"),
+    ("cbc:ID", _CN_LINE, None): ("l'identifiant{ligne}", "m", "BT-126", "Identifiant de ligne"),
+    ("cbc:Note", _CN_LINE, None): ("la note{ligne}", "f", "BT-127", "Note de la ligne"),
+    ("cbc:Name", "cac:Item", None): ("le nom de l'article{ligne}", "m", "BT-153", "Nom de l'article"),
+    ("cbc:Description", "cac:Item", None): (
+        "la description de l'article{ligne}", "f", "BT-154", "Description de l'article"),
+    # Codes visés par les règles de listes de codes du lot (même choix que la
+    # facture Peppol, R16-b lot 5) : le code de motif est celui « d'une remise ou
+    # d'une charge », les deux termes métier sont publiés.
+    ("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", _CN): (
+        "le code de motif d'une remise ou d'une charge appliquée à l'ensemble {doc}", "m", "BT-98/BT-105",
+        "Code de motif d'une remise ou d'une charge"),
+    ("cbc:AllowanceChargeReasonCode", "cac:AllowanceCharge", _CN_LINE): (
+        "le code de motif d'une remise ou d'une charge{ligne}", "m", "BT-140/BT-145",
+        "Code de motif d'une remise ou d'une charge"),
+    ("cbc:PaymentMeansCode", "cac:PaymentMeans", None): (
+        "le code de moyen de paiement", "m", "BT-81", "Code de moyen de paiement"),
+    ("cbc:ID", "cac:TaxCategory", "cac:TaxSubtotal"): (
+        "le code de catégorie de TVA d'une ventilation de TVA", "m", "BT-118",
+        "Code de catégorie de TVA de la ventilation"),
+    ("cbc:ID", "cac:ClassifiedTaxCategory", "cac:Item"): (
+        "le code de catégorie de TVA de l'article{ligne}", "m", "BT-151", "Code de catégorie de TVA de l'article"),
+    ("cbc:TaxExemptionReasonCode", "cac:TaxCategory", "cac:TaxSubtotal"): (
+        "le code de motif d'exonération d'une ventilation de TVA", "m", "BT-121",
+        "Code de motif d'exonération de TVA"),
+}
+
+
+def _empty_designation(credit_note: CreditNote, element: UblEmptyElement,
+                       labels: Dict[str, str]) -> Tuple[str, str, str, str]:
+    """(désignation en tête de phrase, accord, terme métier, nom du champ) d'un
+    élément vide : son libellé métier lorsque le projet en a un, sinon le nom de
+    sa balise, entre guillemets, et l'élément qui la contient."""
+    nested = _in_nested_document(credit_note, element.location)
+    line = _enclosing_line_label(labels, element.location)
+    entry = (_EMPTY_LABELS.get((element.element, element.parent or "", element.grandparent))
+             or _EMPTY_LABELS.get((element.element, element.parent or "", None)))
+    if entry is not None:
+        noun, agreement, term, field_name = entry
+        designation = noun.format(doc=_NESTED_DOCUMENT if nested else _ROOT_WORDING.de_document,
+                                  ligne=f" de la {line}" if line else "")
+        # Document placé dans l'avoir : dit par le libellé lui-même (« {doc} »), ou par la désignation de la ligne
+        # (« ligne d'avoir placée à l'intérieur d'un autre élément ») ; sinon, ajouté ici.
+        if nested and "{doc}" not in noun and not (line and "{ligne}" in noun):
+            designation += f" ({_IN_NESTED_DOCUMENT})"
+        return _capitalized(designation), agreement, term, field_name
+    designation = f"L'élément « {element.local_name or _local(element.element)} »"
+    if element.parent in _DOCUMENT_ELEMENT_NAMES:
+        designation += f" {_NESTED_DOCUMENT}" if nested else f" {_ROOT_WORDING.de_document}"
+    elif element.parent:
+        parent = element.parent_local_name or _local(element.parent)
+        designation += f", placé dans « {parent} »" + (f" ({line})" if line else "") + ","
+    return designation, "m", "", "Élément vide"
+
+
+def check_peppol_cn_r008(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R008 (ligne 241), contexte ligne 240 (tout élément sans
+    enfant élément et sans contenu) :
+        false()
+    Une violation par élément vide, attributs ignorés (portée et lecture :
+    commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for element in _empty_elements(credit_note):
+        designation, agreement, term, field_name = _empty_designation(credit_note, element, labels)
+        if element.raw_text:
+            constat = ("ne contiennent " if agreement.endswith("p") else "ne contient ") + _ONLY_SPACES
+        else:
+            constat = _EMPTY_STATE[agreement]
+        errors.append(_violation(
+            "PEPPOL-EN16931-R008", bt=term, field_name=field_name,
+            xpath=_path(element.location, "/cn:CreditNote//" + element.element), line=_line(element.location),
+            values={"element": designation, "constat": constat},
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Notes du document — PEPPOL-EN16931-R002
+# ------------------------------------------------------------
+# Assertion (ligne 267), contexte ligne 264 (chaque élément CreditNote ou
+# Invoice du fichier) :
+#   count(cbc:Note) <= 1 or ($supplierCountryIsDE and $customerCountryIsDE)
+# avec les variables globales (lignes 50 et 51) :
+#   supplierCountryIsDE  (upper-case(normalize-space(/*/cac:AccountingSupplierParty
+#                         /cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode)) = 'DE')
+#   customerCountryIsDE  (upper-case(normalize-space(/*/cac:AccountingCustomerParty
+#                         /cac:Party/cac:PostalAddress/cac:Country/cbc:IdentificationCode)) = 'DE')
+# Au plus une cbc:Note enfant direct de l'élément de document (un élément vide
+# compte), sauf lorsque le pays de l'adresse postale du vendeur ET celui de
+# l'acheteur — lus à la RACINE du fichier, espaces XML normalisés, casse
+# indifférente — valent « DE ». Les règles nationales allemandes ne sont pas
+# livrées ; cette exception fait partie de l'assertion et est reproduite.
+# Sans code de pays, la variable vaut faux ('' n'est pas « DE »).
+# NON ÉVALUABLE (impossible après le schéma, qui n'admet qu'un code de pays par
+# adresse) : un élément de document porte plusieurs notes et l'une des deux
+# variables reçoit plusieurs codes de pays — normalize-space échoue sur une
+# erreur de type. Sans note en surnombre, les variables ne sont pas consultées.
+
+def _country_codes(credit_note: CreditNote) -> Tuple[List[str], List[str]]:
+    return (_determined(credit_note.supplier_country_codes, "SUPPLIER_COUNTRY_CODES_UNDETERMINED"),
+            _determined(credit_note.customer_country_codes, "CUSTOMER_COUNTRY_CODES_UNDETERMINED"))
+
+
+def _scope_r002(credit_note: CreditNote) -> Scope:
+    contexts = _document_contexts(credit_note)
+    supplier, customer = _country_codes(credit_note)
+    if not contexts:
+        return _NOT_APPLICABLE
+    several_notes = any(len(context.note_locations) > 1 for context in contexts)
+    if several_notes and (len(supplier) > 1 or len(customer) > 1):
+        return _MULTIPLE_VALUES
+    return _EVALUATED
+
+
+def check_peppol_cn_r002(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R002 (ligne 267), contexte ligne 264 : au plus une note
+    par élément de document, sauf si le vendeur et l'acheteur sont tous deux
+    établis en Allemagne (texte de l'assertion et variables : commentaire
+    ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    if _scope_r002(credit_note)[0] != SCOPE_EVALUATED:
+        return []
+    supplier, customer = _country_codes(credit_note)
+    if _is_germany(supplier) and _is_germany(customer):
+        return []
+    countries = f"pays du vendeur : {_shown_country(supplier)}, pays de l'acheteur : {_shown_country(customer)}"
+    errors: List[RuleError] = []
+    for context in _document_contexts(credit_note):
+        count = len(context.note_locations)
+        if count <= 1:
+            continue
+        second = context.note_locations[1]
+        errors.append(_violation(
+            "PEPPOL-EN16931-R002", bt="BT-22", field_name="Note de l'avoir",
+            xpath=_path(second, _context_path(context) + "/cbc:Note"), line=_line(second),
+            values={"count": count, "pays": countries}, received=str(count), expected="1",
+            wording=_context_wording(context),
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Références de document d'une ligne — PEPPOL-EN16931-R100, R101
+# ------------------------------------------------------------
+# Assertions de la règle de contexte des lignes (ligne 318 : toute
+# cac:InvoiceLine ou cac:CreditNoteLine du fichier) :
+#   R100 (ligne 357)  (count(cac:DocumentReference) <= 1)
+#   R101 (ligne 358)  (not(cac:DocumentReference) or (cac:DocumentReference/cbc:DocumentTypeCode='130'))
+# R100 : au plus un cac:DocumentReference enfant direct de la ligne.
+# R101 : sans cac:DocumentReference, l'assertion est satisfaite ; sinon,
+# comparaison générale de chaînes — il suffit que la valeur textuelle d'UN
+# cbc:DocumentTypeCode d'UNE des références de la ligne soit exactement « 130 »,
+# sans normalisation : « 130 » précédé d'une espace ne convient pas, et une
+# référence sans code de type ne convient pas davantage. Avec deux références
+# dont une seule porte « 130 », R101 est satisfaite et R100 violée.
+# Aucune conversion : les deux règles sont toujours évaluables. Le code 130
+# désigne l'objet de la ligne (BT-128) ; le texte de l'avoir ne dit pas
+# « objet facturé » (variantes « avoir »).
+
+def _line_document_references(line: CreditNoteLineContext) -> List[UblLineDocumentReference]:
+    return _determined(line.document_references, "LINE_DOCUMENT_REFERENCES_UNDETERMINED")
+
+
+def _scope_lot3_lines(credit_note: CreditNote) -> Scope:
+    lines = _line_contexts(credit_note)
+    for line in lines:
+        _line_document_references(line)
+    return _EVALUATED if lines else _NOT_APPLICABLE
+
+
+def _line_base_path(line: CreditNoteLineContext) -> str:
+    return _path(line.location, "/cn:CreditNote//" + line.element)
+
+
+def check_peppol_cn_r100(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R100 (ligne 357), contexte ligne 318 :
+        (count(cac:DocumentReference) <= 1)
+    Au plus une référence de document par ligne. Formulation propre à l'avoir
+    (variante « avoir ») : la recommandation de la facture parle de l'objet
+    facturé."""
+    credit_note = _require_credit_note(model)
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for line in _line_contexts(credit_note):
+        references = _line_document_references(line)
+        count = len(references)
+        if count <= 1:
+            continue
+        second = references[1].location
+        errors.append(_violation(
+            "PEPPOL-EN16931-R100", bt="BT-128", field_name="Référence de document de la ligne",
+            xpath=_path(second, _line_base_path(line) + "/cac:DocumentReference"),
+            line=_line(second) if second is not None else _line(line.location), variant="avoir",
+            values={"ligne": _line_label(labels, line.location, line.element), "count": count},
+            received=str(count), expected="1",
+        ))
+    return errors
+
+
+def check_peppol_cn_r101(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R101 (ligne 358), contexte ligne 318 :
+        (not(cac:DocumentReference) or (cac:DocumentReference/cbc:DocumentTypeCode='130'))
+    Une référence de document portée par une ligne désigne l'objet de la
+    ligne : code de type « 130 », au caractère près (lecture : commentaire
+    ci-dessus). Formulation propre à l'avoir (variante « avoir ») ; la variante
+    « ecriture » de la facture est reprise telle quelle."""
+    credit_note = _require_credit_note(model)
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for line in _line_contexts(credit_note):
+        references = _line_document_references(line)
+        codes = [code for reference in references for code in reference.type_codes]
+        if not references or "130" in codes:
+            continue
+        label = _line_label(labels, line.location, line.element)
+        shown = list(dict.fromkeys(f"« {_normalize_space(code)} »" for code in codes if _normalize_space(code)))
+        if "« 130 »" in shown:
+            # Même code aux espaces près : la comparaison officielle porte sur le texte exact.
+            variant, values = "ecriture", {"ligne": label}
+        else:
+            variant = "avoir"
+            plural = len(references) > 1
+            subject = f"Les {len(references)} références de document" if plural else "La référence de document"
+            if shown:
+                constat = ("indiquent " if plural else "indique ") + (
+                    "le code de type " if len(shown) == 1 else "les codes de type ") + _enumeration(shown)
+            elif codes:
+                constat = ("indiquent" if plural else "indique") + " un code de type sans valeur"
+            else:
+                constat = ("n'indiquent" if plural else "n'indique") + " aucun code de type"
+            values = {"reference": subject, "ligne": label, "constat": constat}
+        # Valeur reçue : le code dont l'écriture est en cause, tel qu'écrit ; sinon le premier code de type.
+        if variant == "ecriture":
+            received = next(code for code in codes if _normalize_space(code) == "130")
+        else:
+            received = (_normalize_space(codes[0]) or None) if codes else None
+        first = references[0].location
+        errors.append(_violation(
+            "PEPPOL-EN16931-R101", bt="BT-128", field_name="Type de la référence de document de la ligne",
+            xpath=_path(first, _line_base_path(line) + "/cac:DocumentReference") + "/cbc:DocumentTypeCode",
+            line=_line(first) if first is not None else _line(line.location),
+            variant=variant, values=values,
+            received=received, expected="130",
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Référence de projet — PEPPOL-EN16931-R080 (propre à l'avoir)
+# ------------------------------------------------------------
+# Règle de contexte (ligne 258), seule règle de son pattern :
+#   ubl-creditnote:CreditNote
+# Assertion (ligne 259) :
+#   (count(cac:AdditionalDocumentReference[cbc:DocumentTypeCode='50']) <= 1)
+# Chaque élément CreditNote du fichier (la racine, et tout élément CreditNote
+# placé plus bas, dans une extension ; un élément Invoice n'est pas visé) : au
+# plus un cac:AdditionalDocumentReference enfant direct dont un
+# cbc:DocumentTypeCode vaut « 50 » — la référence de projet (BT-11), que l'avoir
+# UBL porte sous cette forme. Le prédicat est une comparaison générale de
+# chaînes, sans normalisation : « 50 » entouré d'espaces n'est pas compté. Aucune
+# conversion : la règle est toujours évaluable dès qu'il existe un élément
+# CreditNote (la racine en est un). Une violation par élément CreditNote.
+
+def _additional_reference_contexts(credit_note: CreditNote) -> List[CreditNoteAdditionalReferences]:
+    return _determined(credit_note.additional_reference_contexts, "ADDITIONAL_REFERENCE_CONTEXTS_UNDETERMINED")
+
+
+def _scope_r080(credit_note: CreditNote) -> Scope:
+    return _EVALUATED if _additional_reference_contexts(credit_note) else _NOT_APPLICABLE
+
+
+def check_peppol_cn_r080(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-R080 (ligne 259), contexte ligne 258 (chaque élément
+    CreditNote du fichier) : au plus une référence de projet, c'est-à-dire une
+    référence de document additionnelle de code de type « 50 » (texte de
+    l'assertion et lecture : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for context in _additional_reference_contexts(credit_note):
+        projects = [reference for reference in context.references if "50" in reference.type_codes]
+        if len(projects) <= 1:
+            continue
+        second = projects[1].location
+        errors.append(_violation(
+            "PEPPOL-EN16931-R080", bt="BT-11", field_name="Référence de projet",
+            xpath=_path(second, _path(context.location, "/cn:CreditNote") + "/cac:AdditionalDocumentReference"),
+            line=_line(second) if second is not None else _line(context.location),
+            values={"count": len(projects)}, received=str(len(projects)), expected="1",
+            wording=_ROOT_WORDING if context.is_root else _NESTED_WORDING,
+        ))
+    return errors
+
+
+# ============================================================
+# Listes de codes — PEPPOL-EN16931-CL002, CL003, CL006, CL001
+# ============================================================
+# Licence et provenance des listes : celles de la facture Peppol (R16-b, lot 4).
+# La licence de redistribution des artefacts Peppol n'est établie par aucune
+# pièce du projet : AUCUNE liste de codes n'est recopiée depuis
+# PEPPOL-EN16931-UBL.sch, ni ici, ni dans la facture Peppol. Les quatre règles
+# lisent leur liste dans une variable de ce fichier ($UNCL5189, ligne 809 ;
+# $UNCL7161, ligne 810 ; $UNCL2005, ligne 808 ; $MIMECODE, ligne 807) dont le
+# contenu est, code pour code, le même ensemble que la liste d'une assertion des
+# artefacts de validation CEN EN 16931, version 1.3.16 (licence EUPL 1.2, jointe
+# au dépôt) — BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24. Ces listes CEN sont déjà
+# recopiées, avec leur ligne et leur empreinte, dans
+# rules/profiles/peppol_bis_invoice.py : ce sont ces objets-là, importés tels
+# quels, qui sont lus ici, sous les mêmes identifiants (CODE_LISTS) — jamais une
+# seconde copie. L'édition des listes UNTDID correspondantes n'est pas établie
+# par ces artefacts (réserve R-CL du référentiel) : les règles vérifient
+# l'appartenance à la liste de l'assertion 1.3.16, rien de plus.
+#
+# Règles de listes de codes de la liste fermée du profil retenues SANS livraison
+# (WITHHELD_CODE_LIST_RULES, réserve A3) : leur liste n'existe que dans
+# l'artefact Peppol — aucune assertion CEN ne porte le même ensemble de codes.
+# Elles ne sont ni écrites, ni liées, ni exécutées, ni comptées ; leurs codes ne
+# figurent nulle part dans ce module. Une décision de la responsable est
+# attendue.
+#
+# Lecture, à la lettre (CL002, CL003, CL006) :
+#   some $code in $LISTE satisfies normalize-space(text()) = $code
+# « text() » désigne les nœuds texte enfants du code, un par un :
+#   - un seul nœud texte : ses espaces XML sont normalisés, puis il est comparé
+#     à chaque code de la liste, caractère pour caractère (casse stricte ; une
+#     espace insécable n'est pas un espace XML et n'est pas retirée) ;
+#   - aucun nœud texte (élément vide) : normalize-space(()) vaut '', qui n'est
+#     pas un code de la liste — l'assertion est fausse ;
+#   - plusieurs nœuds texte (un commentaire placé dans le code en sépare deux) :
+#     normalize-space reçoit une séquence de plus d'un élément — erreur de type,
+#     la règle est NON ÉVALUABLE, jamais violée ni satisfaite.
+# Primitives de la facture Peppol (importées telles quelles) : premier nœud
+# texte, portée « normalize-space(text()) », choix de la formulation « écriture ».
+#
+# Profondeur. Les quatre contextes sont des chemins relatifs : l'élément est
+# visé où qu'il soit ; lorsqu'un chemin a deux niveaux, le parent est imposé (le
+# code de motif est un enfant direct d'un cac:AllowanceCharge, le code de
+# description un enfant direct d'un cac:InvoicePeriod), jamais le grand-parent.
+# Dans un avoir conforme au schéma UBL 2.1, un cac:AllowanceCharge peut figurer à
+# la racine, dans une ligne d'avoir, dans un prix… ; un cac:InvoicePeriod à la
+# racine et dans une ligne ; un cbc:EmbeddedDocumentBinaryObject dans le
+# cac:Attachment de toute référence de document — et chacun, comme tout élément
+# UBL, à l'intérieur d'une extension.
+#
+# Ce que le schéma garantit, et ce qu'il laisse passer : les codes de motif et de
+# description sont de texte libre (vide compris) ; l'attribut mimeCode est
+# obligatoire et de texte libre ; un cac:AllowanceCharge porte exactement un
+# cbc:ChargeIndicator (xs:boolean : « true », « false », « 1 », « 0 », espaces
+# de bord admis) et au plus un code de motif ; un cac:InvoicePeriod peut porter
+# plusieurs cbc:DescriptionCode — chacun est un contexte ; un commentaire placé
+# dans un code passe le schéma. Aucune des quatre règles n'est interceptée par le
+# schéma.
+#
+# Recouvrements : un code vide est aussi signalé par PEPPOL-EN16931-R008
+# (élément présent mais vide) ; aucune règle EN 16931 de l'avoir ne contrôle ces
+# quatre listes (BR-CL-19, BR-CL-20, BR-CL-06 et BR-CL-24 ne figurent pas parmi
+# ses règles) : aucun double message.
+
+# Listes de codes réellement exécutées par ce module (identifiant -> valeurs),
+# dans l'ordre des règles qui les lisent : les objets de la facture Peppol.
+CODE_LISTS = {
+    CODE_LIST_BR_CL_19_ID: CODE_LIST_BR_CL_19,
+    CODE_LIST_BR_CL_20_ID: CODE_LIST_BR_CL_20,
+    CODE_LIST_BR_CL_06_ID: CODE_LIST_BR_CL_06,
+    CODE_LIST_BR_CL_24_ID: CODE_LIST_BR_CL_24,
+}
+
+# Règles officielles de listes de codes de la liste fermée du profil retenues
+# sans livraison (liste fermée), et leur motif. Elles restent NOT_IMPLEMENTED.
+WITHHELD_CODE_LIST_RULES: tuple[str, ...] = (
+    "PEPPOL-EN16931-CL007", "PEPPOL-EN16931-CL008", "PEPPOL-EN16931-P0101",
+)
+WITHHELD_CODE_LIST_MOTIF = "LISTE_PROPRE_A_L_ARTEFACT_PEPPOL_LICENCE_DE_REDISTRIBUTION_NON_ETABLIE"
+
+
+# ------------------------------------------------------------
+# Codes de motif des remises et des charges — PEPPOL-EN16931-CL002, CL003
+# ------------------------------------------------------------
+# Règles de contexte (lignes 818 et 823), où que soit la remise ou la charge :
+#   cac:AllowanceCharge[cbc:ChargeIndicator = 'false']/cbc:AllowanceChargeReasonCode
+#   cac:AllowanceCharge[cbc:ChargeIndicator = 'true']/cbc:AllowanceChargeReasonCode
+# Assertions (lignes 819 à 821, 824 à 826) :
+#   some $code in $UNCL5189 satisfies normalize-space(text()) = $code
+#   some $code in $UNCL7161 satisfies normalize-space(text()) = $code
+# Le prédicat compare la valeur textuelle ENTIÈRE de cbc:ChargeIndicator à une
+# CHAÎNE, sans normalisation (comparaison générale : il suffit d'un
+# cbc:ChargeIndicator de cette valeur) :
+#   - « false » et « true » seulement ; un indicateur écrit « 0 » ou « 1 », ou
+#     entouré d'espaces (toutes écritures admises par le schéma), ne désigne ni
+#     une remise ni une charge pour ces deux règles : son code de motif n'est
+#     visé par aucune des deux (PEPPOL-EN16931-R043 signale l'indicateur, pour
+#     une remise ou une charge de l'avoir ou d'une ligne d'avoir) ;
+#   - un commentaire placé dans l'indicateur ne change pas sa valeur entière :
+#     « fal<!-- -->se » désigne une remise.
+
+def _reason_codes(credit_note: CreditNote) -> List[UblReasonCodeOccurrence]:
+    return _determined(credit_note.allowance_charge_reason_codes, "ALLOWANCE_CHARGE_REASON_CODES_UNDETERMINED")
+
+
+def _allowance_reason_codes(credit_note: CreditNote) -> List[UblReasonCodeOccurrence]:
+    """Contexte de la règle de la ligne 818 : [cbc:ChargeIndicator = 'false']."""
+    return [occurrence for occurrence in _reason_codes(credit_note) if "false" in occurrence.charge_indicators]
+
+
+def _charge_reason_codes(credit_note: CreditNote) -> List[UblReasonCodeOccurrence]:
+    """Contexte de la règle de la ligne 823 : [cbc:ChargeIndicator = 'true'],
+    moins les codes déjà captés par la règle de la ligne 818."""
+    return [occurrence for occurrence in _reason_codes(credit_note)
+            if "true" in occurrence.charge_indicators and "false" not in occurrence.charge_indicators]
+
+
+def _scope_cl002(credit_note: CreditNote) -> Scope:
+    return _scope_listed_codes(_allowance_reason_codes(credit_note))
+
+
+def _scope_cl003(credit_note: CreditNote) -> Scope:
+    return _scope_listed_codes(_charge_reason_codes(credit_note))
+
+
+def _reason_code_holder(credit_note: CreditNote, occurrence: UblReasonCodeOccurrence, noun: str,
+                        labels: Dict[str, str], designated: Dict[str, str]) -> Tuple[str, str]:
+    """(désignation de la remise ou de la charge qui porte le code, terme métier
+    du code : celui du niveau document, celui de la ligne, '' ailleurs).
+
+    Une remise ou une charge de niveau document, ou d'une ligne de niveau
+    document, est désignée comme dans les règles du lot 2 (même fonction) ;
+    celle d'un prix, d'une ligne placée ailleurs ou d'un autre élément est
+    désignée par sa situation."""
+    item = occurrence.allowance_charge_location
+    holder = occurrence.holder_location
+    level = ("document" if occurrence.holder_element in _DOCUMENT_ELEMENT_NAMES
+             else "ligne" if occurrence.holder_element in ("cac:InvoiceLine", "cac:CreditNoteLine") else "")
+    if item is not None and item.path in designated:
+        return designated[item.path], level
+    amount = occurrence.amounts[0] if occurrence.amounts else None
+    money = f" de {_money(amount)}" if amount is not None and _normalize_space(amount.raw_text) else ""
+    if level == "document":
+        # Même forme que la désignation du lot 2 (sans rang : l'élément ne figure
+        # pas parmi les remises et charges de niveau document relevées).
+        wording = (_NESTED_ITEM_DOCUMENT if _in_nested_document(credit_note, occurrence.location)
+                   else _ROOT_WORDING.de_document)
+        return f"{noun} appliquée à l'ensemble {wording}" + (f" ({_money(amount)})" if money else ""), level
+    if occurrence.holder_element == "cac:Price":
+        parent = occurrence.holder_parent_location
+        line = labels.get(parent.path) if parent is not None else None
+        return f"{noun}{money} appliquée au prix unitaire " + (f"de la {line}" if line else "d'un article"), ""
+    if holder is not None and holder.path in labels:
+        return f"{noun}{money} appliquée à la {labels[holder.path]}", level
+    if occurrence.holder_element:
+        return f"{noun}{money} placée dans « {_local(occurrence.holder_element)} »", ""
+    return f"{noun}{money}", ""
+
+
+def _check_reason_codes(rule_id: str, credit_note: CreditNote, occurrences: List[UblReasonCodeOccurrence],
+                        code_list: frozenset, noun: str, terms: Dict[str, str]) -> List[RuleError]:
+    if _scope_listed_codes(occurrences)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(credit_note)
+    items = credit_note.allowance_charge_contexts or []
+    designated = {
+        item.location.path: designation.label
+        for item, designation in zip(items, _item_designations(credit_note, items)) if item.location is not None}
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        value = _first_text_node(occurrence.text_nodes)
+        if value in code_list:
+            continue
+        element, level = _reason_code_holder(credit_note, occurrence, noun, labels, designated)
+        variant, values, received = _code_variant(value, code_list)
+        values.update({"element": element, "cette": "cette " + noun})
+        errors.append(_violation(
+            rule_id, bt=terms.get(level, ""), field_name=f"Code de motif de la {noun}",
+            xpath=_path(occurrence.location, "/cn:CreditNote//cac:AllowanceCharge/cbc:AllowanceChargeReasonCode"),
+            line=_line(occurrence.location), variant=variant, values=values, received=received,
+        ))
+    return errors
+
+
+def check_peppol_cn_cl002(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL002 (lignes 819 à 821), contexte ligne 818 (code de
+    motif de chaque remise, où qu'elle soit) :
+        some $code in $UNCL5189 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des motifs de remise — liste CEN de
+    l'assertion BR-CL-19, égale à $UNCL5189 (lecture : commentaire ci-dessus)."""
+    credit_note = _require_credit_note(model)
+    return _check_reason_codes(
+        "PEPPOL-EN16931-CL002", credit_note, _allowance_reason_codes(credit_note), CODE_LIST_BR_CL_19, "remise",
+        {"document": "BT-98", "ligne": "BT-140"})
+
+
+def check_peppol_cn_cl003(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL003 (lignes 824 à 826), contexte ligne 823 (code de
+    motif de chaque charge, où qu'elle soit, que la règle 818 n'a pas capté) :
+        some $code in $UNCL7161 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des motifs de charge — liste CEN de
+    l'assertion BR-CL-20, égale à $UNCL7161."""
+    credit_note = _require_credit_note(model)
+    return _check_reason_codes(
+        "PEPPOL-EN16931-CL003", credit_note, _charge_reason_codes(credit_note), CODE_LIST_BR_CL_20, "charge",
+        {"document": "BT-105", "ligne": "BT-145"})
+
+
+# ------------------------------------------------------------
+# Code de la date d'exigibilité de la TVA — PEPPOL-EN16931-CL006
+# ------------------------------------------------------------
+# Règle de contexte (ligne 828), où que soit la période :
+#   cac:InvoicePeriod/cbc:DescriptionCode
+# Assertion (lignes 829 à 831) :
+#   some $code in $UNCL2005 satisfies normalize-space(text()) = $code
+# Chaque cbc:DescriptionCode enfant direct d'un cac:InvoicePeriod est un
+# contexte : celui de la période de facturation de l'avoir (BT-8, code de la
+# date d'exigibilité de la TVA), celui de la période d'une ligne d'avoir, et tout
+# autre. Le schéma en admet plusieurs par période. Formulation propre à l'avoir
+# (variante « avoir ») : la recommandation de la facture décrit le code 3 comme
+# la date d'émission « de la facture ».
+
+def _period_description_codes(credit_note: CreditNote) -> List[UblPeriodDescriptionCode]:
+    return _determined(credit_note.period_description_codes, "PERIOD_DESCRIPTION_CODES_UNDETERMINED")
+
+
+def _scope_cl006(credit_note: CreditNote) -> Scope:
+    return _scope_listed_codes(_period_description_codes(credit_note))
+
+
+def _period_place(credit_note: CreditNote, occurrence: UblPeriodDescriptionCode,
+                  labels: Dict[str, str]) -> Tuple[str, str]:
+    """(situation de la période qui porte le code, terme métier du code)."""
+    holder = occurrence.holder_location
+    if occurrence.holder_element in _DOCUMENT_ELEMENT_NAMES:
+        if _in_nested_document(credit_note, occurrence.location):
+            return f"dans la période de facturation {_NESTED_DOCUMENT}", ""
+        return "dans la période de facturation", "BT-8"
+    if holder is not None and holder.path in labels:
+        return f"dans la période de facturation de la {labels[holder.path]}", ""
+    if occurrence.holder_element:
+        return f"dans une période de facturation placée dans « {_local(occurrence.holder_element)} »", ""
+    return "dans une période de facturation", ""
+
+
+def check_peppol_cn_cl006(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL006 (lignes 829 à 831), contexte ligne 828 (chaque code
+    de description d'une période de facturation, où qu'elle soit) :
+        some $code in $UNCL2005 satisfies normalize-space(text()) = $code
+    Le code appartient à la liste des codes de date d'exigibilité de la TVA —
+    liste CEN de l'assertion BR-CL-06, égale à $UNCL2005."""
+    credit_note = _require_credit_note(model)
+    occurrences = _period_description_codes(credit_note)
+    if _scope_listed_codes(occurrences)[0] != SCOPE_EVALUATED:
+        return []
+    labels = _line_labels(credit_note)
+    errors: List[RuleError] = []
+    for occurrence in occurrences:
+        value = _first_text_node(occurrence.text_nodes)
+        if value in CODE_LIST_BR_CL_06:
+            continue
+        place, term = _period_place(credit_note, occurrence, labels)
+        variant, values, received = _code_variant(value, CODE_LIST_BR_CL_06)
+        values["lieu"] = place
+        # Titre de la carte : le terme métier n'existe que pour la période de
+        # facturation de niveau document (BT-8).
+        field_name = ("Code de la date d'exigibilité de la TVA" if term
+                      else "Code de description de la période de facturation")
+        errors.append(_violation(
+            "PEPPOL-EN16931-CL006", bt=term, field_name=field_name,
+            xpath=_path(occurrence.location, "/cn:CreditNote//cac:InvoicePeriod/cbc:DescriptionCode"),
+            line=_line(occurrence.location), variant=variant or "avoir", values=values, received=received,
+        ))
+    return errors
+
+
+# ------------------------------------------------------------
+# Type de fichier d'une pièce jointe — PEPPOL-EN16931-CL001
+# ------------------------------------------------------------
+# Règle de contexte (ligne 813), première règle du pattern, où que soit
+# l'élément :
+#   cbc:EmbeddedDocumentBinaryObject[@mimeCode]
+# Assertion (lignes 814 à 816) :
+#   some $code in $MIMECODE satisfies @mimeCode = $code
+# L'attribut est comparé TEL QUEL à chaque valeur de la liste : aucune
+# normalisation, pas même celle des espaces XML ; casse stricte. Le schéma rend
+# l'attribut obligatoire : tout cbc:EmbeddedDocumentBinaryObject conforme au
+# schéma est dans le contexte. Toujours évaluable.
+# La pièce jointe est d'ordinaire celle d'un document justificatif
+# (cac:AdditionalDocumentReference/cac:Attachment, BT-125) ; le schéma admet un
+# cac:Attachment dans toute référence de document.
+
+def _embedded_documents(credit_note: CreditNote) -> List[UblEmbeddedDocumentOccurrence]:
+    return _determined(credit_note.embedded_documents, "EMBEDDED_DOCUMENTS_UNDETERMINED")
+
+
+def _scope_cl001(credit_note: CreditNote) -> Scope:
+    return _EVALUATED if _embedded_documents(credit_note) else _NOT_APPLICABLE
+
+
+def _attachment_designation(credit_note: CreditNote, occurrence: UblEmbeddedDocumentOccurrence) -> Tuple[str, str]:
+    """(désignation de la pièce jointe, terme métier)."""
+    if (occurrence.holder_element == "cac:AdditionalDocumentReference"
+            and occurrence.holder_parent_element in _DOCUMENT_ELEMENT_NAMES):
+        identifiers = [_normalize_space(value) for value in occurrence.holder_ids if _normalize_space(value)]
+        piece = (f"pièce jointe du document justificatif « {identifiers[0]} »" if identifiers
+                 else "pièce jointe d'un document justificatif")
+        if _in_nested_document(credit_note, occurrence.location):
+            return f"{piece} ({_IN_NESTED_DOCUMENT})", ""
+        return piece, "BT-125"
+    if occurrence.holder_element:
+        return f"pièce jointe placée dans « {_local(occurrence.holder_element)} »", ""
+    return "pièce jointe", ""
+
+
+def check_peppol_cn_cl001(model: object) -> List[RuleError]:
+    """PEPPOL-EN16931-CL001 (lignes 814 à 816), contexte ligne 813 (chaque
+    pièce jointe qui déclare un type de fichier, où qu'elle soit) :
+        some $code in $MIMECODE satisfies @mimeCode = $code
+    Le type de fichier déclaré appartient à la liste des types admis — liste
+    CEN de l'assertion BR-CL-24, égale à $MIMECODE."""
+    credit_note = _require_credit_note(model)
+    errors: List[RuleError] = []
+    for occurrence in _embedded_documents(credit_note):
+        value = occurrence.mime_code
+        if value in CODE_LIST_BR_CL_24:
+            continue
+        piece, term = _attachment_designation(credit_note, occurrence)
+        variant, values, received = _code_variant(value, CODE_LIST_BR_CL_24, _ATTRIBUTE_SPACING_GAP)
+        values["piece"] = piece
+        errors.append(_violation(
+            "PEPPOL-EN16931-CL001", bt=term, field_name="Type de fichier de la pièce jointe",
+            xpath=_path(occurrence.location, "/cn:CreditNote//cbc:EmbeddedDocumentBinaryObject") + "/@mimeCode",
+            line=_line(occurrence.location), variant=variant, values=values, received=received,
+        ))
+    return errors
+
+
+# ============================================================
 # Composition, traçabilité et portée
 # ============================================================
 # implementation_id -> (rule_id officiel, coverage_id du référentiel V1.2.5,
@@ -1481,6 +2441,19 @@ IMPLEMENTATIONS = (
     ("PEPPOL-CN.PEPPOL-EN16931-R120", "PEPPOL-EN16931-R120", "COV-PEP-20", check_peppol_cn_r120),
     ("PEPPOL-CN.PEPPOL-EN16931-R121", "PEPPOL-EN16931-R121", "COV-PEP-20", check_peppol_cn_r121),
     ("PEPPOL-CN.PEPPOL-EN16931-R130", "PEPPOL-EN16931-R130", "COV-PEP-20", check_peppol_cn_r130),
+    # Lot 3 — compléments syntaxiques (couvertures SYN-PEP-01 à 06 de la liste
+    # fermée, comptées à part des couvertures métier), puis listes de codes
+    # (aucune couverture, comme pour la facture Peppol).
+    ("PEPPOL-CN.PEPPOL-EN16931-F001", "PEPPOL-EN16931-F001", "SYN-PEP-01", check_peppol_cn_f001),
+    ("PEPPOL-CN.PEPPOL-EN16931-R008", "PEPPOL-EN16931-R008", "SYN-PEP-02", check_peppol_cn_r008),
+    ("PEPPOL-CN.PEPPOL-EN16931-R002", "PEPPOL-EN16931-R002", "SYN-PEP-03", check_peppol_cn_r002),
+    ("PEPPOL-CN.PEPPOL-EN16931-R100", "PEPPOL-EN16931-R100", "SYN-PEP-04", check_peppol_cn_r100),
+    ("PEPPOL-CN.PEPPOL-EN16931-R101", "PEPPOL-EN16931-R101", "SYN-PEP-05", check_peppol_cn_r101),
+    ("PEPPOL-CN.PEPPOL-EN16931-R080", "PEPPOL-EN16931-R080", "SYN-PEP-06", check_peppol_cn_r080),
+    ("PEPPOL-CN.PEPPOL-EN16931-CL002", "PEPPOL-EN16931-CL002", None, check_peppol_cn_cl002),
+    ("PEPPOL-CN.PEPPOL-EN16931-CL003", "PEPPOL-EN16931-CL003", None, check_peppol_cn_cl003),
+    ("PEPPOL-CN.PEPPOL-EN16931-CL006", "PEPPOL-EN16931-CL006", None, check_peppol_cn_cl006),
+    ("PEPPOL-CN.PEPPOL-EN16931-CL001", "PEPPOL-EN16931-CL001", None, check_peppol_cn_cl001),
 )
 
 IMPLEMENTATION_IDS: tuple[str, ...] = tuple(entry[0] for entry in IMPLEMENTATIONS)
@@ -1508,6 +2481,17 @@ _SCOPES: dict[str, Callable[[CreditNote], Scope]] = {
     "PEPPOL-CN.PEPPOL-EN16931-R120": _scope_r120,
     "PEPPOL-CN.PEPPOL-EN16931-R121": _scope_r121,
     "PEPPOL-CN.PEPPOL-EN16931-R130": _scope_r130,
+    # Lot 3
+    "PEPPOL-CN.PEPPOL-EN16931-F001": _scope_f001,
+    "PEPPOL-CN.PEPPOL-EN16931-R008": _scope_r008,
+    "PEPPOL-CN.PEPPOL-EN16931-R002": _scope_r002,
+    "PEPPOL-CN.PEPPOL-EN16931-R100": _scope_lot3_lines,
+    "PEPPOL-CN.PEPPOL-EN16931-R101": _scope_lot3_lines,
+    "PEPPOL-CN.PEPPOL-EN16931-R080": _scope_r080,
+    "PEPPOL-CN.PEPPOL-EN16931-CL002": _scope_cl002,
+    "PEPPOL-CN.PEPPOL-EN16931-CL003": _scope_cl003,
+    "PEPPOL-CN.PEPPOL-EN16931-CL006": _scope_cl006,
+    "PEPPOL-CN.PEPPOL-EN16931-CL001": _scope_cl001,
 }
 
 

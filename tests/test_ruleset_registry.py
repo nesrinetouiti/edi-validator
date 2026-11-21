@@ -177,12 +177,20 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
             # R20, lot 2 — attendu actualisé (avant : les dix implémentations du lot 1) : les sept du lot 2 à la suite.
             assert ruleset.implementation_ids == tuple("PEPPOL-CN.PEPPOL-EN16931-" + rule for rule in (
                 "R007", "R004", "R003", "R010", "R020", "R051", "R053", "R054", "R055", "R005",
-                "R040", "R041", "R042", "R043", "R120", "R121", "R130"))
+                "R040", "R041", "R042", "R043", "R120", "R121", "R130",
+                # R20, lot 3 — attendu actualisé (avant : les dix-sept implémentations des lots 1 et 2) : les dix
+                # du lot 3 à la suite.
+                "F001", "R008", "R002", "R100", "R101", "R080", "CL002", "CL003", "CL006", "CL001"))
             assert ruleset.compatible_profile_ids == ("PEPPOL_BIS_UBL_CREDITNOTE",)
             assert ruleset.required_parser_ids == ("ubl_creditnote",)
             assert ruleset.required_model_types == ("CreditNote",)
-            assert ruleset.code_list_refs == ()
-            assert ruleset.normative_source_refs == ("SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH",)
+            # R20, lot 3 — attendus actualisés (avant : aucune liste de codes ; source Peppol seule) : les quatre
+            # listes CEN des règles CL002, CL003, CL006 et CL001 (celles de la facture Peppol) et la source CEN.
+            assert ruleset.code_list_refs == (
+                "EN16931_1_3_16_BR_CL_19_UNCL5189", "EN16931_1_3_16_BR_CL_20_UNCL7161",
+                "EN16931_1_3_16_BR_CL_06_UNCL2005", "EN16931_1_3_16_BR_CL_24_MIME")
+            assert ruleset.normative_source_refs == (
+                "SRC_PEPPOL_BIS_BILLING_3.0.21_PEPPOL-EN16931-UBL_SCH", "SRC_EN16931_UBL_1.3.16_SCH_PREPROCESSED")
             continue
         if ruleset.ruleset_id == "EN16931_CORE_CII_INVOICE":
             # R18, lot 1 — attendu actualisé (avant : désactivé, vide, modèle « Invoice ») : ruleset des règles
@@ -263,7 +271,8 @@ def test_only_baseline_ruleset_is_enabled_during_foundation():
     # R20, lot 1 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 identifiants) : dix identifiants des règles Peppol de
     # l'avoir.
     # R20, lot 2 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 + 10) : dix-sept identifiants des règles Peppol de l'avoir.
-    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74 + 17  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
+    # R20, lot 3 — attendu actualisé (avant : 19 + 38 + 30 + 40 + 74 + 17) : vingt-sept identifiants des règles Peppol de l'avoir.
+    assert len(all_ids) == len(set(all_ids)) == 19 + 38 + 30 + 40 + 74 + 27  # R16-b, lot 5 — attendu actualisé (avant : 19 + 38 + 30 + 31)
 
 
 def test_all_rulesets_declare_syntax_document_type_and_compatible_profiles():
