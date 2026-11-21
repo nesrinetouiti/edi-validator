@@ -1368,6 +1368,7 @@ def validate_document(
             processing = ProcessingStatus.UNSUPPORTED_PROFILE
         elif (
             trace.profile_source == PROFILE_SOURCE_LEGACY_SERVICE_CONTEXT
+            and trace.profile.profile_id == LEGACY_AIFE_BASE_INVOICE_SERVICE.profile_id
             and detection.resolved_profile_id is not None
             and detection.resolved_profile_id != trace.profile.profile_id
         ):
@@ -1375,6 +1376,10 @@ def validate_document(
             # détection a positivement reconnu comme relevant d'un autre profil.
             # Refus contrôlé produit par le résolveur R6 (raison inchangée) ; la
             # cible reste la cible demandée, rien n'est exécuté, aucun repli.
+            # R21 : ce message nomme le contrôle AIFE BASE ; il ne s'applique
+            # qu'à ce service. Une cible reportée sans marqueurs (OASIS, UBL
+            # générique, AIFE FULL, AIFE BASE avoir) reçoit le refus général
+            # ci-dessous, qui nomme le profil réellement demandé.
             err = _refusal_error(reason, _legacy_service_refusal_message(detection.resolved_profile_id))
             processing = ProcessingStatus.UNSUPPORTED_PROFILE
         else:
