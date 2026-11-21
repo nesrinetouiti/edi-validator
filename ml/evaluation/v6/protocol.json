@@ -1,0 +1,367 @@
+{
+  "version": "edi-method-comparison-protocol-v6",
+  "decision": "comparaison Isolation Forest / LOF novelty / Random Forest supervisé autorisée le 22/11/2026",
+  "previous_versions": {
+    "v1": "ml/evaluation/protocol.json",
+    "v2": "ml/evaluation/v2/protocol.json",
+    "v3": "ml/evaluation/v3/protocol.json",
+    "v4": "ml/evaluation/v4/protocol.json",
+    "v5": "ml/evaluation/v5/protocol.json",
+    "status": "v2 à v5 NON_QUALIFIE ; résultats conservés"
+  },
+  "evaluation_population": "développement étiqueté (partitions train + validation, EUR, synthétique, hors sous-ensembles réservés) : mêmes documents et mêmes cinq plis groupés par famille que v4/v5",
+  "feature_sets": {
+    "historiques_5": [
+      "total_ht",
+      "total_tva",
+      "taux_tva",
+      "ratio_tva_ht",
+      "nb_lignes"
+    ],
+    "etendues_7": [
+      "total_ht",
+      "total_tva",
+      "taux_tva",
+      "ratio_tva_ht",
+      "nb_lignes",
+      "ecart_tva_ventilations_ht",
+      "nb_ventilations_tva"
+    ]
+  },
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
+  "not_inputs": "étiquettes (sauf comme cible d'entraînement du Random Forest), noms de fichiers, identifiants, profil, devise, origine, gabarit, métadonnées de génération, résultats des règles",
+  "methods": {
+    "isolation_forest": {
+      "role": "référence historique non recherchée (baseline NON_QUALIFIEE)",
+      "configs": {
+        "if_historiques_5": {
+          "n_estimators": 1000,
+          "contamination": "auto",
+          "random_state": 42,
+          "n_jobs": 1,
+          "max_samples": 1024,
+          "max_features": 1.0,
+          "preprocessing": "raw",
+          "population": "tout_le_train",
+          "features": "historiques_5",
+          "method": "isolation_forest"
+        },
+        "if_etendues_7": {
+          "n_estimators": 500,
+          "contamination": "auto",
+          "random_state": 42,
+          "n_jobs": 1,
+          "max_samples": 1024,
+          "max_features": 0.8,
+          "preprocessing": "raw",
+          "population": "tout_le_train",
+          "features": "etendues_7",
+          "method": "isolation_forest"
+        }
+      },
+      "reuse": "résultats v5 strictement comparables (mêmes plis, mêmes cellules historiques) ; reproduction minimale : scores hors pli graine 42 de la référence 5 caract."
+    },
+    "lof_novelty": {
+      "training_population": "documents étiquetés 0 des plis d'entraînement (novelty=True), évaluation sur le pli tenu à l'écart",
+      "space": [
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "standard",
+          "n_neighbors": 10
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "standard",
+          "n_neighbors": 20
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "standard",
+          "n_neighbors": 35
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "standard",
+          "n_neighbors": 60
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 10
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 20
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 35
+        },
+        {
+          "method": "lof_novelty",
+          "features": "historiques_5",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 60
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "standard",
+          "n_neighbors": 10
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "standard",
+          "n_neighbors": 20
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "standard",
+          "n_neighbors": 35
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "standard",
+          "n_neighbors": 60
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 10
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 20
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 35
+        },
+        {
+          "method": "lof_novelty",
+          "features": "etendues_7",
+          "scaling": "signed_log_standard",
+          "n_neighbors": 60
+        }
+      ],
+      "seeds": "aucune (déterministe)",
+      "scaling": "standard ou log signé puis standard, appris sur la population d'entraînement du pli ; colonne sans variance centrée, non réduite"
+    },
+    "random_forest": {
+      "training_population": "documents étiquetés des plis d'entraînement (étiquettes d'entraînement seulement)",
+      "space": [
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 1,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 1,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 5,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 5,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 1,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 1,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 5,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "historiques_5",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 5,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 1,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 1,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 5,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": null,
+          "min_samples_leaf": 5,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 1,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 1,
+          "class_weight": "balanced_subsample"
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 5,
+          "class_weight": null
+        },
+        {
+          "method": "random_forest",
+          "features": "etendues_7",
+          "n_estimators": 300,
+          "max_features": "sqrt",
+          "max_depth": 12,
+          "min_samples_leaf": 5,
+          "class_weight": "balanced_subsample"
+        }
+      ],
+      "seeds": [
+        42,
+        0,
+        1
+      ],
+      "imbalance": "poids de classe aucun ou balanced_subsample"
+    }
+  },
+  "budget": {
+    "configurations": 34,
+    "fits_selection": 320,
+    "fits_nested": 680,
+    "resources": "un processus, n_jobs = 1, durée cible inférieure à deux heures"
+  },
+  "threshold": {
+    "rule": "par graine, plus grand rappel sous contraintes sur les scores hors pli regroupés ; à défaut, plus grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1 ; seuil = médiane des graines",
+    "constraints": {
+      "min_precision": 0.95,
+      "max_false_positive_rate": 0.01
+    }
+  },
+  "selection": {
+    "within_method": "rappel sous contraintes de la plus mauvaise graine, puis average precision moyenne, puis simplicité (cinq caractéristiques avant sept)",
+    "across_methods": "plus grand critère robuste, puis average precision, puis ordre Isolation Forest, LOF, Random Forest"
+  },
+  "gates": {
+    "robust": "critère robuste du candidat ≥ 0,80",
+    "nested": "estimation imbriquée de toute la procédure (méthodes, configurations, seuil ; 5 plis externes, 4 internes, graine 42) satisfaisant accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80, faux positifs ≤ 1 %",
+    "deterministic_methods": "pour LOF, la règle de la plus mauvaise graine se réduit à une valeur ; les répétitions identiques ne sont pas présentées comme preuve de robustesse ; la variabilité entre plis et l'intervalle de rééchantillonnage des familles sont rapportés (information, non gate)"
+  },
+  "analyses": [
+    "gabarits non vus (plis groupés par gabarit)",
+    "familles d'anomalies inconnues (entraînement et seuil sans la famille)",
+    "apport des caractéristiques reproduisant BR-CO-14",
+    "référence hybride descriptive Isolation Forest 5 OU contrôle d'écart",
+    "importances du Random Forest"
+  ],
+  "stopping_rule": "une seule passe ; gates non satisfaites : NON_QUALIFIE, confirmation v2 non lue et conservée",
+  "confirmation": {
+    "file": "ml/data/confirmation_v2/confirmation.csv",
+    "sha256": "f24d795cecbfd580187426f3f1834ddc4642b4bbbae5da1f92d9a56c3b55a26d",
+    "rule": "lecture unique après gel et commit du candidat et contrôle des séparations ; aucune autre confirmation ne sera générée"
+  },
+  "qualification": {
+    "subset": "confirmation_v2",
+    "accuracy_min": 0.9,
+    "precision_min": 0.9,
+    "recall_min": 0.8,
+    "false_positive_rate_max": 0.01,
+    "accuracy_target": 0.95,
+    "precision_target": 0.95
+  }
+}
