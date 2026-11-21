@@ -1,35 +1,35 @@
 {
   "features": {
     "total_ht": {
-      "mean": 312927.48547117517,
-      "std": 2727000.125581018,
-      "n": 5412
+      "mean": 331566.15546515153,
+      "std": 2862352.8360308786,
+      "n": 6600
     },
     "total_tva": {
-      "mean": 63019.13604951959,
-      "std": 638591.6946652489,
-      "n": 5412
+      "mean": 65277.10678030303,
+      "std": 640227.4990030053,
+      "n": 6600
     },
     "taux_tva": {
-      "mean": 17.299556541019957,
-      "std": 5.924462592467992,
-      "n": 5412
+      "mean": 17.291439393939395,
+      "std": 5.972206667020125,
+      "n": 6600
     },
     "ratio_tva_ht": {
-      "mean": 0.17361169764517909,
-      "std": 0.06570967395445985,
-      "n": 5412
+      "mean": 0.17367133283326072,
+      "std": 0.06600009415006294,
+      "n": 6600
     },
     "nb_lignes": {
-      "mean": 5.1566888396156685,
-      "std": 17.629717360046445,
-      "n": 5412
+      "mean": 5.2681818181818185,
+      "std": 18.134185522735855,
+      "n": 6600
     }
   },
   "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
   "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
   "population": "tout_le_train",
-  "definition": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes (ignorées), population d'entraînement du modèle livré",
+  "definition": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes (ignorées), population d'entraînement du modèle livré",
   "ddof": 0,
   "domain": {
     "currency": "EUR"

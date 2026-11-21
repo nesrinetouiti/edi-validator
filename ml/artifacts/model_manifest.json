@@ -1,22 +1,22 @@
 {
   "model_file": "model.joblib",
-  "model_sha256": "f91e27755a43ccd916912678640da31a45f77496a75c24a5d6bf13898f56481e",
-  "model_version": "edi-isolation-forest-v3",
+  "model_sha256": "0d438ee46ef15be2d0551dfa5b681cafa29cfa81a40b8daa84bbc5d1b787bb4f",
+  "model_version": "edi-isolation-forest-v4",
   "algorithm": "sklearn.ensemble.IsolationForest",
   "parameters": {
-    "n_estimators": 500,
+    "n_estimators": 1000,
     "contamination": "auto",
     "random_state": 42,
     "n_jobs": 1,
-    "max_samples": 256,
-    "max_features": 0.8,
+    "max_samples": 1024,
+    "max_features": 1.0,
     "preprocessing": "raw",
     "population": "tout_le_train"
   },
   "preprocessing": "raw",
   "preprocessing_params": null,
   "threshold": {
-    "decision_offset_shift": -0.030094606575989724,
+    "decision_offset_shift": 0.003978680992296729,
     "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"
   },
   "feature_schema_version": "edi-features-v1",
@@ -34,9 +34,9 @@
   "dataset_file": "ml/data/dataset.csv",
   "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
   "reference_population": {
-    "rows": 5412,
+    "rows": 6600,
     "population": "tout_le_train",
-    "definition": "partition train, EUR, synthétique, développement, toutes étiquettes ignorées"
+    "definition": "partitions train et validation, EUR, synthétique, développement, toutes étiquettes ignorées"
   },
   "score_convention": "decision_function : < 0 atypique, > 0 normal, = 0 frontière à revoir",
   "status": "indicatif : ne modifie ni la conformité ni le code du rapport",
@@ -44,39 +44,24 @@
   "joblib_version": "1.5.3",
   "numpy_version": "2.4.4",
   "python_version": "3.12.10",
-  "protocol_sha256": "988446b0c815fbd47a80a34d42db3c98bee9b8d670e2abe889aa34851127c329",
+  "protocol_sha256": "f1c81e8318ebb0d0d351306165ff36a25da65d94bd99d1d052961568f3d32399",
+  "folds_sha256": "a900250b2cffaaec316525493de948808a6f6ea6873a9492f1140def86598888",
   "selection": {
-    "search_budget": 108,
-    "validation": {
-      "n": 1188,
-      "positives": 91,
-      "prevalence": 0.0765993265993266,
-      "tp": 80,
-      "fp": 26,
-      "tn": 1071,
-      "fn": 11,
-      "accuracy": 0.9688552188552189,
-      "balanced_accuracy": 0.927709938193074,
-      "precision": 0.7547169811320755,
-      "recall": 0.8791208791208791,
-      "f1": 0.8121827411167513,
-      "false_positive_rate": 0.023701002734731084,
-      "false_negative_rate": 0.12087912087912088,
-      "flagged": 106,
-      "flagged_share": 0.08922558922558922,
-      "boundary": 0,
-      "average_precision": 0.9330877254511857,
-      "roc_auc": 0.9867971590852174
+    "search_budget": 32,
+    "config": {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
     },
-    "validation_operational": {
-      "recall_under_constraints": 0.8461538461538461,
-      "threshold": -0.030094606575989724,
-      "rule": "RAPPEL_SOUS_CONTRAINTES",
-      "recall": 0.8461538461538461,
-      "precision": 0.9506172839506173,
-      "false_positive_rate": 0.0036463081130355514,
-      "f1": 0.8953488372093024,
-      "feasible_under_constraints": true
-    }
+    "robust_recall": 0.7080459770114943,
+    "mean_recall": 0.7218390804597702,
+    "std_recall": 0.014898254479098526,
+    "mean_average_precision": 0.9128195734611104,
+    "threshold": 0.003978680992296729
   }
 }
