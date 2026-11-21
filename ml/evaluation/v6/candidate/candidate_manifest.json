@@ -1,0 +1,35 @@
+{
+  "method": "random_forest",
+  "config": {
+    "method": "random_forest",
+    "features": "etendues_7",
+    "n_estimators": 300,
+    "max_features": "sqrt",
+    "max_depth": 12,
+    "min_samples_leaf": 1,
+    "class_weight": null
+  },
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes",
+    "ecart_tva_ventilations_ht",
+    "nb_ventilations_tva"
+  ],
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
+  "preprocessing_params": null,
+  "threshold": -0.5016739766081871,
+  "seed": 42,
+  "score_convention": "plus bas = plus atypique ; signalé si score − seuil < 0",
+  "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
+  "protocol_sha256": "c1533d8c4d02ff3c23c9073e50acb1ee1eb52392ace016cbd3760a758e562e47",
+  "folds_sha256": "a900250b2cffaaec316525493de948808a6f6ea6873a9492f1140def86598888",
+  "model_sha256": "6ea45be4577672be4d1f236e5869c235b027f842a6b04f4225102189f6ed6e93",
+  "training_population": "développement complet (train + validation)",
+  "sklearn_version": "1.6.1",
+  "joblib_version": "1.5.3",
+  "numpy_version": "2.4.4",
+  "python_version": "3.12.10"
+}

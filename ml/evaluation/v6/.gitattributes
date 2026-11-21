@@ -1,0 +1,4 @@
+# Octets des resultats et du candidat conserves tels quels (empreintes controlees).
+*.csv -text
+*.json -text
+*.joblib binary
