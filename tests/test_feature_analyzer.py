@@ -141,15 +141,18 @@ def test_shipped_stats_come_from_the_train_reference_population_only():
     dataset = ROOT / "ml" / "data" / "dataset.csv"
     assert stats["dataset_sha256"] == hashlib.sha256(dataset.read_bytes()).hexdigest()
     rows = trainer.load_rows(dataset)
-    reference = trainer.reference_population(rows)
-    expected = fa.compute_reference_stats(reference, stats["dataset_sha256"])
+    manifest = json.loads((ROOT / "ml" / "artifacts" / "model_manifest.json").read_text(encoding="utf-8"))
+    assert stats["population"] == manifest["reference_population"]["population"] == fa.model_population()
+    reference = trainer.reference_population(rows, stats["population"])
+    assert len(reference) == manifest["reference_population"]["rows"]
+    expected = fa.compute_reference_stats(reference, stats["dataset_sha256"], stats["population"])
     for name in FEATURE_NAMES:
         assert stats["features"][name]["mean"] == pytest.approx(expected["features"][name]["mean"], rel=1e-12)
         assert stats["features"][name]["std"] == pytest.approx(expected["features"][name]["std"], rel=1e-12)
         assert stats["features"][name]["n"] == len(reference)
     everything = fa.compute_reference_stats([r for r in rows if r["currency"] == "EUR"], "x")
     assert everything["features"]["total_ht"]["mean"] != stats["features"]["total_ht"]["mean"]  # pas de fuite
-    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v2" / "evaluation.json").read_text(encoding="utf-8"))
+    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v3" / "evaluation.json").read_text(encoding="utf-8"))
     for name in FEATURE_NAMES:  # même population que le comparateur z-score de R26
         assert stats["features"][name]["mean"] == pytest.approx(evaluation["reference_stats"][name]["mean"], rel=1e-9)
         assert stats["features"][name]["std"] == pytest.approx(evaluation["reference_stats"][name]["std"], rel=1e-9)
@@ -173,3 +176,17 @@ def test_build_stats_reproduces_the_shipped_file(tmp_path):
     shipped = json.loads(SHIPPED_STATS.read_text(encoding="utf-8"))
     assert rebuilt == shipped
     assert (tmp_path / "stats.json").read_bytes() == SHIPPED_STATS.read_bytes().replace(b"\r\n", b"\n")
+
+
+def test_stats_population_is_validated(tmp_path):
+    with pytest.raises(fa.FeatureAnalysisError, match="POPULATION_UNKNOWN"):
+        fa.compute_reference_stats([{n: 1 for n in FEATURE_NAMES}], "x", "inventee")
+    bad = tmp_path / "manifest.json"
+    bad.write_text(json.dumps({"reference_population": {"population": "inventee"}}), encoding="utf-8")
+    with pytest.raises(fa.FeatureAnalysisError, match="POPULATION_UNKNOWN"):
+        fa.model_population(bad)
+    with pytest.raises(fa.FeatureAnalysisError, match="MODEL_MANIFEST_UNAVAILABLE"):
+        fa.model_population(tmp_path / "absent.json")
+    stats = fa.compute_reference_stats([{n: 1 for n in FEATURE_NAMES}, {n: 3 for n in FEATURE_NAMES}], "x",
+                                       "tout_le_train")
+    assert stats["population"] == "tout_le_train" and stats["features"]["total_ht"]["std"] == 1.0

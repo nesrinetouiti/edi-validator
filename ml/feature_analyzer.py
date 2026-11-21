@@ -1,7 +1,8 @@
 """R27 — explications statistiques indicatives par z-score.
 
-Les moyennes et écarts types (population, ddof = 0) sont calculés sur la population de
-référence de la partition `train` uniquement (celle du modèle R26) et versionnés dans
+Les moyennes et écarts types (population, ddof = 0) sont calculés sur la population
+d'entraînement réellement retenue par le modèle livré (partition `train` uniquement, population
+lue dans son manifeste) et versionnés dans
 `ml/artifacts/feature_stats.json` avec les empreintes du dataset et du schéma. Un écart type
 nul donne `NON_VARIANT` et `z_score = None` (jamais un zéro inventé). Seuils indicatifs
 |z| > 2 (atypique) et |z| > 3 (très atypique), tolérance de calcul de 1e-9 aux frontières.
@@ -33,6 +34,12 @@ TOLERANCE = 1e-9
 LEVELS = ("NORMAL", "ATYPIQUE", "TRES_ATYPIQUE", "NON_VARIANT")
 SUSPECT_LEVELS = ("ATYPIQUE", "TRES_ATYPIQUE")
 DOMAIN_CURRENCY = "EUR"
+MODEL_MANIFEST = ROOT / "ml" / "artifacts" / "model_manifest.json"
+POPULATION_DEFINITIONS = {
+    "etiquette_0": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
+    "tout_le_train": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes "
+                     "(ignorées), population d'entraînement du modèle livré",
+}
 LABELS = {
     "total_ht": "Total hors TVA", "total_tva": "Total de TVA", "taux_tva": "Taux de TVA dominant",
     "ratio_tva_ht": "Rapport TVA / hors TVA", "nb_lignes": "Nombre de lignes",
@@ -85,8 +92,10 @@ class FeatureAnalysisResult:
                 "limits": self.limits, "status": "indicatif"}
 
 
-def compute_reference_stats(rows: Iterable[Mapping], dataset_sha256: str) -> dict:
+def compute_reference_stats(rows: Iterable[Mapping], dataset_sha256: str, population: str = "etiquette_0") -> dict:
     """Moyenne et écart type (population, ddof = 0) de chaque feature sur `rows`."""
+    if population not in POPULATION_DEFINITIONS:
+        raise FeatureAnalysisError("POPULATION_UNKNOWN")
     rows = list(rows)
     if not rows:
         raise FeatureAnalysisError("REFERENCE_EMPTY")
@@ -97,18 +106,31 @@ def compute_reference_stats(rows: Iterable[Mapping], dataset_sha256: str) -> dic
         features[name] = {"mean": mean, "std": math.sqrt(math.fsum((v - mean) ** 2 for v in values) / len(values)),
                           "n": len(values)}
     return {"features": features, "dataset_sha256": dataset_sha256, "feature_schema_sha256": feature_schema_sha256(),
-            "definition": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, étiquette 0 (population du modèle R26)",
+            "population": population, "definition": POPULATION_DEFINITIONS[population],
             "ddof": 0, "domain": {"currency": DOMAIN_CURRENCY},
             "thresholds": {"atypical": THRESHOLD_ATYPICAL, "very_atypical": THRESHOLD_VERY_ATYPICAL,
                            "tolerance": TOLERANCE}}
 
 
-def build_stats(dataset: Path = DATASET, out: Path = STATS_PATH) -> dict:
-    """Statistiques de la population de référence du train, écrites avec leurs empreintes."""
+def model_population(manifest: Path = MODEL_MANIFEST) -> str:
+    """Population d'entraînement inscrite dans le manifeste du modèle livré."""
+    try:
+        data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise FeatureAnalysisError("MODEL_MANIFEST_UNAVAILABLE") from None
+    population = (data.get("reference_population") or {}).get("population")
+    if population not in POPULATION_DEFINITIONS:
+        raise FeatureAnalysisError("POPULATION_UNKNOWN")
+    return population
+
+
+def build_stats(dataset: Path = DATASET, out: Path = STATS_PATH, population: Optional[str] = None) -> dict:
+    """Statistiques de la population d'entraînement du modèle livré, écrites avec leurs empreintes."""
     from ml import trainer
 
-    stats = compute_reference_stats(trainer.reference_population(trainer.load_rows(dataset)),
-                                    hashlib.sha256(Path(dataset).read_bytes()).hexdigest())
+    population = population or model_population()
+    stats = compute_reference_stats(trainer.reference_population(trainer.load_rows(dataset), population),
+                                    hashlib.sha256(Path(dataset).read_bytes()).hexdigest(), population)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")

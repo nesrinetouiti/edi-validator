@@ -1,0 +1,1158 @@
+{
+  "version": "edi-if-protocol-v3",
+  "previous_versions": {
+    "v1": "ml/evaluation/protocol.json",
+    "v2": "ml/evaluation/v2/protocol.json",
+    "note": "résultats historiques conservés ; le test du dataset a été consulté pour v2"
+  },
+  "motivation": "v2 non qualifié (rappel 0,586) ; analyse des faux négatifs sur la validation : taux rares hors du support de la référence mais scores proches des normaux (l'Isolation Forest ne mesure pas la distance au-delà du support appris), part des TVA incohérentes indiscernable des documents multi-taux ; hypothèse principale : population d'entraînement non filtrée par l'étiquette",
+  "populations": {
+    "etiquette_0": "partition train, EUR, synthétique, développement, étiquette 0",
+    "tout_le_train": "partition train, EUR, synthétique, développement, toutes étiquettes ignorées"
+  },
+  "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes"
+  ],
+  "preprocessings": {
+    "raw": "valeurs brutes",
+    "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes",
+    "signed_log_pca": "signed_log puis centrage et rotation sur les composantes principales de la population d'entraînement (appris sur le train seul)"
+  },
+  "search_space": [
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "etiquette_0"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "raw",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 1.0,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.8,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 4096,
+      "max_features": 0.6,
+      "preprocessing": "signed_log_pca",
+      "population": "tout_le_train"
+    }
+  ],
+  "search_budget": 108,
+  "stopping_rule": "une seule passe sur le budget ; si la configuration retenue n'atteint pas sur la validation un rappel ≥ 0,80 sous contraintes, arrêt : verdict NON_QUALIFIE, ensemble de confirmation non lu (conservé pour une campagne ultérieure), aucune recherche supplémentaire",
+  "selection": {
+    "partition": "validation",
+    "primary": "rappel maximal sous contraintes (précision ≥ 0,95 et faux positifs ≤ 1 %)",
+    "tie_break": "average precision, puis configuration la plus simple"
+  },
+  "threshold": {
+    "partition": "validation",
+    "rule": "plus grand rappel sous contraintes ; à défaut, plus grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1",
+    "constraints": {
+      "min_precision": 0.95,
+      "max_false_positive_rate": 0.01
+    },
+    "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"
+  },
+  "stability": {
+    "partition": "validation",
+    "random_states": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      42
+    ]
+  },
+  "comparator": "z-score : -max |z| (statistiques de la population d'entraînement), seuil calibré sur la validation par la même règle",
+  "confirmation": {
+    "file": "ml/data/confirmation/confirmation.csv",
+    "sha256": "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23",
+    "rule": "lu une seule fois après figement du modèle, du prétraitement et du seuil"
+  },
+  "historical_test": "test du dataset (gabarits inédits, distribution décalée), consulté pour v2 : rapporté, jamais utilisé pour une décision",
+  "uncertainty": "intervalles percentiles 95 % par rééchantillonnage des familles (1000 tirages)",
+  "qualification": {
+    "subset": "confirmation",
+    "accuracy_min": 0.9,
+    "precision_min": 0.9,
+    "recall_min": 0.8,
+    "false_positive_rate_max": 0.01,
+    "accuracy_target": 0.95,
+    "precision_target": 0.95
+  },
+  "qualification_rule": "QUALIFIE si, sur l'ensemble de confirmation, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; sinon NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)",
+  "justification": {
+    "recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
+    "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"
+  },
+  "limits": "population contaminée : les anomalies non étiquetées du train viennent du même mécanisme de génération que celles de la validation et de la confirmation, ce qui rend l'évaluation optimiste face à des types d'anomalies inédits"
+}

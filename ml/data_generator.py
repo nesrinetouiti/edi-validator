@@ -1192,7 +1192,114 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
     }
 
 
+# ---------------------------------------------------------------------------
+# Ensemble de confirmation (évaluation finale non consultée, figée avant la sélection)
+# ---------------------------------------------------------------------------
+
+CONFIRMATION_SEED = 20261122
+CONFIRMATION_DIR = DATA_DIR / "confirmation"
+CONFIRMATION_VERSION = "edi-confirmation-v1"
+CONFIRMATION_CONFIG = GenerationConfig(n_normal_per_profile=200, anomalies_per_kind_per_profile=5,
+                                       banal_violations_per_profile=8, include_project_corpus=False)
+
+
+def build_confirmation_set(seed: int = CONFIRMATION_SEED, out_dir: Path = CONFIRMATION_DIR,
+                           config: GenerationConfig = CONFIRMATION_CONFIG, report_dir: Optional[Path] = None) -> dict:
+    """Documents nouveaux (graine, familles et numéros distincts du dataset) rendus avec les seuls gabarits
+    réservés au test, selon le même mécanisme de génération que le développement ; même qualification
+    indépendante que le dataset. Écrit dans un dossier séparé : le dataset n'est pas modifié."""
+    import tempfile
+
+    report_dir = Path(report_dir or tempfile.mkdtemp(prefix="edi_confirmation_"))
+    rng = random.Random(seed)
+    docs = []
+    for profile_id in TEMPLATES:
+        docs += _group_documents(rng, profile_id, config, first_index=40000, n_normal=config.n_normal_per_profile,
+                                 per_kind=config.anomalies_per_kind_per_profile,
+                                 n_banal=config.banal_violations_per_profile,
+                                 templates=TEMPLATE_POOLS[profile_id]["holdout"], subset="confirmation",
+                                 cross_profile=False)
+    for doc in docs:
+        if doc["spec"].profile_id == "AIFE_BASE_UBL_INVOICE":
+            avoid_half_cent_ties(doc["spec"])
+    xml_dir = out_dir / "generated_xml"
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    for child in xml_dir.glob("*.xml"):
+        child.unlink()
+    for doc in docs:
+        spec = doc["spec"]
+        doc["path"] = xml_dir / f"{spec.profile_id}__{spec.number}.xml"
+        if doc["path"].exists():
+            raise ValueError(f"DOCUMENT_ID_COLLISION: {doc['path'].name}")
+        doc["path"].write_bytes(render(spec))
+    rows, exclusions, qualification = [], [], []
+    for doc in docs:
+        spec = doc["spec"]
+        report, record, reason = evaluate_document(doc["path"], _context(spec.profile_id), report_dir)
+        if record is None:
+            exclusions.append({"doc_id": doc["path"].stem, "origin": "SYNTHETIQUE_GENERE",
+                               "generation_method": doc["method"], "profile_id": spec.profile_id, "reason": reason,
+                               "processing_status": report.get("processing_status"),
+                               "xsd_status": report.get("xsd_status")})
+            qualification.append(f"{doc['path'].stem}: document généré non extractible ({reason})")
+            continue
+        qualification += qualify_generated(doc, report, record)
+        status, _rules = expected_outcome(spec, doc["method"], doc["kind"])
+        row = _row(doc["path"].stem, doc["family_id"], "SYNTHETIQUE_GENERE", doc["method"], spec.profile_id, report,
+                   record, label=doc["label"], kind=doc["kind"], traits=spec.traits(), violation=doc["violation"],
+                   expected=status, template=spec.template, subset="confirmation")
+        row["split"] = "confirmation"
+        rows.append(row)
+    if qualification:
+        raise ValueError(f"CONFIRMATION_INVALID ({len(qualification)}): " + " | ".join(qualification[:8]))
+    dataset = load_dataset_rows(DATA_DIR / "dataset.csv")
+    shared_sha = {r["source_document_sha256"] for r in rows} & {r["source_document_sha256"] for r in dataset}
+    shared_families = {r["family_id"] for r in rows} & {r["family_id"] for r in dataset}
+    dev_vectors = {tuple(str(r[n]) for n in ("total_ht", "total_tva", "taux_tva", "ratio_tva_ht", "nb_lignes"))
+                   for r in dataset if r["split"] in ("train", "validation")}
+    shared_vectors = [r["doc_id"] for r in rows
+                      if tuple(str(r[n]) for n in ("total_ht", "total_tva", "taux_tva", "ratio_tva_ht", "nb_lignes"))
+                      in dev_vectors]
+    dev_templates = {r["template_id"] for r in dataset if r["split"] in ("train", "validation") and r["template_id"]}
+    if shared_sha or shared_families or shared_vectors or {r["template_id"] for r in rows} & dev_templates:
+        raise ValueError("CONFIRMATION_NOT_INDEPENDENT")
+    _write_csv(out_dir / "confirmation.csv", rows, DATASET_COLUMNS)
+    _write_csv(out_dir / "non_extractibles.csv", exclusions, EXCLUSION_COLUMNS)
+    listing = "".join(f"{d['path'].name}:{file_sha256(d['path'])}\n" for d in docs)
+    manifest = {
+        "version": CONFIRMATION_VERSION, "generator_sha256_lf": text_sha256(Path(__file__)), "seed": seed,
+        "command": "python -m ml.data_generator --confirmation",
+        "purpose": ("évaluation finale non consultée, générée et versionnée avant la sélection du modèle ; "
+                    "aucune décision de modélisation n'en dépend"),
+        "independence": {"documents_shared_with_dataset": 0, "families_shared_with_dataset": 0,
+                         "feature_vectors_shared_with_development": 0, "templates_shared_with_development": 0,
+                         "templates": "gabarits réservés au test du dataset (déjà consulté pour le modèle v2)",
+                         "generation_mechanism": "identique au développement (mêmes lois de tirage)"},
+        "files": {"confirmation.csv": file_sha256(out_dir / "confirmation.csv"),
+                  "non_extractibles.csv": file_sha256(out_dir / "non_extractibles.csv")},
+        "generated_xml": {"count": len(docs), "sha256_of_listing": hashlib.sha256(listing.encode()).hexdigest()},
+        "generation_hypotheses": {k: v for k, v in config.__dict__.items()},
+        "counts": {"rows": len(rows), "excluded": len(exclusions),
+                   "by_profile": _counts(rows, "profile_id"), "by_label": _counts(rows, "label_anomalie"),
+                   "by_kind": _counts(rows, "anomaly_kind"), "families": len({r["family_id"] for r in rows})},
+        "qualification": {"documents_generated": len(docs), "feature_or_compliance_discrepancies": 0},
+    }
+    (out_dir / "confirmation_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                                                        encoding="utf-8", newline="\n")
+    shutil.rmtree(report_dir, ignore_errors=True)
+    return manifest
+
+
+def load_dataset_rows(path: Path) -> list[dict]:
+    with Path(path).open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
 def main(argv: list[str]) -> int:
+    if "--confirmation" in argv:
+        manifest = build_confirmation_set()
+        print(json.dumps(manifest["counts"], ensure_ascii=False, indent=2))
+        return 0
     manifest = build_dataset()
     print(json.dumps(manifest["counts"], ensure_ascii=False, indent=2))
     return 0

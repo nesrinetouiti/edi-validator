@@ -1,23 +1,25 @@
 """Isolation Forest : protocole figé, sélection, calibration du seuil, entraînement reproductible
-et évaluation finale sur un holdout réservé.
+et évaluation finale sur un ensemble de confirmation jamais consulté.
 
-Population de référence : documents synthétiques de développement étiquetés 0, partition `train`,
-devise du domaine (EUR). Les anomalies injectées, les documents non étiquetés, la validation et le
-test ne servent jamais à l'ajustement ; l'étiquette n'est jamais une entrée du modèle, qui ne voit
-que les cinq features contractuelles.
+Population d'entraînement (dimension du protocole v3) : documents synthétiques de développement de la
+partition `train`, devise du domaine (EUR), soit « etiquette_0 » (étiquetés 0 seulement, apprentissage de
+la normalité), soit « tout_le_train » (tous les documents, étiquettes ignorées : apprentissage non
+supervisé classique sur une population contaminée). L'étiquette n'est jamais une entrée du modèle, qui ne
+voit que les cinq features contractuelles ; la validation, le test et la confirmation ne servent jamais à
+l'ajustement.
 
-Protocole v2 (`PROTOCOL`, écrit et haché dans `ml/evaluation/v2/protocol.json` avant toute mesure) :
-budget figé de configurations ; pour chacune, entraînement sur la référence puis mesure sur la
-validation ; sélection par le rappel atteignable sous les contraintes opérationnelles (précision
-≥ 0,95 et taux de faux positifs ≤ 1 % sur la validation), départage par l'average precision puis
-par la simplicité ; seuil de décision calibré sur la validation et intégré au modèle (décalage de
-`offset_`) ; test (gabarits inédits, distribution décalée) lu une seule fois, modèle, prétraitement
-et seuil figés. Le protocole v1 (`ml/evaluation/protocol.json`) et ses résultats restent l'historique.
+Protocole v3 (`PROTOCOL`, écrit et haché dans `ml/evaluation/v3/protocol.json` avant toute mesure) :
+budget figé de configurations ; sélection sur la validation par le rappel atteignable sous les
+contraintes opérationnelles (précision ≥ 0,95 et faux positifs ≤ 1 %), départage par l'average precision
+puis par la simplicité ; seuil calibré sur la validation et intégré au modèle (décalage de `offset_`) ;
+qualification sur l'ensemble de confirmation (`ml/data/confirmation/`, généré et figé avant la sélection,
+empreinte inscrite dans le protocole), lu une seule fois. Le test du dataset, consulté pour le modèle v2,
+est rapporté comme historique. Les protocoles v1 et v2 et leurs résultats restent l'historique.
 
 Convention du score inchangée : `decision_function` ; < 0 atypique (signalé), > 0 normal, = 0
 frontière à revoir. Le score est indicatif : il ne modifie jamais la conformité ni le code du rapport.
 
-Commande : `python -m ml.trainer` (depuis la racine, dataset présent).
+Commande : `python -m ml.trainer` (depuis la racine, dataset et ensemble de confirmation présents).
 """
 from __future__ import annotations
 
@@ -41,44 +43,58 @@ from ml.models import FEATURE_NAMES, FEATURE_SCHEMA_VERSION, feature_schema_sha2
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "ml" / "data" / "dataset.csv"
+CONFIRMATION = ROOT / "ml" / "data" / "confirmation" / "confirmation.csv"
 ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
-EVALUATION_DIR = ROOT / "ml" / "evaluation" / "v2"
-HISTORICAL_PROTOCOL = ROOT / "ml" / "evaluation" / "protocol.json"   # protocole v1, conservé
+EVALUATION_DIR = ROOT / "ml" / "evaluation" / "v3"
+HISTORICAL_PROTOCOL = ROOT / "ml" / "evaluation" / "protocol.json"        # protocole v1, conservé
+HISTORICAL_PROTOCOL_V2 = ROOT / "ml" / "evaluation" / "v2" / "protocol.json"  # protocole v2, conservé
 MODEL_FILE = "model.joblib"
 MANIFEST_FILE = "model_manifest.json"
 PROTOCOL_FILE = "protocol.json"
-MODEL_VERSION = "edi-isolation-forest-v2"
+MODEL_VERSION = "edi-isolation-forest-v3"
 DOMAIN_CURRENCY = "EUR"
 PREPROCESSINGS = ("raw", "signed_log", "signed_log_pca")
+POPULATIONS = ("etiquette_0", "tout_le_train")
+CONFIRMATION_SHA256 = "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23"
 
 BASELINE_CONFIG = {"n_estimators": 200, "contamination": "auto", "random_state": 42, "n_jobs": 1,
-                   "max_samples": "auto", "max_features": 1.0, "preprocessing": "raw"}
+                   "max_samples": "auto", "max_features": 1.0, "preprocessing": "raw", "population": "etiquette_0"}
 SEARCH_SPACE = [
-    dict(BASELINE_CONFIG, preprocessing=pre, n_estimators=n, max_samples=ms, max_features=mf)
+    dict(BASELINE_CONFIG, population=pop, preprocessing=pre, n_estimators=n, max_samples=ms, max_features=mf)
+    for pop in POPULATIONS
     for pre in PREPROCESSINGS
-    for n in (200, 500)
-    for ms in (256, 1024)
-    for mf in (1.0, 0.8)
+    for n in (500, 1000)
+    for ms in (256, 1024, 4096)
+    for mf in (1.0, 0.8, 0.6)
 ]
 CONSTRAINTS = {"min_precision": 0.95, "max_false_positive_rate": 0.01}
-QUALIFICATION = {"subset": "gabarits_inedits", "accuracy_min": 0.90, "precision_min": 0.90, "recall_min": 0.80,
+QUALIFICATION = {"subset": "confirmation", "accuracy_min": 0.90, "precision_min": 0.90, "recall_min": 0.80,
                  "false_positive_rate_max": 0.01, "accuracy_target": 0.95, "precision_target": 0.95}
 STABILITY_SEEDS = (0, 1, 2, 3, 4, 42)
 BOOTSTRAP_REPLICATES = 1000
 PREDICTION_COLUMNS = ("doc_id", "family_id", "profile_id", "evaluation_subset", "generation_method", "anomaly_kind",
                       "label_anomalie", "compliance_status", "split", "score", "is_suspect")
 PROTOCOL = {
-    "version": "edi-if-protocol-v2",
-    "previous_version": "edi-if-protocol-v1 (ml/evaluation/protocol.json), résultats historiques conservés",
-    "reference_population": "partition train, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
+    "version": "edi-if-protocol-v3",
+    "previous_versions": {"v1": "ml/evaluation/protocol.json", "v2": "ml/evaluation/v2/protocol.json",
+                          "note": "résultats historiques conservés ; le test du dataset a été consulté pour v2"},
+    "motivation": ("v2 non qualifié (rappel 0,586) ; analyse des faux négatifs sur la validation : taux rares hors du "
+                   "support de la référence mais scores proches des normaux (l'Isolation Forest ne mesure pas la "
+                   "distance au-delà du support appris), part des TVA incohérentes indiscernable des documents "
+                   "multi-taux ; hypothèse principale : population d'entraînement non filtrée par l'étiquette"),
+    "populations": {"etiquette_0": "partition train, EUR, synthétique, développement, étiquette 0",
+                    "tout_le_train": "partition train, EUR, synthétique, développement, toutes étiquettes ignorées"},
     "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
     "features": list(FEATURE_NAMES),
     "preprocessings": {"raw": "valeurs brutes",
                        "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes",
                        "signed_log_pca": "signed_log puis centrage et rotation sur les composantes principales "
-                                         "de la population de référence (appris sur le train seul)"},
+                                         "de la population d'entraînement (appris sur le train seul)"},
     "search_space": SEARCH_SPACE,
     "search_budget": len(SEARCH_SPACE),
+    "stopping_rule": ("une seule passe sur le budget ; si la configuration retenue n'atteint pas sur la validation un "
+                      "rappel ≥ 0,80 sous contraintes, arrêt : verdict NON_QUALIFIE, ensemble de confirmation non lu "
+                      "(conservé pour une campagne ultérieure), aucune recherche supplémentaire"),
     "selection": {"partition": "validation",
                   "primary": "rappel maximal sous contraintes (précision ≥ 0,95 et faux positifs ≤ 1 %)",
                   "tie_break": "average precision, puis configuration la plus simple"},
@@ -86,17 +102,22 @@ PROTOCOL = {
                   "avec faux positifs ≤ 1 % ; à défaut, plus grand F1", "constraints": CONSTRAINTS,
                   "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"},
     "stability": {"partition": "validation", "random_states": list(STABILITY_SEEDS)},
-    "comparator": "z-score : -max |z| (statistiques de la population de référence), seuil calibré sur la "
+    "comparator": "z-score : -max |z| (statistiques de la population d'entraînement), seuil calibré sur la "
                   "validation par la même règle",
-    "test": "lu une seule fois après figement du modèle, du prétraitement et du seuil ; sous-ensembles "
-            "« gabarits_inedits » (qualification) et « distribution_decalee » (robustesse) rapportés séparément",
+    "confirmation": {"file": "ml/data/confirmation/confirmation.csv", "sha256": CONFIRMATION_SHA256,
+                     "rule": "lu une seule fois après figement du modèle, du prétraitement et du seuil"},
+    "historical_test": "test du dataset (gabarits inédits, distribution décalée), consulté pour v2 : rapporté, "
+                       "jamais utilisé pour une décision",
     "uncertainty": f"intervalles percentiles 95 % par rééchantillonnage des familles ({BOOTSTRAP_REPLICATES} tirages)",
     "qualification": QUALIFICATION,
-    "qualification_rule": ("QUALIFIE si, sur les gabarits inédits, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 "
-                           "et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; "
+    "qualification_rule": ("QUALIFIE si, sur l'ensemble de confirmation, accuracy ≥ 0,90, précision ≥ 0,90, rappel "
+                           "≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; "
                            "sinon NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)"),
     "justification": {"recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
                       "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"},
+    "limits": ("population contaminée : les anomalies non étiquetées du train viennent du même mécanisme de "
+               "génération que celles de la validation et de la confirmation, ce qui rend l'évaluation optimiste "
+               "face à des types d'anomalies inédits"),
 }
 
 
@@ -144,10 +165,14 @@ def split_rows(rows, split: str) -> list[dict]:
     return [r for r in rows if r.get("split") == split]
 
 
-def reference_population(rows) -> list[dict]:
-    return [r for r in in_domain(split_rows(rows, "train"))
-            if str(r.get("label_anomalie")) == "0" and r.get("origin") == "SYNTHETIQUE_GENERE"
-            and not r.get("evaluation_subset")]
+def reference_population(rows, population: str = "etiquette_0") -> list[dict]:
+    """Population d'entraînement : train, EUR, synthétique, développement ; « etiquette_0 » garde les seuls
+    documents étiquetés 0, « tout_le_train » garde tous les documents sans regarder l'étiquette."""
+    if population not in POPULATIONS:
+        raise ValueError("POPULATION_UNKNOWN")
+    base = [r for r in in_domain(split_rows(rows, "train"))
+            if r.get("origin") == "SYNTHETIQUE_GENERE" and not r.get("evaluation_subset")]
+    return base if population == "tout_le_train" else [r for r in base if str(r.get("label_anomalie")) == "0"]
 
 
 # ---------------------------------------------------------------------------
@@ -314,7 +339,7 @@ def fit_model(rows, config: Mapping[str, Any]):
     du prétraitement)."""
     from sklearn.ensemble import IsolationForest
 
-    reference = reference_population(rows)
+    reference = reference_population(rows, config.get("population", "etiquette_0"))
     if len(reference) < 50:
         raise ValueError("REFERENCE_POPULATION_TOO_SMALL")
     matrix = feature_matrix(reference)
@@ -337,8 +362,8 @@ def _xy(rows) -> tuple[list[dict], np.ndarray]:
 
 
 def _complexity(config: Mapping[str, Any]) -> tuple:
-    return (PREPROCESSINGS.index(config["preprocessing"]), config["n_estimators"], config["max_samples"],
-            -config["max_features"])
+    return (POPULATIONS.index(config.get("population", "etiquette_0")), PREPROCESSINGS.index(config["preprocessing"]),
+            config["n_estimators"], config["max_samples"], -config["max_features"])
 
 
 def choose(experiments: list[dict]) -> dict:
@@ -357,8 +382,8 @@ def evaluate_config(rows, config: Mapping[str, Any]) -> dict:
                                        if calibration["feasible_under_constraints"] else 0.0, **calibration}}
 
 
-def select_model(rows, search_space=SEARCH_SPACE) -> tuple[dict, list[dict]]:
-    experiments = [evaluate_config(rows, config) for config in search_space]
+def select_model(rows, search_space=None) -> tuple[dict, list[dict]]:
+    experiments = [evaluate_config(rows, config) for config in (SEARCH_SPACE if search_space is None else search_space)]
     return choose(experiments)["config"], experiments
 
 
@@ -416,7 +441,8 @@ def train_model(dataset: Path, config: Mapping[str, Any], artifacts_dir: Path = 
         "feature_schema_version": FEATURE_SCHEMA_VERSION, "feature_schema_sha256": feature_schema_sha256(),
         "features": list(FEATURE_NAMES), "domain": {"currency": DOMAIN_CURRENCY},
         "dataset_file": "ml/data/dataset.csv", "dataset_sha256": sha256_file(dataset),
-        "reference_population": {"rows": n_ref, "definition": PROTOCOL["reference_population"]},
+        "reference_population": {"rows": n_ref, "population": config.get("population", "etiquette_0"),
+                                 "definition": PROTOCOL["populations"][config.get("population", "etiquette_0")]},
         "score_convention": "decision_function : < 0 atypique, > 0 normal, = 0 frontière à revoir",
         "status": "indicatif : ne modifie ni la conformité ni le code du rapport",
         **env,
@@ -511,9 +537,25 @@ def _write_predictions(path: Path, rows, scores) -> None:
     _atomic_write_text(path, buffer.getvalue())
 
 
+def load_confirmation(path: Path, expected_sha256: str, dataset_rows) -> list[dict]:
+    """Ensemble de confirmation : empreinte figée vérifiée, indépendance du dataset contrôlée."""
+    if sha256_file(path) != expected_sha256:
+        raise ValueError("CONFIRMATION_CHANGED")
+    rows = load_rows(path)
+    if any(r["split"] != "confirmation" for r in rows):
+        raise ValueError("CONFIRMATION_SPLIT_INVALID")
+    shared_docs = {r["source_document_sha256"] for r in rows} & {r["source_document_sha256"] for r in dataset_rows}
+    shared_families = {r["family_id"] for r in rows} & {r["family_id"] for r in dataset_rows}
+    if shared_docs or shared_families:
+        raise ValueError("CONFIRMATION_NOT_INDEPENDENT")
+    return labelled(in_domain(rows))
+
+
 def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
-                   evaluation_dir: Path = EVALUATION_DIR) -> dict:
-    """Sélection et calibration sur la validation → modèle figé → stabilité → test lu une fois."""
+                   evaluation_dir: Path = EVALUATION_DIR, confirmation_path: Path = CONFIRMATION,
+                   confirmation_sha256: str = CONFIRMATION_SHA256) -> dict:
+    """Sélection et calibration sur la validation → modèle figé → stabilité → confirmation lue une fois
+    (si le seuil de validation est atteint) → test historique rapporté."""
     from ml.detector import AnomalyDetector
 
     protocol_sha = freeze_protocol(evaluation_dir)
@@ -529,7 +571,7 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
 
     artifact = train_model(dataset, best, artifacts_dir, threshold=threshold, extra_manifest={
         "protocol_sha256": protocol_sha,
-        "selection": {"search_budget": len(SEARCH_SPACE), "validation": selected["validation"],
+        "selection": {"search_budget": len(experiments), "validation": selected["validation"],
                       "validation_operational": selected["validation_operational"]}})
     detector = AnomalyDetector.load(artifacts_dir)
     if isinstance(detector, str):
@@ -540,7 +582,7 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     stability = []
     for seed in STABILITY_SEEDS:
         stability.append(evaluate_config(rows, dict(best, random_state=seed)) | {"random_state": seed})
-    stats = reference_stats(reference_population(rows))
+    stats = reference_stats(reference_population(rows, best["population"]))
     z_validation = zscore_scores(stats, feature_matrix(validation_rows))
     z_calibration = calibrate_threshold(validation_labels, z_validation)
 
@@ -562,7 +604,25 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     combined = _evaluate(test_rows, test_scores, test_labels)
     combined["zscore_reference"] = metrics(test_labels, z_test)
     unlabelled = [(r, s) for r, s, k in zip(test_all, test_scores_all, keep) if not k]
-    verdict = qualification_verdict(subsets[QUALIFICATION["subset"]]["metrics"])
+
+    # --- Confirmation : lue une seule fois, seulement si la règle d'arrêt ne s'applique pas -----
+    validation_recall = selected["validation_operational"]["recall_under_constraints"]
+    confirmation_rows, confirmation_scores = [], np.zeros(0)
+    if validation_recall < QUALIFICATION["recall_min"]:
+        confirmation = {"evaluations": 0, "sha256": confirmation_sha256,
+                        "status": "non lue : règle d'arrêt (rappel de validation sous contraintes insuffisant)"}
+        verdict = {"checks": {}, "target_95_met": False, "verdict": "NON_QUALIFIE",
+                   "reason": "SEUIL_VALIDATION_NON_ATTEINT", "validation_recall_under_constraints": validation_recall}
+    else:
+        confirmation_rows = load_confirmation(confirmation_path, confirmation_sha256, rows)
+        confirmation_scores = detector.score_vectors(feature_matrix(confirmation_rows))
+        confirmation_labels = np.array([int(r["label_anomalie"]) for r in confirmation_rows])
+        confirmation = {"evaluations": 1, "sha256": confirmation_sha256,
+                        **_evaluate(confirmation_rows, confirmation_scores, confirmation_labels)}
+        confirmation["zscore_reference"] = metrics(confirmation_labels,
+                                                   zscore_scores(stats, feature_matrix(confirmation_rows))
+                                                   - z_calibration["threshold"])
+        verdict = qualification_verdict(confirmation["metrics"])
 
     evaluation = {
         "protocol_sha256": protocol_sha, "dataset_sha256": dataset_sha, "model_sha256": artifact.model_sha256,
@@ -572,7 +632,9 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                        "zscore_calibration": z_calibration},
         "stability_validation": [{"random_state": s["random_state"], "validation": s["validation"],
                                   "validation_operational": s["validation_operational"]} for s in stability],
-        "test": {"evaluations": 1, "subsets": subsets, "combined": combined,
+        "confirmation": confirmation,
+        "test": {"status": "historique : consulté pour le modèle v2, jamais utilisé pour une décision",
+                 "subsets": subsets, "combined": combined,
                  "unlabelled_repository_documents": {
                      "documents": len(unlabelled),
                      "flagged_share": float(np.mean([s < 0 for _r, s in unlabelled])) if unlabelled else None}},
@@ -580,8 +642,8 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                           "behaviour": "IA indisponible (OUT_OF_DOMAIN_CURRENCY), aucun score"},
         "reference_stats": stats,
         "qualification": {"rule": PROTOCOL["qualification_rule"], "criteria": QUALIFICATION, **verdict},
-        "historical_v1": {"protocol": "ml/evaluation/protocol.json", "evaluation": "ml/evaluation/evaluation.json",
-                          "note": "évaluation v1 consultée, conservée comme historique, jamais réutilisée comme test"},
+        "historical": {"v1": "ml/evaluation/evaluation.json", "v2": "ml/evaluation/v2/evaluation.json",
+                       "note": "évaluations antérieures conservées ; leurs tests ne sont jamais réutilisés comme confirmation"},
         "environment": versions(),
     }
     evaluation_dir = Path(evaluation_dir)
@@ -590,14 +652,15 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     _atomic_write_text(evaluation_dir / "timings.json", json.dumps(timings, indent=2) + "\n")
     _write_predictions(evaluation_dir / "test_predictions.csv", test_all, test_scores_all)
     _write_predictions(evaluation_dir / "validation_predictions.csv", validation_rows, validation_scores)
+    if confirmation_rows:
+        _write_predictions(evaluation_dir / "confirmation_predictions.csv", confirmation_rows, confirmation_scores)
     return evaluation
 
 
 def main(argv: list[str]) -> int:
     result = run_experiment()
-    main_subset = result["test"]["subsets"][QUALIFICATION["subset"]]["metrics"]
     print(json.dumps({"selected_config": result["selected_config"], "threshold": result["threshold"],
-                      "test_gabarits_inedits": main_subset, "qualification": result["qualification"]},
+                      "confirmation": result["confirmation"].get("metrics"), "qualification": result["qualification"]},
                      ensure_ascii=False, indent=2))
     return 0
 

@@ -1,0 +1,72 @@
+{
+  "version": "edi-confirmation-v1",
+  "generator_sha256_lf": "766a8caecfcbde061d9c55645198087ea969cb0d74c07ab3b9258173cd1fc994",
+  "seed": 20261122,
+  "command": "python -m ml.data_generator --confirmation",
+  "purpose": "évaluation finale non consultée, générée et versionnée avant la sélection du modèle ; aucune décision de modélisation n'en dépend",
+  "independence": {
+    "documents_shared_with_dataset": 0,
+    "families_shared_with_dataset": 0,
+    "feature_vectors_shared_with_development": 0,
+    "templates_shared_with_development": 0,
+    "templates": "gabarits réservés au test du dataset (déjà consulté pour le modèle v2)",
+    "generation_mechanism": "identique au développement (mêmes lois de tirage)"
+  },
+  "files": {
+    "confirmation.csv": "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23",
+    "non_extractibles.csv": "1e04bf83da72d1e041d1ecce9c16f76c0697d8afaf903a27d34c854969e46e15"
+  },
+  "generated_xml": {
+    "count": 1513,
+    "sha256_of_listing": "51e9aa790eaad685410b26e3a40a94df9089cd94b8f0800fbe1ce8a00815d4be"
+  },
+  "generation_hypotheses": {
+    "n_normal_per_profile": 200,
+    "near_duplicate_rate": 0.1,
+    "anomalies_per_kind_per_profile": 5,
+    "banal_violations_per_profile": 8,
+    "out_of_domain_per_profile": 6,
+    "holdout_normal_per_profile": 150,
+    "holdout_anomalies_per_kind": 3,
+    "holdout_banal_per_profile": 6,
+    "shift_normal_per_profile": 80,
+    "shift_anomalies_per_kind": 2,
+    "shift_banal_per_profile": 4,
+    "min_admissible": 5000,
+    "cross_profile_creditnote_rate": 0.05,
+    "allowance_share": 0.15,
+    "multi_rate_share": 0.25,
+    "exempt_share": 0.04,
+    "include_project_corpus": false
+  },
+  "counts": {
+    "rows": 1513,
+    "excluded": 0,
+    "by_profile": {
+      "AIFE_BASE_UBL_INVOICE": 253,
+      "CII_D16B_INVOICE": 254,
+      "EN16931_CORE_UBL_CREDITNOTE": 249,
+      "EN16931_CORE_UBL_INVOICE": 256,
+      "PEPPOL_BIS_UBL_CREDITNOTE": 249,
+      "PEPPOL_BIS_UBL_INVOICE": 252
+    },
+    "by_label": {
+      "0": 1368,
+      "1": 145
+    },
+    "by_kind": {
+      "": 1320,
+      "COMBINEE_EXTREME_ET_TVA": 30,
+      "LIGNES_TRES_NOMBREUSES": 25,
+      "MONTANTS_EXTREMES_COHERENTS": 30,
+      "TAUX_RARE_COHERENT": 30,
+      "TVA_INCOHERENTE": 30,
+      "VIOLATION_TVA_VENTILATION_ECART": 48
+    },
+    "families": 1200
+  },
+  "qualification": {
+    "documents_generated": 1513,
+    "feature_or_compliance_discrepancies": 0
+  }
+}
