@@ -1,0 +1,328 @@
+{
+  "dataset_version": "edi-dataset-v2",
+  "generator_version": "edi-dataset-generator-v2",
+  "generator_sha256_lf": "5aa333ca6dbe0b9d97504b84d293a7c0c06a4b8625b0f6f140042b581b745bb0",
+  "command": "python -m ml.data_generator",
+  "seed": 42,
+  "feature_schema_version": "edi-features-v1",
+  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "features": [
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes"
+  ],
+  "columns": [
+    "doc_id",
+    "family_id",
+    "origin",
+    "generation_method",
+    "template_profile",
+    "profile_id",
+    "syntax",
+    "document_type",
+    "currency",
+    "source_document_sha256",
+    "total_ht",
+    "total_tva",
+    "taux_tva",
+    "ratio_tva_ht",
+    "nb_lignes",
+    "label_anomalie",
+    "anomaly_kind",
+    "generation_traits",
+    "injected_violation",
+    "expected_compliance",
+    "compliance_status",
+    "code_statut",
+    "nb_erreurs",
+    "rules_violated",
+    "licence",
+    "split"
+  ],
+  "files": {
+    "dataset.csv": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285",
+    "non_extractibles.csv": "4dc2926e4125df8a10fdf246a5969b193f42c165211902446cb012d17d94b5fd"
+  },
+  "generated_xml": {
+    "count": 2528,
+    "sha256_of_listing": "bcdd371b9308115eb4b568f8be82480331f35a577b04f774abd3190ce0b64afc",
+    "location": "ml/data/generated_xml/ (reproductible par la commande, non publié)"
+  },
+  "split": {
+    "method": "groupé par family_id (union : dérivés, copies, valeurs identiques, numéro du corpus), stratifié par profil du modèle",
+    "ratios": [
+      0.7,
+      0.15,
+      0.15
+    ],
+    "seed": 42
+  },
+  "domain": {
+    "currency": "EUR",
+    "note": "les documents d'une autre devise sont conservés et marqués, hors domaine d'entraînement"
+  },
+  "label_method": "1 : atypicité statistique injectée par le générateur ; 0 : aucune atypicité injectée (violation ordinaire comprise) ; vide : corpus du dépôt non étiqueté. Étiquette synthétique, distincte de la conformité, pas une vérité terrain réelle.",
+  "qualification": {
+    "method": "features attendues calculées depuis la spécification de génération sans l'extracteur ; conformité attendue déduite de la violation injectée et des règles exécutées par la composition déclarée du profil (expected_outcome), comparée au rapport réel",
+    "documents_generated": 2528,
+    "feature_or_compliance_discrepancies": 0,
+    "by_method_expectation": {
+      "ANOMALIE_INJECTEE | COMPLIANT | CONFORME": 182,
+      "ANOMALIE_INJECTEE | NON_COMPLIANT | CONFORME": 50,
+      "HORS_DOMAINE_DEVISE | COMPLIANT | CONFORME": 36,
+      "NORMAL | COMPLIANT | CONFORME": 1920,
+      "VARIANTE_AUTRE_PROFIL | COMPLIANT | CONFORME": 16,
+      "VARIANTE_PROCHE | COMPLIANT | CONFORME": 204,
+      "VIOLATION_INJECTEE | NON_COMPLIANT | CONFORME": 120
+    }
+  },
+  "generation_hypotheses": {
+    "n_normal_per_profile": 320,
+    "near_duplicate_rate": 0.1,
+    "anomalies_per_kind_per_profile": 8,
+    "banal_violations_per_profile": 20,
+    "out_of_domain_per_profile": 6,
+    "cross_profile_creditnote_rate": 0.05,
+    "allowance_share": 0.15,
+    "multi_rate_share": 0.25,
+    "exempt_share": 0.04,
+    "include_project_corpus": true,
+    "anomaly_kinds": [
+      "MONTANTS_EXTREMES_COHERENTS",
+      "TAUX_RARE_COHERENT",
+      "LIGNES_TRES_NOMBREUSES",
+      "TVA_INCOHERENTE",
+      "COMBINEE_EXTREME_ET_TVA"
+    ],
+    "line_anomaly_kinds_skipped_without_line_level": [
+      "LIGNES_TRES_NOMBREUSES"
+    ],
+    "rates_fr": [
+      [
+        "20",
+        0.7
+      ],
+      [
+        "10",
+        0.15
+      ],
+      [
+        "5.5",
+        0.1
+      ],
+      [
+        "2.1",
+        0.05
+      ]
+    ],
+    "rates_eu": [
+      [
+        "20",
+        0.3
+      ],
+      [
+        "21",
+        0.2
+      ],
+      [
+        "19",
+        0.2
+      ],
+      [
+        "25",
+        0.15
+      ],
+      [
+        "10",
+        0.15
+      ]
+    ],
+    "rare_rates": [
+      "3",
+      "7",
+      "13",
+      "33"
+    ],
+    "lines": "1 + Poisson(3), plafond 25",
+    "unit_price": "lognormale(μ=4,38 ; σ=1,0), bornée [1 ; 5e6]",
+    "quantity": "entier 1–20 (70 %) ou décimal 0,5–50",
+    "allowances": "remise 2–12 % de la base d'une ventilation au taux normal, charge 5–150, ou les deux",
+    "aife_half_cent_ties": "évitées pour AIFE (prix d'une ligne +0,01) : la règle historique BR-S-9 arrondit en flottant les TVA exactement sur un demi-centime",
+    "banal_violation": "TVA d'une ventilation au taux normal décalée de 2 à 5 unités (tolérance normative ±1)",
+    "foreign_currency": "USD, BT-6 = EUR, BT-111 = TVA × 0,92 (taux fictif déclaré)",
+    "line_level": {
+      "AIFE_BASE_UBL_INVOICE": false,
+      "EN16931_CORE_UBL_INVOICE": true,
+      "PEPPOL_BIS_UBL_INVOICE": true,
+      "EN16931_CORE_UBL_CREDITNOTE": true,
+      "PEPPOL_BIS_UBL_CREDITNOTE": true,
+      "CII_D16B_INVOICE": true
+    }
+  },
+  "counts": {
+    "rows": 3026,
+    "excluded": 176,
+    "project_corpus_documents": 674,
+    "families": 1976,
+    "by_origin": {
+      "FIXTURE_PROJET": 482,
+      "OFFICIEL": 16,
+      "SYNTHETIQUE_GENERE": 2528
+    },
+    "by_profile": {
+      "AIFE_BASE_UBL_INVOICE": 427,
+      "CII_D16B_INVOICE": 534,
+      "EN16931_CORE_UBL_CREDITNOTE": 476,
+      "EN16931_CORE_UBL_INVOICE": 503,
+      "PEPPOL_BIS_UBL_CREDITNOTE": 570,
+      "PEPPOL_BIS_UBL_INVOICE": 516
+    },
+    "by_profile_origin": {
+      "AIFE_BASE_UBL_INVOICE | FIXTURE_PROJET": 14,
+      "AIFE_BASE_UBL_INVOICE | SYNTHETIQUE_GENERE": 413,
+      "CII_D16B_INVOICE | FIXTURE_PROJET": 116,
+      "CII_D16B_INVOICE | OFFICIEL": 8,
+      "CII_D16B_INVOICE | SYNTHETIQUE_GENERE": 410,
+      "EN16931_CORE_UBL_CREDITNOTE | FIXTURE_PROJET": 55,
+      "EN16931_CORE_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 421,
+      "EN16931_CORE_UBL_INVOICE | FIXTURE_PROJET": 75,
+      "EN16931_CORE_UBL_INVOICE | SYNTHETIQUE_GENERE": 428,
+      "PEPPOL_BIS_UBL_CREDITNOTE | FIXTURE_PROJET": 129,
+      "PEPPOL_BIS_UBL_CREDITNOTE | OFFICIEL": 1,
+      "PEPPOL_BIS_UBL_CREDITNOTE | SYNTHETIQUE_GENERE": 440,
+      "PEPPOL_BIS_UBL_INVOICE | FIXTURE_PROJET": 93,
+      "PEPPOL_BIS_UBL_INVOICE | OFFICIEL": 7,
+      "PEPPOL_BIS_UBL_INVOICE | SYNTHETIQUE_GENERE": 416
+    },
+    "by_flow": {
+      "CII | Invoice": 534,
+      "UBL | CreditNote": 1046,
+      "UBL | Invoice": 1446
+    },
+    "by_split": {
+      "test": 853,
+      "train": 1770,
+      "validation": 403
+    },
+    "by_split_label": {
+      "test | ": 476,
+      "test | 0": 339,
+      "test | 1": 38,
+      "train | ": 16,
+      "train | 0": 1604,
+      "train | 1": 150,
+      "validation | ": 6,
+      "validation | 0": 353,
+      "validation | 1": 44
+    },
+    "by_profile_split": {
+      "AIFE_BASE_UBL_INVOICE | test": 65,
+      "AIFE_BASE_UBL_INVOICE | train": 296,
+      "AIFE_BASE_UBL_INVOICE | validation": 66,
+      "CII_D16B_INVOICE | test": 180,
+      "CII_D16B_INVOICE | train": 289,
+      "CII_D16B_INVOICE | validation": 65,
+      "EN16931_CORE_UBL_CREDITNOTE | test": 117,
+      "EN16931_CORE_UBL_CREDITNOTE | train": 289,
+      "EN16931_CORE_UBL_CREDITNOTE | validation": 70,
+      "EN16931_CORE_UBL_INVOICE | test": 139,
+      "EN16931_CORE_UBL_INVOICE | train": 299,
+      "EN16931_CORE_UBL_INVOICE | validation": 65,
+      "PEPPOL_BIS_UBL_CREDITNOTE | test": 195,
+      "PEPPOL_BIS_UBL_CREDITNOTE | train": 307,
+      "PEPPOL_BIS_UBL_CREDITNOTE | validation": 68,
+      "PEPPOL_BIS_UBL_INVOICE | test": 157,
+      "PEPPOL_BIS_UBL_INVOICE | train": 290,
+      "PEPPOL_BIS_UBL_INVOICE | validation": 69
+    },
+    "by_method": {
+      "ANOMALIE_INJECTEE": 232,
+      "CORPUS_DEPOT": 498,
+      "HORS_DOMAINE_DEVISE": 36,
+      "NORMAL": 1920,
+      "VARIANTE_AUTRE_PROFIL": 16,
+      "VARIANTE_PROCHE": 204,
+      "VIOLATION_INJECTEE": 120
+    },
+    "by_kind": {
+      "": 2674,
+      "COMBINEE_EXTREME_ET_TVA": 48,
+      "LIGNES_TRES_NOMBREUSES": 40,
+      "MONTANTS_EXTREMES_COHERENTS": 48,
+      "TAUX_RARE_COHERENT": 48,
+      "TVA_INCOHERENTE": 48,
+      "VIOLATION_TVA_VENTILATION_ECART": 120
+    },
+    "by_currency": {
+      "DKK": 4,
+      "EUR": 2978,
+      "EUX": 3,
+      "GBP": 2,
+      "HUF": 1,
+      "USD": 37,
+      "eur": 1
+    },
+    "by_compliance": {
+      "COMPLIANT": 2527,
+      "NON_COMPLIANT": 499
+    },
+    "by_licence": {
+      "EUPL-1.2 (LICENSE.txt joint au dossier)": 8,
+      "NON_ETABLIE_LOCALEMENT (exemple Peppol déjà présent dans le dépôt ; seules des valeurs dérivées sont stockées)": 8,
+      "PROJET (données fictives)": 3010
+    },
+    "generation_traits": {
+      "CHARGE_DOCUMENT": 198,
+      "DEVISE_HORS_DOMAINE": 36,
+      "EXONERATION": 111,
+      "LIGNES_NOMBREUSES": 40,
+      "MULTI_TAUX": 542,
+      "QUANTITE_DECIMALE": 1794,
+      "REMISE_DOCUMENT": 220,
+      "SANS_NIVEAU_LIGNE": 413
+    },
+    "exclusions_by_reason": {
+      "CURRENCY_AMBIGUOUS": 1,
+      "CURRENCY_NOT_ESTABLISHED": 9,
+      "PIPELINE_NOT_COMPLETED": 4,
+      "RATE_BREAKDOWN_ABSENT": 3,
+      "RATE_BREAKDOWN_AMBIGUOUS": 2,
+      "RATE_BREAKDOWN_INCOMPLETE": 8,
+      "RATE_BREAKDOWN_SIGNS_MIXED": 1,
+      "RATE_NOT_ESTABLISHED": 5,
+      "TOTAL_HT_ABSENT": 5,
+      "TOTAL_HT_REPEATED": 3,
+      "TOTAL_HT_ZERO": 4,
+      "TOTAL_TVA_ABSENT": 6,
+      "TOTAL_TVA_REPEATED": 4,
+      "XSD_NOT_PASSED": 121
+    },
+    "exclusions_by_origin": {
+      "FIXTURE_PROJET": 166,
+      "MUTATION_CONTROLEE": 3,
+      "OFFICIEL": 7
+    }
+  },
+  "sources": {
+    "templates": {
+      "AIFE_BASE_UBL_INVOICE": "data/valid/ubl_valide_complet.xml",
+      "EN16931_CORE_UBL_INVOICE": "tests/manual_validation/EN16931_CORE_UBL_INVOICE/01_valides/inv_en16931_valide.xml",
+      "PEPPOL_BIS_UBL_INVOICE": "tests/manual_validation/PEPPOL_BIS_UBL_INVOICE/01_valides/pep_valide_processus_01.xml",
+      "EN16931_CORE_UBL_CREDITNOTE": "tests/manual_validation/EN16931_CORE_UBL_CREDITNOTE/01_valides/cn_en16931_valide.xml",
+      "PEPPOL_BIS_UBL_CREDITNOTE": "tests/manual_validation/PEPPOL_BIS_UBL_CREDITNOTE/01_valides/cnp_valide_billing_01.xml",
+      "CII_D16B_INVOICE": "tests/manual_validation/CII_D16B_INVOICE/01_valides/cii_valide_reference.xml"
+    },
+    "project_corpus": [
+      "tests/manual_validation/*/0*/*.xml",
+      "data/**/*.xml"
+    ],
+    "licences": {
+      "PROJET": "PROJET (données fictives)",
+      "CEN": "EUPL-1.2 (LICENSE.txt joint au dossier)",
+      "PEPPOL": "NON_ETABLIE_LOCALEMENT (exemple Peppol déjà présent dans le dépôt ; seules des valeurs dérivées sont stockées)"
+    },
+    "real_production_data": "aucune"
+  }
+}

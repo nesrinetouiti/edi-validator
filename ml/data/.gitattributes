@@ -1,0 +1,3 @@
+# Octets du dataset et de son manifeste conserves tels quels (empreintes du manifeste).
+*.csv -text
+*.json -text
