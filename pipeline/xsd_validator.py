@@ -13,6 +13,21 @@ try:
     from xmlschema import XMLSchemaChildrenValidationError as _ChildrenError
 except ImportError:
     _ChildrenError = None
+try:
+    from xmlschema.validators import (
+        XsdAttribute as _XsdAttribute,
+        XsdAttributeGroup as _XsdAttributeGroup,
+        XsdSimpleType as _XsdSimpleType,
+    )
+except ImportError:  # pragma: no cover - raffinement X1 indisponible
+    class _XsdAttribute:  # type: ignore[no-redef]
+        pass
+
+    class _XsdAttributeGroup:  # type: ignore[no-redef]
+        pass
+
+    class _XsdSimpleType:  # type: ignore[no-redef]
+        pass
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 from lxml import etree
@@ -74,6 +89,8 @@ class XsdError:
     zone_metier:              Optional[str] = None
     confiance_recommandation: Optional[str] = None
     priorite_xsd:             Optional[int] = None
+    # ── X1 : explication interne prudente (attribut nommé, type attendu) ──
+    explication_xsd:          Optional[str] = None
 
 
 @dataclass
@@ -624,6 +641,56 @@ def _classify_xsd_error(err, path, found_tag=None, expected_tag=None) -> str:
     return _XSD_UNKNOWN
 
 
+def _refine_xsd_category(err, category: str) -> str:
+    """X1-D.3 — précise une catégorie `XSD_UNKNOWN` lorsque le validateur
+    xmlschema réellement utilisé (3.4.3, prouvé par tests) le permet :
+      - validateur d'attribut ou de groupe d'attributs → `XSD_ATTRIBUTE_ERROR` ;
+      - validateur de type simple (valeur mal formée) → `XSD_INVALID_STRUCTURE`.
+    Toute autre situation reste inchangée. Ne lève jamais d'exception."""
+    if category != _XSD_UNKNOWN or _is_children_error(err):
+        return category
+    try:
+        validator = getattr(err, "validator", None)
+        if isinstance(validator, (_XsdAttribute, _XsdAttributeGroup)):
+            return _XSD_ATTRIBUTE_ERROR
+        if isinstance(validator, _XsdSimpleType):
+            return _XSD_INVALID_STRUCTURE
+    except Exception:
+        pass
+    return category
+
+
+_MISSING_ATTRIBUTE = re.compile(r"^missing required attribute '([A-Za-z_][\w.-]*)'$")
+_FORBIDDEN_ATTRIBUTE = re.compile(r"^'([A-Za-z_][\w.-]*)' attribute not allowed for element$")
+_XSD_NAMESPACE = "http://www.w3.org/2001/XMLSchema"
+
+
+def _explain_xsd_error(err, category: str) -> Optional[str]:
+    """X1 — explication courte d'une erreur d'attribut ou de valeur, uniquement si
+    le motif xmlschema 3.4.3 est reconnu sans ambiguïté ; sinon None. N'inclut
+    jamais la valeur du document."""
+    try:
+        reason = str(getattr(err, "reason", "") or "")
+        if category == _XSD_ATTRIBUTE_ERROR:
+            m = _MISSING_ATTRIBUTE.match(reason)
+            if m:
+                return f"Attribut obligatoire absent : {m.group(1)}."
+            m = _FORBIDDEN_ATTRIBUTE.match(reason)
+            if m:
+                return f"Attribut non autorisé à cet emplacement : {m.group(1)}."
+            return None
+        if category == _XSD_INVALID_STRUCTURE and not _is_children_error(err):
+            validator = getattr(err, "validator", None)
+            name = getattr(validator, "name", None)
+            builtin = isinstance(name, str) and name.startswith("{" + _XSD_NAMESPACE + "}")
+            if isinstance(validator, _XsdSimpleType) and builtin:
+                return (f"Valeur non conforme au type xs:{name.split('}', 1)[1]} "
+                        f"attendu par le schéma.")
+    except Exception:
+        return None
+    return None
+
+
 def _extract_xsd_tags(err) -> Tuple[Optional[str], Optional[str]]:
     """
     Extraction interne prudente de found_tag et expected_tag.
@@ -1005,10 +1072,15 @@ def _deduplicate_errors(
             recommendation = _enhance_xsd_recommendation_v34a(
                 recommendation, _zone, _cat
             )
-            _confiance, _priorite = _get_xsd_confidence_and_priority(_cat)
             recommendation = _enhance_xsd_recommendation_v35a(
                 recommendation, _zone, _cat
             )
+            # X1 : raffinement de la catégorie V3.1 (attribut, valeur), une
+            # seule classification ; les recommandations historiques ci-dessus
+            # restent calculées sur la catégorie V3.1 de base (rétrocompatibilité).
+            _cat = _refine_xsd_category(err, _cat)
+            _explication = _explain_xsd_error(err, _cat)
+            _confiance, _priorite = _get_xsd_confidence_and_priority(_cat)
             seen[key] = XsdError(
                 code           = "IRR_SYNTAX",
                 message        = message,
@@ -1023,6 +1095,7 @@ def _deduplicate_errors(
                 zone_metier    = _zone,
                 confiance_recommandation = _confiance,
                 priorite_xsd             = _priorite,
+                explication_xsd          = _explication,
             )
 
     return list(seen.values())
