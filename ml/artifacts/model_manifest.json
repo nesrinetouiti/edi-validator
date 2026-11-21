@@ -1,38 +1,42 @@
 {
   "model_file": "model.joblib",
-  "model_sha256": "0d438ee46ef15be2d0551dfa5b681cafa29cfa81a40b8daa84bbc5d1b787bb4f",
-  "model_version": "edi-isolation-forest-v4",
+  "model_sha256": "1df36cf673bdf3a4752f2ce65333b79420fb82d3e193b916413ff3adfcb7cf16",
+  "model_version": "edi-isolation-forest-v5",
   "algorithm": "sklearn.ensemble.IsolationForest",
   "parameters": {
-    "n_estimators": 1000,
+    "n_estimators": 500,
     "contamination": "auto",
     "random_state": 42,
     "n_jobs": 1,
     "max_samples": 1024,
-    "max_features": 1.0,
+    "max_features": 0.8,
     "preprocessing": "raw",
-    "population": "tout_le_train"
+    "population": "tout_le_train",
+    "features": "etendues_7"
   },
   "preprocessing": "raw",
   "preprocessing_params": null,
   "threshold": {
-    "decision_offset_shift": 0.003978680992296729,
+    "decision_offset_shift": -0.015007914121290544,
     "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"
   },
-  "feature_schema_version": "edi-features-v1",
-  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "feature_schema_version": "edi-features-v2",
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
   "features": [
     "total_ht",
     "total_tva",
     "taux_tva",
     "ratio_tva_ht",
-    "nb_lignes"
+    "nb_lignes",
+    "ecart_tva_ventilations_ht",
+    "nb_ventilations_tva"
   ],
+  "feature_set": "etendues_7",
   "domain": {
     "currency": "EUR"
   },
   "dataset_file": "ml/data/dataset.csv",
-  "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
+  "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
   "reference_population": {
     "rows": 6600,
     "population": "tout_le_train",
@@ -44,24 +48,25 @@
   "joblib_version": "1.5.3",
   "numpy_version": "2.4.4",
   "python_version": "3.12.10",
-  "protocol_sha256": "f1c81e8318ebb0d0d351306165ff36a25da65d94bd99d1d052961568f3d32399",
+  "protocol_sha256": "241fb2464efce6b582c72f8937954d95d73f63bc97a54d853c0288a4dcf2f916",
   "folds_sha256": "a900250b2cffaaec316525493de948808a6f6ea6873a9492f1140def86598888",
   "selection": {
     "search_budget": 32,
     "config": {
-      "n_estimators": 1000,
+      "n_estimators": 500,
       "contamination": "auto",
       "random_state": 42,
       "n_jobs": 1,
       "max_samples": 1024,
-      "max_features": 1.0,
+      "max_features": 0.8,
       "preprocessing": "raw",
-      "population": "tout_le_train"
+      "population": "tout_le_train",
+      "features": "etendues_7"
     },
-    "robust_recall": 0.7080459770114943,
-    "mean_recall": 0.7218390804597702,
-    "std_recall": 0.014898254479098526,
-    "mean_average_precision": 0.9128195734611104,
-    "threshold": 0.003978680992296729
+    "robust_recall": 0.5494252873563218,
+    "mean_recall": 0.5724137931034483,
+    "std_recall": 0.018770036343166138,
+    "mean_average_precision": 0.9027840088766957,
+    "threshold": -0.015007914121290544
   }
 }

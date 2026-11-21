@@ -24,10 +24,20 @@
       "mean": 5.2681818181818185,
       "std": 18.134185522735855,
       "n": 6600
+    },
+    "ecart_tva_ventilations_ht": {
+      "mean": 0.0018999683273391186,
+      "std": 0.03277196250972292,
+      "n": 6600
+    },
+    "nb_ventilations_tva": {
+      "mean": 1.3413636363636363,
+      "std": 0.736690770955507,
+      "n": 6600
     }
   },
-  "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
-  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
   "population": "tout_le_train",
   "definition": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes (ignorées), population d'entraînement du modèle livré",
   "ddof": 0,

@@ -156,7 +156,7 @@ def test_shipped_stats_come_from_the_train_reference_population_only():
         assert stats["features"][name]["n"] == len(reference)
     everything = fa.compute_reference_stats([r for r in rows if r["currency"] == "EUR"], "x")
     assert everything["features"]["total_ht"]["mean"] != stats["features"]["total_ht"]["mean"]  # pas de fuite
-    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v4" / "evaluation.json").read_text(encoding="utf-8"))
+    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v5" / "evaluation.json").read_text(encoding="utf-8"))
     for name in FEATURE_NAMES:  # même population que le comparateur z-score de R26
         assert stats["features"][name]["mean"] == pytest.approx(evaluation["reference_stats"][name]["mean"], rel=1e-9)
         assert stats["features"][name]["std"] == pytest.approx(evaluation["reference_stats"][name]["std"], rel=1e-9)
