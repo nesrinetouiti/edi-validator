@@ -28,12 +28,13 @@ from ml.detector import (
     AnomalyDetector,
     AnomalyResult,
 )
-from ml.models import FEATURE_NAMES, FeatureRecord
+from ml.models import FEATURE_NAMES, HISTORICAL_FEATURE_NAMES, FeatureRecord
 
 ROOT = Path(__file__).resolve().parent.parent
 SHIPPED = ROOT / "ml" / "artifacts"
-EVALUATION = ROOT / "ml" / "evaluation" / "v4"
+EVALUATION = ROOT / "ml" / "evaluation" / "v5"
 HISTORICAL_PROTOCOL_SHA = "b3d7aafb80081b7299fb3e09523433e2aec7d553ddb8a10dc803f5c21723166d"
+HISTORICAL_PROTOCOL_V4_SHA = "f1c81e8318ebb0d0d351306165ff36a25da65d94bd99d1d052961568f3d32399"
 HISTORICAL_PROTOCOL_V3_SHA = "988446b0c815fbd47a80a34d42db3c98bee9b8d670e2abe889aa34851127c329"
 HISTORICAL_PROTOCOL_V2_SHA = "ceec3d166e120ceadc215e0eeb331a471659c1d869be22a0dd420850121ffb71"
 
@@ -48,14 +49,19 @@ def _rows(n_normal=420, n_anomaly=70, seed=7, prefix="d", split_override=None):
         split = split_override or ("train", "train", "train", "train", "validation", "validation", "test")[i % 7]
         subset = {"test": "gabarits_inedits" if i % 2 else "distribution_decalee",
                   "confirmation": "confirmation"}.get(split, "")
+        vat = anomaly and i % 2 == 1  # une anomalie sur deux : TVA totale ≠ somme des ventilations
         rows.append({
             "doc_id": f"{prefix}{i}", "family_id": f"{prefix}f{i}", "origin": "SYNTHETIQUE_GENERE", "currency": "EUR",
-            "label_anomalie": "1" if anomaly else "0", "anomaly_kind": "X" if anomaly else "",
+            "label_anomalie": "1" if anomaly else "0",
+            "anomaly_kind": ("TVA_INCOHERENTE" if vat else "MONTANTS_EXTREMES_COHERENTS") if anomaly else "",
             "generation_method": "ANOMALIE_INJECTEE" if anomaly else "NORMAL", "split": split,
             "evaluation_subset": subset, "profile_id": "EN16931_CORE_UBL_INVOICE", "syntax": "UBL",
             "document_type": "Invoice", "source_document_sha256": f"{prefix}{i:063d}"[-64:], "total_ht": f"{ht:.2f}",
             "total_tva": f"{ht * 0.2:.2f}", "taux_tva": "20", "ratio_tva_ht": "0.2",
-            "nb_lignes": str(int(rng.integers(1, 10))), "compliance_status": "COMPLIANT",
+            "nb_lignes": str(int(rng.integers(1, 10))),
+            "ecart_tva_ventilations_ht": "0.1" if vat else "0", "nb_ventilations_tva": str(int(rng.integers(1, 3))),
+            "compliance_status": "NON_COMPLIANT" if vat and i % 4 == 1 else "COMPLIANT",
+            "template_id": f"gabarit-{i % 9}",
         })
     return rows
 
@@ -78,7 +84,7 @@ def trained(tmp_path):
 
 def _record(ht="1000.00", tva="200.00", rate="20", lines=3, currency="EUR"):
     ht_d, tva_d = Decimal(ht), Decimal(tva)
-    return FeatureRecord(ht_d, tva_d, Decimal(rate), tva_d / ht_d, lines, "XML", "UBL", "Invoice",
+    return FeatureRecord(ht_d, tva_d, Decimal(rate), tva_d / ht_d, lines, Decimal("0"), 1, "XML", "UBL", "Invoice",
                          "EN16931_CORE_UBL_INVOICE", "a" * 64, currency)
 
 
@@ -88,12 +94,14 @@ def test_training_reproducible(tmp_path):
     a = trainer.train_model(dataset, config, tmp_path / "a", threshold=-0.01)
     b = trainer.train_model(dataset, config, tmp_path / "b", threshold=-0.01)
     da, db = AnomalyDetector.load(tmp_path / "a"), AnomalyDetector.load(tmp_path / "b")
-    matrix = trainer.feature_matrix(trainer.load_rows(dataset))
+    matrix = trainer.feature_matrix(trainer.load_rows(dataset), da.feature_names)
+    assert da.feature_names == HISTORICAL_FEATURE_NAMES  # la configuration de base garde les cinq features
     assert np.array_equal(da.score_vectors(matrix), db.score_vectors(matrix))
     assert a.parameters == b.parameters == config and a.model_sha256 == b.model_sha256
     assert trainer.BASELINE_CONFIG == {"n_estimators": 200, "contamination": "auto", "random_state": 42,
                                        "n_jobs": 1, "max_samples": "auto", "max_features": 1.0,
-                                       "preprocessing": "raw", "population": "etiquette_0"}
+                                       "preprocessing": "raw", "population": "etiquette_0",
+                                       "features": "historiques_5"}
 
 
 def test_manifest_hash(trained):
@@ -115,7 +123,7 @@ def test_threshold_is_integrated_without_changing_the_convention(tmp_path):
     dataset = _write(_rows(), tmp_path / "dataset.csv")
     trainer.train_model(dataset, trainer.BASELINE_CONFIG, tmp_path / "zero")
     trainer.train_model(dataset, trainer.BASELINE_CONFIG, tmp_path / "shifted", threshold=0.05)
-    matrix = trainer.feature_matrix(trainer.load_rows(dataset))
+    matrix = trainer.feature_matrix(trainer.load_rows(dataset), HISTORICAL_FEATURE_NAMES)
     zero = AnomalyDetector.load(tmp_path / "zero").score_vectors(matrix)
     shifted = AnomalyDetector.load(tmp_path / "shifted").score_vectors(matrix)
     assert np.allclose(shifted, zero - 0.05)  # signalé si score < seuil ⇔ score décalé < 0
@@ -206,12 +214,19 @@ def test_out_of_domain_currency_is_unavailable(trained):
 
 
 def test_feature_vector_order_and_preprocessings():
+    H = HISTORICAL_FEATURE_NAMES
     with pytest.raises(ValueError):
         trainer.feature_matrix([{"total_ht": "nan", "total_tva": "1", "taux_tva": "1", "ratio_tva_ht": "1",
-                                 "nb_lignes": "1"}])
-    matrix = trainer.feature_matrix([{"total_ht": "1", "total_tva": "2", "taux_tva": "3", "ratio_tva_ht": "4",
-                                      "nb_lignes": "5"}])
+                                 "nb_lignes": "1"}], H)
+    with pytest.raises(ValueError, match="FEATURE_SET_UNKNOWN"):
+        trainer.feature_matrix([], ("total_ht",))
+    row = {"total_ht": "1", "total_tva": "2", "taux_tva": "3", "ratio_tva_ht": "4", "nb_lignes": "5",
+           "ecart_tva_ventilations_ht": "6", "nb_ventilations_tva": "7"}
+    matrix = trainer.feature_matrix([row], H)
     assert matrix.tolist() == [[1.0, 2.0, 3.0, 4.0, 5.0]]
+    assert trainer.feature_matrix([row]).tolist() == [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]]  # ordre contractuel v2
+    assert trainer.preprocess(trainer.feature_matrix([row]), "signed_log")[0, 5:].tolist() == [6.0, 7.0]
+    assert trainer.feature_names({}) == H and trainer.feature_names({"features": "etendues_7"}) == FEATURE_NAMES
     logged = trainer.preprocess(matrix, "signed_log")
     assert logged[0, 2:4].tolist() == [3.0, 4.0]
     assert logged[0, 0] == pytest.approx(np.log1p(1.0)) and logged[0, 4] == pytest.approx(np.log1p(5.0))
@@ -317,7 +332,7 @@ def test_out_of_fold_scores_never_train_on_the_scored_fold_and_ignore_labels():
         assert not ids & {r["doc_id"] for r, f in zip(rows, folds) if f == k}
 
 
-def test_robust_selection_uses_the_worst_seed_then_ap_then_simplest():
+def test_robust_selection_uses_the_worst_seed_then_ap_then_simplest():  # noqa: C901
     def res(config, recalls, ap):
         return {"config": config, "robust_recall": min(recalls), "mean_average_precision": ap}
     simple = dict(trainer.BASELINE_CONFIG, n_estimators=500, max_samples=256)
@@ -328,8 +343,11 @@ def test_robust_selection_uses_the_worst_seed_then_ap_then_simplest():
     other_pop = dict(simple, population="tout_le_train")
     assert trainer.choose([res(other_pop, [0.8], 0.9), res(simple, [0.8], 0.9)])["config"] == simple
     assert len(trainer.SEARCH_SPACE) == 32 and len({json.dumps(c, sort_keys=True) for c in trainer.SEARCH_SPACE}) == 32
-    assert trainer.V3_SELECTED_CONFIG in trainer.SEARCH_SPACE
-    assert trainer.PROTOCOL["search_budget"]["configurations"] == 32
+    assert {c["features"] for c in trainer.SEARCH_SPACE} == {"etendues_7"}
+    reference = trainer.V4_SELECTED_CONFIG  # configuration retenue en v4, cinq features, sans recherche
+    assert reference["features"] == "historiques_5" and reference not in trainer.SEARCH_SPACE
+    assert dict(reference, features="etendues_7") in trainer.SEARCH_SPACE  # même grille, mêmes paramètres
+    assert trainer.PROTOCOL["search_budget"]["configurations"] == 33
 
 
 def test_cv_evaluate_reports_every_seed_and_a_median_threshold():
@@ -365,7 +383,7 @@ def test_qualification_verdict_and_zscore_reference():
              "taux_tva": {"mean": 20.0, "std": 1.0}, "ratio_tva_ht": {"mean": 0.2, "std": 0.1},
              "nb_lignes": {"mean": 3.0, "std": 1.0}}
     matrix = np.array([[14.0, 99.0, 20.0, 0.2, 3.0], [10.0, 5.0, 23.0, 0.2, 3.0]])
-    assert trainer.zscore_scores(stats, matrix).tolist() == [-2.0, -3.0]
+    assert trainer.zscore_scores(stats, matrix, HISTORICAL_FEATURE_NAMES).tolist() == [-2.0, -3.0]
     labels = np.array([0, 1] * 15)
     assert trainer.group_bootstrap(labels, np.where(labels == 1, -1.0, 1.0), [f"g{i}" for i in range(30)],
                                    lambda y, s: float(y.mean()))["replicates"] > 0
@@ -386,7 +404,7 @@ def _assert_predictions_match(predicted: dict, rows: dict, detector, split: str)
                 and r["label_anomalie"] in ("0", "1")}
     assert set(predicted) == expected
     ordered = sorted(predicted)
-    scores = detector.score_vectors(trainer.feature_matrix([rows[d] for d in ordered]))
+    scores = detector.score_vectors(trainer.feature_matrix([rows[d] for d in ordered], detector.feature_names))
     for doc_id, value in zip(ordered, scores):
         p, r = predicted[doc_id], rows[doc_id]
         assert (p["label_anomalie"], p["split"], p["family_id"], p["profile_id"]) == \
@@ -419,15 +437,17 @@ def test_confirmation_is_checked_for_integrity_and_independence(tmp_path):
         trainer.load_confirmation(shared, hashlib.sha256(shared.read_bytes()).hexdigest(), rows)
 
 
-SMALL_SPACE = [dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128),
-               dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128, population="tout_le_train")]
+SMALL_SPACE = [dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128, features="etendues_7"),
+               dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128, population="tout_le_train",
+                    features="etendues_7")]
+SMALL_REFERENCE = dict(trainer.BASELINE_CONFIG, n_estimators=60, max_samples=128, population="tout_le_train")
 
 
 def test_stopping_rule_leaves_the_confirmation_unread(tmp_path, monkeypatch):
     rows = _rows()
     dataset = _write(rows, tmp_path / "dataset.csv")
-    monkeypatch.setattr(trainer, "BASELINE_CONFIG", SMALL_SPACE[0])
-    monkeypatch.setattr(trainer, "V3_SELECTED_CONFIG", SMALL_SPACE[1])
+    monkeypatch.setattr(trainer, "BASELINE_CONFIG", dict(SMALL_REFERENCE, population="etiquette_0"))
+    monkeypatch.setattr(trainer, "V4_SELECTED_CONFIG", SMALL_REFERENCE)
     monkeypatch.setattr(trainer, "QUALIFICATION", dict(trainer.QUALIFICATION, recall_min=1.01))
     monkeypatch.setattr(trainer, "load_confirmation", lambda *a: pytest.fail("confirmation lue malgré l'arrêt"))
     result = trainer.run_experiment(dataset, tmp_path / "artifacts", tmp_path / "evaluation", tmp_path / "absent.csv",
@@ -442,15 +462,15 @@ def test_run_experiment_end_to_end_selects_on_development_folds_only(tmp_path, m
     rows = _rows()
     dataset = _write(rows, tmp_path / "dataset.csv")
     confirmation, confirmation_sha = _confirmation(tmp_path)
-    monkeypatch.setattr(trainer, "BASELINE_CONFIG", SMALL_SPACE[0])
-    monkeypatch.setattr(trainer, "V3_SELECTED_CONFIG", SMALL_SPACE[1])
+    monkeypatch.setattr(trainer, "BASELINE_CONFIG", dict(SMALL_REFERENCE, population="etiquette_0"))
+    monkeypatch.setattr(trainer, "V4_SELECTED_CONFIG", SMALL_REFERENCE)
     monkeypatch.setattr(trainer, "QUALIFICATION", dict(trainer.QUALIFICATION, recall_min=0.0, accuracy_min=0.0,
                                                        precision_min=0.0, false_positive_rate_max=1.0))
     result = trainer.run_experiment(dataset, tmp_path / "artifacts", tmp_path / "evaluation", confirmation,
                                     confirmation_sha, search_space=SMALL_SPACE)
     development = trainer.development_rows(rows)
     experiments = json.loads((tmp_path / "evaluation" / "experiments.json").read_text(encoding="utf-8"))
-    assert [e["config"] for e in experiments] == SMALL_SPACE
+    assert [e["config"] for e in experiments] == [SMALL_REFERENCE] + SMALL_SPACE
     assert all(s["pooled_at_threshold"]["n"] == len(development) for e in experiments for s in e["per_seed"])
     assert result["development"]["documents"] == len(development)
     assert not {r["split"] for r in development} - {"train", "validation"}
@@ -474,9 +494,25 @@ def test_run_experiment_end_to_end_selects_on_development_folds_only(tmp_path, m
     _assert_predictions_match(predicted, {r["doc_id"]: r for r in trainer.load_rows(confirmation)}, detector,
                               "confirmation")
     assert "historique" in result["historical"]["dataset_test"]["status"]
+    assert detector.feature_names == FEATURE_NAMES and result["feature_names"] == list(FEATURE_NAMES)
+    labels = np.array([int(r["label_anomalie"]) for r in development])
+    gaps = np.array([r["ecart_tva_ventilations_ht"] != "0" for r in development])
+    assert result["controle_ecart"]["tp"] == int((gaps & (labels == 1)).sum())
+    assert result["controle_ecart"]["fp"] == int((gaps & (labels == 0)).sum()) == 0
+    attribution = result["attribution_development"]
+    assert set(attribution["overall"]) == {"if_historiques_5", "if_etendues_7", "controle_ecart", "if_7_sans_ecart",
+                                           "if_7_ou_controle", "regles_executees", "if_7_ou_regles"}
+    assert attribution["by_kind"]["TVA_INCOHERENTE"]["controle_ecart"] == attribution["by_kind"]["TVA_INCOHERENTE"]["n"]
+    assert attribution["by_kind"]["MONTANTS_EXTREMES_COHERENTS"]["controle_ecart"] == 0
+    assert attribution["by_kind"]["TVA_INCOHERENTE"]["if_7_sans_ecart"] == 0  # jamais attribué au modèle seul
+    rules = sum(1 for r in development if r["compliance_status"] == "NON_COMPLIANT")
+    assert attribution["overall"]["regles_executees"]["flagged"] == rules
+    assert result["template_sensitivity"]["groups"] == "template_id"
+    assert result["development"]["group_checks"]["documents"] == len(development)
+    assert "attribution" in result["confirmation"]
 
 
-def test_historical_protocols_v1_to_v3_are_preserved():
+def test_historical_protocols_v1_to_v4_are_preserved():
     data = trainer.HISTORICAL_PROTOCOL.read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(data).hexdigest() == HISTORICAL_PROTOCOL_SHA
     assert (ROOT / "ml" / "evaluation" / "evaluation.json").is_file()
@@ -484,7 +520,9 @@ def test_historical_protocols_v1_to_v3_are_preserved():
     assert hashlib.sha256(v2).hexdigest() == HISTORICAL_PROTOCOL_V2_SHA
     v3 = trainer.HISTORICAL_PROTOCOL_V3.read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(v3).hexdigest() == HISTORICAL_PROTOCOL_V3_SHA
-    for version in ("v2", "v3"):  # résultats historiques conservés tels quels
+    v4 = trainer.HISTORICAL_PROTOCOL_V4.read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(v4).hexdigest() == HISTORICAL_PROTOCOL_V4_SHA
+    for version in ("v2", "v3", "v4"):  # résultats historiques conservés tels quels
         evaluation = json.loads((ROOT / "ml" / "evaluation" / version / "evaluation.json").read_text(encoding="utf-8"))
         assert evaluation["qualification"]["verdict"] == "NON_QUALIFIE"
     v1_confirmation = ROOT / "ml" / "data" / "confirmation" / "confirmation.csv"
@@ -508,8 +546,11 @@ def test_shipped_confirmation_set_is_frozen_and_independent():
     assert len({r["family_id"] for r in rows}) == len(rows)  # un document par famille
     dev_templates = {r["template_id"] for r in dataset if r["split"] != "test" and r["template_id"]}
     assert not dev_templates & {r["template_id"] for r in rows}
-    dev_vectors = {tuple(r[n] for n in FEATURE_NAMES) for r in dataset if r["split"] != "test"}
-    assert not dev_vectors & {tuple(r[n] for n in FEATURE_NAMES) for r in rows}
+    H = HISTORICAL_FEATURE_NAMES  # règle d'indépendance figée sur les cinq valeurs historiques
+    dev_vectors = {tuple(r[n] for n in H) for r in dataset if r["split"] != "test"}
+    assert not dev_vectors & {tuple(r[n] for n in H) for r in rows}
+    assert all(r[n] != "" for r in rows for n in FEATURE_NAMES)  # réextraite selon le schéma v2
+    assert manifest["generated_xml"]["sha256_of_listing"] == trainer.PROTOCOL["confirmation"]["xml_listing_sha256"]
     assert {r["profile_id"] for r in rows if r["label_anomalie"] == "1"} == {r["profile_id"] for r in dataset}
 
 

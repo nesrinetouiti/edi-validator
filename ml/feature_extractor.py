@@ -1,4 +1,4 @@
-"""R24 — extraction des cinq features depuis le modèle commun parsé.
+"""R24 — extraction des features (schéma v2) depuis le modèle commun parsé.
 
 Entrées : un modèle produit par un parser canonique après le contrôle XSD
 (`UblInvoice` pour une facture UBL, `CreditNote` pour un avoir UBL, `CiiInvoice`
@@ -14,7 +14,13 @@ Règles de lecture (Guide §6.4, §6.6 ; décision groupée du 21/11/2026) :
   plus élevé ; base ou taux manquant, signes mêlés : refus ;
 - `ratio_tva_ht` : `total_tva / total_ht`, calculé en `Decimal` ;
 - `nb_lignes` : lignes réelles du document (jamais les ventilations, remises
-  ou pièces jointes).
+  ou pièces jointes) ;
+- `ecart_tva_ventilations_ht` (schéma v2) : (BT-110 − Σ BT-117) / BT-109, ventilations du
+  même bloc que BT-110 ; chaque ventilation doit porter un BT-117 dans la devise du document
+  (absent : refus, jamais zéro). Négation de BR-CO-14 lorsqu'il est non nul : reproduit une
+  règle métier, sans lire le moteur de règles ;
+- `nb_ventilations_tva` (schéma v2) : nombre de clés distinctes (BT-118, BT-119 tel qu'écrit,
+  taux absent conservé comme absent).
 Les montants d'avoir sont lus tels qu'écrits, sans inversion de signe.
 """
 from __future__ import annotations
@@ -52,7 +58,7 @@ def _dominant_rate(breakdown: Iterable[tuple[Optional[Decimal], Optional[Decimal
     return max(candidates)
 
 
-def _ubl_features(model: Any) -> tuple[Decimal, Decimal, Decimal, int, str]:
+def _ubl_features(model: Any) -> tuple:
     occurrences = getattr(model, "document_currency_code_occurrences", None)
     if occurrences is not None and len(occurrences) > 1:
         raise FeatureExtractionError("CURRENCY_AMBIGUOUS")
@@ -75,22 +81,29 @@ def _ubl_features(model: Any) -> tuple[Decimal, Decimal, Decimal, int, str]:
     if matching[0].tax_amount.value is None:
         raise FeatureExtractionError("TOTAL_TVA_ABSENT", "total_tva")
     total_tva = matching[0].tax_amount.value
-    breakdown = []
+    breakdown, taxes, keys = [], [], set()
     for subtotal in matching[0].subtotals:
         taxable = subtotal.taxable_amount
         if taxable is not None and taxable.currency_id not in (None, currency):
             raise FeatureExtractionError("CURRENCY_MISMATCH", "taux_tva")
         rate = subtotal.category.percent if subtotal.category is not None else None
         breakdown.append((taxable.value if taxable is not None else None, rate))
+        tax = subtotal.tax_amount
+        if tax is None or tax.value is None:
+            raise FeatureExtractionError("BREAKDOWN_TAX_ABSENT", "ecart_tva_ventilations_ht")
+        if tax.currency_id not in (None, currency):
+            raise FeatureExtractionError("CURRENCY_MISMATCH", "ecart_tva_ventilations_ht")
+        taxes.append(tax.value)
+        keys.add((subtotal.category.category_id if subtotal.category is not None else None, rate))
     rate = _dominant_rate(breakdown)
-    return total_ht, total_tva, rate, len(model.lines), currency
+    return total_ht, total_tva, rate, len(model.lines), currency, sum(taxes, Decimal("0")), len(keys)
 
 
 def _cii_occurrences(model: Any, local_name: str) -> list:
     return [amount for block in model.header_monetary_summations for amount in block.occurrences(local_name)]
 
 
-def _cii_features(model: Any) -> tuple[Decimal, Decimal, Decimal, int, str]:
+def _cii_features(model: Any) -> tuple:
     currencies = [code.raw_text for code in model.invoice_currency_codes]
     if len(currencies) != 1 or not currencies[0]:
         raise FeatureExtractionError("CURRENCY_NOT_ESTABLISHED")
@@ -109,7 +122,7 @@ def _cii_features(model: Any) -> tuple[Decimal, Decimal, Decimal, int, str]:
     if len(matching) > 1:
         raise FeatureExtractionError("TOTAL_TVA_REPEATED", "total_tva")
     total_tva = matching[0].value
-    breakdown = []
+    breakdown, taxes, keys = [], [], set()
     for tax in model.header_trade_taxes:
         if len(tax.basis_amounts) > 1 or len(tax.rate_applicable_percents) > 1:
             raise FeatureExtractionError("RATE_BREAKDOWN_AMBIGUOUS", "taux_tva")
@@ -118,12 +131,20 @@ def _cii_features(model: Any) -> tuple[Decimal, Decimal, Decimal, int, str]:
             raise FeatureExtractionError("CURRENCY_MISMATCH", "taux_tva")
         rate = tax.rate_applicable_percents[0].value if tax.rate_applicable_percents else None
         breakdown.append((basis.value if basis is not None else None, rate))
+        if len(tax.calculated_amounts) > 1 or len(tax.category_codes) > 1:
+            raise FeatureExtractionError("RATE_BREAKDOWN_AMBIGUOUS", "ecart_tva_ventilations_ht")
+        if not tax.calculated_amounts or tax.calculated_amounts[0].value is None:
+            raise FeatureExtractionError("BREAKDOWN_TAX_ABSENT", "ecart_tva_ventilations_ht")
+        if tax.calculated_amounts[0].currency_id not in (None, currency):
+            raise FeatureExtractionError("CURRENCY_MISMATCH", "ecart_tva_ventilations_ht")
+        taxes.append(tax.calculated_amounts[0].value)
+        keys.add((tax.category_codes[0].raw_text if tax.category_codes else None, rate))
     rate = _dominant_rate(breakdown)
-    return total_ht, total_tva, rate, len(model.line_items), currency
+    return total_ht, total_tva, rate, len(model.line_items), currency, sum(taxes, Decimal("0")), len(keys)
 
 
 def extract_features(model: Any, provenance: Mapping[str, Any]) -> FeatureRecord:
-    """Extrait les cinq features ; lève `FeatureExtractionError` si une précondition manque."""
+    """Extrait les features du schéma v2 ; lève `FeatureExtractionError` si une précondition manque."""
     _check_provenance(provenance)
     from models.cii_invoice import CiiInvoice
     from models.credit_note import CreditNote
@@ -133,18 +154,19 @@ def extract_features(model: Any, provenance: Mapping[str, Any]) -> FeatureRecord
         expected = "CreditNote" if type(model) is CreditNote else "Invoice"
         if provenance["syntax"] != "UBL" or provenance["document_type"] != expected:
             raise FeatureExtractionError("PROVENANCE_MODEL_MISMATCH")
-        total_ht, total_tva, rate, lines, currency = _ubl_features(model)
+        total_ht, total_tva, rate, lines, currency, breakdown_tax, n_breakdowns = _ubl_features(model)
     elif type(model) is CiiInvoice:
         if provenance["syntax"] != "CII" or provenance["document_type"] != "Invoice":
             raise FeatureExtractionError("PROVENANCE_MODEL_MISMATCH")
-        total_ht, total_tva, rate, lines, currency = _cii_features(model)
+        total_ht, total_tva, rate, lines, currency, breakdown_tax, n_breakdowns = _cii_features(model)
     else:
         raise FeatureExtractionError("MODEL_UNSUPPORTED")
     if total_ht == 0:
         raise FeatureExtractionError("TOTAL_HT_ZERO", "ratio_tva_ht")
     record = FeatureRecord(
         total_ht=total_ht, total_tva=total_tva, taux_tva=rate, ratio_tva_ht=total_tva / total_ht,
-        nb_lignes=lines, container_format=str(provenance["container_format"]),
+        nb_lignes=lines, ecart_tva_ventilations_ht=(total_tva - breakdown_tax) / total_ht,
+        nb_ventilations_tva=n_breakdowns, container_format=str(provenance["container_format"]),
         syntax=str(provenance["syntax"]), document_type=str(provenance["document_type"]),
         profile_id=provenance.get("profile_id"),
         source_document_sha256=str(provenance["source_document_sha256"]), currency=currency,

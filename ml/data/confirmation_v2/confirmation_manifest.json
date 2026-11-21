@@ -1,7 +1,7 @@
 {
   "version": "edi-confirmation-v2",
   "generator_sha256_lf": "b812641adde1cc30fd31c5a75d845bd41f4e68b703ce91b9affe8886832b074f",
-  "rendering_and_qualification_sha256_lf": "766a8caecfcbde061d9c55645198087ea969cb0d74c07ab3b9258173cd1fc994",
+  "rendering_and_qualification_sha256_lf": "6135d5dcfac274133c3be9687414304256149f22c331f10b95dbd8458b359fcd",
   "seed": 20261123,
   "command": "python -m ml.confirmation_generator",
   "purpose": "évaluation finale du protocole v4, générée et figée avant la sélection ; lue une seule fois, après figement du modèle, des transformations et du seuil",
@@ -25,7 +25,7 @@
     "banal_violations": "TVA d'une ventilation décalée de 2 à 5 unités (étiquette 0, comme dans le dataset)"
   },
   "files": {
-    "confirmation.csv": "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4",
+    "confirmation.csv": "f24d795cecbfd580187426f3f1834ddc4642b4bbbae5da1f92d9a56c3b55a26d",
     "non_extractibles.csv": "1e04bf83da72d1e041d1ecce9c16f76c0697d8afaf903a27d34c854969e46e15"
   },
   "generated_xml": {

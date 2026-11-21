@@ -21,7 +21,9 @@ SHIPPED_STATS = ROOT / "ml" / "artifacts" / "feature_stats.json"
 def _stats(**overrides):
     features = {"total_ht": {"mean": 1000.0, "std": 100.0}, "total_tva": {"mean": 200.0, "std": 20.0},
                 "taux_tva": {"mean": 20.0, "std": 0.0}, "ratio_tva_ht": {"mean": 0.2, "std": 0.05},
-                "nb_lignes": {"mean": 4.0, "std": 2.0}}
+                "nb_lignes": {"mean": 4.0, "std": 2.0},
+                # Schéma v2 : écart toujours nul dans une référence cohérente (sans variance), une ou deux ventilations.
+                "ecart_tva_ventilations_ht": {"mean": 0.0, "std": 0.0}, "nb_ventilations_tva": {"mean": 1.0, "std": 0.5}}
     features.update(overrides)
     return {"features": features, "dataset_sha256": "d" * 64, "feature_schema_sha256": feature_schema_sha256(),
             "domain": {"currency": "EUR"}}
@@ -29,7 +31,7 @@ def _stats(**overrides):
 
 def _record(ht="1000", tva="200", rate="20", lines=4, currency="EUR"):
     ht_d, tva_d = Decimal(ht), Decimal(tva)
-    return FeatureRecord(ht_d, tva_d, Decimal(rate), tva_d / ht_d, lines, "XML", "UBL", "Invoice",
+    return FeatureRecord(ht_d, tva_d, Decimal(rate), tva_d / ht_d, lines, Decimal("0"), 1, "XML", "UBL", "Invoice",
                          "EN16931_CORE_UBL_INVOICE", "a" * 64, currency)
 
 
@@ -60,7 +62,7 @@ def test_zero_std():
     result = fa.analyze_features(_record(rate="5.5"), _stats())
     rate = _item(result, "taux_tva")
     assert rate.level == "NON_VARIANT" and rate.z_score is None  # aucun zéro inventé, aucune division
-    assert result.items[-1].feature == "taux_tva"
+    assert [i.feature for i in result.items[-2:]] == ["taux_tva", "ecart_tva_ventilations_ht"]  # sans variance, en fin
     with pytest.raises(ValueError):
         fa.FeatureAnalysisItem("taux_tva", 1.0, 1.0, 0.0, 0.0, "NON_VARIANT", "x")
 
@@ -70,8 +72,10 @@ def test_sorting():
     zs = [abs(i.z_score) for i in result.items if i.z_score is not None]
     assert zs == sorted(zs, reverse=True)
     # z : total_ht (1400 − 1000) / 100 = 4 ; nb_lignes (11 − 4) / 2 = 3,5 ; ratio (0,15 − 0,2) / 0,05 = −1 ;
-    # total_tva (210 − 200) / 20 = 0,5 ; taux sans variance en dernier.
-    assert [i.feature for i in result.items] == ["total_ht", "nb_lignes", "ratio_tva_ht", "total_tva", "taux_tva"]
+    # total_tva (210 − 200) / 20 = 0,5 ; nb_ventilations_tva (1 − 1) / 0,5 = 0 ; taux et écart sans variance
+    # en dernier, dans l'ordre contractuel.
+    assert [i.feature for i in result.items] == ["total_ht", "nb_lignes", "ratio_tva_ht", "total_tva",
+                                                 "nb_ventilations_tva", "taux_tva", "ecart_tva_ventilations_ht"]
     assert result.suspect_features == tuple(i.feature for i in result.items if i.level in fa.SUSPECT_LEVELS)
 
 

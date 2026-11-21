@@ -51,15 +51,19 @@ from lxml import etree
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "ml" / "data"
 GENERATED_DIR = DATA_DIR / "generated_xml"
-GENERATOR_VERSION = "edi-dataset-generator-v3"
-DATASET_VERSION = "edi-dataset-v3"
+GENERATOR_VERSION = "edi-dataset-generator-v4"
+DATASET_VERSION = "edi-dataset-v4"
 SEED = 42
 # Familles de développement réparties entre train et validation ; la partition test ne contient que
 # les sous-ensembles réservés à l'évaluation finale (gabarits inédits, distribution décalée).
 SPLIT_RATIOS = (0.82, 0.18)
 HOLDOUT_SUBSETS = ("gabarits_inedits", "distribution_decalee")
-PREVIOUS_VERSION = {"dataset_version": "edi-dataset-v2", "rows": 3026, "commit": "cf75d6c0",
-                    "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"}
+# Version 4 : mêmes documents et partitions que la version 3, schéma de features v2 (deux colonnes
+# ajoutées). Les cinq colonnes historiques sont contrôlées identiques document par document.
+PREVIOUS_VERSION = {"dataset_version": "edi-dataset-v3", "rows": 8851, "commit": "2e922f09",
+                    "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
+                    "earlier": {"dataset_version": "edi-dataset-v2", "rows": 3026, "commit": "cf75d6c0",
+                                "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"}}
 DOMAIN_CURRENCY = "EUR"
 
 CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
@@ -187,7 +191,7 @@ SYNTHETIC_FX_TO_EUR = Decimal("0.92")
 DATASET_COLUMNS = (
     "doc_id", "family_id", "origin", "generation_method", "template_profile", "profile_id", "syntax",
     "document_type", "currency", "source_document_sha256", "total_ht", "total_tva", "taux_tva",
-    "ratio_tva_ht", "nb_lignes", "label_anomalie", "anomaly_kind", "generation_traits", "injected_violation",
+    "ratio_tva_ht", "nb_lignes", "ecart_tva_ventilations_ht", "nb_ventilations_tva", "label_anomalie", "anomaly_kind", "generation_traits", "injected_violation",
     "expected_compliance", "compliance_status", "code_statut", "nb_erreurs", "rules_violated", "template_id",
     "evaluation_subset", "licence", "split",
 )
@@ -305,12 +309,18 @@ def expected_features(spec: Spec) -> dict:
     """Features attendues calculées depuis la spécification, sans l'extracteur R24 :
     BT-109 = total hors TVA, BT-110 = total de TVA écrit, BT-119 = taux de la ventilation de
     plus grande base (valeur absolue), égalité départagée par le taux le plus élevé."""
-    groups = [(abs(base), rate) for _cat, rate, base, _tax in spec.breakdown()]
+    breakdown = spec.breakdown()
+    groups = [(abs(base), rate) for _cat, rate, base, _tax in breakdown]
     largest = max(base for base, _rate in groups)
     rate = max(r for base, r in groups if base == largest)
     total_ht, total_tva = spec.total_ht, spec.total_tva_written
+    breakdown_tax = sum((tax for *_rest, tax in breakdown), Decimal("0"))
     return {"total_ht": total_ht, "total_tva": total_tva, "taux_tva": rate, "ratio_tva_ht": total_tva / total_ht,
-            "nb_lignes": len(spec.lines) if LINE_LEVEL[spec.profile_id] else 0}
+            "nb_lignes": len(spec.lines) if LINE_LEVEL[spec.profile_id] else 0,
+            # Schéma v2 : écart TVA totale − somme des ventilations écrites, rapporté au total hors TVA,
+            # et nombre de ventilations distinctes (catégorie, taux).
+            "ecart_tva_ventilations_ht": (total_tva - breakdown_tax) / total_ht,
+            "nb_ventilations_tva": len({(cat, r) for cat, r, _base, _tax in breakdown})}
 
 
 # Conformité attendue (référence indépendante du modèle statistique et de l'extracteur) :
@@ -883,6 +893,8 @@ def _row(doc_id, family_id, origin, method, template_profile, report, record, *,
         "source_document_sha256": record.source_document_sha256,
         "total_ht": str(record.total_ht), "total_tva": str(record.total_tva), "taux_tva": str(record.taux_tva),
         "ratio_tva_ht": str(record.ratio_tva_ht), "nb_lignes": record.nb_lignes,
+        "ecart_tva_ventilations_ht": str(record.ecart_tva_ventilations_ht),
+        "nb_ventilations_tva": record.nb_ventilations_tva,
         "label_anomalie": "" if label is None else int(label), "anomaly_kind": kind, "generation_traits": traits,
         "injected_violation": violation, "expected_compliance": expected,
         "compliance_status": report.get("compliance_status"), "code_statut": report.get("code_statut"),
@@ -969,7 +981,7 @@ def assign_splits(rows: list[dict], seed: int = SEED, ratios=SPLIT_RATIOS) -> No
 
 
 def validate_dataset(rows: Iterable[dict], qualification_issues: Iterable[str] = ()) -> list[str]:
-    from ml.models import FEATURE_NAMES
+    from ml.models import FEATURE_NAMES, HISTORICAL_FEATURE_NAMES
 
     rows = list(rows)
     issues = list(qualification_issues)
@@ -977,8 +989,9 @@ def validate_dataset(rows: Iterable[dict], qualification_issues: Iterable[str] =
     vectors: dict = {}
     for row in rows:
         families.setdefault(row["family_id"], set()).add(row["split"])
-        vectors.setdefault(tuple(str(row[n]) for n in FEATURE_NAMES), set()).add(row["split"])
-        for name in FEATURE_NAMES[:4]:
+        # Contrôle de partition sur les cinq valeurs historiques (plus strict que sur les sept).
+        vectors.setdefault(tuple(str(row[n]) for n in HISTORICAL_FEATURE_NAMES), set()).add(row["split"])
+        for name in FEATURE_NAMES[:4] + ("ecart_tva_ventilations_ht",):
             if not Decimal(str(row[name])).is_finite():
                 issues.append(f"{row['doc_id']}: {name} non fini")
         if Decimal(str(row["total_ht"])) == 0:
@@ -1098,7 +1111,8 @@ def _counts(rows, *keys) -> dict:
 
 
 def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_counts, corpus_total) -> dict:
-    from ml.models import FEATURE_NAMES, FEATURE_SCHEMA_VERSION, feature_schema_sha256
+    from ml.models import (FEATURE_NAMES, FEATURE_SCHEMA_VERSION, HISTORICAL_FEATURE_NAMES,
+                           feature_schema_sha256, historical_feature_schema_sha256)
 
     listing = "".join(f"{d['path'].name}:{file_sha256(d['path'])}\n" for d in docs)
     traits = Counter(t for r in rows for t in str(r["generation_traits"]).split(";") if t)
@@ -1119,6 +1133,8 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "feature_schema_sha256": feature_schema_sha256(),
         "features": list(FEATURE_NAMES),
+        "historical_features": {"version": "edi-features-v1", "sha256": historical_feature_schema_sha256(),
+                                "features": list(HISTORICAL_FEATURE_NAMES)},
         "columns": list(DATASET_COLUMNS),
         "files": {
             "dataset.csv": file_sha256(out_dir / "dataset.csv"),
@@ -1166,6 +1182,8 @@ def build_manifest(rows, exclusions, docs, seed, out_dir, config, expectation_co
             "rows": len(rows), "excluded": len(exclusions), "project_corpus_documents": corpus_total,
             "admissible_in_domain": len(admissible), "out_of_domain": len(rows) - len(admissible),
             "distinct_feature_vectors_in_domain": len(vectors),
+            "distinct_historical_feature_vectors_in_domain": len(
+                {tuple(str(r[n]) for n in HISTORICAL_FEATURE_NAMES) for r in admissible}),
             "rows_sharing_a_feature_vector_in_domain": sum(v for v in vectors.values() if v > 1),
             "families": n_families, "families_by_split": {k: len(v) for k, v in sorted(split_families.items())},
             "templates_used": len({r["template_id"] for r in rows if r["template_id"]}),

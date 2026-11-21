@@ -2,28 +2,25 @@
 calibration du seuil, entraînement reproductible et évaluation finale sur un ensemble de
 confirmation jamais consulté.
 
-Protocole v4 (`PROTOCOL`, écrit et haché dans `ml/evaluation/v4/protocol.json` avant toute mesure) :
+Protocole v5 (`PROTOCOL`, écrit et haché dans `ml/evaluation/v5/protocol.json` avant toute mesure) :
+extension ciblée du contrat des features (schéma `edi-features-v2`, avenant LOCAL_ONLY du 21/11/2026).
+Sur les mêmes plis groupés que la v4, il compare :
 
-* **données de sélection** : développement seul (partitions `train` et `validation` du dataset,
-  synthétique, EUR, hors sous-ensembles réservés), réparti en cinq plis stratifiés groupés par famille
-  (`folds.csv`, empreinte consignée) ; le test du dataset et la confirmation v1, consultés, ne servent à
-  aucune décision ;
-* **population d'entraînement** : « etiquette_0 » (étiquetés 0) ou « tout_le_train » (tous, étiquettes
-  ignorées) ; l'étiquette n'est jamais une entrée du modèle, qui ne voit que les cinq features
-  contractuelles, éventuellement transformées (`signed_log`) ;
-* **sélection** : pour chaque configuration et chacune de trois graines prédéfinies, scores hors pli
-  regroupés, seuil calibré sur ces scores ; critère robuste = rappel sous contraintes (précision ≥ 0,95,
-  faux positifs ≤ 1 %) de la **plus mauvaise graine** ; départage par l'average precision moyenne puis
-  par la simplicité. Les graines mesurent la stabilité ; le modèle livré utilise la graine 42 ;
-* **seuil livré** : médiane des seuils des trois graines, intégré au modèle (décalage de `offset_`) ;
-* **estimation honnête** : validation croisée imbriquée groupée (cinq plis externes, quatre internes,
-  sélection et seuil refaits dans chaque pli externe) ;
-* **règle d'arrêt** : la confirmation n'est lue que si le critère robuste ≥ 0,80 **et** l'estimation
-  imbriquée satisfait les minima ; sinon NON_QUALIFIE, confirmation conservée non lue ;
-* **qualification** : sur la confirmation v2 (`ml/data/confirmation_v2/`, mécanisme de génération
-  indépendant, empreinte inscrite dans le protocole), lue une seule fois.
+* l'Isolation Forest sur les **cinq features historiques** (configuration retenue en v4, référence) ;
+* l'Isolation Forest sur les **sept features** du schéma v2 (recherche robuste, même grille que la v4) ;
+* un **contrôle simple** « écart TVA totale / ventilations ≠ 0 » (négation de BR-CO-14), référence
+  explicite, qui n'est pas un modèle ;
+* à titre descriptif seulement, la combinaison Isolation Forest OU contrôle et les règles réellement
+  exécutées par le moteur déterministe (jamais des entrées du modèle).
 
-Les protocoles v1, v2 et v3 et leurs résultats restent l'historique.
+La qualification porte sur l'Isolation Forest seul. Le gain dû aux familles d'incohérence de TVA, que la
+nouvelle feature décrit directement, est rapporté séparément du gain sur les anomalies statistiques ;
+il n'est jamais présenté comme une découverte autonome du modèle.
+
+Sélection, seuil, estimation imbriquée et règle d'arrêt : ceux de la v4 (développement seul, cinq plis
+stratifiés groupés par famille, trois graines, critère de la plus mauvaise graine, seuil médian,
+confirmation lue seulement si le critère robuste et l'estimation imbriquée satisfont les minima).
+Les protocoles v1 à v4 et leurs résultats restent l'historique.
 
 Convention du score inchangée : `decision_function` ; < 0 atypique (signalé), > 0 normal, = 0
 frontière à revoir. Le score est indicatif : il ne modifie jamais la conformité ni le code du rapport.
@@ -48,39 +45,46 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 import numpy as np
 
-from ml.models import FEATURE_NAMES, FEATURE_SCHEMA_VERSION, feature_schema_sha256
+from ml.models import (FEATURE_NAMES, FEATURE_SCHEMA_VERSION, FEATURE_SETS, HISTORICAL_FEATURE_NAMES,
+                       feature_schema_sha256, historical_feature_schema_sha256)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "ml" / "data" / "dataset.csv"
 CONFIRMATION = ROOT / "ml" / "data" / "confirmation_v2" / "confirmation.csv"
 HISTORICAL_CONFIRMATION_V1 = ROOT / "ml" / "data" / "confirmation" / "confirmation.csv"
 ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
-EVALUATION_DIR = ROOT / "ml" / "evaluation" / "v4"
+EVALUATION_DIR = ROOT / "ml" / "evaluation" / "v5"
 HISTORICAL_PROTOCOL = ROOT / "ml" / "evaluation" / "protocol.json"            # protocole v1, conservé
 HISTORICAL_PROTOCOL_V2 = ROOT / "ml" / "evaluation" / "v2" / "protocol.json"  # protocole v2, conservé
 HISTORICAL_PROTOCOL_V3 = ROOT / "ml" / "evaluation" / "v3" / "protocol.json"  # protocole v3, conservé
+HISTORICAL_PROTOCOL_V4 = ROOT / "ml" / "evaluation" / "v4" / "protocol.json"  # protocole v4, conservé
 MODEL_FILE = "model.joblib"
 MANIFEST_FILE = "model_manifest.json"
 PROTOCOL_FILE = "protocol.json"
-MODEL_VERSION = "edi-isolation-forest-v4"
+MODEL_VERSION = "edi-isolation-forest-v5"
 DOMAIN_CURRENCY = "EUR"
 DEVELOPMENT_SPLITS = ("train", "validation")
 PREPROCESSINGS = ("raw", "signed_log", "signed_log_pca")   # tous acceptés à l'inférence
 POPULATIONS = ("etiquette_0", "tout_le_train")
-CONFIRMATION_SHA256 = "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4"
+CONFIRMATION_SHA256 = "f24d795cecbfd580187426f3f1834ddc4642b4bbbae5da1f92d9a56c3b55a26d"
+CONFIRMATION_V2_SCHEMA_V1_SHA256 = "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4"
 CONFIRMATION_V1_SHA256 = "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23"
 N_FOLDS = 5
 NESTED_INNER_FOLDS = 4
 FOLD_SEED = 20261124
 SELECTION_SEEDS = (42, 0, 1)
 DELIVERED_SEED = 42
+GAP_FEATURE = "ecart_tva_ventilations_ht"
+STATISTICAL_KINDS = ("MONTANTS_EXTREMES_COHERENTS", "TAUX_RARE_COHERENT", "LIGNES_TRES_NOMBREUSES")
+VAT_INCONSISTENCY_KINDS = ("TVA_INCOHERENTE", "COMBINEE_EXTREME_ET_TVA")
 
 BASELINE_CONFIG = {"n_estimators": 200, "contamination": "auto", "random_state": DELIVERED_SEED, "n_jobs": 1,
-                   "max_samples": "auto", "max_features": 1.0, "preprocessing": "raw", "population": "etiquette_0"}
-V3_SELECTED_CONFIG = dict(BASELINE_CONFIG, population="tout_le_train", n_estimators=500, max_samples=256,
-                          max_features=0.8)
+                   "max_samples": "auto", "max_features": 1.0, "preprocessing": "raw", "population": "etiquette_0",
+                   "features": "historiques_5"}
+V4_SELECTED_CONFIG = dict(BASELINE_CONFIG, population="tout_le_train", n_estimators=1000, max_samples=1024)
 SEARCH_SPACE = [
-    dict(BASELINE_CONFIG, population=pop, preprocessing=pre, n_estimators=n, max_samples=ms, max_features=mf)
+    dict(BASELINE_CONFIG, features="etendues_7", population=pop, preprocessing=pre, n_estimators=n,
+         max_samples=ms, max_features=mf)
     for pop in POPULATIONS
     for pre in ("raw", "signed_log")
     for n in (500, 1000)
@@ -94,51 +98,52 @@ BOOTSTRAP_REPLICATES = 1000
 PREDICTION_COLUMNS = ("doc_id", "family_id", "profile_id", "evaluation_subset", "generation_method", "anomaly_kind",
                       "label_anomalie", "compliance_status", "split", "score", "is_suspect")
 PROTOCOL = {
-    "version": "edi-if-protocol-v4",
+    "version": "edi-if-protocol-v5",
     "previous_versions": {"v1": "ml/evaluation/protocol.json", "v2": "ml/evaluation/v2/protocol.json",
-                          "v3": "ml/evaluation/v3/protocol.json",
+                          "v3": "ml/evaluation/v3/protocol.json", "v4": "ml/evaluation/v4/protocol.json",
                           "note": "résultats historiques conservés ; le test du dataset et la confirmation v1 ont été "
-                                  "consultés et ne servent à aucune décision"},
-    "motivation": ("v3 NON_QUALIFIE sur la confirmation v1 (rappel 0,752) : ce résultat a motivé la campagne, il ne sert "
-                   "ni au choix des paramètres ni au seuil. Rappel de validation v3 entre 0,747 et 0,846 selon la "
-                   "graine : sélection trop dépendante d'une graine et d'une validation de 91 anomalies"),
-    "diagnosis_development_only": {
-        "identical_vectors_with_opposite_labels": 0,
-        "feature_extraction": "ratio = total_tva / total_ht exact sur tous les documents ; nb_lignes = 0 pour AIFE ; "
-                              "ordre contractuel vérifié ; qualification indépendante du dataset : 0 écart",
-        "labels": "étiquette 1 = anomalie injectée (5 familles) ; violations ordinaires et variantes étiquetées 0 ; "
-                  "contrôle indépendant dans le XML : TVA totale ≠ somme des ventilations pour 100 % des familles de "
-                  "TVA incohérente, égalité pour 100 % des autres",
-        "signal": "la coordonnée log(ratio_tva_ht / (taux_tva / 100)), calculée depuis les cinq features, sépare 97 % "
-                  "des TVA incohérentes mono-taux et 80 % des multi-taux au seuil laissant passer 1 % des normaux : "
-                  "l'information est présente dans les entrées",
-        "model": "l'Isolation Forest donne aux TVA incohérentes des scores atteints par 4 à 12 % des normaux (montants "
-                 "légitimement élevés) : difficulté du modèle, pas information absente ; 1 TVA incohérente détectée "
-                 "sur 8 en validation quelle que soit la configuration",
-        "exploratory_probes": ("sondes déclarées sur la validation, hors budget de sélection : coordonnée de cohérence "
-                               "ajoutée aux entrées (brutes ou log), reparamétrisations sans perte d'information "
-                               "(montant, cohérence, taux, lignes), avec les deux populations : toutes moins bonnes que "
-                               "les entrées brutes (rappel sous contraintes 0 à 0,64 contre 0,75 à 0,85) ; non retenues"),
-    },
+                                  "consultés ; la confirmation v2 n'a jamais été lue"},
+    "motivation": ("v4 NON_QUALIFIE par la règle d'arrêt (rappel robuste 0,708, estimation imbriquée 0,715) ; "
+                   "diagnostic : signal de cohérence présent dans les cinq features mais non exploité par "
+                   "l'Isolation Forest, confusion avec les documents multi-taux normaux ; décision de la responsable : "
+                   "extension ciblée du contrat des features"),
+    "feature_contract": {
+        "schema": "edi-features-v2", "schema_sha256": feature_schema_sha256(),
+        "historical_schema": "edi-features-v1", "historical_schema_sha256": historical_feature_schema_sha256(),
+        "features": list(FEATURE_NAMES), "historical_features": list(HISTORICAL_FEATURE_NAMES),
+        "added": {"ecart_tva_ventilations_ht": "(BT-110 − Σ BT-117) / BT-109 ; négation de BR-CO-14 si ≠ 0 : "
+                                               "reproduit une règle métier",
+                  "nb_ventilations_tva": "nombre de ventilations distinctes (BT-118, BT-119)"},
+        "not_inputs": "étiquettes, résultats des règles, profil, devise, origine, métadonnées de génération"},
+    "arms": {
+        "if_historiques_5": "Isolation Forest, cinq features, configuration retenue en v4 (référence, sans recherche)",
+        "if_etendues_7": "Isolation Forest, sept features, recherche robuste sur la grille v4 (bras qualifié)",
+        "controle_ecart": "écart ≠ 0 (exact, sans seuil appris) : référence explicite, reproduction de BR-CO-14",
+        "descriptif": "combinaison Isolation Forest 7 OU contrôle ; règles déterministes exécutées (statut de "
+                      "conformité du pipeline) ; jamais utilisés pour la sélection ni la qualification"},
+    "attribution": {"statistical_kinds": list(STATISTICAL_KINDS), "vat_inconsistency_kinds": list(VAT_INCONSISTENCY_KINDS),
+                    "rule": "gain du modèle rapporté par famille ; détections de l'Isolation Forest 7 non expliquées par "
+                            "l'écart (écart nul) comptées à part ; recouvrement avec les règles exécutées publié"},
     "populations": {"etiquette_0": "partitions train et validation, EUR, synthétique, développement, étiquette 0",
                     "tout_le_train": "partitions train et validation, EUR, synthétique, développement, toutes "
                                      "étiquettes ignorées"},
-    "labels": "étiquettes de génération, utilisées pour la sélection, la calibration et l'évaluation seulement",
-    "features": list(FEATURE_NAMES),
+    "labels": "étiquettes de génération inchangées, utilisées pour la sélection, la calibration et l'évaluation seulement",
     "preprocessings": {"raw": "valeurs brutes",
-                       "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes"},
+                       "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes ; "
+                                     "autres colonnes brutes"},
     "search_space": SEARCH_SPACE,
-    "search_budget": {"configurations": len(SEARCH_SPACE),
-                      "fits_selection": len(SEARCH_SPACE) * N_FOLDS * len(SELECTION_SEEDS),
+    "reference_config": V4_SELECTED_CONFIG,
+    "search_budget": {"configurations": len(SEARCH_SPACE) + 1,
+                      "fits_selection": (len(SEARCH_SPACE) + 2) * N_FOLDS * len(SELECTION_SEEDS),
                       "fits_nested": N_FOLDS * len(SEARCH_SPACE) * NESTED_INNER_FOLDS,
-                      "baselines": ["IsolationForest par défaut (200 arbres, étiquette 0, brut)",
-                                    "configuration retenue en v3", "z-score -max|z|"],
+                      "fits_template_sensitivity": N_FOLDS,
                       "resources": "un processus, n_jobs = 1, durée cible inférieure à deux heures"},
     "cross_validation": {"partitions": list(DEVELOPMENT_SPLITS), "folds": N_FOLDS, "seed": FOLD_SEED,
-                         "method": "StratifiedGroupKFold (sklearn), groupes = familles, strates = étiquette",
-                         "groups_note": ("une famille regroupe un document, ses variantes et ses dérivés ; les features "
-                                         "ne dépendent pas du gabarit (qualification : features attendues calculées "
-                                         "depuis la spécification seule), le gabarit n'est donc pas un groupe distinct"),
+                         "method": "StratifiedGroupKFold (sklearn), groupes = familles, strates = étiquette ; plis "
+                                   "identiques à la v4 (mêmes documents, même ordre, même graine), contrôlés",
+                         "groups_check": ("composition des familles publiée (documents dérivés rattachés à leur base) ; "
+                                          "sensibilité : plis groupés par gabarit pour la configuration retenue, "
+                                          "rapportée, jamais utilisée pour décider"),
                          "fit_rule": "prétraitement et modèle appris sur les plis d'entraînement seulement"},
     "selection": {"seeds": list(SELECTION_SEEDS),
                   "primary": "rappel sous contraintes de la plus mauvaise graine (scores hors pli regroupés)",
@@ -147,32 +152,36 @@ PROTOCOL = {
     "threshold": {"rule": "par graine : plus grand rappel sous contraintes sur les scores hors pli ; à défaut, plus "
                           "grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1 ; seuil livré = médiane des "
                           "trois graines", "constraints": CONSTRAINTS,
-                  "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée",
-                  "comparability": "contamination « auto » : offset_ = -0,5 et normalisation par max_samples, les "
-                                   "scores des modèles de plis et du modèle final sont sur la même échelle"},
+                  "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"},
     "final_model": "configuration retenue, graine 42, appris sur toute la population de développement",
-    "nested_estimate": {"outer_folds": N_FOLDS, "inner_folds": NESTED_INNER_FOLDS, "inner_seed": DELIVERED_SEED,
-                        "rule": "dans chaque pli externe : sélection et seuil par la même règle sur les plis internes "
-                                "(une graine), modèle appris sur le reste du développement, pli externe noté"},
+    "nested_estimate": {"outer_folds": N_FOLDS, "inner_folds": NESTED_INNER_FOLDS, "inner_seed": DELIVERED_SEED},
     "stopping_rule": ("une seule passe sur le budget ; confirmation lue seulement si le critère robuste ≥ 0,80 et si "
                       "l'estimation imbriquée satisfait les quatre minima ; sinon NON_QUALIFIE, confirmation non lue "
                       "et conservée, aucune recherche supplémentaire sans décision de la responsable"),
-    "comparator": "z-score : -max |z| (statistiques de la population d'entraînement), seuil calibré hors pli",
+    "comparator": "z-score : -max |z| (statistiques de la population d'entraînement, mêmes features que le bras), "
+                  "seuil calibré hors pli",
     "confirmation": {"file": "ml/data/confirmation_v2/confirmation.csv", "sha256": CONFIRMATION_SHA256,
-                     "generator": "ml/confirmation_generator.py (lois propres, voir son manifeste)",
-                     "rule": "lue une seule fois après figement du modèle, du prétraitement et du seuil"},
-    "historical_evaluations": {"dataset_test": "consulté pour v2 et v3", "confirmation_v1": CONFIRMATION_V1_SHA256,
-                               "use": "rapportés après la décision, jamais utilisés pour une décision"},
+                     "schema_v1_extraction_sha256": CONFIRMATION_V2_SCHEMA_V1_SHA256,
+                     "xml_listing_sha256": "31a04afd72f72534b33b1d9c007194831870e682376a6af8b99a54926189f599",
+                     "reextraction": "mêmes documents (liste des XML contrôlée), schéma v2 figé avant la réextraction ; "
+                                     "aucun résultat lu",
+                     "rule": "lue une seule fois après figement du modèle, du prétraitement et du seuil",
+                     "independence_limits": ("documents, familles et gabarits distincts du développement et lois propres "
+                                             "des documents normaux ; définitions des anomalies, rendu XML, pipeline et "
+                                             "qualification communs ; gabarits réservés déjà utilisés par des évaluations "
+                                             "consultées ; un document par famille")},
+    "historical_evaluations": {"dataset_test": "consulté pour v2 à v4", "confirmation_v1": CONFIRMATION_V1_SHA256,
+                               "use": "test rapporté après la décision ; confirmation v1 non réextraite (schéma v1)"},
     "uncertainty": f"intervalles percentiles 95 % par rééchantillonnage des familles ({BOOTSTRAP_REPLICATES} tirages)",
     "qualification": QUALIFICATION,
-    "qualification_rule": ("QUALIFIE si, sur la confirmation v2, accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 et "
-                           "faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; sinon "
-                           "NON_QUALIFIE (résultats livrés tels quels, sans intégration comme qualifié)"),
+    "qualification_rule": ("QUALIFIE si, sur la confirmation v2, l'Isolation Forest seul atteint accuracy ≥ 0,90, "
+                           "précision ≥ 0,90, rappel ≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus "
+                           "accuracy et précision ≥ 0,95 ; sinon NON_QUALIFIE (résultats livrés tels quels)"),
     "justification": {"recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
                       "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"},
-    "limits": ("population « tout_le_train » contaminée par des anomalies du même mécanisme de génération que le "
-               "développement ; la confirmation v2 change les lois des documents normaux mais garde les définitions "
-               "des anomalies, qui définissent la classe positive"),
+    "limits": ("la feature d'écart reproduit BR-CO-14 : les détections d'incohérence de TVA qu'elle permet ne sont pas "
+               "une contribution autonome du modèle ; population « tout_le_train » contaminée par des anomalies du "
+               "même mécanisme de génération que le développement"),
 }
 
 
@@ -200,12 +209,22 @@ def load_rows(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def feature_matrix(rows: Iterable[Mapping[str, Any]]) -> np.ndarray:
-    """Cinq features dans l'ordre contractuel, float64 finis."""
-    matrix = np.array([[float(row[name]) for name in FEATURE_NAMES] for row in rows], dtype=np.float64)
+def feature_matrix(rows: Iterable[Mapping[str, Any]], names: tuple = FEATURE_NAMES) -> np.ndarray:
+    """Features `names` (ordre contractuel d'un ensemble déclaré), float64 finis."""
+    if tuple(names) not in FEATURE_SETS.values():
+        raise ValueError("FEATURE_SET_UNKNOWN")
+    matrix = np.array([[float(row[name]) for name in names] for row in rows], dtype=np.float64)
     if matrix.size and not np.isfinite(matrix).all():
         raise ValueError("FEATURE_NOT_FINITE")
-    return matrix.reshape(-1, len(FEATURE_NAMES))
+    return matrix.reshape(-1, len(names))
+
+
+def feature_names(config: Mapping[str, Any]) -> tuple:
+    """Ensemble de features d'une configuration (cinq historiques par défaut, comme les protocoles v1 à v4)."""
+    name = config.get("features", "historiques_5")
+    if name not in FEATURE_SETS:
+        raise ValueError("FEATURE_SET_UNKNOWN")
+    return FEATURE_SETS[name]
 
 
 def labelled(rows: Iterable[Mapping[str, Any]]) -> list[dict]:
@@ -277,7 +296,8 @@ def preprocess(matrix: np.ndarray, name: str, params: Optional[Mapping[str, Any]
             raise ValueError("PREPROCESSING_PARAMS_MISSING")
         mean = np.asarray(params["mean"], dtype=np.float64)
         components = np.asarray(params["components"], dtype=np.float64)
-        if mean.shape != (len(FEATURE_NAMES),) or components.shape != (len(FEATURE_NAMES), len(FEATURE_NAMES)) \
+        width = matrix.shape[1]
+        if mean.shape != (width,) or components.shape != (width, width) \
                 or not np.isfinite(mean).all() or not np.isfinite(components).all():
             raise ValueError("PREPROCESSING_PARAMS_INVALID")
         return (_log_features(matrix) - mean) @ components.T
@@ -371,17 +391,18 @@ def calibrate_threshold(labels: np.ndarray, scores: np.ndarray, constraints: Map
             "feasible_under_constraints": bool(feasible.any())}
 
 
-def reference_stats(rows) -> dict:
+def reference_stats(rows, names: tuple = FEATURE_NAMES) -> dict:
     """Moyennes et écarts types (population, ddof=0) de la population de référence."""
-    matrix = feature_matrix(rows)
+    matrix = feature_matrix(rows, names)
     return {name: {"mean": float(matrix[:, i].mean()), "std": float(matrix[:, i].std())}
-            for i, name in enumerate(FEATURE_NAMES)}
+            for i, name in enumerate(names)}
 
 
-def zscore_scores(stats: Mapping[str, Mapping[str, float]], matrix: np.ndarray) -> np.ndarray:
+def zscore_scores(stats: Mapping[str, Mapping[str, float]], matrix: np.ndarray,
+                  names: tuple = FEATURE_NAMES) -> np.ndarray:
     """Référence simple : -max |z| ; une feature d'écart type nul est ignorée (NON_VARIANT)."""
     columns = []
-    for i, name in enumerate(FEATURE_NAMES):
+    for i, name in enumerate(names):
         std = stats[name]["std"]
         if std > 0:
             columns.append(np.abs((matrix[:, i] - stats[name]["mean"]) / std))
@@ -400,7 +421,7 @@ def fit_on(population: list, config: Mapping[str, Any]):
 
     if len(population) < 50:
         raise ValueError("REFERENCE_POPULATION_TOO_SMALL")
-    matrix = feature_matrix(population)
+    matrix = feature_matrix(population, feature_names(config))
     params = fit_preprocessing(config["preprocessing"], matrix)
     model = IsolationForest(**{k: config[k] for k in ("n_estimators", "contamination", "random_state", "n_jobs",
                                                       "max_samples", "max_features")})
@@ -415,10 +436,11 @@ def fit_model(rows, config: Mapping[str, Any]):
     return model, len(reference), params
 
 
-def score(model, rows, preprocessing: str, params: Optional[Mapping[str, Any]] = None) -> np.ndarray:
+def score(model, rows, config: Mapping[str, Any], params: Optional[Mapping[str, Any]] = None) -> np.ndarray:
     if not rows:
         return np.zeros(0)
-    return model.decision_function(preprocess(feature_matrix(rows), preprocessing, params))
+    return model.decision_function(preprocess(feature_matrix(rows, feature_names(config)), config["preprocessing"],
+                                              params))
 
 
 def _complexity(config: Mapping[str, Any]) -> tuple:
@@ -460,7 +482,7 @@ def oof_scores(rows, folds, config: Mapping[str, Any], seed: int) -> np.ndarray:
         train = population_rows([r for r, f in zip(rows, folds) if f != k], config.get("population", "etiquette_0"))
         model, params = fit_on(train, dict(config, random_state=seed))
         held = [r for r, f in zip(rows, folds) if f == k]
-        out[folds == k] = score(model, held, config["preprocessing"], params)
+        out[folds == k] = score(model, held, config, params)
     return out
 
 
@@ -505,19 +527,20 @@ def nested_estimate(rows, folds, search_space) -> dict:
         model, params = fit_on(population_rows(inner_rows, best["config"]["population"]),
                                dict(best["config"], random_state=DELIVERED_SEED))
         held = [r for r, f in zip(rows, folds) if f == k]
-        scores[folds == k] = score(model, held, best["config"]["preprocessing"], params) - best["threshold"]
+        scores[folds == k] = score(model, held, best["config"], params) - best["threshold"]
         chosen.append({"outer_fold": k, "config": best["config"], "inner_robust_recall": best["robust_recall"],
                        "threshold": best["threshold"],
                        "outer_metrics": metrics(labels[folds == k], scores[folds == k])})
     return {"pooled": metrics(labels, scores), "by_outer_fold": chosen, "scores": scores}
 
 
-def zscore_oof(rows, folds, population: str) -> np.ndarray:
+def zscore_oof(rows, folds, population: str, names: tuple = FEATURE_NAMES) -> np.ndarray:
     folds = np.asarray(folds)
     out = np.zeros(len(rows))
     for k in sorted(set(folds.tolist())):
-        stats = reference_stats(population_rows([r for r, f in zip(rows, folds) if f != k], population))
-        out[folds == k] = zscore_scores(stats, feature_matrix([r for r, f in zip(rows, folds) if f == k]))
+        stats = reference_stats(population_rows([r for r, f in zip(rows, folds) if f != k], population), names)
+        out[folds == k] = zscore_scores(stats, feature_matrix([r for r, f in zip(rows, folds) if f == k], names),
+                                        names)
     return out
 
 
@@ -573,7 +596,8 @@ def train_model(dataset: Path, config: Mapping[str, Any], artifacts_dir: Path = 
         "threshold": {"decision_offset_shift": float(threshold),
                       "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"},
         "feature_schema_version": FEATURE_SCHEMA_VERSION, "feature_schema_sha256": feature_schema_sha256(),
-        "features": list(FEATURE_NAMES), "domain": {"currency": DOMAIN_CURRENCY},
+        "features": list(feature_names(config)), "feature_set": config.get("features", "historiques_5"),
+        "domain": {"currency": DOMAIN_CURRENCY},
         "dataset_file": "ml/data/dataset.csv", "dataset_sha256": sha256_file(dataset),
         "reference_population": {"rows": n_ref, "population": config.get("population", "etiquette_0"),
                                  "definition": PROTOCOL["populations"][config.get("population", "etiquette_0")]},
@@ -712,11 +736,81 @@ def _summary(result: Mapping[str, Any]) -> dict:
                                    "threshold")}
 
 
+def gap_flags(rows) -> np.ndarray:
+    """Contrôle simple de référence : écart TVA totale / ventilations exactement non nul."""
+    from decimal import Decimal
+
+    return np.array([Decimal(str(r[GAP_FEATURE])) != 0 for r in rows], dtype=bool)
+
+
+def _flag_metrics(labels, flags) -> dict:
+    """Métriques d'une décision binaire (signalé = True), via la convention score < 0."""
+    return metrics(labels, np.where(flags, -1.0, 1.0))
+
+
+def attribution(rows, flags: Mapping[str, np.ndarray]) -> dict:
+    """Rappel par famille et par profil de chaque décision, et faux positifs, pour comparer ce que le modèle
+    apporte en propre, ce que reproduit l'écart (BR-CO-14) et ce que voient les règles exécutées."""
+    labels = np.array([int(r["label_anomalie"]) for r in rows])
+    kinds = np.array([r["anomaly_kind"] or "AUCUNE" for r in rows])
+    profiles = np.array([r["profile_id"] for r in rows])
+    out = {"overall": {name: _flag_metrics(labels, f) for name, f in flags.items()}, "by_kind": {}, "by_profile": {}}
+    for kind in sorted(set(kinds.tolist())):
+        sel = kinds == kind
+        out["by_kind"][kind] = {"n": int(sel.sum()), "positives": int(labels[sel].sum()),
+                                **{name: int((f & sel).sum()) for name, f in flags.items()}}
+    for profile in sorted(set(profiles.tolist())):
+        sel = profiles == profile
+        out["by_profile"][profile] = {
+            "positives": int(labels[sel].sum()), "normals": int((labels[sel] == 0).sum()),
+            **{name: {"tp": int((f & sel & (labels == 1)).sum()), "fp": int((f & sel & (labels == 0)).sum())}
+               for name, f in flags.items()}}
+    statistical = np.isin(kinds, STATISTICAL_KINDS)
+    vat = np.isin(kinds, VAT_INCONSISTENCY_KINDS)
+    out["statistical_kinds_recall"] = {name: float((f & statistical).sum() / max(1, statistical.sum()))
+                                       for name, f in flags.items()}
+    out["vat_inconsistency_kinds_recall"] = {name: float((f & vat).sum() / max(1, vat.sum())) for name, f in flags.items()}
+    return out
+
+
+def group_checks(rows) -> dict:
+    """Composition des familles : chaque document dérivé est rattaché à la famille de sa base."""
+    by_family = defaultdict(list)
+    for r in rows:
+        by_family[r["family_id"]].append(r)
+    derived = [r for r in rows if r["generation_method"] in ("VARIANTE_PROCHE", "ANOMALIE_INJECTEE",
+                                                             "VIOLATION_INJECTEE", "VARIANTE_AUTRE_PROFIL")]
+    orphans = [r["doc_id"] for r in derived
+               if not any(o["generation_method"] == "NORMAL" for o in by_family[r["family_id"]])]
+    templates_per_family = Counter(len({r.get("template_id") for r in members}) for members in by_family.values())
+    return {"families": len(by_family), "documents": len(rows),
+            "families_by_size": dict(sorted(Counter(len(v) for v in by_family.values()).items())),
+            "derived_documents": len(derived), "derived_without_base_in_family": len(orphans),
+            "families_by_number_of_templates": dict(sorted(templates_per_family.items())),
+            "templates": len({r.get("template_id") for r in rows})}
+
+
+def template_sensitivity(rows, config: Mapping[str, Any]) -> dict:
+    """Sensibilité : plis groupés par gabarit (au lieu des familles), graine 42 ; rapportée seulement."""
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    labels = np.array([int(r["label_anomalie"]) for r in rows])
+    groups = np.array([r.get("template_id") or "AUCUN" for r in rows])
+    folds = np.full(len(rows), -1)
+    splitter = StratifiedGroupKFold(n_splits=N_FOLDS, shuffle=True, random_state=FOLD_SEED)
+    for k, (_train, test) in enumerate(splitter.split(np.zeros(len(rows)), labels, groups)):
+        folds[test] = k
+    scores = oof_scores(rows, folds.tolist(), config, DELIVERED_SEED)
+    calibration = calibrate_threshold(labels, scores)
+    return {"groups": "template_id", "templates": int(len(set(groups.tolist()))), "calibration": calibration,
+            "pooled_at_threshold": metrics(labels, scores - calibration["threshold"])}
+
+
 def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
                    evaluation_dir: Path = EVALUATION_DIR, confirmation_path: Path = CONFIRMATION,
                    confirmation_sha256: str = CONFIRMATION_SHA256, search_space=None) -> dict:
-    """Validation croisée groupée multi-graines → configuration robuste → estimation imbriquée → règle
-    d'arrêt → modèle figé → confirmation lue une fois → évaluations historiques rapportées."""
+    """Mêmes plis groupés : Isolation Forest 5 (référence), Isolation Forest 7 (recherche robuste), contrôle
+    simple d'écart ; estimation imbriquée et règle d'arrêt du bras 7 ; modèle figé ; confirmation lue une fois."""
     from ml.detector import AnomalyDetector
 
     space = SEARCH_SPACE if search_space is None else search_space
@@ -731,17 +825,18 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     labels = np.array([int(r["label_anomalie"]) for r in dev])
 
     start = time.perf_counter()
+    reference = cv_evaluate(dev, folds, V4_SELECTED_CONFIG)
     results = [cv_evaluate(dev, folds, config) for config in space]
     timings["selection_seconds"] = round(time.perf_counter() - start, 2)
     selected = choose(results)
     best, threshold = selected["config"], selected["threshold"]
-    baselines = {"isolation_forest_default": _summary(cv_evaluate(dev, folds, BASELINE_CONFIG)),
-                 "v3_selected_config": _summary(next((r for r in results if r["config"] == V3_SELECTED_CONFIG),
-                                                     None) or cv_evaluate(dev, folds, V3_SELECTED_CONFIG))}
-    z_oof = zscore_oof(dev, folds, best["population"])
-    z_calibration = calibrate_threshold(labels, z_oof)
-    baselines["zscore"] = {"calibration": z_calibration, "pooled_at_threshold": metrics(labels,
-                                                                                       z_oof - z_calibration["threshold"])}
+    baselines = {"isolation_forest_default_7": _summary(cv_evaluate(dev, folds, dict(BASELINE_CONFIG,
+                                                                                     features="etendues_7"))),
+                 "if_historiques_5_v4_config": _summary(reference)}
+    for name, cfg in (("zscore_5", V4_SELECTED_CONFIG), ("zscore_7", best)):
+        z_oof = zscore_oof(dev, folds, cfg["population"], feature_names(cfg))
+        z_cal = calibrate_threshold(labels, z_oof)
+        baselines[name] = {"calibration": z_cal, "pooled_at_threshold": metrics(labels, z_oof - z_cal["threshold"])}
 
     start = time.perf_counter()
     nested = nested_estimate(dev, folds, space)
@@ -752,14 +847,25 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
             "nested_checks": nested_verdict["checks"]}
     gate["open"] = bool(gate["robust_recall_ok"] and nested_verdict["verdict"] != "NON_QUALIFIE")
 
-    oof_best = oof_scores(dev, folds, best, DELIVERED_SEED) - threshold
+    oof_7 = oof_scores(dev, folds, best, DELIVERED_SEED) - threshold
+    oof_5 = oof_scores(dev, folds, V4_SELECTED_CONFIG, DELIVERED_SEED) - reference["threshold"]
+    gaps = gap_flags(dev)
+    rules = np.array([r["compliance_status"] == "NON_COMPLIANT" for r in dev], dtype=bool)
+    dev_attribution = attribution(dev, {
+        "if_historiques_5": oof_5 < 0, "if_etendues_7": oof_7 < 0, "controle_ecart": gaps,
+        "if_7_sans_ecart": (oof_7 < 0) & ~gaps, "if_7_ou_controle": (oof_7 < 0) | gaps,
+        "regles_executees": rules, "if_7_ou_regles": (oof_7 < 0) | rules})
+    sensitivity = template_sensitivity(dev, best)
+
     artifact = train_model(dataset, best, artifacts_dir, threshold=threshold, extra_manifest={
         "protocol_sha256": protocol_sha, "folds_sha256": folds_sha,
         "selection": {"search_budget": len(space), **_summary(selected)}})
     detector = AnomalyDetector.load(artifacts_dir)
     if isinstance(detector, str):
         raise RuntimeError(f"MODEL_NOT_LOADABLE: {detector}")
-    stats = reference_stats(reference_population(rows, best["population"]))
+    names = detector.feature_names
+    stats = reference_stats(reference_population(rows, best["population"]), names)
+    z_threshold = baselines["zscore_7"]["calibration"]["threshold"]
 
     confirmation_rows, confirmation_scores = [], np.zeros(0)
     if not gate["open"]:
@@ -770,38 +876,45 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
     else:
         confirmation_rows = load_confirmation(confirmation_path, confirmation_sha256, rows)
         start = time.perf_counter()
-        confirmation_scores = detector.score_vectors(feature_matrix(confirmation_rows))
+        confirmation_scores = detector.score_vectors(feature_matrix(confirmation_rows, names))
         timings["confirmation_inference_seconds_per_document"] = (time.perf_counter() - start) / max(
             1, len(confirmation_rows))
         confirmation_labels = np.array([int(r["label_anomalie"]) for r in confirmation_rows])
         confirmation = {"evaluations": 1, "sha256": confirmation_sha256,
                         **_evaluate(confirmation_rows, confirmation_scores, confirmation_labels)}
-        confirmation["zscore_reference"] = metrics(confirmation_labels,
-                                                   zscore_scores(stats, feature_matrix(confirmation_rows))
-                                                   - z_calibration["threshold"])
+        confirmation["zscore_reference"] = metrics(
+            confirmation_labels, zscore_scores(stats, feature_matrix(confirmation_rows, names), names) - z_threshold)
+        conf_gaps = gap_flags(confirmation_rows)
+        conf_rules = np.array([r["compliance_status"] == "NON_COMPLIANT" for r in confirmation_rows], dtype=bool)
+        confirmation["attribution"] = attribution(confirmation_rows, {
+            "if_etendues_7": confirmation_scores < 0, "controle_ecart": conf_gaps,
+            "if_7_sans_ecart": (confirmation_scores < 0) & ~conf_gaps,
+            "if_7_ou_controle": (confirmation_scores < 0) | conf_gaps, "regles_executees": conf_rules,
+            "if_7_ou_regles": (confirmation_scores < 0) | conf_rules})
         verdict = {**qualification_verdict(confirmation["metrics"]), "gate": gate}
 
-    # --- Évaluations historiques, rapportées après la décision, jamais utilisées pour décider ---------
-    test_all = in_domain(split_rows(rows, "test"))
-    test_rows = labelled(test_all)
-    test_scores = detector.score_vectors(feature_matrix(test_rows))
-    historical = {"dataset_test": {"status": "historique : consulté pour v2 et v3",
+    # --- Évaluation historique, rapportée après la décision, jamais utilisée pour décider ---------------
+    test_rows = labelled(in_domain(split_rows(rows, "test")))
+    test_scores = detector.score_vectors(feature_matrix(test_rows, names))
+    historical = {"dataset_test": {"status": "historique : consulté pour v2 à v4",
                                    "metrics": metrics(np.array([int(r["label_anomalie"]) for r in test_rows]),
-                                                      test_scores)}}
-    if HISTORICAL_CONFIRMATION_V1.is_file() and sha256_file(HISTORICAL_CONFIRMATION_V1) == CONFIRMATION_V1_SHA256:
-        v1_rows = labelled(in_domain(load_rows(HISTORICAL_CONFIRMATION_V1)))
-        historical["confirmation_v1"] = {
-            "status": "historique : consultée pour v3", "metrics": metrics(
-                np.array([int(r["label_anomalie"]) for r in v1_rows]),
-                detector.score_vectors(feature_matrix(v1_rows)))}
+                                                      test_scores)},
+                  "confirmation_v1": {"status": "historique, consultée pour v3, non réextraite (schéma v1)"}}
 
     evaluation = {
         "protocol_sha256": protocol_sha, "dataset_sha256": dataset_sha, "folds_sha256": folds_sha,
         "model_sha256": artifact.model_sha256, "model_version": MODEL_VERSION, "selected_config": best,
+        "feature_names": list(names),
         "threshold": {"threshold": threshold, "per_seed": [s["calibration"] for s in selected["per_seed"]]},
-        "development": {"documents": len(dev), "positives": int(labels.sum()), "folds": N_FOLDS},
+        "development": {"documents": len(dev), "positives": int(labels.sum()), "folds": N_FOLDS,
+                        "group_checks": group_checks(dev)},
+        "reference_if_historiques_5": {**_summary(reference), "per_seed": reference["per_seed"]},
         "selection": {**_summary(selected), "per_seed": selected["per_seed"]},
-        "selected_oof_seed_42": {**_evaluate(dev, oof_best, labels)},
+        "selected_oof_seed_42": _evaluate(dev, oof_7, labels),
+        "reference_oof_seed_42": _evaluate(dev, oof_5, labels),
+        "controle_ecart": _flag_metrics(labels, gaps),
+        "attribution_development": dev_attribution,
+        "template_sensitivity": sensitivity,
         "baselines": baselines,
         "nested_estimate": {"pooled": nested["pooled"], "by_outer_fold": nested["by_outer_fold"],
                             "verdict": nested_verdict},
@@ -815,10 +928,11 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
         "environment": versions(),
     }
     _atomic_write_text(evaluation_dir / "experiments.json",
-                       json.dumps([{k: v for k, v in r.items()} for r in results], ensure_ascii=False, indent=2) + "\n")
+                       json.dumps([reference] + results, ensure_ascii=False, indent=2) + "\n")
     _atomic_write_text(evaluation_dir / "evaluation.json", json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n")
     _atomic_write_text(evaluation_dir / "timings.json", json.dumps(timings, indent=2) + "\n")
-    _write_scores(evaluation_dir / "oof_predictions.csv", dev, oof_best, extra=folds)
+    _write_scores(evaluation_dir / "oof_predictions.csv", dev, oof_7, extra=folds)
+    _write_scores(evaluation_dir / "oof_predictions_reference_5.csv", dev, oof_5, extra=folds)
     _write_scores(evaluation_dir / "nested_predictions.csv", dev, nested["scores"], extra=folds)
     _write_scores(evaluation_dir / "historical_test_predictions.csv", test_rows, test_scores)
     if confirmation_rows:
@@ -829,10 +943,11 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
 def main(argv: list[str]) -> int:
     result = run_experiment()
     print(json.dumps({"selected_config": result["selected_config"], "threshold": result["threshold"]["threshold"],
-                      "selection": {k: result["selection"][k] for k in ("robust_recall", "mean_recall", "std_recall")},
-                      "nested": result["nested_estimate"]["pooled"], "gate": result["gate"],
-                      "confirmation": result["confirmation"].get("metrics"), "qualification": result["qualification"]},
-                     ensure_ascii=False, indent=2))
+                      "reference_5": {k: result["reference_if_historiques_5"][k] for k in ("robust_recall", "mean_recall")},
+                      "selection_7": {k: result["selection"][k] for k in ("robust_recall", "mean_recall", "std_recall")},
+                      "controle_ecart": result["controle_ecart"], "nested": result["nested_estimate"]["pooled"],
+                      "gate": result["gate"], "confirmation": result["confirmation"].get("metrics"),
+                      "qualification": result["qualification"]}, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -1,24 +1,43 @@
 {
-  "dataset_version": "edi-dataset-v3",
+  "dataset_version": "edi-dataset-v4",
   "previous_version": {
-    "dataset_version": "edi-dataset-v2",
-    "rows": 3026,
-    "commit": "cf75d6c0",
-    "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"
+    "dataset_version": "edi-dataset-v3",
+    "rows": 8851,
+    "commit": "2e922f09",
+    "dataset_sha256": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
+    "earlier": {
+      "dataset_version": "edi-dataset-v2",
+      "rows": 3026,
+      "commit": "cf75d6c0",
+      "dataset_sha256": "bdfcdda8b4a5e4f8272b4046af316310b284c8dde3bef7f14258c08078671285"
+    }
   },
-  "generator_version": "edi-dataset-generator-v3",
-  "generator_sha256_lf": "766a8caecfcbde061d9c55645198087ea969cb0d74c07ab3b9258173cd1fc994",
+  "generator_version": "edi-dataset-generator-v4",
+  "generator_sha256_lf": "6135d5dcfac274133c3be9687414304256149f22c331f10b95dbd8458b359fcd",
   "command": "python -m ml.data_generator",
   "seed": 42,
-  "feature_schema_version": "edi-features-v1",
-  "feature_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+  "feature_schema_version": "edi-features-v2",
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
   "features": [
     "total_ht",
     "total_tva",
     "taux_tva",
     "ratio_tva_ht",
-    "nb_lignes"
+    "nb_lignes",
+    "ecart_tva_ventilations_ht",
+    "nb_ventilations_tva"
   ],
+  "historical_features": {
+    "version": "edi-features-v1",
+    "sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+    "features": [
+      "total_ht",
+      "total_tva",
+      "taux_tva",
+      "ratio_tva_ht",
+      "nb_lignes"
+    ]
+  },
   "columns": [
     "doc_id",
     "family_id",
@@ -35,6 +54,8 @@
     "taux_tva",
     "ratio_tva_ht",
     "nb_lignes",
+    "ecart_tva_ventilations_ht",
+    "nb_ventilations_tva",
     "label_anomalie",
     "anomaly_kind",
     "generation_traits",
@@ -50,8 +71,8 @@
     "split"
   ],
   "files": {
-    "dataset.csv": "2fc179779335f66d2f4682ae0b036bf6f3d157de82ffc62b1c46fb33672e7970",
-    "non_extractibles.csv": "4dc2926e4125df8a10fdf246a5969b193f42c165211902446cb012d17d94b5fd"
+    "dataset.csv": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
+    "non_extractibles.csv": "5e216000d3a2353b60dd1d9bfd3393fd58309d96de8890de2066df98c7048ce9"
   },
   "generated_xml": {
     "count": 8353,
@@ -285,13 +306,14 @@
     }
   },
   "counts": {
-    "rows": 8851,
-    "excluded": 176,
+    "rows": 8850,
+    "excluded": 177,
     "project_corpus_documents": 674,
-    "admissible_in_domain": 8803,
+    "admissible_in_domain": 8802,
     "out_of_domain": 48,
-    "distinct_feature_vectors_in_domain": 7727,
-    "rows_sharing_a_feature_vector_in_domain": 1752,
+    "distinct_feature_vectors_in_domain": 7733,
+    "distinct_historical_feature_vectors_in_domain": 7727,
+    "rows_sharing_a_feature_vector_in_domain": 1747,
     "families": 6835,
     "families_by_split": {
       "test": 1380,
@@ -302,11 +324,11 @@
     "by_subset": {
       "test | distribution_decalee": 603,
       "test | gabarits_inedits": 1114,
-      "train | ": 5934,
+      "train | ": 5933,
       "validation | ": 1200
     },
     "by_subset_label": {
-      " | ": 498,
+      " | ": 497,
       " | 0": 6201,
       " | 1": 435,
       "distribution_decalee | 0": 545,
@@ -315,13 +337,13 @@
       "gabarits_inedits | 1": 87
     },
     "by_origin": {
-      "FIXTURE_PROJET": 482,
+      "FIXTURE_PROJET": 481,
       "OFFICIEL": 16,
       "SYNTHETIQUE_GENERE": 8353
     },
     "by_profile": {
       "AIFE_BASE_UBL_INVOICE": 1368,
-      "CII_D16B_INVOICE": 1518,
+      "CII_D16B_INVOICE": 1517,
       "EN16931_CORE_UBL_CREDITNOTE": 1454,
       "EN16931_CORE_UBL_INVOICE": 1465,
       "PEPPOL_BIS_UBL_CREDITNOTE": 1557,
@@ -330,7 +352,7 @@
     "by_profile_origin": {
       "AIFE_BASE_UBL_INVOICE | FIXTURE_PROJET": 14,
       "AIFE_BASE_UBL_INVOICE | SYNTHETIQUE_GENERE": 1354,
-      "CII_D16B_INVOICE | FIXTURE_PROJET": 116,
+      "CII_D16B_INVOICE | FIXTURE_PROJET": 115,
       "CII_D16B_INVOICE | OFFICIEL": 8,
       "CII_D16B_INVOICE | SYNTHETIQUE_GENERE": 1394,
       "EN16931_CORE_UBL_CREDITNOTE | FIXTURE_PROJET": 55,
@@ -345,19 +367,19 @@
       "PEPPOL_BIS_UBL_INVOICE | SYNTHETIQUE_GENERE": 1389
     },
     "by_flow": {
-      "CII | Invoice": 1518,
+      "CII | Invoice": 1517,
       "UBL | CreditNote": 3011,
       "UBL | Invoice": 4322
     },
     "by_split": {
       "test": 1717,
-      "train": 5934,
+      "train": 5933,
       "validation": 1200
     },
     "by_split_label": {
       "test | 0": 1572,
       "test | 1": 145,
-      "train | ": 491,
+      "train | ": 490,
       "train | 0": 5099,
       "train | 1": 344,
       "validation | ": 7,
@@ -369,7 +391,7 @@
       "AIFE_BASE_UBL_INVOICE | train": 894,
       "AIFE_BASE_UBL_INVOICE | validation": 198,
       "CII_D16B_INVOICE | test": 285,
-      "CII_D16B_INVOICE | train": 1035,
+      "CII_D16B_INVOICE | train": 1034,
       "CII_D16B_INVOICE | validation": 198,
       "EN16931_CORE_UBL_CREDITNOTE | test": 300,
       "EN16931_CORE_UBL_CREDITNOTE | train": 963,
@@ -386,7 +408,7 @@
     },
     "by_method": {
       "ANOMALIE_INJECTEE": 580,
-      "CORPUS_DEPOT": 498,
+      "CORPUS_DEPOT": 497,
       "HORS_DOMAINE_DEVISE": 36,
       "NORMAL": 6780,
       "VARIANTE_AUTRE_PROFIL": 39,
@@ -394,7 +416,7 @@
       "VIOLATION_INJECTEE": 300
     },
     "by_kind": {
-      "": 7971,
+      "": 7970,
       "COMBINEE_EXTREME_ET_TVA": 120,
       "LIGNES_TRES_NOMBREUSES": 100,
       "MONTANTS_EXTREMES_COHERENTS": 120,
@@ -404,7 +426,7 @@
     },
     "by_currency": {
       "DKK": 4,
-      "EUR": 8803,
+      "EUR": 8802,
       "EUX": 3,
       "GBP": 2,
       "HUF": 1,
@@ -412,13 +434,13 @@
       "eur": 1
     },
     "by_compliance": {
-      "COMPLIANT": 8082,
+      "COMPLIANT": 8081,
       "NON_COMPLIANT": 769
     },
     "by_licence": {
       "EUPL-1.2 (LICENSE.txt joint au dossier)": 8,
       "NON_ETABLIE_LOCALEMENT (exemple Peppol déjà présent dans le dépôt ; seules des valeurs dérivées sont stockées)": 8,
-      "PROJET (données fictives)": 8835
+      "PROJET (données fictives)": 8834
     },
     "generation_traits": {
       "CHARGE_DOCUMENT": 711,
@@ -431,12 +453,13 @@
       "SANS_NIVEAU_LIGNE": 1354
     },
     "exclusions_by_reason": {
+      "BREAKDOWN_TAX_ABSENT": 2,
       "CURRENCY_AMBIGUOUS": 1,
       "CURRENCY_NOT_ESTABLISHED": 9,
       "PIPELINE_NOT_COMPLETED": 4,
       "RATE_BREAKDOWN_ABSENT": 3,
-      "RATE_BREAKDOWN_AMBIGUOUS": 2,
-      "RATE_BREAKDOWN_INCOMPLETE": 8,
+      "RATE_BREAKDOWN_AMBIGUOUS": 3,
+      "RATE_BREAKDOWN_INCOMPLETE": 6,
       "RATE_BREAKDOWN_SIGNS_MIXED": 1,
       "RATE_NOT_ESTABLISHED": 5,
       "TOTAL_HT_ABSENT": 5,
@@ -447,7 +470,7 @@
       "XSD_NOT_PASSED": 121
     },
     "exclusions_by_origin": {
-      "FIXTURE_PROJET": 166,
+      "FIXTURE_PROJET": 167,
       "MUTATION_CONTROLEE": 3,
       "OFFICIEL": 7
     }

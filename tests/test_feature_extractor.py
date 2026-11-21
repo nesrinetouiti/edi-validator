@@ -1,4 +1,5 @@
-"""R24 — extraction des cinq features (Guide R24-G, §6.4, §6.6).
+"""R24 — extraction des features : cinq features historiques (Guide R24-G, §6.4, §6.6) et
+extension du schéma v2 (écart TVA totale / ventilations, nombre de ventilations).
 
 Les attendus sont relevés à la main dans le XML de chaque document (montants,
 ventilations, lignes) ; les documents fabriqués le sont dans un dossier
@@ -20,7 +21,14 @@ from ml.feature_extractor import (
     extract_features,
     parse_for_features,
 )
-from ml.models import FEATURE_NAMES, FeatureExtractionError, FeatureRecord, feature_schema
+from ml.models import (
+    FEATURE_NAMES,
+    HISTORICAL_FEATURE_NAMES,
+    FeatureExtractionError,
+    FeatureRecord,
+    feature_schema,
+    historical_feature_schema_sha256,
+)
 from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +37,7 @@ PEPPOL = ROOT / "data" / "real_cases" / "peppol"
 CN_FIX = ROOT / "tests" / "fixtures" / "creditnote_peppol"
 CII_DIR = MANUAL / "CII_D16B_INVOICE" / "01_valides"
 D = Decimal
+H = HISTORICAL_FEATURE_NAMES  # attendus historiques vérifiés sur les cinq features du schéma v1
 NS = {"cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
       "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
       "ram": "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"}
@@ -66,28 +75,28 @@ UBL_CASES = [
 @pytest.mark.parametrize("path, context, ht, tva, rate, lines, profile", UBL_CASES, ids=[c[0].name for c in UBL_CASES])
 def test_features_ubl(path, context, ht, tva, rate, lines, profile, tmp_path):
     record, report = features(path, tmp_path, context)
-    assert record.values() == (ht, tva, rate, tva / ht, lines)
+    assert record.values(H) == (ht, tva, rate, tva / ht, lines)
     assert record.profile_id == profile and record.syntax == "UBL" and record.document_type == "Invoice"
 
 
 def test_features_cii(tmp_path):
     record, _ = features(CII_DIR / "cii_valide_reference.xml", tmp_path)
-    assert record.values() == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
+    assert record.values(H) == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
     # Ventilations 95 à 20 % et 100 à 5,5 % : la base dominante (100) donne 5,5, ni le premier
     # taux ni le plus élevé.
     multi, _ = features(CII_DIR / "cii_donnees_multi_lignes_taux_remises_charges.xml", tmp_path)
-    assert multi.values()[:3] == (D("195.00"), D("24.50"), D("5.5"))
+    assert multi.values(H)[:3] == (D("195.00"), D("24.50"), D("5.5"))
     assert multi.nb_lignes == 3 and multi.syntax == "CII" and multi.profile_id == "CII_D16B_INVOICE"
 
 
 def test_features_cii_permutations_are_stable(tmp_path):
     a, _ = features(CII_DIR / "cii_plusieurs_devises_ordre_a.xml", tmp_path)
     b, _ = features(MANUAL / "CII_D16B_INVOICE" / "01_valides" / "cii_plusieurs_devises_ordre_a.xml", tmp_path)
-    assert a.values() == b.values() == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
+    assert a.values(H) == b.values(H) == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
     order_b = sorted(ROOT.glob("tests/**/cii_plusieurs_devises_ordre_b.xml"))
     assert order_b
     c, _ = features(order_b[0], tmp_path)
-    assert c.values() == a.values()  # même document, montants permutés : mêmes features
+    assert c.values(H) == a.values(H)  # même document, montants permutés : mêmes features
 
 
 def test_features_peppol_creditnote_single(tmp_path):
@@ -97,7 +106,7 @@ def test_features_peppol_creditnote_single(tmp_path):
     assert report["ruleset_used"] == ["EN16931_CORE_CREDITNOTE", "PEPPOL_BIS_CREDITNOTE"]
     assert isinstance(record, FeatureRecord) and record.document_type == "CreditNote"
     # 175 à 20 % et 50 exonérés : 20 ; TVA dans la devise de l'avoir (EUR), pas la TVA en USD.
-    assert record.values() == (D("225.00"), D("35.00"), D("20"), D("35.00") / D("225.00"), 3)
+    assert record.values(H) == (D("225.00"), D("35.00"), D("20"), D("35.00") / D("225.00"), 3)
     assert record.currency == "EUR"
     again, _ = features(path, tmp_path)
     assert again == record and again.source_document_sha256 == record.source_document_sha256
@@ -161,7 +170,7 @@ def test_missing_feature_error(tmp_path):
 
 def test_signs_are_kept_as_written(tmp_path):
     record, _ = features(PEPPOL / "edge" / "base-negative-inv-correction.xml", tmp_path)
-    assert record.values()[:3] == (D("-1325"), D("-331.25"), D("25.0"))
+    assert record.values(H)[:3] == (D("-1325"), D("-331.25"), D("25.0"))
     assert record.ratio_tva_ht == D("0.25")
 
 
@@ -169,22 +178,29 @@ def test_rule_composition_does_not_change_features(tmp_path):
     path = CN_FIX / "cnp_donnees_multi_taux_remises_devises.xml"
     record, report = features(path, tmp_path)
     narrowed = dict(report, ruleset_used=["EN16931_CORE_CREDITNOTE"])
-    assert extract_document_features(str(path), narrowed).values() == record.values()
+    assert extract_document_features(str(path), narrowed).values(H) == record.values(H)
     model = parse_for_features(str(path), "UBL", "CreditNote")
     direct = extract_features(model, {"container_format": "XML", "syntax": "UBL", "document_type": "CreditNote",
                                       "profile_id": "PEPPOL_BIS_UBL_CREDITNOTE",
                                       "source_document_sha256": record.source_document_sha256})
-    assert direct.values() == record.values()
+    assert direct.values(H) == record.values(H)
 
 
-def test_feature_order_types_and_no_hidden_sixth_feature(tmp_path):
-    assert FEATURE_NAMES == ("total_ht", "total_tva", "taux_tva", "ratio_tva_ht", "nb_lignes")
-    assert feature_schema()["features"] == list(FEATURE_NAMES)
+def test_feature_order_types_and_no_hidden_feature(tmp_path):
+    assert HISTORICAL_FEATURE_NAMES == ("total_ht", "total_tva", "taux_tva", "ratio_tva_ht", "nb_lignes")
+    assert FEATURE_NAMES == HISTORICAL_FEATURE_NAMES + ("ecart_tva_ventilations_ht", "nb_ventilations_tva")
+    assert feature_schema()["features"] == list(FEATURE_NAMES) and feature_schema()["version"] == "edi-features-v2"
+    # Schéma v1 conservé à l'identique (empreinte des modèles v1 à v4).
+    assert historical_feature_schema_sha256() == "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47"
     record, _ = features(UBL_CASES[0][0], tmp_path)
     vector = record.to_vector()
-    assert len(vector) == 5 and all(isinstance(v, float) and math.isfinite(v) for v in vector)
-    assert vector == (200.0, 40.0, 20.0, 0.2, 1.0)
-    assert all(isinstance(v, Decimal) for v in record.values()[:4]) and type(record.nb_lignes) is int
+    assert len(vector) == 7 and all(isinstance(v, float) and math.isfinite(v) for v in vector)
+    assert vector == (200.0, 40.0, 20.0, 0.2, 1.0, 0.0, 1.0)
+    assert record.to_vector(H) == (200.0, 40.0, 20.0, 0.2, 1.0)
+    with pytest.raises(FeatureExtractionError):
+        record.to_vector(("total_ht", "inventee"))
+    assert all(isinstance(v, Decimal) for v in record.values(H)[:4]) and type(record.nb_lignes) is int
+    assert isinstance(record.ecart_tva_ventilations_ht, Decimal) and type(record.nb_ventilations_tva) is int
     # Provenance et métadonnées hors du vecteur.
     assert record.currency == "EUR" and record.profile_id not in vector
 
@@ -225,7 +241,7 @@ def test_three_flows_present(tmp_path):
 def test_features_en16931_creditnote(tmp_path):
     record, report = features(MANUAL / "EN16931_CORE_UBL_CREDITNOTE" / "01_valides" / "cn_en16931_valide.xml", tmp_path)
     assert report["profile_id"] == "EN16931_CORE_UBL_CREDITNOTE"
-    assert record.values() == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
+    assert record.values(H) == (D("200.00"), D("40.00"), D("20"), D("0.2"), 1)
     assert record.document_type == "CreditNote" and record.currency == "EUR"
 
 
@@ -278,9 +294,99 @@ def test_document_not_fully_processed_is_never_extracted(tmp_path):
 
 def test_non_finite_values_never_reach_the_model():
     for bad in (Decimal("NaN"), Decimal("Infinity")):
-        record = FeatureRecord(bad, D("1"), D("20"), D("0.2"), 1, "XML", "UBL", "Invoice", None, "a" * 64, "EUR")
+        record = FeatureRecord(bad, D("1"), D("20"), D("0.2"), 1, D("0"), 1, "XML", "UBL", "Invoice", None, "a" * 64,
+                               "EUR")
         with pytest.raises(FeatureExtractionError) as exc:
             record.to_vector()
         assert exc.value.reason == "FEATURE_NOT_FINITE"
     with pytest.raises(TypeError):
-        FeatureRecord(1.0, D("1"), D("20"), D("0.2"), 1, "XML", "UBL", "Invoice", None, "a" * 64)
+        FeatureRecord(1.0, D("1"), D("20"), D("0.2"), 1, D("0"), 1, "XML", "UBL", "Invoice", None, "a" * 64)
+    with pytest.raises(TypeError):  # au moins une ventilation : jamais un zéro imputé
+        FeatureRecord(D("1"), D("1"), D("20"), D("0.2"), 1, D("0"), 0, "XML", "UBL", "Invoice", None, "a" * 64)
+    with pytest.raises(TypeError):
+        FeatureRecord(D("1"), D("1"), D("20"), D("0.2"), 1, 0.0, 1, "XML", "UBL", "Invoice", None, "a" * 64)
+
+
+# --- Extension du schéma v2 : attendus relevés à la main dans le XML (BT-110 et chaque BT-117) ---------
+EXTENSION_CASES = [  # (document, contexte, nombre de ventilations (catégorie, taux)) ; écart observé nul
+    (UBL_CASES[0][0], None, 1), (UBL_CASES[1][0], None, 1),
+    (ROOT / "data" / "valid" / "ubl_valide_complet.xml", LEGACY_AIFE_BASE_INVOICE_SERVICE, 1),
+    (PEPPOL / "valid" / "Vat-category-S.xml", None, 2),          # S 25 % 1250 + S 15 % 300 = 1550
+    (PEPPOL / "valid" / "vat-category-E.xml", None, 1),          # E 0 % : 0,00 = 0,00 (zéro observé)
+    (CN_FIX / "cnp_donnees_multi_taux_remises_devises.xml", None, 2),  # S 20 % 35 + E 0 % 0 ; bloc USD ignoré
+    (MANUAL / "EN16931_CORE_UBL_CREDITNOTE" / "01_valides" / "cn_en16931_valide.xml", None, 1),
+    (PEPPOL / "edge" / "base-negative-inv-correction.xml", None, 1),  # -331,25 = -331,25, signe conservé
+    (CII_DIR / "cii_valide_reference.xml", None, 1),
+    (CII_DIR / "cii_donnees_multi_lignes_taux_remises_charges.xml", None, 2),  # 19,00 + 5,50 = 24,50
+    (CII_DIR / "cii_plusieurs_devises_ordre_a.xml", None, 1),
+]
+
+
+@pytest.mark.parametrize("path, context, n", EXTENSION_CASES, ids=[c[0].name for c in EXTENSION_CASES])
+def test_extension_features_on_every_profile(path, context, n, tmp_path):
+    record, _ = features(path, tmp_path, context)
+    assert record.ecart_tva_ventilations_ht == D("0") and record.nb_ventilations_tva == n
+
+
+def test_breakdown_gap_is_measured_exactly(tmp_path):
+    source = PEPPOL / "valid" / "Vat-category-S.xml"
+
+    def lower_subtotal(root):  # ventilations 1250 + 290 = 1540 pour un total de 1550
+        root.findall("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxAmount", NS)[1].text = "290"
+
+    def raise_total(root):  # total 1600 pour des ventilations de 1550
+        root.find("cac:TaxTotal/cbc:TaxAmount", NS).text = "1600.00"
+        root.find("cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount", NS).text = "8600.00"
+        root.find("cac:LegalMonetaryTotal/cbc:PayableAmount", NS).text = "8600.00"
+
+    low, report = features(derive(tmp_path, source, "low.xml", lower_subtotal), tmp_path)
+    assert low.ecart_tva_ventilations_ht == (D("1550.00") - D("1540")) / D("7000")
+    assert report["processing_status"] == "COMPLETED"  # violation normative éventuelle, extraction réelle
+    high, _ = features(derive(tmp_path, source, "high.xml", raise_total), tmp_path)
+    assert high.ecart_tva_ventilations_ht == (D("1600.00") - D("1550")) / D("7000")
+    assert high.nb_ventilations_tva == 2 and high.values(H)[:3] == (D("7000"), D("1600.00"), D("25"))
+
+
+def test_duplicated_breakdown_key_is_counted_once_and_summed(tmp_path):
+    def split(root):
+        total = root.find("cac:TaxTotal", NS)
+        sub = total.find("cac:TaxSubtotal", NS)
+        twin = copy.deepcopy(sub)
+        for node in (sub, twin):
+            node.find("cbc:TaxableAmount", NS).text = "100.00"
+            node.find("cbc:TaxAmount", NS).text = "20.00"
+        sub.addnext(twin)
+    record, _ = features(derive(tmp_path, UBL_CASES[0][0], "split.xml", split), tmp_path)
+    assert record.nb_ventilations_tva == 1 and record.ecart_tva_ventilations_ht == D("0")
+
+
+def test_breakdown_tax_currency_and_absence_are_refused(tmp_path):
+    def currency(root):
+        root.find("cac:TaxTotal/cac:TaxSubtotal/cbc:TaxAmount", NS).set("currencyID", "USD")
+    doc = derive(tmp_path, UBL_CASES[0][0], "subtotal_usd.xml", currency)
+    report = validate_document(str(doc), output_dir=str(tmp_path / "json")).report
+    assert report["xsd_status"] == "PASSED" and report["processing_status"] == "COMPLETED"
+    with pytest.raises(FeatureExtractionError) as exc:
+        extract_document_features(str(doc), report)
+    assert (exc.value.reason, exc.value.feature) == ("CURRENCY_MISMATCH", "ecart_tva_ventilations_ht")
+
+    provenance = {"container_format": "XML", "syntax": "UBL", "document_type": "Invoice",
+                  "source_document_sha256": "a" * 64}
+    model = parse_for_features(str(UBL_CASES[0][0]), "UBL", "Invoice")
+    model.tax_totals[0].subtotals[0].tax_amount = None  # BT-117 absent : refus, jamais zéro
+    with pytest.raises(FeatureExtractionError) as exc:
+        extract_features(model, provenance)
+    assert exc.value.reason == "BREAKDOWN_TAX_ABSENT"
+
+    cii_provenance = dict(provenance, syntax="CII")
+    cii = parse_for_features(str(CII_DIR / "cii_valide_reference.xml"), "CII", "Invoice")
+    cii.header_trade_taxes[0].calculated_amounts = []
+    with pytest.raises(FeatureExtractionError) as exc:
+        extract_features(cii, cii_provenance)
+    assert exc.value.reason == "BREAKDOWN_TAX_ABSENT"
+    cii = parse_for_features(str(CII_DIR / "cii_valide_reference.xml"), "CII", "Invoice")
+    amount = cii.header_trade_taxes[0].calculated_amounts[0]
+    cii.header_trade_taxes[0].calculated_amounts = [amount, amount]
+    with pytest.raises(FeatureExtractionError) as exc:
+        extract_features(cii, cii_provenance)
+    assert exc.value.reason == "RATE_BREAKDOWN_AMBIGUOUS"

@@ -44,10 +44,14 @@ POPULATION_DEFINITIONS = {
 LABELS = {
     "total_ht": "Total hors TVA", "total_tva": "Total de TVA", "taux_tva": "Taux de TVA dominant",
     "ratio_tva_ht": "Rapport TVA / hors TVA", "nb_lignes": "Nombre de lignes",
+    "ecart_tva_ventilations_ht": "Écart entre la TVA totale et la somme des ventilations (rapporté au hors TVA)",
+    "nb_ventilations_tva": "Nombre de ventilations de TVA",
 }
 LIMITS = ("Indicateurs statistiques calculés sur le jeu de référence (données majoritairement synthétiques) ; "
           "taux dominant pour une facture multi-taux, domaine EUR seulement, montants d'avoir lus tels qu'écrits, "
-          "nombre de lignes toujours nul pour AIFE BASE (sans niveau ligne).")
+          "nombre de lignes toujours nul pour AIFE BASE (sans niveau ligne). Un écart non nul entre la TVA totale "
+          "et la somme des ventilations correspond à la règle BR-CO-14 : il relève du contrôle déterministe, "
+          "l'indicateur statistique ne le découvre pas.")
 
 
 class FeatureAnalysisError(ValueError):

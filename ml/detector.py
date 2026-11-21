@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from ml.models import FEATURE_NAMES, FeatureRecord, feature_schema_sha256
+from ml.models import FEATURE_SETS, FeatureRecord, feature_schema_sha256
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
@@ -78,6 +78,8 @@ class AnomalyDetector:
         self.model_version = manifest.get("model_version")
         self.preprocessing = manifest["preprocessing"]
         self.preprocessing_params = manifest.get("preprocessing_params")
+        # Ensemble de features déclaré par le manifeste (cinq historiques ou sept du schéma v2).
+        self.feature_names = tuple(manifest["features"])
         self.domain_currency = (manifest.get("domain") or {}).get("currency")
 
     @classmethod
@@ -101,8 +103,9 @@ class AnomalyDetector:
             return MODEL_MISSING
         if hashlib.sha256(model_path.read_bytes()).hexdigest() != manifest.get("model_sha256"):
             return MODEL_CORRUPT  # empreinte contrôlée AVANT toute désérialisation
+        names = manifest.get("features")
         if manifest.get("feature_schema_sha256") != feature_schema_sha256() or \
-                manifest.get("features") != list(FEATURE_NAMES):
+                not isinstance(names, list) or tuple(names) not in FEATURE_SETS.values():
             return SCHEMA_MISMATCH
         if manifest.get("preprocessing") not in KNOWN_PREPROCESSING:
             return MODEL_INCOMPATIBLE
@@ -110,7 +113,7 @@ class AnomalyDetector:
             import numpy as np
 
             from ml.trainer import preprocess
-            preprocess(np.zeros((1, len(FEATURE_NAMES))), manifest["preprocessing"], manifest.get("preprocessing_params"))
+            preprocess(np.zeros((1, len(names))), manifest["preprocessing"], manifest.get("preprocessing_params"))
         except (ValueError, KeyError, TypeError):
             return MODEL_INCOMPATIBLE
         try:
@@ -124,7 +127,7 @@ class AnomalyDetector:
             model = joblib.load(model_path)
         except Exception:
             return MODEL_CORRUPT
-        if type(model).__name__ != "IsolationForest" or getattr(model, "n_features_in_", None) != len(FEATURE_NAMES):
+        if type(model).__name__ != "IsolationForest" or getattr(model, "n_features_in_", None) != len(names):
             return MODEL_INCOMPATIBLE
         return cls(model, manifest)
 
@@ -137,7 +140,7 @@ class AnomalyDetector:
 
         from ml.trainer import preprocess
 
-        vector = np.array([record.to_vector()], dtype=np.float64)
+        vector = np.array([record.to_vector(self.feature_names)], dtype=np.float64)
         value = float(self._model.decision_function(preprocess(vector, self.preprocessing,
                                                                  self.preprocessing_params))[0])
         if not math.isfinite(value):
@@ -145,7 +148,9 @@ class AnomalyDetector:
         return AnomalyResult.from_score(value, self.model_version)
 
     def score_vectors(self, matrix) -> Any:
-        """Scores d'une matrice déjà extraite (évaluation, notebook) ; même prétraitement."""
+        """Scores d'une matrice déjà extraite, colonnes dans l'ordre de `feature_names` ; même prétraitement."""
+        if getattr(matrix, "ndim", 2) != 2 or matrix.shape[1] != len(self.feature_names):
+            raise ValueError("FEATURE_MATRIX_WIDTH")
         from ml.trainer import preprocess
 
         return self._model.decision_function(preprocess(matrix, self.preprocessing, self.preprocessing_params))

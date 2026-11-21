@@ -158,7 +158,8 @@ def test_stats_manifest(rows, manifest):
     assert manifest["counts"]["rows"] == len(rows)
     assert manifest["features"] == list(FEATURE_NAMES) and manifest["seed"] == g.SEED
     assert manifest["split"]["development_ratios_train_validation"] == [0.82, 0.18]
-    assert manifest["previous_version"]["rows"] == 3026  # version historique conservée comme référence
+    assert manifest["previous_version"]["rows"] == 8851  # version 3, même documents, schéma v1
+    assert manifest["previous_version"]["earlier"]["rows"] == 3026  # version historique conservée comme référence
     by_split = Counter(r["split"] for r in rows)
     assert manifest["counts"]["by_split"] == {k: by_split[k] for k in sorted(by_split)}
     assert manifest["qualification"]["feature_or_compliance_discrepancies"] == 0
@@ -179,7 +180,11 @@ def test_non_extractible_documents_are_registered_not_imputed(rows):
 
 def test_labels_and_metadata_are_not_features():
     assert not set(FEATURE_NAMES) & (set(g.DATASET_COLUMNS) - set(FEATURE_NAMES))
-    assert len(FEATURE_NAMES) == 5
+    assert len(FEATURE_NAMES) == 7 and set(FEATURE_NAMES) <= set(g.DATASET_COLUMNS)
+    # Aucune étiquette, aucun résultat de règle ni métadonnée de génération parmi les features (schéma v2).
+    assert not set(FEATURE_NAMES) & {"label_anomalie", "anomaly_kind", "generation_traits", "injected_violation",
+                                     "expected_compliance", "compliance_status", "code_statut", "nb_erreurs",
+                                     "rules_violated", "profile_id", "currency", "origin", "template_id"}
 
 
 # --- Reproduction réelle -----------------------------------------------------------------------
@@ -306,7 +311,8 @@ def test_qualification_detects_a_discrepancy(tmp_path):
 def _row(**values):
     base = {"doc_id": "d", "family_id": "f", "origin": "SYNTHETIQUE_GENERE", "label_anomalie": 0, "split": "train",
             "source_document_sha256": "s", "syntax": "UBL", "document_type": "Invoice", "total_ht": "10",
-            "total_tva": "2", "taux_tva": "20", "ratio_tva_ht": "0.2", "nb_lignes": 1}
+            "total_tva": "2", "taux_tva": "20", "ratio_tva_ht": "0.2", "nb_lignes": 1,
+            "ecart_tva_ventilations_ht": "0", "nb_ventilations_tva": 1}
     return {**base, **values}
 
 

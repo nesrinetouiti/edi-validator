@@ -1,0 +1,504 @@
+{
+  "version": "edi-if-protocol-v5",
+  "previous_versions": {
+    "v1": "ml/evaluation/protocol.json",
+    "v2": "ml/evaluation/v2/protocol.json",
+    "v3": "ml/evaluation/v3/protocol.json",
+    "v4": "ml/evaluation/v4/protocol.json",
+    "note": "résultats historiques conservés ; le test du dataset et la confirmation v1 ont été consultés ; la confirmation v2 n'a jamais été lue"
+  },
+  "motivation": "v4 NON_QUALIFIE par la règle d'arrêt (rappel robuste 0,708, estimation imbriquée 0,715) ; diagnostic : signal de cohérence présent dans les cinq features mais non exploité par l'Isolation Forest, confusion avec les documents multi-taux normaux ; décision de la responsable : extension ciblée du contrat des features",
+  "feature_contract": {
+    "schema": "edi-features-v2",
+    "schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
+    "historical_schema": "edi-features-v1",
+    "historical_schema_sha256": "7cd52d276345e9c57c7a5b68eb9078cbb463f8a15c844c70c2b8fcd6d65c4c47",
+    "features": [
+      "total_ht",
+      "total_tva",
+      "taux_tva",
+      "ratio_tva_ht",
+      "nb_lignes",
+      "ecart_tva_ventilations_ht",
+      "nb_ventilations_tva"
+    ],
+    "historical_features": [
+      "total_ht",
+      "total_tva",
+      "taux_tva",
+      "ratio_tva_ht",
+      "nb_lignes"
+    ],
+    "added": {
+      "ecart_tva_ventilations_ht": "(BT-110 − Σ BT-117) / BT-109 ; négation de BR-CO-14 si ≠ 0 : reproduit une règle métier",
+      "nb_ventilations_tva": "nombre de ventilations distinctes (BT-118, BT-119)"
+    },
+    "not_inputs": "étiquettes, résultats des règles, profil, devise, origine, métadonnées de génération"
+  },
+  "arms": {
+    "if_historiques_5": "Isolation Forest, cinq features, configuration retenue en v4 (référence, sans recherche)",
+    "if_etendues_7": "Isolation Forest, sept features, recherche robuste sur la grille v4 (bras qualifié)",
+    "controle_ecart": "écart ≠ 0 (exact, sans seuil appris) : référence explicite, reproduction de BR-CO-14",
+    "descriptif": "combinaison Isolation Forest 7 OU contrôle ; règles déterministes exécutées (statut de conformité du pipeline) ; jamais utilisés pour la sélection ni la qualification"
+  },
+  "attribution": {
+    "statistical_kinds": [
+      "MONTANTS_EXTREMES_COHERENTS",
+      "TAUX_RARE_COHERENT",
+      "LIGNES_TRES_NOMBREUSES"
+    ],
+    "vat_inconsistency_kinds": [
+      "TVA_INCOHERENTE",
+      "COMBINEE_EXTREME_ET_TVA"
+    ],
+    "rule": "gain du modèle rapporté par famille ; détections de l'Isolation Forest 7 non expliquées par l'écart (écart nul) comptées à part ; recouvrement avec les règles exécutées publié"
+  },
+  "populations": {
+    "etiquette_0": "partitions train et validation, EUR, synthétique, développement, étiquette 0",
+    "tout_le_train": "partitions train et validation, EUR, synthétique, développement, toutes étiquettes ignorées"
+  },
+  "labels": "étiquettes de génération inchangées, utilisées pour la sélection, la calibration et l'évaluation seulement",
+  "preprocessings": {
+    "raw": "valeurs brutes",
+    "signed_log": "sign(x)·log(1+|x|) sur total_ht et total_tva, log(1+x) sur nb_lignes ; autres colonnes brutes"
+  },
+  "search_space": [
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "etiquette_0",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "raw",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 500,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 256,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 1.0,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    },
+    {
+      "n_estimators": 1000,
+      "contamination": "auto",
+      "random_state": 42,
+      "n_jobs": 1,
+      "max_samples": 1024,
+      "max_features": 0.8,
+      "preprocessing": "signed_log",
+      "population": "tout_le_train",
+      "features": "etendues_7"
+    }
+  ],
+  "reference_config": {
+    "n_estimators": 1000,
+    "contamination": "auto",
+    "random_state": 42,
+    "n_jobs": 1,
+    "max_samples": 1024,
+    "max_features": 1.0,
+    "preprocessing": "raw",
+    "population": "tout_le_train",
+    "features": "historiques_5"
+  },
+  "search_budget": {
+    "configurations": 33,
+    "fits_selection": 510,
+    "fits_nested": 640,
+    "fits_template_sensitivity": 5,
+    "resources": "un processus, n_jobs = 1, durée cible inférieure à deux heures"
+  },
+  "cross_validation": {
+    "partitions": [
+      "train",
+      "validation"
+    ],
+    "folds": 5,
+    "seed": 20261124,
+    "method": "StratifiedGroupKFold (sklearn), groupes = familles, strates = étiquette ; plis identiques à la v4 (mêmes documents, même ordre, même graine), contrôlés",
+    "groups_check": "composition des familles publiée (documents dérivés rattachés à leur base) ; sensibilité : plis groupés par gabarit pour la configuration retenue, rapportée, jamais utilisée pour décider",
+    "fit_rule": "prétraitement et modèle appris sur les plis d'entraînement seulement"
+  },
+  "selection": {
+    "seeds": [
+      42,
+      0,
+      1
+    ],
+    "primary": "rappel sous contraintes de la plus mauvaise graine (scores hors pli regroupés)",
+    "tie_break": "average precision moyenne des graines, puis configuration la plus simple",
+    "seeds_role": "mesure de stabilité ; le modèle livré est un seul Isolation Forest de graine 42"
+  },
+  "threshold": {
+    "rule": "par graine : plus grand rappel sous contraintes sur les scores hors pli ; à défaut, plus grand F1 avec faux positifs ≤ 1 % ; à défaut, plus grand F1 ; seuil livré = médiane des trois graines",
+    "constraints": {
+      "min_precision": 0.95,
+      "max_false_positive_rate": 0.01
+    },
+    "implementation": "décalage de offset_ : score < 0 signalé, convention inchangée"
+  },
+  "final_model": "configuration retenue, graine 42, appris sur toute la population de développement",
+  "nested_estimate": {
+    "outer_folds": 5,
+    "inner_folds": 4,
+    "inner_seed": 42
+  },
+  "stopping_rule": "une seule passe sur le budget ; confirmation lue seulement si le critère robuste ≥ 0,80 et si l'estimation imbriquée satisfait les quatre minima ; sinon NON_QUALIFIE, confirmation non lue et conservée, aucune recherche supplémentaire sans décision de la responsable",
+  "comparator": "z-score : -max |z| (statistiques de la population d'entraînement, mêmes features que le bras), seuil calibré hors pli",
+  "confirmation": {
+    "file": "ml/data/confirmation_v2/confirmation.csv",
+    "sha256": "f24d795cecbfd580187426f3f1834ddc4642b4bbbae5da1f92d9a56c3b55a26d",
+    "schema_v1_extraction_sha256": "2de96cd23445e919cb7d700efa88bd1bb1471d32d4503331be93e078ca3bcfb4",
+    "xml_listing_sha256": "31a04afd72f72534b33b1d9c007194831870e682376a6af8b99a54926189f599",
+    "reextraction": "mêmes documents (liste des XML contrôlée), schéma v2 figé avant la réextraction ; aucun résultat lu",
+    "rule": "lue une seule fois après figement du modèle, du prétraitement et du seuil",
+    "independence_limits": "documents, familles et gabarits distincts du développement et lois propres des documents normaux ; définitions des anomalies, rendu XML, pipeline et qualification communs ; gabarits réservés déjà utilisés par des évaluations consultées ; un document par famille"
+  },
+  "historical_evaluations": {
+    "dataset_test": "consulté pour v2 à v4",
+    "confirmation_v1": "799b9b01373b372debc894c529824e632df3870dc655069a2a6fa09aa0796d23",
+    "use": "test rapporté après la décision ; confirmation v1 non réextraite (schéma v1)"
+  },
+  "uncertainty": "intervalles percentiles 95 % par rééchantillonnage des familles (1000 tirages)",
+  "qualification": {
+    "subset": "confirmation_v2",
+    "accuracy_min": 0.9,
+    "precision_min": 0.9,
+    "recall_min": 0.8,
+    "false_positive_rate_max": 0.01,
+    "accuracy_target": 0.95,
+    "precision_target": 0.95
+  },
+  "qualification_rule": "QUALIFIE si, sur la confirmation v2, l'Isolation Forest seul atteint accuracy ≥ 0,90, précision ≥ 0,90, rappel ≥ 0,80 et faux positifs ≤ 1 % ; CIBLE_ATTEINTE si en plus accuracy et précision ≥ 0,95 ; sinon NON_QUALIFIE (résultats livrés tels quels)",
+  "justification": {
+    "recall_min": "au moins quatre anomalies sur cinq signalées pour que la priorisation soit utile",
+    "false_positive_rate_max": "au plus un document normal sur cent envoyé en revue manuelle"
+  },
+  "limits": "la feature d'écart reproduit BR-CO-14 : les détections d'incohérence de TVA qu'elle permet ne sont pas une contribution autonome du modèle ; population « tout_le_train » contaminée par des anomalies du même mécanisme de génération que le développement"
+}
