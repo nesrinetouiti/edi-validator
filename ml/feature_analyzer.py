@@ -1,10 +1,19 @@
 """R27 — explications statistiques indicatives par z-score.
 
-Les moyennes et écarts types (population, ddof = 0) sont calculés sur la population
-d'entraînement réellement retenue par le modèle livré (partitions de développement `train` et
-`validation`, jamais le test ni les confirmations ; population lue dans son manifeste) et versionnés dans
-`ml/artifacts/feature_stats.json` avec les empreintes du dataset et du schéma. Un écart type
-nul donne `NON_VARIANT` et `z_score = None` (jamais un zéro inventé). Seuils indicatifs
+Équations : μ_j = moyenne de la feature j sur la référence ; σ_j = racine de la moyenne des écarts
+quadratiques à μ_j (ddof = 0) ; z_j = (x_j − μ_j) / σ_j.
+
+Référence : population **nommée et versionnée** dans le manifeste du modèle livré (`zscore_reference`) ; à
+défaut (modèles historiques Isolation Forest), sa population d'entraînement (`reference_population`). Depuis
+l'adoption du Random Forest (22/11/2026) la référence est `etiquette_0` : documents étiquetés normaux des
+partitions de développement `train` et `validation` (jamais le test ni les confirmations). Elle diffère
+volontairement de la population d'entraînement du classifieur (documents normaux ET anomalies) : une référence
+comprenant les anomalies élargit les dispersions et masque les écarts que l'explication doit décrire. Les
+statistiques sont versionnées dans `ml/artifacts/feature_stats.json` avec les empreintes du dataset et du schéma.
+
+Écart type nul : `NON_VARIANT` et `z_score = None` (jamais un zéro inventé ni un écart type artificiel). Une
+référence constante n'implique pas que la nouvelle valeur lui soit égale : l'explication indique alors si la
+valeur diffère de cette constante (`differs_from_constant`), sans mesure en écarts types. Seuils indicatifs
 |z| > 2 (atypique) et |z| > 3 (très atypique), tolérance de calcul de 1e-9 aux frontières.
 
 Les explications décrivent un écart par rapport au jeu de référence : elles ne prouvent ni une
@@ -32,6 +41,10 @@ THRESHOLD_ATYPICAL = 2.0
 THRESHOLD_VERY_ATYPICAL = 3.0
 TOLERANCE = 1e-9
 LEVELS = ("NORMAL", "ATYPIQUE", "TRES_ATYPIQUE", "NON_VARIANT")
+ZSCORE_REFERENCE = "etiquette_0"
+REFERENCE_REASON = ("documents normaux du développement : distance à la distribution normale apprise, sans la "
+                    "dispersion ajoutée par les anomalies ; population distincte de celle d'entraînement du "
+                    "Random Forest (normaux et anomalies)")
 SUSPECT_LEVELS = ("ATYPIQUE", "TRES_ATYPIQUE")
 DOMAIN_CURRENCY = "EUR"
 MODEL_MANIFEST = ROOT / "ml" / "artifacts" / "model_manifest.json"
@@ -47,11 +60,14 @@ LABELS = {
     "ecart_tva_ventilations_ht": "Écart entre la TVA totale et la somme des ventilations (rapporté au hors TVA)",
     "nb_ventilations_tva": "Nombre de ventilations de TVA",
 }
-LIMITS = ("Indicateurs statistiques calculés sur le jeu de référence (données majoritairement synthétiques) ; "
-          "taux dominant pour une facture multi-taux, domaine EUR seulement, montants d'avoir lus tels qu'écrits, "
-          "nombre de lignes toujours nul pour AIFE BASE (sans niveau ligne). Un écart non nul entre la TVA totale "
-          "et la somme des ventilations correspond à la règle BR-CO-14 : il relève du contrôle déterministe, "
-          "l'indicateur statistique ne le découvre pas.")
+LIMITS = ("Indicateurs statistiques calculés sur le jeu de référence (données synthétiques) ; taux dominant pour "
+          "une facture multi-taux, domaine EUR seulement, montants d'avoir lus tels qu'écrits, nombre de lignes "
+          "toujours nul pour AIFE BASE (sans niveau ligne). L'écart entre la TVA totale et la somme des ventilations "
+          "est calculé exactement, sans arrondi ; il coïncide avec une violation de BR-CO-14 seulement lorsqu'il "
+          "existe un seul total de TVA dans la devise du document et que toutes les ventilations sont dans cette "
+          "devise et exprimées au plus au centime (BR-CO-14 compare la somme arrondie au centime) : hors de ces "
+          "conditions, un écart non nul ne prouve pas une violation. La règle relève du contrôle déterministe ; "
+          "l'indicateur statistique ne la découvre pas.")
 
 
 class FeatureAnalysisError(ValueError):
@@ -71,9 +87,12 @@ class FeatureAnalysisItem:
     z_score: Optional[float]
     level: str
     interpretation: str
+    differs_from_constant: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if self.level not in LEVELS or (self.level == "NON_VARIANT") != (self.z_score is None):
+            raise ValueError("FEATURE_ANALYSIS_ITEM_INVALID")
+        if (self.level == "NON_VARIANT") != (self.differs_from_constant is not None):
             raise ValueError("FEATURE_ANALYSIS_ITEM_INVALID")
 
     def to_public_dict(self) -> dict:
@@ -87,12 +106,20 @@ class FeatureAnalysisResult:
     feature_schema_sha256: str
     limits: str = LIMITS
 
+    reference_population: Optional[str] = None
+
     @property
     def suspect_features(self) -> tuple:
         return tuple(i.feature for i in self.items if i.level in SUSPECT_LEVELS)
 
+    @property
+    def features_differing_from_constant(self) -> tuple:
+        return tuple(i.feature for i in self.items if i.differs_from_constant)
+
     def to_public_dict(self) -> dict:
         return {"items": [i.to_public_dict() for i in self.items], "suspect_features": list(self.suspect_features),
+                "features_differing_from_constant": list(self.features_differing_from_constant),
+                "reference_population": self.reference_population,
                 "dataset_sha256": self.dataset_sha256, "feature_schema_sha256": self.feature_schema_sha256,
                 "limits": self.limits, "status": "indicatif"}
 
@@ -118,12 +145,18 @@ def compute_reference_stats(rows: Iterable[Mapping], dataset_sha256: str, popula
 
 
 def model_population(manifest: Path = MODEL_MANIFEST) -> str:
-    """Population d'entraînement inscrite dans le manifeste du modèle livré."""
+    """Référence z-score nommée dans le manifeste du modèle livré (`zscore_reference`), à défaut sa population
+    d'entraînement historique (`reference_population`, modèles Isolation Forest)."""
     try:
         data = json.loads(Path(manifest).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise FeatureAnalysisError("MODEL_MANIFEST_UNAVAILABLE") from None
-    population = (data.get("reference_population") or {}).get("population")
+    if not isinstance(data, dict):
+        raise FeatureAnalysisError("MODEL_MANIFEST_UNAVAILABLE")
+    if data.get("method") == "random_forest":
+        population = (data.get("zscore_reference") or {}).get("population", ZSCORE_REFERENCE)
+    else:
+        population = (data.get("reference_population") or {}).get("population")
     if population not in POPULATION_DEFINITIONS:
         raise FeatureAnalysisError("POPULATION_UNKNOWN")
     return population
@@ -182,10 +215,21 @@ def _fr(value: float) -> str:
     return f"{value:.2f}".replace(".", ",").replace("-", "−")
 
 
-def interpretation(feature: str, z: Optional[float], level: str) -> str:
+def _fr_value(value: float) -> str:
+    return f"{value:.6g}".replace(".", ",").replace("-", "−")
+
+
+def interpretation(feature: str, z: Optional[float], level: str, value: Optional[float] = None,
+                   constant: Optional[float] = None) -> str:
     label = LABELS[feature]
     if level == "NON_VARIANT":
-        return f"{label} : valeur constante dans le jeu de référence, aucun écart mesurable."
+        if value is not None and constant is not None and value != constant:
+            return (f"{label} : valeur {_fr_value(value)} différente de la valeur constante du jeu de référence "
+                    f"({_fr_value(constant)}). Écart type de référence nul : aucune mesure en écarts types (z-score "
+                    "non défini). Écart à vérifier dans son contexte ; ce n'est ni une erreur constatée ni une "
+                    "obligation fiscale.")
+        return (f"{label} : valeur égale à la valeur constante du jeu de référence ; écart type de référence nul, "
+                "z-score non défini.")
     if level == "NORMAL":
         return f"{label} : dans la plage habituelle du jeu de référence (z = {_fr(z)})."
     direction = "supérieure" if z > 0 else "inférieure"
@@ -209,9 +253,12 @@ def analyze_features(record: Optional[FeatureRecord], stats: Mapping) -> Feature
         mean, std = float(ref["mean"]), float(ref["std"])
         z = None if std == 0 else (value - mean) / std
         level = level_for(z)
-        items.append(FeatureAnalysisItem(name, value, mean, std, z, level, interpretation(name, z, level)))
+        differs = None if z is not None else value != mean
+        items.append(FeatureAnalysisItem(name, value, mean, std, z, level, interpretation(name, z, level, value, mean),
+                                         differs))
     items.sort(key=lambda i: (i.z_score is None, 0.0 if i.z_score is None else -abs(i.z_score)))
-    return FeatureAnalysisResult(tuple(items), str(stats.get("dataset_sha256", "")), stats["feature_schema_sha256"])
+    return FeatureAnalysisResult(tuple(items), str(stats.get("dataset_sha256", "")), stats["feature_schema_sha256"],
+                                 reference_population=stats.get("population"))
 
 
 def main(argv: list[str]) -> int:

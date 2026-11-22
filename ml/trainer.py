@@ -941,7 +941,18 @@ def run_experiment(dataset: Path = DATASET, artifacts_dir: Path = ARTIFACTS_DIR,
 
 
 def main(argv: list[str]) -> int:
-    result = run_experiment()
+    # Campagne v5 close (NON_QUALIFIE) et modèle livré remplacé par le Random Forest v6 (22/11/2026) : aucune
+    # relance par défaut vers `ml/artifacts/` ou `ml/evaluation/v5/`. Reproduction seulement vers deux dossiers
+    # explicites, sans lecture de la confirmation (consommée).
+    if len(argv) != 3 or argv[0] != "reproduce":
+        print("usage : python -m ml.trainer reproduce <dossier_artefacts> <dossier_evaluation> (campagne v5 close)")
+        return 2
+    targets = [Path(a).resolve() for a in argv[1:]]
+    if any(t in (ARTIFACTS_DIR.resolve(), EVALUATION_DIR.resolve()) for t in targets):
+        print("refus : dossiers livrés ou historiques")
+        return 2
+    result = run_experiment(artifacts_dir=targets[0], evaluation_dir=targets[1],
+                            confirmation_path=targets[1] / "confirmation_non_lue.csv")
     print(json.dumps({"selected_config": result["selected_config"], "threshold": result["threshold"]["threshold"],
                       "reference_5": {k: result["reference_if_historiques_5"][k] for k in ("robust_recall", "mean_recall")},
                       "selection_7": {k: result["selection"][k] for k in ("robust_recall", "mean_recall", "std_recall")},

@@ -551,9 +551,14 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"metrics": result["metrics"], "qualification": result["qualification"]}, ensure_ascii=False, indent=2))
         return 0
     if argv[:1] != ["select"]:
-        print("usage : python -m ml.method_comparison select | confirm")
+        print("usage : python -m ml.method_comparison select [<dossier_evaluation>] | confirm")
         return 2
-    result = run_selection()
+    # Campagne v6 close (candidat figé, confirmation consommée) : aucune relance par défaut sur `ml/evaluation/v6/`.
+    target = Path(argv[1]).resolve() if len(argv) > 1 else EVALUATION_DIR.resolve()
+    if target == EVALUATION_DIR.resolve() and (EVALUATION_DIR / CONFIRMATION_MARKER).exists():
+        print("refus : campagne v6 close ; reproduire vers un autre dossier : select <dossier_evaluation>")
+        return 2
+    result = run_selection(evaluation_dir=target)
     print(json.dumps({"best_by_method": {m: {k: b[k] for k in ("config", "robust_recall", "mean_recall", "fold_recall_range")}
                                          for m, b in result["best_by_method"].items()},
                       "selected": {k: result["selected"][k] for k in ("config", "robust_recall", "threshold")},

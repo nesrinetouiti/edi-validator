@@ -64,7 +64,7 @@ def test_zero_std():
     assert rate.level == "NON_VARIANT" and rate.z_score is None  # aucun zéro inventé, aucune division
     assert [i.feature for i in result.items[-2:]] == ["taux_tva", "ecart_tva_ventilations_ht"]  # sans variance, en fin
     with pytest.raises(ValueError):
-        fa.FeatureAnalysisItem("taux_tva", 1.0, 1.0, 0.0, 0.0, "NON_VARIANT", "x")
+        fa.FeatureAnalysisItem("taux_tva", 1.0, 1.0, 0.0, 0.0, "NON_VARIANT", "x", False)
 
 
 def test_sorting():
@@ -141,14 +141,22 @@ def test_no_compliance_change():
 
 
 def test_shipped_stats_come_from_the_train_reference_population_only():
+    """Avant le 22/11/2026 : référence = population d'entraînement de l'Isolation Forest v5 (`tout_le_train`,
+    anomalies comprises), égale au comparateur z-score de R26. Après l'adoption du Random Forest : référence nommée
+    `zscore_reference` = `etiquette_0` (normaux du développement), distincte de la population d'entraînement du
+    classifieur, empreintée au manifeste."""
     stats = fa.load_stats(SHIPPED_STATS)
     dataset = ROOT / "ml" / "data" / "dataset.csv"
     assert stats["dataset_sha256"] == hashlib.sha256(dataset.read_bytes()).hexdigest()
     rows = trainer.load_rows(dataset)
     manifest = json.loads((ROOT / "ml" / "artifacts" / "model_manifest.json").read_text(encoding="utf-8"))
-    assert stats["population"] == manifest["reference_population"]["population"] == fa.model_population()
+    ref = manifest["zscore_reference"]
+    assert stats["population"] == ref["population"] == fa.ZSCORE_REFERENCE == fa.model_population() == "etiquette_0"
+    assert ref["distinct_from_training_population"] is True and manifest["training_population"]["positives"] > 0
+    assert hashlib.sha256(SHIPPED_STATS.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == ref["stats_sha256"]
     reference = trainer.reference_population(rows, stats["population"])
-    assert len(reference) == manifest["reference_population"]["rows"]
+    assert len(reference) == ref["rows"] and all(r["label_anomalie"] == "0" for r in reference)
+    assert all(r["split"] in ("train", "validation") for r in reference)  # jamais le test ni une confirmation
     expected = fa.compute_reference_stats(reference, stats["dataset_sha256"], stats["population"])
     for name in FEATURE_NAMES:
         assert stats["features"][name]["mean"] == pytest.approx(expected["features"][name]["mean"], rel=1e-12)
@@ -156,10 +164,29 @@ def test_shipped_stats_come_from_the_train_reference_population_only():
         assert stats["features"][name]["n"] == len(reference)
     everything = fa.compute_reference_stats([r for r in rows if r["currency"] == "EUR"], "x")
     assert everything["features"]["total_ht"]["mean"] != stats["features"]["total_ht"]["mean"]  # pas de fuite
-    evaluation = json.loads((ROOT / "ml" / "evaluation" / "v5" / "evaluation.json").read_text(encoding="utf-8"))
-    for name in FEATURE_NAMES:  # même population que le comparateur z-score de R26
-        assert stats["features"][name]["mean"] == pytest.approx(evaluation["reference_stats"][name]["mean"], rel=1e-9)
-        assert stats["features"][name]["std"] == pytest.approx(evaluation["reference_stats"][name]["std"], rel=1e-9)
+    with_anomalies = fa.compute_reference_stats(trainer.reference_population(rows, "tout_le_train"), "x", "tout_le_train")
+    assert with_anomalies["features"]["total_ht"]["std"] > stats["features"]["total_ht"]["std"]  # dispersion élargie
+    assert stats["features"]["ecart_tva_ventilations_ht"]["std"] == 0.0  # normaux cohérents : référence constante
+
+
+def test_constant_reference_reports_a_different_value_without_inventing_a_z_score():
+    gap = fa.analyze_features(_record(), _stats())
+    same = _item(gap, "ecart_tva_ventilations_ht")
+    assert same.level == "NON_VARIANT" and same.z_score is None and same.differs_from_constant is False
+    assert "égale à la valeur constante" in same.interpretation
+    from decimal import Decimal
+    from ml.models import FeatureRecord
+    rec = FeatureRecord(Decimal("1000"), Decimal("210"), Decimal("20"), Decimal("0.21"), 4, Decimal("0.01"), 1, "XML",
+                        "UBL", "Invoice", "EN16931_CORE_UBL_INVOICE", "a" * 64, "EUR")
+    result = fa.analyze_features(rec, _stats())
+    item = _item(result, "ecart_tva_ventilations_ht")
+    assert item.level == "NON_VARIANT" and item.z_score is None and item.differs_from_constant is True
+    assert "différente de la valeur constante" in item.interpretation and "aucun écart" not in item.interpretation
+    assert "ecart_tva_ventilations_ht" in result.to_public_dict()["features_differing_from_constant"]
+    assert "ecart_tva_ventilations_ht" not in result.suspect_features  # aucun niveau en écarts types inventé
+    with pytest.raises(ValueError):
+        fa.FeatureAnalysisItem("taux_tva", 1.0, 1.0, 0.0, None, "NON_VARIANT", "x")  # comparaison à la constante requise
+    assert "seulement lorsqu'il existe un seul total de TVA" in fa.LIMITS
 
 
 def test_notebook_presents_the_explanations():

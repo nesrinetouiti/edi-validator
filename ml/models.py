@@ -3,9 +3,12 @@
 Schéma courant `edi-features-v2` (avenant opérationnel du 21/11/2026, LOCAL_ONLY) : les cinq
 features historiques du schéma `edi-features-v1`, dans leur ordre, puis deux features ajoutées
 (`ecart_tva_ventilations_ht`, `nb_ventilations_tva`). Le schéma v1 reste décrit et haché à
-l'identique (`historical_feature_schema`). `ecart_tva_ventilations_ht ≠ 0` est la négation de
-BR-CO-14 : cette feature reproduit une règle métier et ne doit jamais être présentée comme une
-découverte autonome du modèle.
+l'identique (`historical_feature_schema`). `ecart_tva_ventilations_ht` est un écart exact, sans
+arrondi ; `≠ 0` coïncide avec une violation de BR-CO-14 seulement si le document porte un seul total
+de TVA dans sa devise et des ventilations dans cette devise, au plus au centime (BR-CO-14 compare la
+somme arrondie au centime). Le libellé d'unité « négation de BR-CO-14 si ≠ 0 » de `FEATURE_UNITS`
+est figé avec l'empreinte du schéma v2 et doit être lu sous ces conditions. Cette feature reproduit
+une règle métier et ne doit jamais être présentée comme une découverte autonome du modèle.
 
 Les valeurs métier restent en `Decimal` ; la conversion en `float` n'a lieu qu'à
 la frontière du modèle (`FeatureRecord.to_vector`), avec contrôle des valeurs

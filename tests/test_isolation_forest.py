@@ -555,9 +555,16 @@ def test_shipped_confirmation_set_is_frozen_and_independent():
 
 
 def test_shipped_model_matches_its_manifest_and_published_evaluation():
-    detector = AnomalyDetector.load(SHIPPED)
+    """Avant le 22/11/2026 : le modèle livré (`ml/artifacts/`) était l'Isolation Forest v5. Après l'adoption du
+    Random Forest v6, ce même modèle (octets identiques) est conservé dans `ml/evaluation/v5/delivered_model/` et
+    reste vérifié ici contre son manifeste et son évaluation ; le modèle livré est vérifié par
+    `tests/test_random_forest_detector.py`, qui déclare ce prédécesseur (`previous_model`)."""
+    detector = AnomalyDetector.load(EVALUATION / "delivered_model")
     assert not isinstance(detector, str), detector
     manifest = detector.manifest
+    shipped = json.loads((SHIPPED / "model_manifest.json").read_text(encoding="utf-8"))
+    assert shipped["previous_model"]["model_sha256"] == manifest["model_sha256"]
+    assert shipped["previous_model"]["model_version"] == manifest["model_version"] and shipped["method"] == "random_forest"
     assert manifest["model_version"] == trainer.MODEL_VERSION
     assert manifest["dataset_sha256"] == hashlib.sha256((ROOT / "ml" / "data" / "dataset.csv").read_bytes()).hexdigest()
     protocol = (EVALUATION / trainer.PROTOCOL_FILE).read_bytes().replace(b"\r\n", b"\n")

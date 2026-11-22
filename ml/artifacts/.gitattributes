@@ -1,1 +1,3 @@
 *.joblib binary
+*.json -text
+*.csv -text

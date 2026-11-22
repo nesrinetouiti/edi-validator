@@ -1,45 +1,45 @@
 {
   "features": {
     "total_ht": {
-      "mean": 331566.15546515153,
-      "std": 2862352.8360308786,
-      "n": 6600
+      "mean": 7968.322989456609,
+      "std": 7871.53944292371,
+      "n": 6165
     },
     "total_tva": {
-      "mean": 65277.10678030303,
-      "std": 640227.4990030053,
-      "n": 6600
+      "mean": 1346.17099918897,
+      "std": 1417.7291408709516,
+      "n": 6165
     },
     "taux_tva": {
-      "mean": 17.291439393939395,
-      "std": 5.972206667020125,
-      "n": 6600
+      "mean": 17.11513381995134,
+      "std": 5.7792362344960155,
+      "n": 6165
     },
     "ratio_tva_ht": {
-      "mean": 0.17367133283326072,
-      "std": 0.06600009415006294,
-      "n": 6600
+      "mean": 0.1699300790895828,
+      "std": 0.054880774633694646,
+      "n": 6165
     },
     "nb_lignes": {
-      "mean": 5.2681818181818185,
-      "std": 18.134185522735855,
-      "n": 6600
+      "mean": 3.365774533657745,
+      "std": 2.18177135957612,
+      "n": 6165
     },
     "ecart_tva_ventilations_ht": {
-      "mean": 0.0018999683273391186,
-      "std": 0.03277196250972292,
-      "n": 6600
+      "mean": 0.0,
+      "std": 0.0,
+      "n": 6165
     },
     "nb_ventilations_tva": {
-      "mean": 1.3413636363636363,
-      "std": 0.736690770955507,
-      "n": 6600
+      "mean": 1.3474452554744525,
+      "std": 0.7404183581852005,
+      "n": 6165
     }
   },
   "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
   "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
-  "population": "tout_le_train",
-  "definition": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, toutes étiquettes (ignorées), population d'entraînement du modèle livré",
+  "population": "etiquette_0",
+  "definition": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
   "ddof": 0,
   "domain": {
     "currency": "EUR"

@@ -1,24 +1,32 @@
 {
   "model_file": "model.joblib",
-  "model_sha256": "1df36cf673bdf3a4752f2ce65333b79420fb82d3e193b916413ff3adfcb7cf16",
-  "model_version": "edi-isolation-forest-v5",
-  "algorithm": "sklearn.ensemble.IsolationForest",
+  "model_sha256": "6ea45be4577672be4d1f236e5869c235b027f842a6b04f4225102189f6ed6e93",
+  "model_version": "edi-random-forest-v6",
+  "method": "random_forest",
+  "algorithm": "sklearn.ensemble.RandomForestClassifier",
   "parameters": {
-    "n_estimators": 500,
-    "contamination": "auto",
+    "method": "random_forest",
+    "features": "etendues_7",
+    "n_estimators": 300,
+    "max_features": "sqrt",
+    "max_depth": 12,
+    "min_samples_leaf": 1,
+    "class_weight": null,
     "random_state": 42,
-    "n_jobs": 1,
-    "max_samples": 1024,
-    "max_features": 0.8,
-    "preprocessing": "raw",
-    "population": "tout_le_train",
-    "features": "etendues_7"
+    "n_jobs": 1
   },
   "preprocessing": "raw",
   "preprocessing_params": null,
+  "classes": [
+    0,
+    1
+  ],
+  "positive_class": 1,
+  "positive_class_label": "anomalie",
   "threshold": {
-    "decision_offset_shift": -0.015007914121290544,
-    "convention": "decision_function < 0 signalé ; seuil calibré intégré à offset_"
+    "raw_score_threshold": -0.5016739766081871,
+    "probability_threshold": 0.5016739766081871,
+    "convention": "score brut = −p_anomalie ; θ = raw_score_threshold ; τ = −θ ; score public = score brut − θ = τ − p_anomalie ; < 0 alerte, = 0 frontière à revoir, > 0 normal"
   },
   "feature_schema_version": "edi-features-v2",
   "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee",
@@ -37,36 +45,84 @@
   },
   "dataset_file": "ml/data/dataset.csv",
   "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
-  "reference_population": {
+  "training_population": {
     "rows": 6600,
-    "population": "tout_le_train",
-    "definition": "partitions train et validation, EUR, synthétique, développement, toutes étiquettes ignorées"
+    "positives": 435,
+    "population": "developpement_etiquete",
+    "definition": "partitions train et validation, EUR, synthétique, hors sous-ensembles réservés, étiquettes 0 et 1 (apprentissage supervisé)"
   },
-  "score_convention": "decision_function : < 0 atypique, > 0 normal, = 0 frontière à revoir",
+  "score_convention": "τ − p_anomalie : < 0 alerte, > 0 normal, = 0 frontière à revoir",
+  "output_semantics": "p_anomalie = predict_proba de la classe 1 ; ni score de conformité, ni probabilité étalonnée sur des factures réelles",
+  "scope": "classifieur supervisé des familles d'anomalies étudiées (montants extrêmes cohérents, taux rare cohérent, lignes très nombreuses, TVA incohérente, combinée) sur données synthétiques ; ne détecte pas de façon fiable une famille absente de son entraînement ; indicatif : ne modifie ni la conformité ni le code du rapport",
   "status": "indicatif : ne modifie ni la conformité ni le code du rapport",
+  "protocol_sha256": "c1533d8c4d02ff3c23c9073e50acb1ee1eb52392ace016cbd3760a758e562e47",
+  "folds_sha256": "a900250b2cffaaec316525493de948808a6f6ea6873a9492f1140def86598888",
+  "candidate_manifest": "ml/evaluation/v6/candidate/candidate_manifest.json",
+  "candidate_manifest_sha256": "5657d3c6d3893f2123d08545465e68feb37be56b5204263fcb288369858e2cbc",
+  "historical_results_v6": {
+    "bound_to_model_sha256": "6ea45be4577672be4d1f236e5869c235b027f842a6b04f4225102189f6ed6e93",
+    "nested_estimate_development": {
+      "n": 6600,
+      "positives": 435,
+      "tp": 433,
+      "fp": 8,
+      "tn": 6157,
+      "fn": 2,
+      "accuracy": 0.9984848484848485,
+      "precision": 0.981859410430839,
+      "recall": 0.9954022988505747,
+      "f1": 0.9885844748858448,
+      "false_positive_rate": 0.0012976480129764801,
+      "balanced_accuracy": 0.9970523254187991,
+      "average_precision": 0.9982142916128278,
+      "roc_auc": 0.9995299754826561
+    },
+    "confirmation_v2": {
+      "n": 2450,
+      "positives": 290,
+      "tp": 290,
+      "fp": 2,
+      "tn": 2158,
+      "fn": 0,
+      "accuracy": 0.9991836734693877,
+      "precision": 0.9931506849315068,
+      "recall": 1.0,
+      "f1": 0.9965635738831615,
+      "false_positive_rate": 0.000925925925925926,
+      "balanced_accuracy": 0.9995370370370371,
+      "average_precision": 0.9998931048575588,
+      "roc_auc": 0.999985632183908,
+      "status": "CONSOMMÉE (lue une fois, ne plus relire)",
+      "verdict": "CIBLE_ATTEINTE"
+    },
+    "note": "résultats attachés à ces octets ; un modèle modifié n'en hérite pas"
+  },
+  "previous_model": {
+    "model_version": "edi-isolation-forest-v5",
+    "commit": "66b8949d",
+    "model_sha256": "1df36cf673bdf3a4752f2ce65333b79420fb82d3e193b916413ff3adfcb7cf16",
+    "status": "NON_QUALIFIE, historique conservé dans l'historique Git"
+  },
   "sklearn_version": "1.6.1",
   "joblib_version": "1.5.3",
   "numpy_version": "2.4.4",
   "python_version": "3.12.10",
-  "protocol_sha256": "241fb2464efce6b582c72f8937954d95d73f63bc97a54d853c0288a4dcf2f916",
-  "folds_sha256": "a900250b2cffaaec316525493de948808a6f6ea6873a9492f1140def86598888",
-  "selection": {
-    "search_budget": 32,
-    "config": {
-      "n_estimators": 500,
-      "contamination": "auto",
-      "random_state": 42,
-      "n_jobs": 1,
-      "max_samples": 1024,
-      "max_features": 0.8,
-      "preprocessing": "raw",
-      "population": "tout_le_train",
-      "features": "etendues_7"
-    },
-    "robust_recall": 0.5494252873563218,
-    "mean_recall": 0.5724137931034483,
-    "std_recall": 0.018770036343166138,
-    "mean_average_precision": 0.9027840088766957,
-    "threshold": -0.015007914121290544
+  "zscore_reference": {
+    "population": "etiquette_0",
+    "definition": "partitions train et validation, devise EUR, origine SYNTHETIQUE_GENERE, développement, étiquette 0",
+    "rows": 6165,
+    "stats_file": "feature_stats.json",
+    "stats_sha256": "fa79712fb814e9eb212a03ff964ff3457fcd843dc50639f570a1ae952b8a8ce9",
+    "distinct_from_training_population": true,
+    "reason": "documents normaux du développement : distance à la distribution normale apprise, sans la dispersion ajoutée par les anomalies ; population distincte de celle d'entraînement du Random Forest (normaux et anomalies)"
+  },
+  "shap": {
+    "background_file": "shap_background.csv",
+    "background_sha256": "9de7fcad0521b7b3ce21cbb0fcee30981533238181b2b907534b8d9c82c0642f",
+    "rows": 300,
+    "seed": 42,
+    "population": "développement étiqueté (train + validation, EUR, synthétique), population d'entraînement du classifieur ; tirage stratifié par profil et étiquette, allocation proportionnelle",
+    "method": "shapley_interventionnel_exact",
+    "output": "p_anomalie"
   }
 }
