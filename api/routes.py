@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, Response
 from api.schemas import (ApplyCorrectionsRequest, ApplyCorrectionsResponse, CanonicalReportResponse, CompareRequest,
                          ComparisonResponse, CorrectionsResponse, ErrorResponse, HealthResponse, InvoiceListResponse,
                          ValidationResponse)
-from api.services import ApiError
+from api.services import V1_TARGETS, ApiError
 
 router = APIRouter()
 ERRORS = {400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
@@ -40,7 +40,10 @@ async def _bounded_read(upload: UploadFile, limit: int) -> bytes:
 
 @router.post("/validate", response_model=ValidationResponse, response_model_exclude_unset=True, responses=ERRORS,
              tags=["validation"])
-async def validate(request: Request, file: UploadFile = File(...), target_profile_id: Optional[str] = Form(None)):
+async def validate(request: Request, file: UploadFile = File(...),
+                   target_profile_id: Optional[str] = Form(
+                       None, description="Profil V1 demandé (facultatif). Sans cible : mode prudent, aucun repli AIFE.",
+                       json_schema_extra={"enum": list(V1_TARGETS)})):
     """Valide un document XML. Un rejet XSD ou métier est une réponse métier (HTTP 200)."""
     services = _services(request)
     data = await _bounded_read(file, services.settings.max_upload_bytes)

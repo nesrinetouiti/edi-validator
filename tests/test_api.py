@@ -395,6 +395,18 @@ def test_no_ocr_route_and_closed_contract(tmp_path):
             "/reports/{report_id}/corrections/apply", "/corrections/{run_id}/xml"} == paths
 
 
+def test_openapi_lists_the_six_v1_targets_without_a_placeholder_value(tmp_path):
+    """Swagger affichait « string » comme valeur pré-remplie de target_profile_id, ce qui faisait échouer
+    l'exécution par défaut (422) ; la documentation propose désormais la liste fermée des six cibles V1."""
+    from api.services import V1_TARGETS
+    spec = TestClient(create_app(Settings(), data_dir=tmp_path, ai_service=None)).get("/openapi.json").json()
+    ref = spec["paths"]["/validate"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]["$ref"]
+    prop = spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]["properties"]["target_profile_id"]
+    assert prop["enum"] == list(V1_TARGETS) and len(prop["enum"]) == 6
+    assert "default" not in prop and "example" not in prop and "string" not in prop["enum"]
+    assert "target_profile_id" not in spec["components"]["schemas"][ref.rsplit("/", 1)[-1]].get("required", [])
+
+
 def test_unexpected_error_is_controlled(tmp_path, monkeypatch):
     c = TestClient(create_app(Settings(), data_dir=tmp_path / "data", ai_service=None), raise_server_exceptions=False)
     import api.services as S
