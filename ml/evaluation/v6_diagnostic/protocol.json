@@ -1,0 +1,35 @@
+{
+  "version": "edi-rf7-diagnostic-protocol-v6a",
+  "decision": "adoption contrôlée du Random Forest à sept features, diagnostic de surapprentissage et de fuite autorisé le 22/11/2026, développement seul",
+  "candidate": {
+    "manifest": "ml/evaluation/v6/candidate/candidate_manifest.json",
+    "model_sha256": "6ea45be4577672be4d1f236e5869c235b027f842a6b04f4225102189f6ed6e93",
+    "rule": "configuration, sept features et seuil conservés ; le diagnostic ne sélectionne rien"
+  },
+  "population": "développement étiqueté (train + validation, EUR, synthétique, hors sous-ensembles réservés), 6 600 documents ; confirmation v2 consommée : aucune prédiction ni étiquette utilisée",
+  "threshold_rule": "dans chaque pli, seuil calibré par la règle v6 (rappel sous contraintes) sur les scores hors pli internes (4 plis groupés par famille) de la seule partie d'entraînement ; jamais sur les étiquettes évaluées",
+  "measures": {
+    "D1_train_vs_heldout": "5 plis externes v6 : métriques de resubstitution et tenues à l'écart, AP et ROC-AUC sur scores continus, rappel/précision/faux positifs au seuil calibré en interne",
+    "D2_learning_curve": "fractions de familles d'entraînement [0.1, 0.25, 0.5, 0.75, 1.0], tirage par famille (graine 42), stratifié sur la présence d'une anomalie",
+    "D3_seed_stability": "graines [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] du Random Forest, plis v6, seuil par pli calibré sur les scores hors pli des autres plis",
+    "D4_profiles_errors": "prédictions de l'estimation imbriquée v6 (externes, déjà sauvegardées) : profils, familles, faux positifs et faux négatifs",
+    "D5_generator_signatures": "plages des normaux apprises sur les plis d'entraînement : part des anomalies hors plage par famille ; séparabilité univariée ; corrélations de Spearman",
+    "D6_unseen_templates": "gabarits tenus à l'écart (5 plis de gabarits) avec purge de toute famille présente dans un gabarit tenu à l'écart ; et plis groupés par composantes connexes famille-gabarit-source-vecteur",
+    "D7_zscore_references": "références z-score étiquette 0 et tout le train apprises sur les plis d'entraînement, mesurées sur le pli tenu à l'écart (descriptif)",
+    "D8_metric_recomputation": "AP, PR-AUC trapézoïdale et ROC-AUC recalculées depuis les scores continus sauvegardés ; décisions binaires déclarées sans métrique de classement",
+    "D9_confirmation_links": "métadonnées de la confirmation v2 (gabarits, familles, sources) comparées aux évaluations consultées antérieurement"
+  },
+  "budget": {
+    "fits": "D1 25 ; D2 125 ; D3 50 ; D6 50 ; total 250 ajustements du Random Forest (300 arbres)",
+    "resources": "un processus, n_jobs = 1"
+  },
+  "decision_rules": {
+    "overfitting_defect": "défaut si, en moyenne sur les plis externes, AP tenue à l'écart < AP d'entraînement − 0,05 ET (rappel < 0,80 OU précision < 0,90 OU faux positifs > 1 %) au seuil interne",
+    "learning_curve": "défaut si l'AP tenue à l'écart à 100 % est inférieure de plus de 0,02 à celle d'une fraction plus petite (dégradation avec plus de données)",
+    "seed_instability": "défaut si l'écart entre graines du rappel ou de la précision au seuil interne dépasse 0,05",
+    "template_leakage": "défaut si, gabarits tenus à l'écart et purgés, rappel < 0,80 OU précision < 0,90 OU faux positifs > 1 % ; sinon conclusion limitée à ces 30 gabarits synthétiques",
+    "consequence": "aucun défaut : candidat conservé sans modification ; défaut : nouvelle hypothèse versionnée avec protocole, budget et critères d'arrêt avant toute modification"
+  },
+  "stopping_rule": "une seule passe ; aucune recherche d'hyperparamètres dans cette annexe",
+  "feature_schema_sha256": "a8df86330ac96349ecec9e00789e9e79d0d8d6ad9f6965dbd0dd7a906e55ffee"
+}
