@@ -110,7 +110,9 @@ class SecurityConfig:
     @classmethod
     def public_mode(cls, *, allowed_hosts, allowed_origins=(), **overrides: Any) -> "SecurityConfig":
         base = cls(mode=MODE_PUBLIC, allowed_hosts=tuple(allowed_hosts), allowed_origins=tuple(allowed_origins),
-                   docs_enabled=False, upload_limit_bytes=10 * 1024 * 1024, heavy_wait_seconds=5.0,
+                   # Attente en file de 30 s : absorbe un démarrage à froid (schémas, modèle) et quelques envois
+                   # simultanés d'une même session, puis refus contrôlé 503 (borne inférieure au délai de proxy).
+                   docs_enabled=False, upload_limit_bytes=10 * 1024 * 1024, heavy_wait_seconds=30.0,
                    requests_per_ip=RateLimit(300, 60), sessions_per_ip=RateLimit(20, 3600),
                    validations_per_session=RateLimit(30, 600), validations_per_ip=RateLimit(60, 600),
                    corrections_per_session=RateLimit(20, 600), downloads_per_session=RateLimit(120, 600),

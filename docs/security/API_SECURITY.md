@@ -109,7 +109,7 @@ Purge manuelle : `python -m api.maintenance --data-dir <dossier> [--dry-run]`.
   urlencodés refusés (aucune route ne les utilise) ; en-têtes `Range` ignorés (aucune réponse partielle).
 - **Débit et quotas (public)** : 300 requêtes/min/IP ; 20 créations de session/h/IP ; 30 validations/10 min/session et
   60/10 min/IP ; 20 corrections/10 min/session ; 120 téléchargements/10 min/session ; 200 validations conservées par
-  session ; refus 429 avec `Retry-After`. Traitements coûteux : 2 simultanés, attente 5 s puis 503 `SERVICE_BUSY`.
+  session ; refus 429 avec `Retry-After`. Traitements coûteux : 2 simultanés, attente en file 30 s puis 503 `SERVICE_BUSY` (valeur portée de 5 à 30 s après un essai de démarrage à froid où 2 envois simultanés sur 4 étaient refusés).
   Disque : refus 507 sous 512 Mio libres. Ces seuils supposent un processus unique (imposé en public).
 - **Adresse client** : `X-Forwarded-*` lus seulement depuis un proxy déclaré (ASVS 4.1.3, 15.3.4) ; Uvicorn est lancé
   sans ses propres en-têtes de proxy.

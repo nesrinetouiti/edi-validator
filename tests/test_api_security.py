@@ -297,7 +297,31 @@ def test_public_mode_from_environment():
     config = SecurityConfig.from_env({"EDI_API_MODE": "public", "EDI_API_ALLOWED_HOSTS": HOST,
                                       "EDI_API_ALLOWED_ORIGINS": APP})
     assert config.public and not config.docs_enabled and config.upload_limit_bytes == 10 * 1024 * 1024
-    assert SecurityConfig.from_env({}).mode == "local"
+    assert config.heavy_wait_seconds == 30.0 and config.heavy_concurrency == 2
+    assert SecurityConfig.from_env({}).mode == "local" and SecurityConfig.from_env({}).heavy_wait_seconds is None
+
+
+def test_processing_gate_refuses_with_503_when_saturated():
+    import threading
+    from api.security import HeavyGate
+    from api.services import ApiError
+    gate, held, release = HeavyGate(1, 0.2), threading.Event(), threading.Event()
+
+    def hold():
+        with gate.slot():
+            held.set()
+            release.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    with pytest.raises(ApiError) as exc:
+        with gate.slot():
+            pass
+    release.set()
+    t.join()
+    assert exc.value.status == 503 and exc.value.code == "SERVICE_BUSY" and exc.value.headers["Retry-After"] == "5"
+    with gate.slot():  # la place libérée est de nouveau disponible
+        pass
 
 
 def test_public_mode_requires_https_and_hides_docs(tmp_path):
