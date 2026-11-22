@@ -496,7 +496,9 @@ def _build_story(report: Mapping[str, Any], b: _Builder) -> None:
     # Analyse statistique ----------------------------------------------------
     b.heading("Analyse statistique (indicative)")
     ai = report.get("analyse_ia")
-    if isinstance(ai, Mapping):
+    if isinstance(ai, Mapping) and "severite" in ai:
+        _ai_section(b, ai)
+    elif isinstance(ai, Mapping):
         b.key_values([(str(k), v) for k, v in ai.items() if not isinstance(v, (list, Mapping))])
         for item in ai.get("features") or []:
             if isinstance(item, Mapping):
@@ -511,6 +513,53 @@ def _build_story(report: Mapping[str, Any], b: _Builder) -> None:
 
     b.heading("Référence du rapport")
     b.key_values([("Empreinte SHA-256 du rapport JSON", report_reference(report))])
+
+
+AI_LABELS = (("disponible", "Analyse disponible"), ("raison", "Motif d'indisponibilité"), ("methode", "Méthode"),
+             ("modele_version", "Version du modèle"), ("score", "Score centré (τ − p_anomalie)"),
+             ("alerte", "Alerte (score négatif)"), ("frontiere", "Score à la frontière (nul)"),
+             ("severite_finale", "Sévérité de synthèse"), ("interpretation", "Interprétation"))
+
+
+def _number(value: Any, digits: int = 4) -> str:
+    return ABSENT if value is None else f"{value:.{digits}f}".replace(".", ",")
+
+
+def _ai_section(b: "_Builder", ai: Mapping[str, Any]) -> None:
+    """Section `analyse_ia` (R26–R28) restituée depuis le JSON : score, sévérité et raisons, explications z-score et
+    SHAP. Aucune valeur n'est recalculée ; les champs absents restent « non renseigné »."""
+    rows = [(label, ai.get(key)) for key, label in AI_LABELS if key in ai and (ai.get(key) is not None or key == "score")]
+    severity = ai.get("severite") if isinstance(ai.get("severite"), Mapping) else {}
+    if severity:
+        rows.append(("Violations métier constatées", severity.get("has_business_violations")))
+        rows.append(("Raisons de la sévérité", severity.get("reasons")))
+        rows.append(("Statut déterministe (inchangé)", severity.get("compliance_status")))
+    b.key_values(rows)
+    zscore = ai.get("analyse_zscore") if isinstance(ai.get("analyse_zscore"), Mapping) else None
+    b.subheading("Explication par z-score (distance aux documents de référence)")
+    if zscore and zscore.get("items"):
+        b.grid(["Caractéristique", "Valeur", "Moyenne de référence", "Écart type", "z", "Niveau"],
+               [[i.get("feature"), _number(i.get("value")), _number(i.get("mean")), _number(i.get("std")),
+                 _number(i.get("z_score"), 2), i.get("level")] for i in zscore["items"]], [36, 18, 22, 18, 10, 18])
+        b.para(f"Référence : {_text(zscore.get('reference_population'))}. {_text(zscore.get('limits'))}", b.small)
+    else:
+        b.para(f"Explication z-score indisponible ({_text(ai.get('analyse_zscore_raison') or ai.get('raison'))}).")
+    shap = ai.get("explication_shap") if isinstance(ai.get("explication_shap"), Mapping) else None
+    b.subheading("Explication SHAP (contributions du modèle)")
+    if shap and shap.get("available"):
+        b.key_values([("Valeur de référence E[p_anomalie]", _number(shap.get("base_value"))),
+                      ("Sortie du modèle p_anomalie", _number(shap.get("model_output"))),
+                      ("Seuil de probabilité τ", _number(shap.get("probability_threshold"))),
+                      ("Méthode", shap.get("method"))])
+        b.grid(["Caractéristique", "Valeur", "Contribution φ (probabilité)", "Contribution au score (−φ)"],
+               [[c.get("feature"), _number(c.get("value")), _number(c.get("contribution_probability")),
+                 _number(c.get("contribution_score"))] for c in shap.get("contributions") or []], [38, 20, 26, 26])
+        b.para(_text(shap.get("limits")), b.small)
+    else:
+        b.para(f"Explication SHAP indisponible ({_text((shap or {}).get('reason') or ai.get('raison'))}).")
+    for key, label in (("avertissement", "Avertissement"), ("limites", "Limites")):
+        if ai.get(key):
+            b.para(f"{label} : {ai[key]}", b.small)
 
 
 PATH_LABELS = frozenset({"Emplacement", "Chemins concernés"})

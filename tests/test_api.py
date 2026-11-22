@@ -423,3 +423,18 @@ def test_upload_is_bounded_before_the_service(tmp_path, monkeypatch):
     monkeypatch.setattr(S.ValidationService, "check_upload", lambda self, *a: None)  # seule la lecture bornée protège
     r = post(make(tmp_path, Settings(max_upload_bytes=1000)), OK.read_bytes())
     assert r.status_code == 413 and r.json()["error_code"] == "FILE_TOO_LARGE"
+
+
+def test_pdf_shows_the_explanations_of_the_persisted_ai_section(tmp_path):
+    import fitz
+
+    c = make(tmp_path, Settings(ai_analysis_enabled=True), ai_service="auto")
+    created = post(c, OK.read_bytes(), OK.name).json()
+    ai = created["edi_report"]["analyse_ia"]
+    pdf = c.get(f"/reports/{created['report_id']}/pdf").content
+    text = " ".join(" ".join(p.get_text() for p in fitz.open(stream=pdf, filetype="pdf")).split())
+    for expected in ("Sévérité de synthèse", ai["severite_finale"], "Raisons de la sévérité",
+                     "Explication par z-score", "etiquette_0", "Explication SHAP", "Contribution φ (probabilité)",
+                     ai["explication_shap"]["contributions"][0]["feature"]):
+        assert expected in text, expected
+    assert "analyse_zscore_raison" not in text  # plus de clé technique brute
