@@ -1,0 +1,315 @@
+{
+  "protocol_sha256": "05d569a2979eeb0707879024311eb073b3c3d774cd91e2474498c0f844aa4eb9",
+  "dataset_sha256": "d2066647282dc7af4b3edd95b81bee24c1a47579dcfcf667bfac5a674380f452",
+  "separability": {
+    "B1_bornes_min_max": {
+      "plis_familles": {
+        "metrics": {
+          "n": 6600,
+          "positives": 435,
+          "tp": 435,
+          "fp": 9,
+          "tn": 6156,
+          "fn": 0,
+          "accuracy": 0.9986363636363637,
+          "precision": 0.9797297297297297,
+          "recall": 1.0,
+          "false_positive_rate": 0.00145985401459854,
+          "specificity": 0.9985401459854014,
+          "f1": 0.9897610921501706,
+          "balanced_accuracy": 0.9992700729927007,
+          "average_precision": null,
+          "pr_auc_trapezoidal": null,
+          "roc_auc": null,
+          "ranking_metrics_note": "non définies : décision binaire sans score continu"
+        },
+        "by_kind": {
+          "AUCUNE": {
+            "n": 5925,
+            "signales": 7
+          },
+          "COMBINEE_EXTREME_ET_TVA": {
+            "n": 90,
+            "signales": 90
+          },
+          "LIGNES_TRES_NOMBREUSES": {
+            "n": 75,
+            "signales": 75
+          },
+          "MONTANTS_EXTREMES_COHERENTS": {
+            "n": 90,
+            "signales": 90
+          },
+          "TAUX_RARE_COHERENT": {
+            "n": 90,
+            "signales": 90
+          },
+          "TVA_INCOHERENTE": {
+            "n": 90,
+            "signales": 90
+          },
+          "VIOLATION_TVA_VENTILATION_ECART": {
+            "n": 240,
+            "signales": 2
+          }
+        }
+      },
+      "plis_gabarits_purges": {
+        "metrics": {
+          "n": 6600,
+          "positives": 435,
+          "tp": 435,
+          "fp": 8,
+          "tn": 6157,
+          "fn": 0,
+          "accuracy": 0.9987878787878788,
+          "precision": 0.981941309255079,
+          "recall": 1.0,
+          "false_positive_rate": 0.0012976480129764801,
+          "specificity": 0.9987023519870235,
+          "f1": 0.9908883826879271,
+          "balanced_accuracy": 0.9993511759935118,
+          "average_precision": null,
+          "pr_auc_trapezoidal": null,
+          "roc_auc": null,
+          "ranking_metrics_note": "non définies : décision binaire sans score continu"
+        },
+        "by_kind": {
+          "AUCUNE": {
+            "n": 5925,
+            "signales": 6
+          },
+          "COMBINEE_EXTREME_ET_TVA": {
+            "n": 90,
+            "signales": 90
+          },
+          "LIGNES_TRES_NOMBREUSES": {
+            "n": 75,
+            "signales": 75
+          },
+          "MONTANTS_EXTREMES_COHERENTS": {
+            "n": 90,
+            "signales": 90
+          },
+          "TAUX_RARE_COHERENT": {
+            "n": 90,
+            "signales": 90
+          },
+          "TVA_INCOHERENTE": {
+            "n": 90,
+            "signales": 90
+          },
+          "VIOLATION_TVA_VENTILATION_ECART": {
+            "n": 240,
+            "signales": 2
+          }
+        }
+      }
+    },
+    "B2_bornes_percentiles": {
+      "plis_familles": {
+        "metrics": {
+          "n": 6600,
+          "positives": 435,
+          "tp": 435,
+          "fp": 201,
+          "tn": 5964,
+          "fn": 0,
+          "accuracy": 0.9695454545454546,
+          "precision": 0.6839622641509434,
+          "recall": 1.0,
+          "false_positive_rate": 0.03260340632603406,
+          "specificity": 0.9673965936739659,
+          "f1": 0.8123249299719888,
+          "balanced_accuracy": 0.983698296836983,
+          "average_precision": null,
+          "pr_auc_trapezoidal": null,
+          "roc_auc": null,
+          "ranking_metrics_note": "non définies : décision binaire sans score continu"
+        },
+        "by_kind": {
+          "AUCUNE": {
+            "n": 5925,
+            "signales": 184
+          },
+          "COMBINEE_EXTREME_ET_TVA": {
+            "n": 90,
+            "signales": 90
+          },
+          "LIGNES_TRES_NOMBREUSES": {
+            "n": 75,
+            "signales": 75
+          },
+          "MONTANTS_EXTREMES_COHERENTS": {
+            "n": 90,
+            "signales": 90
+          },
+          "TAUX_RARE_COHERENT": {
+            "n": 90,
+            "signales": 90
+          },
+          "TVA_INCOHERENTE": {
+            "n": 90,
+            "signales": 90
+          },
+          "VIOLATION_TVA_VENTILATION_ECART": {
+            "n": 240,
+            "signales": 17
+          }
+        }
+      },
+      "plis_gabarits_purges": {
+        "metrics": {
+          "n": 6600,
+          "positives": 435,
+          "tp": 435,
+          "fp": 203,
+          "tn": 5962,
+          "fn": 0,
+          "accuracy": 0.9692424242424242,
+          "precision": 0.6818181818181818,
+          "recall": 1.0,
+          "false_positive_rate": 0.032927818329278186,
+          "specificity": 0.9670721816707218,
+          "f1": 0.8108108108108109,
+          "balanced_accuracy": 0.983536090835361,
+          "average_precision": null,
+          "pr_auc_trapezoidal": null,
+          "roc_auc": null,
+          "ranking_metrics_note": "non définies : décision binaire sans score continu"
+        },
+        "by_kind": {
+          "AUCUNE": {
+            "n": 5925,
+            "signales": 187
+          },
+          "COMBINEE_EXTREME_ET_TVA": {
+            "n": 90,
+            "signales": 90
+          },
+          "LIGNES_TRES_NOMBREUSES": {
+            "n": 75,
+            "signales": 75
+          },
+          "MONTANTS_EXTREMES_COHERENTS": {
+            "n": 90,
+            "signales": 90
+          },
+          "TAUX_RARE_COHERENT": {
+            "n": 90,
+            "signales": 90
+          },
+          "TVA_INCOHERENTE": {
+            "n": 90,
+            "signales": 90
+          },
+          "VIOLATION_TVA_VENTILATION_ECART": {
+            "n": 240,
+            "signales": 16
+          }
+        }
+      }
+    }
+  },
+  "background_size": {
+    "explained_documents": 120,
+    "explained_positives": 8,
+    "sizes": {
+      "100": {
+        "max_mean_abs_phi_difference": 0.013157972031402659,
+        "mean_local_max_abs_phi_difference": 0.01225395545726408,
+        "spearman_of_mean_abs_phi": [
+          0.5,
+          0.5357142857142858,
+          0.8928571428571429
+        ],
+        "seconds_per_document": 0.08378730055555934
+      },
+      "200": {
+        "max_mean_abs_phi_difference": 0.0138159156526792,
+        "mean_local_max_abs_phi_difference": 0.012017598791429532,
+        "spearman_of_mean_abs_phi": [
+          0.8928571428571429,
+          0.7500000000000002,
+          0.8928571428571429
+        ],
+        "seconds_per_document": 0.16506018416661794
+      },
+      "300": {
+        "max_mean_abs_phi_difference": 0.004280508058589955,
+        "mean_local_max_abs_phi_difference": 0.003679536836429947,
+        "spearman_of_mean_abs_phi": [
+          0.9642857142857145,
+          1.0,
+          0.9642857142857145
+        ],
+        "seconds_per_document": 0.22451891027772541
+      }
+    },
+    "chosen_size": 300,
+    "rule": "plus petite taille dont l'écart maximal des moyennes |φ| entre paires de graines est ≤ 0,005 et le coût ≤ 0,5 s par document ; à défaut, 300"
+  },
+  "zscore_reference": {
+    "rows_recomputed": 6165,
+    "population_shipped": "etiquette_0",
+    "features": {
+      "total_ht": {
+        "n_shipped": 6165,
+        "mean_shipped": 7968.322989456609,
+        "mean_recomputed": 7968.32298945661,
+        "std_shipped": 7871.53944292371,
+        "std_recomputed": 7871.53944292371,
+        "match": true
+      },
+      "total_tva": {
+        "n_shipped": 6165,
+        "mean_shipped": 1346.17099918897,
+        "mean_recomputed": 1346.17099918897,
+        "std_shipped": 1417.7291408709516,
+        "std_recomputed": 1417.7291408709516,
+        "match": true
+      },
+      "taux_tva": {
+        "n_shipped": 6165,
+        "mean_shipped": 17.11513381995134,
+        "mean_recomputed": 17.11513381995134,
+        "std_shipped": 5.7792362344960155,
+        "std_recomputed": 5.7792362344960155,
+        "match": true
+      },
+      "ratio_tva_ht": {
+        "n_shipped": 6165,
+        "mean_shipped": 0.1699300790895828,
+        "mean_recomputed": 0.1699300790895828,
+        "std_shipped": 0.054880774633694646,
+        "std_recomputed": 0.05488077463369465,
+        "match": true
+      },
+      "nb_lignes": {
+        "n_shipped": 6165,
+        "mean_shipped": 3.365774533657745,
+        "mean_recomputed": 3.365774533657745,
+        "std_shipped": 2.18177135957612,
+        "std_recomputed": 2.1817713595761203,
+        "match": true
+      },
+      "ecart_tva_ventilations_ht": {
+        "n_shipped": 6165,
+        "mean_shipped": 0.0,
+        "mean_recomputed": 0.0,
+        "std_shipped": 0.0,
+        "std_recomputed": 0.0,
+        "match": true
+      },
+      "nb_ventilations_tva": {
+        "n_shipped": 6165,
+        "mean_shipped": 1.3474452554744525,
+        "mean_recomputed": 1.3474452554744525,
+        "std_shipped": 0.7404183581852005,
+        "std_recomputed": 0.7404183581852004,
+        "match": true
+      }
+    },
+    "all_match": true
+  }
+}
