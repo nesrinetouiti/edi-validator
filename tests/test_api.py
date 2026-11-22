@@ -403,8 +403,18 @@ def test_openapi_lists_the_six_v1_targets_without_a_placeholder_value(tmp_path):
     ref = spec["paths"]["/validate"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]["$ref"]
     prop = spec["components"]["schemas"][ref.rsplit("/", 1)[-1]]["properties"]["target_profile_id"]
     assert prop["enum"] == list(V1_TARGETS) and len(prop["enum"]) == 6
-    assert "default" not in prop and "example" not in prop and "string" not in prop["enum"]
+    assert "default" not in prop and "string" not in prop["enum"]
+    # Sans exemple vide, Swagger UI pré-sélectionne et envoie la première cible (AIFE) : l'exemple doit rester "".
+    assert prop["examples"] == [""]
     assert "target_profile_id" not in spec["components"]["schemas"][ref.rsplit("/", 1)[-1]].get("required", [])
+
+
+def test_empty_target_is_the_same_as_no_target(tmp_path):
+    c = make(tmp_path)
+    absent = post(c, OK.read_bytes()).json()["edi_report"]
+    empty = post(c, OK.read_bytes(), target_profile_id="").json()["edi_report"]
+    keys = ("code_statut", "compliance_status", "processing_status", "profile_id", "xsd_status")
+    assert {k: absent[k] for k in keys} == {k: empty[k] for k in keys}
 
 
 def test_unexpected_error_is_controlled(tmp_path, monkeypatch):

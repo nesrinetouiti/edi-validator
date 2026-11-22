@@ -43,7 +43,8 @@ async def _bounded_read(upload: UploadFile, limit: int) -> bytes:
 async def validate(request: Request, file: UploadFile = File(...),
                    target_profile_id: Optional[str] = Form(
                        None, description="Profil V1 demandé (facultatif). Sans cible : mode prudent, aucun repli AIFE.",
-                       json_schema_extra={"enum": list(V1_TARGETS)})):
+                       # Exemple vide : sans lui, Swagger UI envoie d'office la première cible de la liste.
+                       json_schema_extra={"enum": list(V1_TARGETS), "examples": [""]})):
     """Valide un document XML. Un rejet XSD ou métier est une réponse métier (HTTP 200)."""
     services = _services(request)
     data = await _bounded_read(file, services.settings.max_upload_bytes)
