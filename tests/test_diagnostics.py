@@ -107,3 +107,35 @@ def test_decision_rules_flag_a_large_gap_only_when_minima_fail():
     assert D.decisions(result)["any_defect"] is False
     result["D1_train_vs_heldout"]["pooled_heldout_at_internal_thresholds"] = dict(base, recall=0.7)
     assert D.decisions(result)["overfitting_defect"] is True
+
+
+def test_bounds_rule_learns_only_training_normals():
+    train = _rows(n_fam=10, per=2)
+    for r in train:
+        if r["label_anomalie"] == "1":
+            for n in D.FEATURE_NAMES:
+                r[n] = "100000"  # une anomalie extrême dans l'entraînement ne doit pas élargir les bornes
+    test = [dict(train[0], doc_id="t1"), dict(train[0], doc_id="t2", **{D.FEATURE_NAMES[0]: "99999"})]
+    flags = D.bounds_flags(train, test)
+    assert flags.tolist() == [False, True]
+    pct = D.bounds_flags(train, test, (10.0, 90.0))
+    assert pct[1]
+
+
+def test_bounds_protocol_frozen_and_forbids_confirmation(tmp_path):
+    sha = D.freeze_bounds_protocol(tmp_path)
+    assert sha == D.freeze_bounds_protocol(tmp_path)
+    assert "confirmation : ni étiquette ni prédiction" in D.BOUNDS_PROTOCOL["population"]
+    assert "non utilisée" in D.BOUNDS_PROTOCOL["population"]
+    (tmp_path / D.BOUNDS_PROTOCOL_FILE).write_text("{}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="PROTOCOL_CHANGED"):
+        D.freeze_bounds_protocol(tmp_path)
+
+
+def test_zscore_reference_check_detects_a_mismatch(tmp_path):
+    good = D.b_zscore_reference()
+    assert good["all_match"] and good["rows_recomputed"] == good["features"]["total_ht"]["n_shipped"]
+    stats = json.loads((D.ROOT / "ml" / "artifacts" / "feature_stats.json").read_text(encoding="utf-8"))
+    stats["features"]["total_ht"]["mean"] += 1.0
+    (tmp_path / "s.json").write_text(json.dumps(stats), encoding="utf-8")
+    assert D.b_zscore_reference(stats_path=tmp_path / "s.json")["all_match"] is False

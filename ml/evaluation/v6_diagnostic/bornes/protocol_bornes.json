@@ -1,0 +1,19 @@
+{
+  "version": "edi-rf7-bounds-protocol-v6b",
+  "decision": "précision de la responsable du 22/11/2026 : documenter la séparabilité par construction et la comparer à une baseline de bornes apprises sur les normaux d'entraînement ; justifier la taille du fond SHAP sur le développement seul ; vérifier la référence z-score livrée",
+  "population": "développement étiqueté (6 600 documents) ; confirmation : ni étiquette ni prédiction ; partition test historique : non utilisée",
+  "baselines": {
+    "B1_bornes_min_max": "signalé si au moins une caractéristique sort de [min, max] des documents normaux des plis d'entraînement (sept caractéristiques), aucun seuil calibré",
+    "B2_bornes_percentiles": "même règle avec les percentiles [0.5, 99.5] des normaux des plis d'entraînement",
+    "plis": "plis v6 groupés par famille ; puis plis de gabarits avec purge des familles liées (comme D6)",
+    "comparaison": "Random Forest retenu aux seuils internes : valeurs D1 et D6 déjà mesurées, non recalculées"
+  },
+  "background_size": {
+    "documents_expliques": "120 documents du développement tirés (graine 7) hors de tous les fonds comparés",
+    "fonds": "tailles [100, 200, 300], graines [42, 43, 44], tirage stratifié profil × étiquette du développement",
+    "regle": "plus petite taille dont l'écart maximal des moyennes |φ| entre paires de graines est ≤ 0,005 et le coût ≤ 0,5 s par document ; à défaut, 300",
+    "consultation_anterieure": "une première mesure, faite sur 120 documents de la partition test historique, avait conduit à 300 lignes ; elle est conservée comme trace et remplacée par cette mesure"
+  },
+  "zscore_reference": "recalcul indépendant (pandas, sans les fonctions du projet) des effectifs, moyennes et écarts types ddof = 0 des normaux du développement, comparés au fichier livré (tolérance relative 1e-12)",
+  "stopping_rule": "une seule passe ; aucun changement du modèle"
+}

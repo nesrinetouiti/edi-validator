@@ -571,12 +571,188 @@ def run(dataset: Path = T.DATASET, out_dir: Path = OUT_DIR) -> dict:
     return result
 
 
+# ---------------------------------------------------------------------------
+# Annexe bornée v6b : séparabilité par construction, taille du fond SHAP sur le développement, référence z-score
+# ---------------------------------------------------------------------------
+
+BOUNDS_DIR = OUT_DIR / "bornes"
+BOUNDS_PROTOCOL_FILE = "protocol_bornes.json"
+PERCENTILE_BOUNDS = (0.5, 99.5)
+BACKGROUND_SIZES = (100, 200, 300)
+BACKGROUND_SEEDS = (42, 43, 44)
+EXPLAINED_DOCUMENTS = 120
+
+BOUNDS_PROTOCOL = {
+    "version": "edi-rf7-bounds-protocol-v6b",
+    "decision": "précision de la responsable du 22/11/2026 : documenter la séparabilité par construction et la comparer "
+                "à une baseline de bornes apprises sur les normaux d'entraînement ; justifier la taille du fond SHAP sur "
+                "le développement seul ; vérifier la référence z-score livrée",
+    "population": "développement étiqueté (6 600 documents) ; confirmation : ni étiquette ni prédiction ; partition test "
+                  "historique : non utilisée",
+    "baselines": {
+        "B1_bornes_min_max": "signalé si au moins une caractéristique sort de [min, max] des documents normaux des plis "
+                             "d'entraînement (sept caractéristiques), aucun seuil calibré",
+        "B2_bornes_percentiles": "même règle avec les percentiles " + str(list(PERCENTILE_BOUNDS)) + " des normaux des plis "
+                                 "d'entraînement",
+        "plis": "plis v6 groupés par famille ; puis plis de gabarits avec purge des familles liées (comme D6)",
+        "comparaison": "Random Forest retenu aux seuils internes : valeurs D1 et D6 déjà mesurées, non recalculées"},
+    "background_size": {
+        "documents_expliques": f"{EXPLAINED_DOCUMENTS} documents du développement tirés (graine 7) hors de tous les fonds "
+                               "comparés",
+        "fonds": f"tailles {list(BACKGROUND_SIZES)}, graines {list(BACKGROUND_SEEDS)}, tirage stratifié profil × étiquette "
+                 "du développement",
+        "regle": "plus petite taille dont l'écart maximal des moyennes |φ| entre paires de graines est ≤ 0,005 et le coût "
+                 "≤ 0,5 s par document ; à défaut, 300",
+        "consultation_anterieure": "une première mesure, faite sur 120 documents de la partition test historique, avait "
+                                   "conduit à 300 lignes ; elle est conservée comme trace et remplacée par cette mesure"},
+    "zscore_reference": "recalcul indépendant (pandas, sans les fonctions du projet) des effectifs, moyennes et écarts "
+                        "types ddof = 0 des normaux du développement, comparés au fichier livré (tolérance relative 1e-12)",
+    "stopping_rule": "une seule passe ; aucun changement du modèle",
+}
+
+
+def bounds_protocol_text() -> str:
+    return json.dumps(BOUNDS_PROTOCOL, ensure_ascii=False, indent=2) + "\n"
+
+
+def freeze_bounds_protocol(out_dir: Path = BOUNDS_DIR) -> str:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path, text = out_dir / BOUNDS_PROTOCOL_FILE, bounds_protocol_text()
+    if path.exists() and path.read_text(encoding="utf-8").replace("\r\n", "\n") != text:
+        raise ValueError("PROTOCOL_CHANGED")
+    if not path.exists():
+        T._atomic_write_text(path, text)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def bounds_flags(train_rows, test_rows, percentiles: Optional[tuple] = None) -> np.ndarray:
+    """Règle de bornes apprise sur les seuls normaux de `train_rows`, appliquée à `test_rows`."""
+    normals = T.feature_matrix([r for r in train_rows if r["label_anomalie"] == "0"], FEATURE_NAMES)
+    if percentiles is None:
+        lo, hi = normals.min(axis=0), normals.max(axis=0)
+    else:
+        lo, hi = np.percentile(normals, percentiles[0], axis=0), np.percentile(normals, percentiles[1], axis=0)
+    X = T.feature_matrix(test_rows, FEATURE_NAMES)
+    return ((X < lo) | (X > hi)).any(axis=1)
+
+
+def _bounds_on_folds(dev, folds, percentiles, purge_families: bool) -> dict:
+    folds = np.asarray(folds)
+    flags = np.zeros(len(dev), dtype=bool)
+    for k in sorted(set(folds.tolist())):
+        held_families = {r["family_id"] for r, f in zip(dev, folds) if f == k} if purge_families else set()
+        train = [r for r, f in zip(dev, folds) if f != k and r["family_id"] not in held_families]
+        test_idx = np.flatnonzero(folds == k)
+        flags[test_idx] = bounds_flags(train, [dev[i] for i in test_idx], percentiles)
+    y = labels_of(dev)
+    kinds = np.array([r["anomaly_kind"] or "AUCUNE" for r in dev])
+    return {"metrics": defined_metrics(y, flags),
+            "by_kind": {k: {"n": int((kinds == k).sum()), "signales": int((flags & (kinds == k)).sum())}
+                        for k in sorted(set(kinds.tolist()))}}
+
+
+def b_separability(dev, folds) -> dict:
+    templates = np.array([r["template_id"] or "AUCUN" for r in dev])
+    t_folds = _group_folds(dev, templates)
+    out = {}
+    for name, pct in (("B1_bornes_min_max", None), ("B2_bornes_percentiles", PERCENTILE_BOUNDS)):
+        out[name] = {"plis_familles": _bounds_on_folds(dev, folds, pct, False),
+                     "plis_gabarits_purges": _bounds_on_folds(dev, t_folds.tolist(), pct, True)}
+    return out
+
+
+def b_background_size(rows, dev) -> dict:
+    from ml import explainer
+    from ml.detector import AnomalyDetector
+
+    detector = AnomalyDetector.load()
+    if isinstance(detector, str):
+        raise ValueError(detector)
+    backgrounds = {(n, s): explainer.background_rows(rows, rows=n, seed=s) for n in BACKGROUND_SIZES
+                   for s in BACKGROUND_SEEDS}
+    used = {r["doc_id"] for b in backgrounds.values() for r in b}
+    pool = [r for r in dev if r["doc_id"] not in used]
+    rng = np.random.default_rng(7)
+    explained = [pool[i] for i in sorted(rng.choice(len(pool), EXPLAINED_DOCUMENTS, replace=False))]
+    X = T.feature_matrix(explained, FEATURE_NAMES)
+    result = {"explained_documents": len(explained), "explained_positives": int(labels_of(explained).sum()), "sizes": {}}
+    for n in BACKGROUND_SIZES:
+        start = time.perf_counter()
+        phis = {s: np.array([explainer.exact_interventional_shap(detector.anomaly_probability, x,
+                                                                 T.feature_matrix(backgrounds[(n, s)], FEATURE_NAMES))[0]
+                             for x in X]) for s in BACKGROUND_SEEDS}
+        cost = (time.perf_counter() - start) / (len(BACKGROUND_SEEDS) * len(X))
+        means = {s: np.abs(v).mean(axis=0) for s, v in phis.items()}
+        pairs = [(a, b) for i, a in enumerate(BACKGROUND_SEEDS) for b in BACKGROUND_SEEDS[i + 1:]]
+        from scipy.stats import spearmanr
+        result["sizes"][str(n)] = {
+            "max_mean_abs_phi_difference": float(max(np.abs(means[a] - means[b]).max() for a, b in pairs)),
+            "mean_local_max_abs_phi_difference": float(np.mean([np.abs(phis[a] - phis[b]).max(axis=1).mean() for a, b in pairs])),
+            "spearman_of_mean_abs_phi": [float(spearmanr(means[a], means[b]).statistic) for a, b in pairs],
+            "seconds_per_document": float(cost)}
+    eligible = [n for n in BACKGROUND_SIZES if result["sizes"][str(n)]["max_mean_abs_phi_difference"] <= 0.005
+                and result["sizes"][str(n)]["seconds_per_document"] <= 0.5]
+    result["chosen_size"] = min(eligible) if eligible else 300
+    result["rule"] = BOUNDS_PROTOCOL["background_size"]["regle"]
+    return result
+
+
+def b_zscore_reference(dataset: Path = T.DATASET, stats_path: Path = ROOT / "ml" / "artifacts" / "feature_stats.json") -> dict:
+    """Recalcul indépendant (csv + float, sans `ml.trainer`) de la référence `etiquette_0` livrée."""
+    with Path(dataset).open(encoding="utf-8", newline="") as handle:
+        rows = [r for r in csv.DictReader(handle) if r["split"] in ("train", "validation") and r["currency"] == "EUR"
+                and r["origin"] == "SYNTHETIQUE_GENERE" and not r["evaluation_subset"] and r["label_anomalie"] == "0"]
+    shipped = json.loads(Path(stats_path).read_text(encoding="utf-8"))
+    out = {"rows_recomputed": len(rows), "population_shipped": shipped["population"], "features": {}}
+    ok = shipped["population"] == "etiquette_0"
+    for name in FEATURE_NAMES:
+        values = np.array([float(r[name]) for r in rows])
+        mean, std = float(values.mean()), float(values.std(ddof=0))
+        ref = shipped["features"][name]
+        same = ref["n"] == len(rows) and abs(ref["mean"] - mean) <= 1e-12 * max(1.0, abs(mean)) and \
+            abs(ref["std"] - std) <= 1e-12 * max(1.0, abs(std))
+        ok = ok and same
+        out["features"][name] = {"n_shipped": ref["n"], "mean_shipped": ref["mean"], "mean_recomputed": mean,
+                                 "std_shipped": ref["std"], "std_recomputed": std, "match": bool(same)}
+    out["all_match"] = bool(ok)
+    return out
+
+
+def run_bounds(dataset: Path = T.DATASET, out_dir: Path = BOUNDS_DIR) -> dict:
+    out_dir = Path(out_dir)
+    protocol_sha = freeze_bounds_protocol(out_dir)
+    rows = T.load_rows(dataset)
+    dev = T.development_rows(rows)
+    folds = T.assign_folds(dev)
+    result = {"protocol_sha256": protocol_sha, "dataset_sha256": T.sha256_file(dataset)}
+    timings = {}
+    for name, step in (("separability", lambda: b_separability(dev, folds)),
+                       ("background_size", lambda: b_background_size(rows, dev)),
+                       ("zscore_reference", lambda: b_zscore_reference(dataset))):
+        start = time.perf_counter()
+        result[name] = step()
+        timings[name] = round(time.perf_counter() - start, 2)
+        print(name, timings[name], "s", flush=True)
+    T._atomic_write_text(out_dir / "bornes.json", json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    T._atomic_write_text(out_dir / "timings.json", json.dumps(timings, indent=2) + "\n")
+    return result
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["freeze"]:
         print(freeze_protocol())
         return 0
+    if argv[:1] == ["freeze-bounds"]:
+        print(freeze_bounds_protocol())
+        return 0
+    if argv[:1] == ["bounds"]:
+        result = run_bounds()
+        print(json.dumps({"chosen_background_size": result["background_size"]["chosen_size"],
+                          "zscore_reference_match": result["zscore_reference"]["all_match"]}, indent=2))
+        return 0
     if argv[:1] != ["run"]:
-        print("usage : python -m ml.diagnostics freeze | run")
+        print("usage : python -m ml.diagnostics freeze | run | freeze-bounds | bounds")
         return 2
     result = run()
     print(json.dumps(result["decisions"], ensure_ascii=False, indent=2))
