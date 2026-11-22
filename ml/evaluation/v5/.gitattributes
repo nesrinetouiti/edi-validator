@@ -1,0 +1,4 @@
+# Octets des resultats conserves tels quels (empreintes controlees) : aucune conversion de fin de ligne.
+*.csv -text
+*.json -text
+*.joblib binary

@@ -1,0 +1,11 @@
+{
+  "D1_train_vs_heldout": 29.01,
+  "D2_learning_curve": 95.77,
+  "D3_seed_stability": 66.22,
+  "D4_profiles_errors": 0.06,
+  "D5_generator_signatures": 0.06,
+  "D6_unseen_templates": 64.37,
+  "D7_zscore_references": 0.04,
+  "D8_metric_recomputation": 0.09,
+  "D9_confirmation_links": 0.03
+}
