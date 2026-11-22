@@ -325,6 +325,10 @@ def _with_conflicts(proposals: tuple) -> tuple:
 
 _LOCK = threading.Lock()
 _IN_PROGRESS: set = set()
+# Le journal est commun à toutes les sources d'un stockage : sa lecture et sa réécriture sont sérialisées dans le
+# processus (deux corrections simultanées sur des sources différentes perdaient sinon l'entrée de l'une, ce qui
+# permettait d'appliquer deux fois la même correction ; constaté lors de la campagne sécurité du 2026-11-22).
+_JOURNAL_LOCK = threading.Lock()
 
 
 def _utc() -> str:
@@ -517,16 +521,17 @@ def rollback_run(storage_dir: Path | str, run: "CorrectionRun", wait_seconds: fl
             return False
         try:
             journal_path = storage_dir / JOURNAL
-            journal = _read_json(journal_path, {})
-            entries = list(journal.get(source_sha, []))
-            for applied in run.applied:
-                if applied.correction_id in entries:
-                    entries.remove(applied.correction_id)
-            if entries:
-                journal[source_sha] = entries
-            else:
-                journal.pop(source_sha, None)
-            _atomic_write(journal_path, json.dumps(journal, ensure_ascii=False, indent=2).encode("utf-8"))
+            with _JOURNAL_LOCK:
+                journal = _read_json(journal_path, {})
+                entries = list(journal.get(source_sha, []))
+                for applied in run.applied:
+                    if applied.correction_id in entries:
+                        entries.remove(applied.correction_id)
+                if entries:
+                    journal[source_sha] = entries
+                else:
+                    journal.pop(source_sha, None)
+                _atomic_write(journal_path, json.dumps(journal, ensure_ascii=False, indent=2).encode("utf-8"))
             run_dir = storage_dir / run.run_id
             if run_dir.is_dir() and run_dir.resolve().parent == storage_dir.resolve():
                 shutil.rmtree(run_dir)
@@ -551,8 +556,8 @@ def _apply_locked(source_path, chosen, source_sha, revalidate, storage_dir, base
         if pre.source_sha256 != source_sha:
             raise CorrectionRefused("SOURCE_CHANGED")
     journal_path = storage_dir / JOURNAL
-    journal = _read_json(journal_path, {})
-    already = set(journal.get(source_sha, []))
+    with _JOURNAL_LOCK:
+        already = set(_read_json(journal_path, {}).get(source_sha, []))
     if any(p.correction_id in already for p in chosen):
         raise CorrectionRefused("CORRECTION_ALREADY_APPLIED")
 
@@ -606,8 +611,10 @@ def _apply_locked(source_path, chosen, source_sha, revalidate, storage_dir, base
                 "revalidation_report_ref": report_ref,
                 "corrections_appliquees": [a.to_public_dict() for a in applied]}
     _atomic_write(run_dir / RUN_MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
-    journal.setdefault(source_sha, []).extend(p.correction_id for p in chosen)
-    _atomic_write(journal_path, json.dumps(journal, ensure_ascii=False, indent=2).encode("utf-8"))
+    with _JOURNAL_LOCK:  # relecture sous verrou : les entrées écrites entre-temps pour d'autres sources sont gardées
+        journal = _read_json(journal_path, {})
+        journal.setdefault(source_sha, []).extend(p.correction_id for p in chosen)
+        _atomic_write(journal_path, json.dumps(journal, ensure_ascii=False, indent=2).encode("utf-8"))
     LOGGER.info("correction_run", extra={"edi_event": {
         "run_id": run_id, "source": source_sha[:12], "candidate": candidate_sha[:12], "status": status,
         "corrections": [(p.correction_id, p.type.value) for p in chosen]}})

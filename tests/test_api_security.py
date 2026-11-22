@@ -269,6 +269,53 @@ def test_x2_database_failure_rolls_back_the_run_and_allows_a_retry(tmp_path, mon
     assert (tmp_path / "data" / "originals" / f"{sha}.xml").read_bytes() == swapped("x2")
 
 
+def test_concurrent_corrections_on_different_sources_keep_the_shared_journal(tmp_path, monkeypatch):
+    """Régression : le journal X2 est commun à toutes les sources ; deux corrections simultanées sur des sources
+    différentes perdaient l'entrée de l'une (lecture-modification-écriture non sérialisée), si bien qu'une même
+    correction pouvait ensuite être appliquée deux fois. Une lecture ralentie force l'entrelacement."""
+    import threading
+    import time
+
+    import pipeline.xml_correction as xc
+    from pipeline.validator import validate_document
+    from pipeline.xml_correction import CorrectionRefused, apply_corrections
+    real_read = xc._read_json
+
+    def slow_read(path, default):
+        value = real_read(path, default)
+        if Path(path).name == xc.JOURNAL:
+            time.sleep(0.05)
+        return value
+    monkeypatch.setattr(xc, "_read_json", slow_read)
+    store, docs = tmp_path / "store", []
+    for i in range(6):
+        path = tmp_path / f"doc{i}.xml"
+        path.write_bytes(swapped(f"journal-{i}"))
+        result = validate_document(str(path), output_dir=str(tmp_path / "out"), settings=X2_ALL)
+        proposal = next(p for p in result.trace.correction_proposals if p.auto_applicable)
+        docs.append((path, result, proposal))
+
+    def apply(doc):
+        path, result, proposal = doc
+        return apply_corrections(
+            path, result.trace.correction_proposals, [proposal.correction_id],
+            expected_source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), settings=X2_ALL,
+            xsd_path=result.trace.schema_resolution.xsd_path, storage_dir=store, base_dir=tmp_path,
+            revalidate=lambda cand, out, link: validate_document(str(cand), output_dir=str(out), settings=X2_ALL,
+                                                                 correction_link=link))
+    threads = [threading.Thread(target=apply, args=(d,)) for d in docs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    journal = json.loads((store / xc.JOURNAL).read_text(encoding="utf-8"))
+    assert len(journal) == 6
+    for doc in docs:
+        with pytest.raises(CorrectionRefused) as exc:
+            apply(doc)
+        assert exc.value.code == "CORRECTION_ALREADY_APPLIED"
+
+
 # ============================================================================= mode public : configuration
 
 @pytest.mark.parametrize("overrides, code", [
