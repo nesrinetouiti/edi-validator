@@ -92,7 +92,8 @@ class AiService:
             "analyse_zscore": analysis.to_public_dict() if analysis is not None else None,
             "analyse_zscore_raison": analysis_reason,
             "explication_shap": explanation.to_public_dict() if explanation is not None else None,
-            "severite": check.to_public_dict(), "avertissement": NOTICE, "limites": LIMITS,
+            "severite_finale": check.final_severity, "severite": check.to_public_dict(),
+            "avertissement": NOTICE, "limites": LIMITS,
         }
 
 

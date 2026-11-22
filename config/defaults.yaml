@@ -19,3 +19,9 @@ xml_correction_apply_enabled: false
 xml_correction_bulk_apply_enabled: false
 # Durée de conservation des candidats et rapports de revalidation (jours).
 xml_correction_retention_days: 7
+
+# R30 — analyse statistique indicative ajoutée au rapport (section `analyse_ia`).
+# Désactivée par défaut : le rapport historique reste inchangé.
+ai_analysis_enabled: false
+# Taille maximale d'un fichier transmis à l'API, en octets (120 Mio).
+max_upload_bytes: 125829120

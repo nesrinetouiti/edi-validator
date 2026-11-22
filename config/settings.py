@@ -53,6 +53,10 @@ class Settings:
     xml_correction_apply_enabled: bool = False
     xml_correction_bulk_apply_enabled: bool = False
     xml_correction_retention_days: int = 7
+    # R30 — section `analyse_ia` ajoutée au rapport (désactivée par défaut : sortie historique inchangée).
+    ai_analysis_enabled: bool = False
+    # R30 — taille maximale d'un fichier transmis à l'API (120 Mio, limite historique).
+    max_upload_bytes: int = 125829120
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -69,6 +73,8 @@ class Settings:
             raise ConfigurationError("CONFIG_SUBFLAG_REQUIRES_MASTER", X2_APPLY_FLAG, X2_MASTER_FLAG)
         if self.xml_correction_bulk_apply_enabled and not self.xml_correction_apply_enabled:
             raise ConfigurationError("CONFIG_SUBFLAG_REQUIRES_MASTER", X2_BULK_FLAG, X2_APPLY_FLAG)
+        if self.max_upload_bytes < 1:
+            raise ConfigurationError("CONFIG_TYPE_INVALID", "max_upload_bytes", "entier strictement positif attendu")
 
     # Vues dérivées : un sous-indicateur n'a d'effet que si l'indicateur principal
     # est actif (garanti par la validation ci-dessus).
