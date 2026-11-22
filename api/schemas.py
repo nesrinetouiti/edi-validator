@@ -143,3 +143,21 @@ class ApplyCorrectionsResponse(BaseModel):
     fichier_corrige: str
     corrected_sha256: str
     corrections_appliquees: list[dict[str, Any]]
+
+
+class SessionInfo(BaseModel):
+    created_at: str
+    idle_expires_at: str
+    absolute_expires_at: str
+
+
+class SessionResponse(BaseModel):
+    """Session anonyme (mode public) : aucune identité personnelle, aucun historique récupérable sans le cookie."""
+    mode: Literal["local", "public"]
+    session_required: bool
+    session: Optional[SessionInfo] = None
+    csrf_token: Optional[str] = None
+
+
+class SessionRevokedResponse(BaseModel):
+    revoked: bool

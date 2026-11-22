@@ -9,7 +9,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional
 
@@ -18,6 +21,16 @@ from database.repository import ReportRepository
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 RUN_ID = re.compile(r"^run-[0-9a-f]{20}$")
+OWNER_ID = re.compile(r"^[0-9a-f]{32}$")
+# Verrous par original (processus unique) : création, enregistrement et éventuel retrait d'un même original
+# ne s'entrelacent jamais entre requêtes simultanées.
+_SOURCE_LOCKS: dict[str, threading.Lock] = {}
+_SOURCE_LOCKS_GUARD = threading.Lock()
+
+
+def source_lock(key: str) -> threading.Lock:
+    with _SOURCE_LOCKS_GUARD:
+        return _SOURCE_LOCKS.setdefault(key, threading.Lock())
 
 
 def valid_report_id(value: str) -> bool:
@@ -33,6 +46,22 @@ class PrivateStorage:
         self.base = Path(base_dir).resolve()
         for sub in ("originals", "proposals", "pdf", "corrected_xml", "reports", "tmp"):
             (self.base / sub).mkdir(parents=True, exist_ok=True)
+
+    def for_owner(self, owner_id: str) -> "PrivateStorage":
+        """Espace privé d'une session anonyme (mode public) : originaux, propositions, PDF et candidats X2 d'une
+        session ne sont jamais lus ni écrits depuis une autre. L'identifiant interne n'est jamais exposé."""
+        if not isinstance(owner_id, str) or not OWNER_ID.match(owner_id):
+            raise ValueError("OWNER_ID_INVALID")
+        return PrivateStorage(self.base / "sessions" / owner_id)
+
+    @contextmanager
+    def work_dir(self):
+        """Dossier de travail propre à une requête (créé par elle seule, supprimé à la fin, succès ou échec)."""
+        path = Path(tempfile.mkdtemp(prefix="work_", dir=str(self.tmp_dir)))
+        try:
+            yield path
+        finally:
+            shutil.rmtree(path, ignore_errors=True)
 
     # Dossiers
     @property
@@ -69,6 +98,27 @@ class PrivateStorage:
         if not path.exists():
             self._atomic(path, data)
         return path
+
+    def store_original_owned(self, sha256: str, data: bytes) -> bool:
+        """Écrit l'original s'il est absent ; True seulement si cet appel l'a créé (il en est alors propriétaire)."""
+        path = self.original_path(sha256)
+        if path.exists():
+            return False
+        self._atomic(path, data)
+        return True
+
+    def remove_original(self, sha256: str) -> None:
+        try:
+            os.remove(self.original_path(sha256))
+        except FileNotFoundError:
+            pass
+
+    def remove_proposals(self, report_id: str) -> None:
+        if valid_report_id(report_id):
+            try:
+                os.remove(self.base / "proposals" / f"{report_id}.json")
+            except FileNotFoundError:
+                pass
 
     # Propositions X2 conservées côté serveur (champs internes compris)
     def save_proposals(self, report_id: str, payload: dict) -> None:

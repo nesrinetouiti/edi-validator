@@ -41,13 +41,14 @@ def repo(tmp_path):
 
 def test_migration_fresh(tmp_path):
     db = tmp_path / "fresh.sqlite3"
-    assert init_db(db) == len(available_migrations()) == 1
-    assert init_db(db) == 1  # idempotent
+    # Migration 002 (sessions anonymes, mission sécurité du 2026-11-22) : schéma version 2 (avant : 1).
+    assert init_db(db) == len(available_migrations()) == 2
+    assert init_db(db) == 2  # idempotent
     with closing(connect(db)) as c:
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"schema_version", "validations", "reports", "errors", "anomaly_results"} <= tables
+        assert {"schema_version", "validations", "reports", "errors", "anomaly_results", "sessions"} <= tables
         assert not any("ocr" in t for t in tables)
-        assert [tuple(r) for r in c.execute("SELECT version, name FROM schema_version")] == [(1, "initial")]
+        assert [tuple(r) for r in c.execute("SELECT version, name FROM schema_version")] == [(1, "initial"), (2, "anonymous_sessions")]
 
 
 def test_migration_failure_rolls_back(tmp_path, monkeypatch):
@@ -68,12 +69,12 @@ def test_migration_failure_rolls_back(tmp_path, monkeypatch):
 def test_down_migration_restores_empty_schema(tmp_path):
     db = tmp_path / "down.sqlite3"
     init_db(db)
-    script = (ROOT / "database" / "migrations" / "001_initial.down.sql").read_text(encoding="utf-8")
     with closing(connect(db)) as c:
-        c.executescript(script)
+        for name in ("002_anonymous_sessions.down.sql", "001_initial.down.sql"):  # ordre inverse des migrations
+            c.executescript((ROOT / "database" / "migrations" / name).read_text(encoding="utf-8"))
         assert current_version(c) == 0
         assert c.execute("SELECT name FROM sqlite_master WHERE name='reports'").fetchone() is None
-    assert init_db(db) == 1
+    assert init_db(db) == 2
 
 
 def test_fk(repo, tmp_path):

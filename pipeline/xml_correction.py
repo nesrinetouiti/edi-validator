@@ -488,6 +488,61 @@ def apply_corrections(
             _IN_PROGRESS.discard(source_sha)
 
 
+def rollback_run(storage_dir: Path | str, run: "CorrectionRun", wait_seconds: float = 5.0) -> bool:
+    """Compensation : retire une exécution dont l'enregistrement a échoué (dossier `run-…` et entrées du
+    journal ajoutées par elle), sous le même verrou que l'application. Seuls les fichiers de cette exécution
+    sont touchés ; l'original et les autres exécutions restent intacts. Retourne True si le retrait a eu lieu."""
+    import time
+
+    storage_dir = Path(storage_dir)
+    if not run.applied or not run.run_id.startswith("run-"):
+        return False
+    source_sha = run.applied[0].source_sha256
+    key = source_sha
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        with _LOCK:
+            if key not in _IN_PROGRESS:
+                _IN_PROGRESS.add(key)
+                break
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    lock = storage_dir / "locks" / f"{source_sha}.lock"
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.close(os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            return False
+        try:
+            journal_path = storage_dir / JOURNAL
+            journal = _read_json(journal_path, {})
+            entries = list(journal.get(source_sha, []))
+            for applied in run.applied:
+                if applied.correction_id in entries:
+                    entries.remove(applied.correction_id)
+            if entries:
+                journal[source_sha] = entries
+            else:
+                journal.pop(source_sha, None)
+            _atomic_write(journal_path, json.dumps(journal, ensure_ascii=False, indent=2).encode("utf-8"))
+            run_dir = storage_dir / run.run_id
+            if run_dir.is_dir() and run_dir.resolve().parent == storage_dir.resolve():
+                shutil.rmtree(run_dir)
+            LOGGER.warning("correction_run_rolled_back", extra={"edi_event": {"run_id": run.run_id,
+                                                                              "source": source_sha[:12]}})
+            return True
+        finally:
+            try:
+                os.remove(str(lock))
+            except OSError:
+                pass
+    finally:
+        with _LOCK:
+            _IN_PROGRESS.discard(key)
+
+
 def _apply_locked(source_path, chosen, source_sha, revalidate, storage_dir, base_dir, original_ref, xsd_path):
     if file_sha256(source_path) != source_sha:
         raise CorrectionRefused("SOURCE_CHANGED")
