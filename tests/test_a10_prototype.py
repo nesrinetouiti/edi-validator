@@ -1848,3 +1848,29 @@ def test_a10_prototype_cii_compatibility_not_established_is_a_technical_incident
     assert "Contrôle interrompu</div>" in page
     assert "Profil : non déterminé — un incident technique a interrompu le contrôle avant le choix du profil" in page
     assert "non reconnu" not in page
+
+
+def test_result_is_not_shown_for_another_selected_file():
+    """Validation fonctionnelle du 22/11/2026 : après le choix d'un autre fichier, l'ancien résultat restait
+    affiché sous le nom du nouveau fichier. Le résultat est désormais attaché au fichier validé (nom et empreinte du
+    contenu) et effacé dès qu'un fichier différent est choisi, jusqu'à la nouvelle validation."""
+    import hashlib
+    from types import SimpleNamespace
+
+    source = _PROTOTYPE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "uploaded_signature")
+    namespace = {}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(_PROTOTYPE), "exec"), namespace)
+    sign = namespace["uploaded_signature"]
+    data = _INVOICE_VALID.read_bytes()
+    first = SimpleNamespace(name="a.xml", getvalue=lambda: data)
+    same = SimpleNamespace(name="a.xml", getvalue=lambda: data)
+    other_content = SimpleNamespace(name="a.xml", getvalue=lambda: data + b" ")
+    other_name = SimpleNamespace(name="b.xml", getvalue=lambda: data)
+    assert sign(first) == sign(same) == ("a.xml", hashlib.sha256(data).hexdigest())
+    assert sign(first) != sign(other_content) and sign(first) != sign(other_name)
+    assert source.count("st.session_state.rapport_source = uploaded_signature(uploaded_file)") == 1
+    assert "uploaded_signature(uploaded_file) != st.session_state.rapport_source" in source
+    assert source.index("st.session_state.rapport_source = uploaded_signature(uploaded_file)") < \
+        source.index("if st.session_state.rapport is not None:")  # garde évaluée avant l'affichage

@@ -1403,6 +1403,12 @@ def is_cii_upload(data: bytes) -> bool:
                 pass
 
 
+def uploaded_signature(uploaded) -> tuple:
+    """Identité du fichier choisi : nom et empreinte SHA-256 du contenu."""
+    import hashlib
+    return (uploaded.name, hashlib.sha256(uploaded.getvalue()).hexdigest())
+
+
 def run_validation(tmp_path: str, output_dir: str, auto_detection: bool = False,
                    cii_d16b: bool = False) -> dict:
     """Rapport JSON canonique du moteur unique pour le fichier transmis.
@@ -1741,6 +1747,7 @@ if uploaded_file is not None:
             st.session_state.detection_auto = False
             st.session_state.cible_cii = False
             st.session_state.incident = False
+            st.session_state.rapport_source = None
             st.rerun()
 
     if lancer:
@@ -1777,6 +1784,16 @@ if uploaded_file is not None:
             st.session_state.avoir or st.session_state.detection_auto or st.session_state.cible_cii, runner)
         os.unlink(tmp_path)
         st.session_state.rapport = rapport
+        # Le résultat affiché reste attaché au fichier réellement validé.
+        st.session_state.rapport_source = uploaded_signature(uploaded_file)
+
+# Un autre fichier choisi après une validation : l'ancien résultat n'est plus affiché
+# (il concernait un autre document) tant que la nouvelle validation n'est pas lancée.
+if (uploaded_file is not None and st.session_state.get("rapport_source") is not None
+        and uploaded_signature(uploaded_file) != st.session_state.rapport_source):
+    st.session_state.rapport = None
+    st.session_state.incident = False
+    st.session_state.rapport_source = None
 
 # ------------------------------------------------------------------ #
 #  Affichage rapport
