@@ -603,6 +603,25 @@ def test_rotation_renews_the_token_and_keeps_the_history(tmp_path):
     assert stale.get(f"/reports/{rid}").status_code == 401
 
 
+def test_busy_database_on_activity_update_does_not_fail_the_request(tmp_path, monkeypatch):
+    """Régression (mesure de saturation) : l'écriture de l'activité de session rencontrant une base occupée ne doit
+    pas transformer une requête légitime en 500 ; la session nouvellement créée n'écrit pas à sa première requête."""
+    from database.db import DatabaseError
+    from database.sessions import SessionStore
+    clock = Clock()
+    b = Browser(public_app(tmp_path, clock=clock))
+    calls = []
+    real = SessionStore.touch
+    monkeypatch.setattr(SessionStore, "touch", lambda self, *a: calls.append(a) or real(self, *a))
+    b.open_session()
+    assert b.get("/invoices").status_code == 200 and calls == []  # aucune écriture juste après la création
+    clock.advance(minutes=5)
+    monkeypatch.setattr(SessionStore, "touch", lambda self, *a: (_ for _ in ()).throw(DatabaseError("DB_WRITE_FAILED")))
+    assert b.get("/invoices").status_code == 200  # base occupée : la requête aboutit quand même
+    clock.advance(minutes=26)  # l'inactivité n'a pas été prolongée : 31 min après la dernière écriture réussie
+    assert b.get("/invoices").status_code == 401
+
+
 def test_revocation_ends_access_immediately(tmp_path):
     b = Browser(public_app(tmp_path))
     b.open_session()

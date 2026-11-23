@@ -523,6 +523,7 @@ class SessionManager:
         token, csrf, session_id = secrets.token_urlsafe(32), secrets.token_urlsafe(32), uuid.uuid4().hex
         absolute = iso(now + timedelta(seconds=self.config.session_absolute_seconds))
         self.store.create(session_id, self.token_hash(token), csrf, iso(now), self._idle(now, absolute), absolute)
+        self._touch_cache[session_id] = now  # activité tout juste enregistrée : aucune écriture à la requête suivante
         security_event("session_created", session=session_ref(session_id))
         return token, self.store.find(self.token_hash(token))
 
@@ -542,10 +543,18 @@ class SessionManager:
             return None, "expired"
         last = self._touch_cache.get(row.id)
         if last is None or (now - last).total_seconds() >= self.config.session_touch_seconds:
-            self.store.touch(row.id, iso(now), self._idle(now, row.absolute_expires_at))
-            self._touch_cache[row.id] = now
-            if len(self._touch_cache) > 50_000:
-                self._touch_cache.clear()
+            from database.db import DatabaseError
+            try:
+                self.store.touch(row.id, iso(now), self._idle(now, row.absolute_expires_at))
+            except DatabaseError:
+                # Base momentanément occupée (mesure du 2026-11-22 : 14 réponses 500 sur 200 envois simultanés).
+                # La session a déjà été vérifiée par lecture ; ne pas prolonger l'inactivité ne peut que la faire
+                # expirer plus tôt, jamais plus tard. Nouvelle tentative à la requête suivante.
+                security_event("session_touch_skipped", session=session_ref(row.id))
+            else:
+                self._touch_cache[row.id] = now
+                if len(self._touch_cache) > 50_000:
+                    self._touch_cache.clear()
         return row, "ok"
 
     def rotate(self, row) -> tuple[str, Any]:
