@@ -1,7 +1,10 @@
 # Sécurité d'EDI Validator — présentation pour le rapport PFE
 
 Ce document explique, en français simple puis en détail technique, ce qui a été réellement fait pour sécuriser
-EDI Validator lors de la mission du 22–23 novembre 2026 (branche `feature/security-hardening`). La référence
+EDI Validator lors de la mission du 22–23 novembre 2026 (branche `feature/security-hardening`). Les campagnes
+réelles (HTTP, HTTPS, navigateurs, mesures) ont été exécutées sur le commit `f09065b6`, dernier commit modifiant
+le code ; la suite complète a été rejouée en clone propre sur le commit qui contient la version finale de ce
+document (seule la documentation diffère). La référence
 technique complète (configuration, seuils, modèle de menace) est [API_SECURITY.md](API_SECURITY.md).
 
 > **À retenir.** Les protections décrites ici sont implémentées et testées **localement** (poste Windows, serveurs
@@ -54,7 +57,7 @@ dossier de lancement, blocage inutile entre sessions (§3).
 | D1 | Un échec d'écriture SQLite laissait une copie JSON de la facture dans `reports/` ; même en cas de succès, chaque validation laissait une copie (accumulation sans fin). | Dossier de travail propre à chaque requête, supprimé à la fin ; en cas d'échec, seuls les fichiers créés par la requête sont retirés ; aucun identifiant renvoyé. | `test_database_lock_gives_no_false_success_and_no_residue`, `test_successful_validation_leaves_no_working_json` ; essai réel : 9 JSON laissés sur l'ancien code, 0 sur le nouveau. |
 | D2 | Pendant une validation, le serveur ne répondait plus à rien (calcul exécuté dans la boucle d'événements). | Calcul exécuté hors de la boucle, dans une file bornée. | Mesure `/health` sous charge : bloqué 1,1 s avant, médiane 0,3 s après. |
 | D3 | Deux corrections X2 simultanées sur des documents différents effaçaient l'entrée l'une de l'autre dans le journal : une même correction pouvait être appliquée deux fois. | Journal lu et réécrit sous verrou. | `test_concurrent_corrections_on_different_sources_keep_the_shared_journal` (1 entrée sur 6 avant, 6/6 après) ; campagne X2 concurrente 9/9 sur trois passages. |
-| D4 | Sous une rafale de 200 envois, l'attente « bornée à 30 s » atteignait 45 s (attente cachée avant la file). | Place réservée avant la remise au fil de calcul, file limitée à 64 demandes. | Mesure : 23,3 s au plus pour les acceptés, refus 503 en moins de 10 s. |
+| D4 | Sous une rafale de 200 envois, l'attente « bornée à 30 s » atteignait 45 s (attente cachée avant la file). | Place réservée avant la remise au fil de calcul, file limitée à 64 demandes. | Mesure : 26,5 s au plus pour les acceptés, refus 503 en 11 s au plus. |
 | D5 | Sous cette même rafale, 14 à 19 réponses 500 (écriture de l'activité de session sur une base occupée). | Activité enregistrée à la création ; base occupée : écriture sautée sans échec de la requête. | `test_busy_database_on_activity_update_does_not_fail_the_request` ; mesure : 0 erreur 500 après. |
 | D6 | Lancé hors du dossier du projet, le service ne proposait plus de correction X2 automatique (chemin de schéma relatif au dossier courant). | Schémas résolus depuis la racine du projet. | `test_results_do_not_depend_on_the_working_directory` (six profils, X1, X2). |
 | D7 | Deux sessions corrigeant au même instant un contenu identique se bloquaient (garde global par empreinte). | Garde par (espace de stockage, document). | `test_same_content_corrected_at_the_same_time_in_two_storages_and_refused_in_one`. |
@@ -143,10 +146,11 @@ preuves d'exécution et captures : [docs/screenshots/pfe_validation/securite/](.
   2 calculs simultanés, attente bornée à 30 s, 64 demandes en attente au plus, puis 503 `SERVICE_BUSY` avec
   `Retry-After` ; refus 507 sous 512 Mio d'espace libre. Les adresses `X-Forwarded-For` ne sont lues que d'un
   proxy déclaré.
-- **Pourquoi 30 s** (mesures, poste de développement, IA active) : validation à chaud 0,34 s ; premier envoi à froid
-  3,5 s ; rafales de 4 à 16 envois à froid servies en 7–10 s ; 60 envois simultanés à froid tous acceptés en 19 s
-  au plus avec 30 s (contre 28 refus sur 60 avec l'ancienne valeur de 5 s) ; au-delà de la capacité (200 envois),
-  refus contrôlés immédiats. 30 s reste inférieur au délai de proxy recommandé (60–120 s).
+- **Pourquoi 30 s** (mesures sur la version finale, poste de développement, IA active) : validation à chaud
+  0,38 s ; premier envoi à froid 4,4 s ; rafales de 4 à 16 envois à froid servies en 7,4 à 11 s ; 60 envois
+  simultanés à froid tous acceptés en 22 s au plus avec 30 s (contre 38 refus sur 60 avec l'ancienne valeur de
+  5 s) ; au-delà de la capacité (200 envois simultanés), 66 acceptés en 26,5 s au plus et 134 refus contrôlés en
+  11 s au plus, sans aucune erreur 500. 30 s reste inférieur au délai de proxy recommandé (60–120 s).
 - **Vérification** : `test_rate_limit_and_quota`, `test_session_creation_is_rate_limited_per_client`,
   `test_async_gate_bounds_waiting_time_and_queue_length`, `test_low_disk_space_refuses_new_writes` ; essais P13,
   P17, mesures `mesures_file_attente.json` ; capture `securite_19`. **Limite** : compteurs en mémoire, valables pour
@@ -265,10 +269,26 @@ de conservation des données réelles (aucune conclusion juridique ici). Détail
 
 ## 10. Captures
 
-Les captures de sécurité (Swagger en HTTPS local, deux navigateurs A et B, mode local) et leurs légendes sont
-listées dans [docs/screenshots/pfe_validation/README.md](../screenshots/pfe_validation/README.md), section
-« Sécurité ». Les jetons CSRF sont masqués dans la page avant chaque capture ; aucun cookie n'est lisible par la
-page. Swagger est l'outil de démonstration de l'API, pas l'interface React finale.
+Les captures de sécurité (57 : 22 dans Swagger en HTTPS local et en mode local avec deux navigateurs A et B,
+35 dans Streamlit) et leurs légendes sont livrées hors dépôt, dans le dossier local
+`docs/screenshots/pfe_validation/securite/` (README détaillé, preuves JSON) et dans l'archive de transfert de la
+mission. Principales captures pour le rapport :
+
+| Capture | Légende |
+|---|---|
+| `securite_01_entetes_https` | En-têtes de sécurité renvoyés en HTTPS (HSTS, CSP, nosniff, Referrer-Policy, no-store) |
+| `securite_03_creation_session_anonyme` | Création d'une session anonyme sans compte (jeton CSRF masqué) |
+| `securite_04_validation_sans_jeton_csrf` | Écriture sans jeton CSRF refusée (403) |
+| `securite_08_intersession_rapport` | La session B ne peut pas lire le rapport de A, même avec son identifiant (404) |
+| `securite_10_intersession_comparaison` | Comparaison refusée : chacun des deux rapports est contrôlé |
+| `securite_13_xml_dangereux_xxe` | XML avec entité externe refusé avant toute lecture du fichier local (251) |
+| `securite_14_fichier_trop_volumineux` | Fichier de 11 Mio refusé avant analyse (413) |
+| `securite_19_limite_de_debit` | Limite de débit atteinte : 429 avec Retry-After (seuil abaissé pour la démonstration) |
+| `securite_20_echec_sqlite_controle` | Base verrouillée : erreur contrôlée sans identifiant, aucun faux succès |
+| `securite_21_historique_apres_echec` | Historique inchangé après l'échec, aucun fichier JSON orphelin |
+
+Les jetons CSRF sont masqués dans la page avant chaque capture ; aucun cookie n'est lisible par la page. Swagger
+est l'outil de démonstration de l'API, pas l'interface React finale.
 
 ## 11. Sources officielles
 

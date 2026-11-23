@@ -111,9 +111,10 @@ Purge manuelle : `python -m api.maintenance --data-dir <dossier> [--dry-run]`.
   60/10 min/IP ; 20 corrections/10 min/session ; 120 téléchargements/10 min/session ; 200 validations conservées par
   session ; refus 429 avec `Retry-After`. Traitements coûteux (validation, correction, PDF) : 2 simultanés ; la place
   est attendue dans la boucle d'événements avant toute remise à un fil (ordre d'arrivée), 30 s au plus, 64 demandes
-  en attente au plus, puis 503 `SERVICE_BUSY` avec `Retry-After: 5`. Mesures (IA active) : 0,34 s à chaud, 3,5 s pour
-  le premier envoi à froid, 60 envois simultanés à froid servis en 19 s au plus (28 refus sur 60 avec 5 s), 200
-  envois : 23,3 s au plus pour les acceptés, refus en moins de 10 s, aucune erreur 500 (`mesures_file_attente.json`).
+  en attente au plus, puis 503 `SERVICE_BUSY` avec `Retry-After: 5`. Mesures (IA active, commit f09065b6) : 0,38 s à
+  chaud, 4,4 s pour le premier envoi à froid, 60 envois simultanés à froid servis en 22 s au plus (38 refus sur 60
+  avec 5 s), 200 envois : 66 acceptés en 26,5 s au plus, 134 refus en 11 s au plus, aucune erreur 500
+  (`mesures_file_attente.json`).
   Disque : refus 507 sous 512 Mio libres. Ces seuils supposent un processus unique (imposé en public).
 - **Adresse client** : `X-Forwarded-*` lus seulement depuis un proxy déclaré (ASVS 4.1.3, 15.3.4) ; Uvicorn est lancé
   sans ses propres en-têtes de proxy.
