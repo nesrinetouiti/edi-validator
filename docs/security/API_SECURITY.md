@@ -109,10 +109,18 @@ Purge manuelle : `python -m api.maintenance --data-dir <dossier> [--dry-run]`.
   urlencodés refusés (aucune route ne les utilise) ; en-têtes `Range` ignorés (aucune réponse partielle).
 - **Débit et quotas (public)** : 300 requêtes/min/IP ; 20 créations de session/h/IP ; 30 validations/10 min/session et
   60/10 min/IP ; 20 corrections/10 min/session ; 120 téléchargements/10 min/session ; 200 validations conservées par
-  session ; refus 429 avec `Retry-After`. Traitements coûteux : 2 simultanés, attente en file 30 s puis 503 `SERVICE_BUSY` (valeur portée de 5 à 30 s après un essai de démarrage à froid où 2 envois simultanés sur 4 étaient refusés).
+  session ; refus 429 avec `Retry-After`. Traitements coûteux (validation, correction, PDF) : 2 simultanés ; la place
+  est attendue dans la boucle d'événements avant toute remise à un fil (ordre d'arrivée), 30 s au plus, 64 demandes
+  en attente au plus, puis 503 `SERVICE_BUSY` avec `Retry-After: 5`. Mesures (IA active) : 0,34 s à chaud, 3,5 s pour
+  le premier envoi à froid, 60 envois simultanés à froid servis en 19 s au plus (28 refus sur 60 avec 5 s), 200
+  envois : 23,3 s au plus pour les acceptés, refus en moins de 10 s, aucune erreur 500 (`mesures_file_attente.json`).
   Disque : refus 507 sous 512 Mio libres. Ces seuils supposent un processus unique (imposé en public).
 - **Adresse client** : `X-Forwarded-*` lus seulement depuis un proxy déclaré (ASVS 4.1.3, 15.3.4) ; Uvicorn est lancé
   sans ses propres en-têtes de proxy.
+
+- **Répertoire courant** : les schémas et artefacts sont résolus depuis la racine du projet ; le service, la ligne
+  de commande et les tests donnent les mêmes résultats quel que soit le dossier de lancement
+  (`test_results_do_not_depend_on_the_working_directory`).
 
 ## 8. XML, fichiers, IA, journaux
 
@@ -123,6 +131,8 @@ Purge manuelle : `python -m api.maintenance --data-dir <dossier> [--dry-run]`.
 - Uploads : extension `.xml`, type `application/xml`/`text/xml`, PDF refusé par signature, nom client jamais utilisé
   comme chemin, noms de fichiers stockés dérivés d'empreintes ou d'identifiants validés, `Content-Disposition:
   attachment` avec noms contrôlés.
+- X2 : garde « correction en cours » par (espace de stockage, original) ; journal des corrections lu et réécrit sous
+  verrou (une correction ne peut plus être appliquée deux fois) ; exécution retirée si son enregistrement échoue.
 - IA : verdict déterministe jamais modifié ; modèle vérifié par empreinte SHA-256 avant chargement, aucun modèle
   fourni par l'utilisateur ; calculs SHAP par document dans la file bornée.
 - Journaux : événements `security_event` (session créée/renouvelée/révoquée/invalide/purgée, origine ou CSRF refusé,
@@ -133,8 +143,9 @@ Purge manuelle : `python -m api.maintenance --data-dir <dossier> [--dry-run]`.
 
 1. Hébergement choisi ; reverse proxy TLS 1.2+ avec certificat public, HTTP/1.1 conforme, limites de délai de
    requête (lecture du corps ≤ 60 s, traitement ≤ 120 s) et de taille alignées sur §7.
-2. Mise à jour qualifiée de FastAPI/Starlette (Starlette 0.41.3 : avis corrigés en 0.47.2 à 1.3.1, atténués ici
-   en frontière), de lxml ≥ 6.1.0 et des autres paquets signalés par `pip-audit`, avec campagne de non-régression.
+2. FastAPI 0.140.13, Starlette 1.10.0, anyio 4.14.2 et lxml 6.1.0 sont qualifiés sur cette branche (aucun avis
+   connu au 22/11/2026) ; refaire `pip-audit` avant la mise en ligne et mettre à jour les autres paquets signalés
+   (prototype Streamlit et bibliothèques non exposées) avec leur propre campagne de non-régression.
 3. Compte de service sans privilège, stockage `EDI_API_DATA_DIR` hors de toute arborescence servie, permissions
    restreintes au compte, sauvegardes chiffrées par l'hébergeur et restauration testée (`database/db.py`).
 4. Centralisation et rotation des journaux, alertes sur `security_event`, supervision CPU/mémoire/disque.
