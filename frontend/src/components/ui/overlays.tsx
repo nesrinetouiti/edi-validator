@@ -61,7 +61,7 @@ export const TabPanel = ({ value, children }: { value: string; children: ReactNo
 
 /* ---------------------------------------------------------------- Fenêtres */
 
-export function Dialog({ open, onOpenChange, title, description, children, footer, wide }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: ReactNode; children?: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, wide, xl }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: ReactNode; children?: ReactNode; footer?: ReactNode; wide?: boolean; xl?: boolean }) {
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -69,7 +69,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <RDialog.Content
           className={clsx(
             'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-line bg-surface shadow-pop focus-visible:outline-none',
-            wide ? 'max-w-2xl' : 'max-w-lg',
+            xl ? 'max-w-5xl' : wide ? 'max-w-2xl' : 'max-w-lg',
           )}
         >
           <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">

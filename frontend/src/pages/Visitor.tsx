@@ -1,30 +1,29 @@
 import clsx from 'clsx'
-import { ArrowRight, Braces, ExternalLink, FileDown, FilePlus2, ListChecks, Monitor, Moon, Sun } from 'lucide-react'
+import { ArrowRight, Braces, ExternalLink, FilePlus2, FileText, Monitor, Moon, Sun } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo } from '@/components/brand/Logo'
 import { ErrorState } from '@/components/feedback/States'
-import { AnalysisTab } from '@/components/report/Analysis'
+import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
-import { StructureAndRules } from '@/components/report/Findings'
-import { ComplianceBadge, ControlTrace, PriorityBadge } from '@/components/status/Status'
+import { ErrorCard } from '@/components/report/Findings'
+import { ReportViewer } from '@/components/report/ReportViewer'
+import { ComplianceBadge } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
-import { Segmented, TabPanel, Tabs } from '@/components/ui/overlays'
+import { Segmented } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
-import { COMPLIANCE, LEVELS, priorityContext, profileInfo } from '@/lib/labels'
-import { saveDownload, useComparison, useHealth, useReport } from '@/lib/queries'
+import { COMPLIANCE, profileInfo } from '@/lib/labels'
+import { useComparison, useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import { Result } from './Compare'
-import { DocumentDetails, headline, nextAction, Overview } from './Report'
 import { SOURCES } from './Sources'
 
 const SECTIONS = [
   { id: 'valider', label: 'Valider' },
   { id: 'resultat', label: 'Résultat' },
   { id: 'corrections', label: 'Corrections' },
-  { id: 'analyse', label: 'Analyse des anomalies' },
+  { id: 'analyse', label: 'Analyse des montants' },
   { id: 'sources', label: 'Sources' },
 ] as const
 
@@ -75,7 +74,7 @@ function TopBar() {
         <a href="#valider" onClick={(e) => (e.preventDefault(), go('valider'))} className="shrink-0 rounded-md" aria-label="EDI Validator, haut de page">
           <Logo tone="night" size={30} />
         </a>
-        <nav aria-label="Sections" className="-mb-px hidden h-16 items-stretch gap-1 md:flex">
+        <nav aria-label="Sections" className="-mb-px hidden h-16 items-stretch gap-1 lg:flex">
           {SECTIONS.map((s) => (
             <a
               key={s.id}
@@ -83,7 +82,7 @@ function TopBar() {
               onClick={(e) => (e.preventDefault(), go(s.id))}
               aria-current={active === s.id ? 'location' : undefined}
               className={clsx(
-                'flex items-center border-b-2 px-3 text-sm font-semibold transition-colors duration-1',
+                'flex items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors duration-1',
                 active === s.id ? 'border-night-accent text-night-ink' : 'border-transparent text-night-muted hover:text-night-ink',
               )}
             >
@@ -93,7 +92,7 @@ function TopBar() {
         </nav>
         <div className="ml-auto flex items-center gap-4">
           {status && (
-            <span className="hidden items-center gap-2 text-xs text-night-muted lg:flex" aria-live="polite">
+            <span className="hidden items-center gap-2 whitespace-nowrap text-xs text-night-muted xl:flex" aria-live="polite">
               <span className={clsx('size-2 rounded-full', status === 'ok' ? 'bg-night-accent' : status === 'degraded' ? 'bg-warn' : 'bg-err')} aria-hidden />
               {status === 'ok' ? 'Service disponible' : status === 'degraded' ? 'Service dégradé' : 'Service indisponible'}
             </span>
@@ -103,7 +102,7 @@ function TopBar() {
           </div>
         </div>
       </div>
-      <nav aria-label="Sections" className="flex gap-1 overflow-x-auto border-t border-night-line px-2 md:hidden">
+      <nav aria-label="Sections" className="flex gap-1 overflow-x-auto border-t border-night-line px-2 lg:hidden">
         {SECTIONS.map((s) => (
           <a
             key={s.id}
@@ -150,32 +149,45 @@ function Waiting({ children }: { children: ReactNode }) {
 
 /* ------------------------------------------------------------------ résultat */
 
-function Summary({ id, r, fileName, onTab }: { id: string; r: CanonicalReport; fileName: string | null; onTab: (t: string) => void }) {
-  const [busy, setBusy] = useState<string | null>(null)
-  const h = headline(r)
-  const next = nextAction(r)
+/** Verdict en langage courant : ce que le document vaut, sans décrire le traitement effectué. */
+function verdict(r: CanonicalReport) {
+  const n = r.erreurs.length
+  const xsd = r.erreurs.filter((e) => e.niveau === 'SYNTAXIQUE XSD').length
+  const s = (k: number) => (k > 1 ? 's' : '')
+  if (r.compliance_status === 'COMPLIANT') return { title: 'Aucune erreur détectée', sub: 'Le document est conforme : aucune correction n’est nécessaire.' }
+  if (r.compliance_status === 'NON_COMPLIANT')
+    return xsd
+      ? { title: `${xsd} erreur${s(xsd)} de format`, sub: 'Le fichier ne respecte pas la structure attendue. Corrigez-le avant de l’envoyer.' }
+      : { title: `${n} erreur${s(n)} à corriger`, sub: 'Certaines informations de la facture sont incohérentes ou manquantes.' }
+  const first = r.erreurs[0]
+  return first?.code === 'UNKNOWN_PROFILE'
+    ? { title: 'Format de facture non reconnu', sub: 'Le document ne correspond à aucun des formats pris en charge. Vous pouvez en choisir un explicitement avant de relancer.' }
+    : { title: 'Le document n’a pas pu être vérifié', sub: first?.message ?? 'Vérifiez le fichier, puis relancez la validation.' }
+}
+
+function nextStep(r: CanonicalReport): { text: string; target?: string } {
+  if (r.xsd_status === 'FAILED' && r.corrections_proposees?.length) return { text: 'Une correction automatique est proposée : consultez-la avant de l’appliquer.', target: 'corrections' }
+  if (r.compliance_status === 'NON_COMPLIANT') return { text: 'Corrigez les points listés ci-dessous dans votre logiciel de facturation, puis validez de nouveau le document.', target: 'detail' }
+  if (r.compliance_status === 'NOT_EVALUATED') return { text: r.erreurs[0]?.recommandation ?? 'Vérifiez le document, puis relancez la validation.', target: r.erreurs.length ? 'detail' : undefined }
+  if (r.analyse_ia?.disponible && (r.analyse_ia.alerte || r.analyse_ia.severite_finale === 'REVIEW')) return { text: 'Le document est conforme, mais certains montants sortent de l’ordinaire : faites-les vérifier avant l’envoi.', target: 'analyse' }
+  return { text: 'Rien à corriger. Conservez le rapport avec le document.' }
+}
+
+function amountsOpinion(r: CanonicalReport) {
+  const ai = r.analyse_ia
+  if (!ai) return null
+  if (!ai.disponible) return { tone: 'neutral' as const, text: 'Montants non analysés pour ce document.' }
+  const unusual = !!ai.alerte || ai.severite_finale === 'REVIEW' || (ai.analyse_zscore?.suspect_features.length ?? 0) > 0
+  return unusual ? { tone: 'prio' as const, text: 'Certains montants sortent de l’ordinaire.' } : { tone: 'ok' as const, text: 'Rien d’inhabituel dans les montants.' }
+}
+
+function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName: string | null }) {
+  const [viewer, setViewer] = useState<'pdf' | 'json' | null>(null)
+  const h = verdict(r)
+  const next = nextStep(r)
   const p = profileInfo(r.profile_id)
   const tone = COMPLIANCE[r.compliance_status ?? 'NOT_EVALUATED'].tone
-
-  async function download(kind: 'json' | 'pdf') {
-    setBusy(kind)
-    try {
-      const f = await saveDownload(kind, id)
-      toast.success(`Téléchargé : ${f}`)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Téléchargement impossible.')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  function follow(target?: string) {
-    if (!target) return
-    if (target === 'corrections') return go('corrections')
-    if (target === 'analysis') return go('analyse')
-    onTab(target)
-    go('detail')
-  }
+  const opinion = amountsOpinion(r)
 
   return (
     <article className="panel overflow-hidden" aria-labelledby="synth">
@@ -187,123 +199,86 @@ function Summary({ id, r, fileName, onTab }: { id: string; r: CanonicalReport; f
             <span aria-hidden>·</span>
             <span className="num">{dateLong(r.date_validation)}</span>
           </p>
-          <h3 id="synth" className="mt-1 text-2xl font-extrabold tracking-[-0.025em]">
+          <h3 id="synth" className="mt-1 text-2xl font-extrabold tracking-[-0.025em] [overflow-wrap:anywhere]">
             {r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : 'Numéro non lu'}
           </h3>
           {fileName && (
-            <p className="mt-1 text-sm text-ink-2">
-              Fichier transmis : <span className="font-mono">{fileName}</span>
+            <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">
+              Fichier : <span className="font-mono">{fileName}</span>
             </p>
           )}
           <div className="mt-5">
-            <ComplianceBadge status={r.compliance_status} long size="lg" />
+            <ComplianceBadge status={r.compliance_status} size="lg" />
           </div>
           <p className="mt-3 text-lg font-bold leading-snug">{h.title}</p>
           <p className="mt-1 max-w-prose text-sm text-ink-2">{h.sub}</p>
-          <dl className="mt-5 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-muted">Profil appliqué</dt>
-              <dd className="font-semibold">{p ? p.name : 'Aucun : profil non reconnu'}</dd>
-            </div>
-            <div>
-              <dt className="text-muted">Niveau atteint</dt>
-              <dd className="font-semibold">{r.validation_level ? LEVELS[r.validation_level] : '—'}</dd>
-            </div>
-            {r.profile_id === 'CII_D16B_INVOICE' && (
-              <div className="sm:col-span-2">
-                <dt className="text-muted">Sélection du profil</dt>
-                <dd className="text-ink-2">Choisi par compatibilité de structure : la version CII utilisée par l’émetteur n’est pas établie.</dd>
-              </div>
-            )}
-          </dl>
+          {p && (
+            <p className="mt-5 text-sm">
+              <span className="text-muted">Format reconnu : </span>
+              <span className="font-semibold">{p.name}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-4">
-          <div className="rounded-lg border border-prio-line bg-prio-soft p-4">
-            <p className="text-xs font-bold text-prio-ink">Priorité d’examen</p>
-            {r.analyse_ia ? (
-              <>
-                <div className="mt-2">
-                  <PriorityBadge severity={r.analyse_ia.severite_finale} report={r} />
-                </div>
-                <p className="mt-2 text-sm text-ink-2">{priorityContext(r).text}</p>
-                <p className="mt-2 text-xs text-muted">Indicatif : ne modifie pas le statut de conformité.</p>
-              </>
-            ) : (
-              <p className="mt-2 text-sm text-ink-2">Analyse des anomalies non activée sur ce service.</p>
-            )}
-          </div>
+          {opinion && (
+            <div className={clsx('rounded-lg border p-4', opinion.tone === 'prio' ? 'border-prio-line bg-prio-soft' : opinion.tone === 'ok' ? 'border-ok-line bg-ok-soft' : 'border-line bg-surface-2')}>
+              <p className="text-xs font-bold text-ink-2">Avis sur les montants</p>
+              <p className="mt-1.5 text-sm font-semibold">{opinion.text}</p>
+              <button type="button" onClick={() => go('analyse')} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
+                Voir le détail <ArrowRight className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
           <div className="rounded-lg border border-line bg-surface-2 p-4">
-            <p className="text-xs font-bold text-ink-2">Prochaine action</p>
+            <p className="text-xs font-bold text-ink-2">Prochaine étape</p>
             <p className="mt-1.5 text-sm">{next.text}</p>
-            {next.tab && (
-              <button type="button" onClick={() => follow(next.tab)} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
+            {next.target && (
+              <button type="button" onClick={() => go(next.target!)} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
                 Y aller <ArrowRight className="size-3.5" aria-hidden />
               </button>
             )}
           </div>
         </div>
       </div>
-      <div className="border-t border-line px-5 py-5 sm:px-6">
-        <ControlTrace report={r} />
-      </div>
       <div className="flex flex-wrap gap-2 border-t border-line bg-surface-2 px-5 py-4 sm:px-6">
-        <Button variant="primary" icon={<FileDown className="size-4" aria-hidden />} loading={busy === 'pdf'} onClick={() => download('pdf')}>
-          Télécharger le rapport PDF
+        <Button variant="primary" icon={<FileText className="size-4" aria-hidden />} onClick={() => setViewer('pdf')}>
+          Voir le rapport PDF
         </Button>
-        <Button icon={<Braces className="size-4" aria-hidden />} loading={busy === 'json'} onClick={() => download('json')}>
-          Télécharger le rapport JSON
+        <Button icon={<Braces className="size-4" aria-hidden />} onClick={() => setViewer('json')}>
+          Voir le rapport JSON
         </Button>
-        {r.erreurs.length > 0 && (
-          <Button icon={<ListChecks className="size-4" aria-hidden />} onClick={() => follow('findings')}>
-            Voir les points à corriger
-          </Button>
-        )}
         <Button variant="ghost" icon={<FilePlus2 className="size-4" aria-hidden />} onClick={() => go('valider')}>
           Valider un autre document
         </Button>
       </div>
+      <ReportViewer kind={viewer ?? 'pdf'} reportId={id} open={viewer !== null} onOpenChange={(o) => !o && setViewer(null)} />
     </article>
   )
 }
 
 function ResultBlock({ id, fileName }: { id: string; fileName: string | null }) {
   const q = useReport(id)
-  const [tab, setTab] = useState('overview')
-  useEffect(() => setTab('overview'), [id])
   if (q.isLoading)
     return (
       <div className="space-y-4" aria-busy="true">
         <Skeleton className="h-64" />
-        <Skeleton className="h-40" />
       </div>
     )
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const r = q.data!
   return (
     <div className="space-y-8">
-      <Summary id={id} r={r} fileName={fileName} onTab={setTab} />
-      <div id="detail" className="scroll-mt-24">
-        <Tabs
-          label="Détail du résultat"
-          value={tab}
-          onValueChange={setTab}
-          items={[
-            { value: 'overview', label: 'Vue d’ensemble' },
-            { value: 'findings', label: 'Structure et règles métier', count: r.erreurs.length },
-            { value: 'document', label: 'Document et rapport JSON' },
-          ]}
-        >
-          <TabPanel value="overview">
-            <Overview r={r} onGo={setTab} />
-          </TabPanel>
-          <TabPanel value="findings">
-            <StructureAndRules report={r} />
-          </TabPanel>
-          <TabPanel value="document">
-            <DocumentDetails r={r} />
-          </TabPanel>
-        </Tabs>
-      </div>
+      <Summary id={id} r={r} fileName={fileName} />
+      {r.erreurs.length > 0 && (
+        <section id="detail" className="scroll-mt-24 space-y-3" aria-labelledby="detail-t">
+          <h3 id="detail-t" className="text-md font-bold">
+            {r.erreurs.length > 1 ? `Les ${r.erreurs.length} points à corriger` : 'Le point à corriger'}
+          </h3>
+          {r.erreurs.map((e, i) => (
+            <ErrorCard key={i} e={e} index={i} />
+          ))}
+        </section>
+      )}
     </div>
   )
 }
@@ -388,7 +363,7 @@ export default function Visitor() {
         <Section
           id="valider"
           title="Valider une facture électronique"
-          lead="Le service contrôle la structure du document, applique les règles de son profil et dit précisément ce qui a été vérifié, ce qui bloque et comment le corriger."
+          lead="Déposez votre facture ou votre avoir au format XML : nous vous disons s’il est correct et, sinon, quoi corriger."
         >
           <ValidationPanel onValidated={validated} />
         </Section>
@@ -396,7 +371,7 @@ export default function Visitor() {
         <Section
           id="resultat"
           title="Résultat"
-          lead="Conformité sur le périmètre contrôlé, étapes exécutées, écarts localisés avec leur recommandation, rapports PDF et JSON."
+          lead="Le verdict sur votre document, les points à corriger s’il y en a, et le rapport complet à consulter."
           aside={
             visits.length > 1 ? (
               <label className="flex items-center gap-2 text-sm">
@@ -418,7 +393,7 @@ export default function Visitor() {
         <Section
           id="corrections"
           title="Correction assistée"
-          lead="Pour les erreurs de structure, le service peut proposer des corrections. Rien n’est appliqué sans votre accord, et l’original n’est jamais modifié."
+          lead="Pour certaines erreurs de format, une correction automatique peut être proposée. Rien n’est appliqué sans votre accord, et votre fichier d’origine n’est jamais modifié."
         >
           <div className="space-y-8">
             {!current ? (
@@ -438,13 +413,13 @@ export default function Visitor() {
 
         <Section
           id="analyse"
-          title="Analyse des anomalies"
-          lead="Un modèle statistique compare le document à des familles d’anomalies apprises et indique une priorité d’examen. Ce signal est indicatif : il ne change jamais la conformité."
+          title="Analyse des montants"
+          lead="Un avis complémentaire sur les montants : ressemblent-ils à ceux d’une facture habituelle ? Cet avis ne change jamais le résultat de la validation."
         >
-          {!current ? <Waiting>L’analyse de votre document apparaîtra ici. L’exemple « Facture CII atypique » montre un signal à examiner.</Waiting> : !r ? <Skeleton className="h-40" /> : <AnalysisTab report={r} />}
+          {!current ? <Waiting>L’analyse de votre document apparaîtra ici. L’exemple « Facture CII atypique » montre un signal à examiner.</Waiting> : !r ? <Skeleton className="h-40" /> : <PlainAnalysis report={r} />}
         </Section>
 
-        <Section id="sources" title="Sources et référentiels" lead="Les référentiels sur lesquels reposent les contrôles. Un lien ne signifie pas que le référentiel est couvert en totalité : chaque rapport indique sa portée réelle.">
+        <Section id="sources" title="Sources et référentiels" lead="Les normes officielles de la facturation électronique sur lesquelles s’appuie le service.">
           <ul className="divide-y divide-line border-y border-line">
             {SOURCES.map((s) => (
               <li key={s.url} className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]">
@@ -455,10 +430,6 @@ export default function Visitor() {
                 </div>
                 <div className="text-sm">
                   <p className="text-ink-2">{s.role}</p>
-                  <p className="mt-1.5">
-                    <span className="font-semibold text-ok-ink">Contrôlé : </span>
-                    {s.executed}
-                  </p>
                 </div>
                 <a href={s.url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1.5 self-start text-sm font-semibold">
                   {s.host} <ExternalLink className="size-3.5" aria-hidden />
@@ -474,7 +445,7 @@ export default function Visitor() {
         <div className="mx-auto flex max-w-page flex-col gap-2 px-4 py-6 text-xs text-muted sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <p>EDI Validator · contrôle de factures électroniques XML (UBL 2.1, CII D16B). Aucun compte, aucune reconnaissance de texte.</p>
           <p>
-            Rapport PDF non officiel, dérivé du rapport JSON. {visits.length > 0 && <Badge size="sm">{visits.length} validation{visits.length > 1 ? 's' : ''} pendant cette visite</Badge>}
+            {visits.length > 0 && <Badge size="sm">{visits.length} validation{visits.length > 1 ? 's' : ''} pendant cette visite</Badge>}
           </p>
         </div>
       </footer>

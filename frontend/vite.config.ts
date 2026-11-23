@@ -15,6 +15,22 @@ export default defineConfig({
     // Développement : le service FastAPI est relayé sous /api (même origine : cookie de session et contrôle d'origine).
     proxy: { '/api': { target: process.env.EDI_API_TARGET ?? 'http://127.0.0.1:8000', rewrite: (p) => p.replace(/^\/api/, '') } },
   },
+  // Bibliothèques séparées du code de l'application : fichiers plus petits, mieux mis en cache entre deux versions.
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          ui: ['@radix-ui/react-dialog', '@radix-ui/react-tabs', '@radix-ui/react-tooltip', '@tanstack/react-query', 'sonner'],
+        },
+      },
+    },
+  },
+  // Production locale (npm run preview) : même relais /api que le développement.
+  preview: {
+    port: 4173,
+    proxy: { '/api': { target: process.env.EDI_API_TARGET ?? 'http://127.0.0.1:8000', rewrite: (p) => p.replace(/^\/api/, '') } },
+  },
   test: {
     environment: 'jsdom',
     // Les tests d'écran du prototype tournent sur la démonstration ; realApi est testé à part, fetch simulé.

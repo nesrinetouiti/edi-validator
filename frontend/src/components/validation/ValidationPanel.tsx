@@ -229,8 +229,8 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
               <dd className="font-semibold">{target === 'auto' ? 'Détection automatique' : PROFILES.find((p) => p.id === target)?.name}</dd>
             </div>
             <div>
-              <dt className="text-muted">Toujours contrôlés</dt>
-              <dd className="font-semibold">Structure XSD et règles métier du profil</dd>
+              <dt className="text-muted">Vérifié</dt>
+              <dd className="font-semibold">Format du fichier et cohérence des informations</dd>
             </div>
             <div>
               <dt className="text-muted">Sur ce service</dt>

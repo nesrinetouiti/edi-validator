@@ -12,7 +12,6 @@ import { Badge, Button, Code } from '@/components/ui/core'
 import { Dialog } from '@/components/ui/overlays'
 import { demo, useDemo } from '@/demo/store'
 import { useCaps } from '@/lib/caps'
-import { shortHash } from '@/lib/format'
 import { CORRECTION_TYPES } from '@/lib/labels'
 import { saveDownload, useCorrections } from '@/lib/queries'
 import { StateCard } from './Analysis'
@@ -34,7 +33,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
   if (!caps.corrections)
     return (
       <StateCard icon={<Wrench className="size-5" aria-hidden />} title="La correction assistée n’est pas activée sur ce service">
-        Les recommandations de chaque erreur restent disponibles dans l’onglet « Structure et règles métier ». Aucune correction n’est jamais appliquée sans votre accord.
+        Les recommandations de chaque erreur restent affichées avec le résultat. Aucune correction n’est jamais appliquée sans votre accord.
       </StateCard>
     )
   if (q.isLoading) return <p className="text-sm text-muted">Chargement des propositions…</p>
@@ -48,7 +47,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
       <StateCard icon={<Check className="size-5" aria-hidden />} title="Aucune correction proposée">
         {report.xsd_status === 'FAILED'
           ? 'Les erreurs de structure de ce document ne se prêtent pas à une proposition automatique : suivez les recommandations de chaque erreur.'
-          : 'La correction assistée porte sur la structure XML (XSD). Ce document n’a pas d’erreur de structure ; les règles métier se corrigent dans votre logiciel de facturation.'}
+          : 'La correction automatique concerne uniquement les erreurs de format du fichier, et ce document n’en a pas. Les autres corrections se font dans votre logiciel de facturation.'}
       </StateCard>
     )
 
@@ -86,7 +85,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold">Le document original est préservé</p>
           <p className="text-sm text-ink-2">
-            Une correction crée un nouveau fichier XML, distinct, puis le revalide entièrement. Empreinte de l’original : <Code>{shortHash(data.source_sha256)}</Code>
+            Une correction crée un nouveau fichier, distinct de l’original, puis le vérifie de nouveau entièrement.
           </p>
         </div>
       </div>
@@ -268,7 +267,7 @@ function DoneCard({ res, report, onBack, onOpenReport }: { res: ApplyResponse; r
             <span className="text-sm text-ink-2">{remaining ? `${remaining} problème${remaining > 1 ? 's' : ''} restant${remaining > 1 ? 's' : ''}` : 'Aucun problème restant sur les contrôles exécutés'}</span>
           </div>
           <p className="mt-3 text-xs text-muted">
-            {res.corrections_appliquees.length} correction{res.corrections_appliquees.length > 1 ? 's' : ''} appliquée{res.corrections_appliquees.length > 1 ? 's' : ''} · nouvelle empreinte <Code>{shortHash(res.corrected_sha256)}</Code>
+            {res.corrections_appliquees.length} correction{res.corrections_appliquees.length > 1 ? 's' : ''} appliquée{res.corrections_appliquees.length > 1 ? 's' : ''}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

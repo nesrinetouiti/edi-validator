@@ -1,25 +1,79 @@
-# EDI Validator — interface web (page unique visiteur, branchée sur l'API)
+# EDI Validator — interface web
 
-**Branche `feature/ui-api-integration`** (depuis `feature/ui-ux-prototype` @ `6f9c9534`) : la conception du prototype
-(nuit, ivoire, teal ; Manrope) est conservée et l'interface est raccordée au service FastAPI réel
-(`feature/security-hardening` @ `4177c593`).
+Une page unique, pensée pour un visiteur non spécialiste, qui s'appuie sur le service FastAPI d'EDI Validator.
+Le visiteur dépose une facture ou un avoir XML et obtient, dans des sections successives :
 
-- **Par défaut : service réel**, une seule page organisée en sections : Valider, Résultat, Correction assistée
-  (avec comparaison avant / après), Analyse des anomalies, Sources. Client : `src/api/realApi.ts`.
-- **Démonstration** (prototype multipage d'origine, données synthétiques, aucun appel réseau) : `VITE_USE_DEMO=true`.
-- En développement, Vite relaie `/api/*` vers `http://127.0.0.1:8000` (variable `EDI_API_TARGET` pour un autre
-  hôte) : même origine, donc cookie de session et contrôle d'origine sans CORS. En production, `VITE_API_BASE_URL`.
-- Les fonctions avancées affichées (correction, application groupée, analyse, explication) sont lues dans
-  `GET /health`, jamais supposées. Mode public : le jeton CSRF de `GET /session` reste en mémoire et accompagne
-  chaque écriture.
-- Exemples proposés au visiteur : `public/samples/`, factures synthétiques reprises de `tests/manual_validation/`
-  (et une variante à structure inversée qui déclenche une correction `REORDER_BLOCK`).
+| Section | Ce que voit le visiteur |
+|---|---|
+| **Valider** | Dépôt d'un fichier XML (ou choix d'un des cinq exemples synthétiques), format détecté automatiquement ou choisi |
+| **Résultat** | Verdict en clair (conforme, nombre d'erreurs à corriger), prochaine étape, avis sur les montants, points à corriger avec leur recommandation ; rapports **PDF** et **JSON** affichés dans une fenêtre, téléchargeables depuis celle-ci |
+| **Correction assistée** | Correction automatique proposée pour certaines erreurs de format, appliquée seulement avec l'accord du visiteur, puis comparaison **avant / après** |
+| **Analyse des montants** | Avis rédigé en langage courant : les montants ressemblent-ils à ceux d'une facture habituelle ? Le détail chiffré reste accessible, replié |
+| **Sources** | Les normes officielles sur lesquelles s'appuie le service |
+
+L'interface ne calcule ni conformité, ni score, ni correction : tout ce qu'elle affiche vient du service.
+
+## Prérequis
+
+- Node.js 20 ou plus récent, et npm.
+- Le service EDI Validator (Python), lancé depuis la racine du dépôt. Les fonctions avancées (correction assistée,
+  analyse des montants) s'activent dans la configuration du service ; l'interface lit leur état dans `GET /health`
+  et indique simplement au visiteur lorsqu'une fonction n'est pas disponible.
+
+## Installation et lancement
 
 ```bash
-python -m api.serve                 # service, depuis la racine du dépôt (mode local)
-npm run dev                         # interface, http://localhost:5173
-npm test                            # 17 tests (prototype en démonstration + client API réel, fetch simulé)
+npm ci
 ```
+
+```bash
+python -m api.serve
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm run preview
+```
+
+L'interface est alors servie sur `http://localhost:4173` ; elle relaie `/api/*` vers le service sur
+`http://127.0.0.1:8000`. Pour un service situé ailleurs, définir `EDI_API_TARGET` (par exemple
+`EDI_API_TARGET=http://serveur-interne:8000`) avant `npm run preview` ou `npm run dev`.
+
+## Mise en ligne
+
+`npm run build` produit des fichiers statiques dans `dist/`. Les servir derrière un serveur web qui relaie aussi
+`/api/` vers le service, sur **la même origine** : le cookie de session et le contrôle d'origine du service
+fonctionnent alors sans configuration CORS. Exemple (nginx) :
+
+```nginx
+location /api/ { proxy_pass http://127.0.0.1:8000/; }
+location /     { root /var/www/edi-validator; try_files $uri /index.html; }
+```
+
+Si le service est publié sous une autre adresse, construire avec `VITE_API_BASE_URL=https://adresse-du-service`
+et autoriser cette origine côté service.
+
+## Contrôles qualité
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm run lint
+```
+
+```bash
+npm test
+```
+
+## Démonstration hors ligne
+
+`VITE_USE_DEMO=true npm run dev` ouvre le prototype multipage d'origine sur des données synthétiques, sans aucun
+appel au service. Il sert aux présentations et aux tests d'écran ; il n'est pas destiné au visiteur.
 
 ---
 
