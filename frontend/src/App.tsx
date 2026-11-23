@@ -9,6 +9,8 @@ import Sources from '@/pages/Sources'
 import DesignSystem from '@/pages/DesignSystem'
 import { EmptyState } from '@/components/feedback/States'
 import { useEffect } from 'react'
+import { isDemo } from '@/api/provider'
+import Visitor from '@/pages/Visitor'
 
 const TITLES: [RegExp, string, string][] = [
   [/^\/$/, 'Tableau de bord', 'Tableau de bord'],
@@ -20,7 +22,12 @@ const TITLES: [RegExp, string, string][] = [
   [/^\/design-system/, 'Système de conception', 'Conception'],
 ]
 
+/** Service réel : une seule page pour le visiteur. La démonstration (VITE_USE_DEMO=true) garde le prototype multipage. */
 export default function App() {
+  return isDemo ? <DemoApp /> : <Visitor />
+}
+
+function DemoApp() {
   const { pathname } = useLocation()
   const match = TITLES.find(([r]) => r.test(pathname))
   const title = match?.[1] ?? 'Page introuvable'

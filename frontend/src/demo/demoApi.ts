@@ -107,7 +107,7 @@ export const demoApi: EdiApi = {
     demo.set((s) => ({ session: { ...s.session, phase: 'ended' } }))
   },
 
-  async validate(file, target: ProfileId | null, scenario) {
+  async validate(file, target: ProfileId | null, scenario = 'peppol-conforme-revue') {
     guard(true)
     const s = demo.get()
     if (s.fault === 'quota')

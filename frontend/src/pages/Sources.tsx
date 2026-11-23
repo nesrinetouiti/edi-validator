@@ -15,7 +15,7 @@ interface Source {
 }
 
 /** Liens vérifiés le 23/11/2026 (réponse HTTP 200), sauf mention contraire. Aucun logo d'organisme : pas de caution implicite. */
-const SOURCES: Source[] = [
+export const SOURCES: Source[] = [
   {
     org: 'DGFiP / AIFE',
     name: 'Spécifications externes de la facturation électronique B2B',

@@ -169,9 +169,10 @@ export function Disclosure({ summary, children, defaultOpen = false, className }
 
 /* ---------------------------------------------------------------- Choix */
 
-export function Segmented<T extends string>({ value, onChange, options, label, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[]; label: string; size?: 'sm' | 'md' }) {
+export function Segmented<T extends string>({ value, onChange, options, label, size = 'md', tone = 'default' }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[]; label: string; size?: 'sm' | 'md'; tone?: 'default' | 'night' }) {
+  const night = tone === 'night'
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label={label} className={clsx('inline-flex rounded-md border p-0.5', night ? 'border-night-line bg-night-2' : 'border-line bg-surface-2')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -192,7 +193,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
           className={clsx(
             'inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 font-semibold transition-colors duration-1',
             size === 'sm' ? 'h-7 text-xs' : 'h-8 text-sm',
-            value === o.value ? 'bg-surface text-ink shadow-1' : 'text-muted hover:text-ink',
+            value === o.value ? (night ? 'bg-night-3 text-night-ink' : 'bg-surface text-ink shadow-1') : night ? 'text-night-muted hover:text-night-ink' : 'text-muted hover:text-ink',
           )}
         >
           {o.icon}

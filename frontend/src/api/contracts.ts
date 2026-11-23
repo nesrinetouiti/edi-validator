@@ -269,7 +269,8 @@ export interface CorrectionsState {
   source_sha256: string | null
   capability: { enabled: boolean; apply_enabled: boolean; bulk_enabled: boolean }
   corrections_proposees: CorrectionProposal[]
-  runs: { run_id: string; revalidation_status: string; report_id: string }[]
+  /** Corrections déjà appliquées à ce document source (le service ne renvoie pas l'identifiant du rapport revalidé). */
+  runs: { run_id: string; status?: string; revalidation_status?: string; report_id?: string; created_at?: string }[]
 }
 
 export interface ApplyRequest {
@@ -325,7 +326,8 @@ export interface EdiApi {
   startSession(): Promise<SessionState>
   renewSession(): Promise<SessionState>
   endSession(): Promise<void>
-  validate(file: { name: string; size: number }, target: ProfileId | null, scenario: string): Promise<ValidationResponse>
+  /** Le fichier réel est transmis au service ; la démonstration n'en lit que le nom et la taille. */
+  validate(file: File | { name: string; size: number }, target: ProfileId | null, scenario?: string): Promise<ValidationResponse>
   report(id: string): Promise<CanonicalReport>
   invoices(params: { page: number; size: number }): Promise<InvoiceList>
   compare(leftId: string, rightId: string): Promise<Comparison>

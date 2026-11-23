@@ -1,3 +1,28 @@
+# EDI Validator — interface web (page unique visiteur, branchée sur l'API)
+
+**Branche `feature/ui-api-integration`** (depuis `feature/ui-ux-prototype` @ `6f9c9534`) : la conception du prototype
+(nuit, ivoire, teal ; Manrope) est conservée et l'interface est raccordée au service FastAPI réel
+(`feature/security-hardening` @ `4177c593`).
+
+- **Par défaut : service réel**, une seule page organisée en sections : Valider, Résultat, Correction assistée
+  (avec comparaison avant / après), Analyse des anomalies, Sources. Client : `src/api/realApi.ts`.
+- **Démonstration** (prototype multipage d'origine, données synthétiques, aucun appel réseau) : `VITE_USE_DEMO=true`.
+- En développement, Vite relaie `/api/*` vers `http://127.0.0.1:8000` (variable `EDI_API_TARGET` pour un autre
+  hôte) : même origine, donc cookie de session et contrôle d'origine sans CORS. En production, `VITE_API_BASE_URL`.
+- Les fonctions avancées affichées (correction, application groupée, analyse, explication) sont lues dans
+  `GET /health`, jamais supposées. Mode public : le jeton CSRF de `GET /session` reste en mémoire et accompagne
+  chaque écriture.
+- Exemples proposés au visiteur : `public/samples/`, factures synthétiques reprises de `tests/manual_validation/`
+  (et une variante à structure inversée qui déclenche une correction `REORDER_BLOCK`).
+
+```bash
+python -m api.serve                 # service, depuis la racine du dépôt (mode local)
+npm run dev                         # interface, http://localhost:5173
+npm test                            # 17 tests (prototype en démonstration + client API réel, fetch simulé)
+```
+
+---
+
 # EDI Validator — prototype d'interface (R32, conception)
 
 Prototype interactif **isolé**, sur **données de démonstration**, pour valider la conception de l'interface principale

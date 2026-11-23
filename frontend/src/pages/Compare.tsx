@@ -95,7 +95,7 @@ function Picker({ label, value, onChange, items, exclude }: { label: string; val
   )
 }
 
-function Result({ a, b, summary, relation }: { a: CanonicalReport; b: CanonicalReport; summary?: { total: number; by_category: Record<string, number> }; relation: boolean }) {
+export function Result({ a, b, summary, relation }: { a: CanonicalReport; b: CanonicalReport; summary?: { total: number; by_category: Record<string, number> }; relation: boolean }) {
   const fa = a.analyse_ia?.features
   const fb = b.analyse_ia?.features
   const rulesA = new Set(a.erreurs.map((e) => e.regle))

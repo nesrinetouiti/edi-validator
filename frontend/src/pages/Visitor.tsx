@@ -1,0 +1,486 @@
+import clsx from 'clsx'
+import { ArrowRight, Braces, ExternalLink, FileDown, FilePlus2, ListChecks, Monitor, Moon, Sun } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import type { CanonicalReport } from '@/api/contracts'
+import { Logo } from '@/components/brand/Logo'
+import { ErrorState } from '@/components/feedback/States'
+import { AnalysisTab } from '@/components/report/Analysis'
+import { CorrectionsTab } from '@/components/report/Corrections'
+import { StructureAndRules } from '@/components/report/Findings'
+import { ComplianceBadge, ControlTrace, PriorityBadge } from '@/components/status/Status'
+import { Badge, Button, Skeleton } from '@/components/ui/core'
+import { Segmented, TabPanel, Tabs } from '@/components/ui/overlays'
+import { ValidationPanel } from '@/components/validation/ValidationPanel'
+import { dateLong, dateTime } from '@/lib/format'
+import { COMPLIANCE, LEVELS, priorityContext, profileInfo } from '@/lib/labels'
+import { saveDownload, useComparison, useHealth, useReport } from '@/lib/queries'
+import { useTheme } from '@/lib/theme'
+import { Result } from './Compare'
+import { DocumentDetails, headline, nextAction, Overview } from './Report'
+import { SOURCES } from './Sources'
+
+const SECTIONS = [
+  { id: 'valider', label: 'Valider' },
+  { id: 'resultat', label: 'Résultat' },
+  { id: 'corrections', label: 'Corrections' },
+  { id: 'analyse', label: 'Analyse des anomalies' },
+  { id: 'sources', label: 'Sources' },
+] as const
+
+const THEMES = [
+  { value: 'light' as const, label: 'Clair', icon: <Sun className="size-3.5" aria-hidden /> },
+  { value: 'dark' as const, label: 'Sombre', icon: <Moon className="size-3.5" aria-hidden /> },
+  { value: 'system' as const, label: 'Système', icon: <Monitor className="size-3.5" aria-hidden /> },
+]
+
+function go(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+interface Visit {
+  id: string
+  fileName: string
+  label: string
+  relation: 'ORIGINAL' | 'CORRECTION'
+}
+
+/* ------------------------------------------------------------------ mise en page */
+
+function TopBar() {
+  const [theme, setTheme] = useTheme()
+  const [active, setActive] = useState('valider')
+  const health = useHealth()
+
+  useEffect(() => {
+    // Section active : la dernière dont le titre est passé sous la barre de navigation.
+    const onScroll = () => {
+      let current: string = SECTIONS[0].id
+      for (const s of SECTIONS) {
+        const el = document.getElementById(s.id)
+        if (el && el.getBoundingClientRect().top < 140) current = s.id
+      }
+      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) current = SECTIONS[SECTIONS.length - 1].id
+      setActive(current)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  const status = health.data?.status ?? (health.isError ? 'unavailable' : null)
+  return (
+    <header className="sticky top-0 z-40 border-b border-night-line bg-night text-night-ink">
+      <div className="mx-auto flex h-16 max-w-page items-center gap-6 px-4 sm:px-6 lg:px-8">
+        <a href="#valider" onClick={(e) => (e.preventDefault(), go('valider'))} className="shrink-0 rounded-md" aria-label="EDI Validator, haut de page">
+          <Logo tone="night" size={30} />
+        </a>
+        <nav aria-label="Sections" className="-mb-px hidden h-16 items-stretch gap-1 md:flex">
+          {SECTIONS.map((s) => (
+            <a
+              key={s.id}
+              href={`#${s.id}`}
+              onClick={(e) => (e.preventDefault(), go(s.id))}
+              aria-current={active === s.id ? 'location' : undefined}
+              className={clsx(
+                'flex items-center border-b-2 px-3 text-sm font-semibold transition-colors duration-1',
+                active === s.id ? 'border-night-accent text-night-ink' : 'border-transparent text-night-muted hover:text-night-ink',
+              )}
+            >
+              {s.label}
+            </a>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-4">
+          {status && (
+            <span className="hidden items-center gap-2 text-xs text-night-muted lg:flex" aria-live="polite">
+              <span className={clsx('size-2 rounded-full', status === 'ok' ? 'bg-night-accent' : status === 'degraded' ? 'bg-warn' : 'bg-err')} aria-hidden />
+              {status === 'ok' ? 'Service disponible' : status === 'degraded' ? 'Service dégradé' : 'Service indisponible'}
+            </span>
+          )}
+          <div className="hidden sm:block">
+            <Segmented label="Thème de l’interface" value={theme} onChange={setTheme} options={THEMES} size="sm" tone="night" />
+          </div>
+        </div>
+      </div>
+      <nav aria-label="Sections" className="flex gap-1 overflow-x-auto border-t border-night-line px-2 md:hidden">
+        {SECTIONS.map((s) => (
+          <a
+            key={s.id}
+            href={`#${s.id}`}
+            onClick={(e) => (e.preventDefault(), go(s.id))}
+            aria-current={active === s.id ? 'location' : undefined}
+            className={clsx('shrink-0 border-b-2 px-3 py-2.5 text-sm font-semibold', active === s.id ? 'border-night-accent text-night-ink' : 'border-transparent text-night-muted')}
+          >
+            {s.label}
+          </a>
+        ))}
+      </nav>
+    </header>
+  )
+}
+
+function Section({ id, title, lead, children, aside }: { id: string; title: string; lead: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-t`} className="scroll-mt-28 border-t border-line pt-10 first:border-t-0 first:pt-0">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-prose">
+          <h2 id={`${id}-t`} className="text-xl font-extrabold tracking-[-0.025em]">
+            {title}
+          </h2>
+          <p className="mt-1.5 text-ink-2">{lead}</p>
+        </div>
+        {aside}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Waiting({ children }: { children: ReactNode }) {
+  return (
+    <div className="panel-quiet flex flex-wrap items-center justify-between gap-4 px-5 py-5">
+      <p className="max-w-prose text-sm text-ink-2">{children}</p>
+      <Button size="sm" icon={<FilePlus2 className="size-4" aria-hidden />} onClick={() => go('valider')}>
+        Valider un document
+      </Button>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ résultat */
+
+function Summary({ id, r, fileName, onTab }: { id: string; r: CanonicalReport; fileName: string | null; onTab: (t: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const h = headline(r)
+  const next = nextAction(r)
+  const p = profileInfo(r.profile_id)
+  const tone = COMPLIANCE[r.compliance_status ?? 'NOT_EVALUATED'].tone
+
+  async function download(kind: 'json' | 'pdf') {
+    setBusy(kind)
+    try {
+      const f = await saveDownload(kind, id)
+      toast.success(`Téléchargé : ${f}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Téléchargement impossible.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  function follow(target?: string) {
+    if (!target) return
+    if (target === 'corrections') return go('corrections')
+    if (target === 'analysis') return go('analyse')
+    onTab(target)
+    go('detail')
+  }
+
+  return (
+    <article className="panel overflow-hidden" aria-labelledby="synth">
+      <div className={clsx('h-1', tone === 'ok' ? 'bg-ok' : tone === 'err' ? 'bg-err' : 'hatch bg-neutral-soft')} aria-hidden />
+      <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.5fr_1fr]">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span>{r.document_type === 'CreditNote' ? 'Avoir' : r.document_type === 'Invoice' ? 'Facture' : 'Document'}</span>
+            <span aria-hidden>·</span>
+            <span className="num">{dateLong(r.date_validation)}</span>
+          </p>
+          <h3 id="synth" className="mt-1 text-2xl font-extrabold tracking-[-0.025em]">
+            {r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : 'Numéro non lu'}
+          </h3>
+          {fileName && (
+            <p className="mt-1 text-sm text-ink-2">
+              Fichier transmis : <span className="font-mono">{fileName}</span>
+            </p>
+          )}
+          <div className="mt-5">
+            <ComplianceBadge status={r.compliance_status} long size="lg" />
+          </div>
+          <p className="mt-3 text-lg font-bold leading-snug">{h.title}</p>
+          <p className="mt-1 max-w-prose text-sm text-ink-2">{h.sub}</p>
+          <dl className="mt-5 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-muted">Profil appliqué</dt>
+              <dd className="font-semibold">{p ? p.name : 'Aucun : profil non reconnu'}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Niveau atteint</dt>
+              <dd className="font-semibold">{r.validation_level ? LEVELS[r.validation_level] : '—'}</dd>
+            </div>
+            {r.profile_id === 'CII_D16B_INVOICE' && (
+              <div className="sm:col-span-2">
+                <dt className="text-muted">Sélection du profil</dt>
+                <dd className="text-ink-2">Choisi par compatibilité de structure : la version CII utilisée par l’émetteur n’est pas établie.</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+        <div className="flex flex-col gap-4">
+          <div className="rounded-lg border border-prio-line bg-prio-soft p-4">
+            <p className="text-xs font-bold text-prio-ink">Priorité d’examen</p>
+            {r.analyse_ia ? (
+              <>
+                <div className="mt-2">
+                  <PriorityBadge severity={r.analyse_ia.severite_finale} report={r} />
+                </div>
+                <p className="mt-2 text-sm text-ink-2">{priorityContext(r).text}</p>
+                <p className="mt-2 text-xs text-muted">Indicatif : ne modifie pas le statut de conformité.</p>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-ink-2">Analyse des anomalies non activée sur ce service.</p>
+            )}
+          </div>
+          <div className="rounded-lg border border-line bg-surface-2 p-4">
+            <p className="text-xs font-bold text-ink-2">Prochaine action</p>
+            <p className="mt-1.5 text-sm">{next.text}</p>
+            {next.tab && (
+              <button type="button" onClick={() => follow(next.tab)} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
+                Y aller <ArrowRight className="size-3.5" aria-hidden />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-line px-5 py-5 sm:px-6">
+        <ControlTrace report={r} />
+      </div>
+      <div className="flex flex-wrap gap-2 border-t border-line bg-surface-2 px-5 py-4 sm:px-6">
+        <Button variant="primary" icon={<FileDown className="size-4" aria-hidden />} loading={busy === 'pdf'} onClick={() => download('pdf')}>
+          Télécharger le rapport PDF
+        </Button>
+        <Button icon={<Braces className="size-4" aria-hidden />} loading={busy === 'json'} onClick={() => download('json')}>
+          Télécharger le rapport JSON
+        </Button>
+        {r.erreurs.length > 0 && (
+          <Button icon={<ListChecks className="size-4" aria-hidden />} onClick={() => follow('findings')}>
+            Voir les points à corriger
+          </Button>
+        )}
+        <Button variant="ghost" icon={<FilePlus2 className="size-4" aria-hidden />} onClick={() => go('valider')}>
+          Valider un autre document
+        </Button>
+      </div>
+    </article>
+  )
+}
+
+function ResultBlock({ id, fileName }: { id: string; fileName: string | null }) {
+  const q = useReport(id)
+  const [tab, setTab] = useState('overview')
+  useEffect(() => setTab('overview'), [id])
+  if (q.isLoading)
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <Skeleton className="h-64" />
+        <Skeleton className="h-40" />
+      </div>
+    )
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
+  const r = q.data!
+  return (
+    <div className="space-y-8">
+      <Summary id={id} r={r} fileName={fileName} onTab={setTab} />
+      <div id="detail" className="scroll-mt-24">
+        <Tabs
+          label="Détail du résultat"
+          value={tab}
+          onValueChange={setTab}
+          items={[
+            { value: 'overview', label: 'Vue d’ensemble' },
+            { value: 'findings', label: 'Structure et règles métier', count: r.erreurs.length },
+            { value: 'document', label: 'Document et rapport JSON' },
+          ]}
+        >
+          <TabPanel value="overview">
+            <Overview r={r} onGo={setTab} />
+          </TabPanel>
+          <TabPanel value="findings">
+            <StructureAndRules report={r} />
+          </TabPanel>
+          <TabPanel value="document">
+            <DocumentDetails r={r} />
+          </TabPanel>
+        </Tabs>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ avant / après */
+
+function BeforeAfter({ before, after, onOpen }: { before: string; after: string; onOpen: (id: string) => void }) {
+  const a = useReport(before)
+  const b = useReport(after)
+  const cmp = useComparison(before, after)
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="max-w-prose">
+          <h3 className="text-lg font-bold">Avant et après correction</h3>
+          <p className="mt-1 text-sm text-ink-2">
+            Le document original et son rapport restent inchangés. Le document corrigé est un nouveau fichier, revalidé entièrement : seul son propre rapport établit son résultat.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => onOpen(before)}>
+            Afficher l’original
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => onOpen(after)}>
+            Afficher la version corrigée
+          </Button>
+        </div>
+      </div>
+      {a.isError || b.isError || cmp.isError ? (
+        <ErrorState error={a.error ?? b.error ?? cmp.error} onRetry={() => (a.refetch(), b.refetch(), cmp.refetch())} />
+      ) : !a.data || !b.data ? (
+        <Skeleton className="h-72" />
+      ) : (
+        <Result a={a.data} b={b.data} summary={cmp.data?.summary} relation />
+      )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ page */
+
+export default function Visitor() {
+  const [visits, setVisits] = useState<Visit[]>([])
+  const [current, setCurrent] = useState<string | null>(null)
+  const [pair, setPair] = useState<{ before: string; after: string } | null>(null)
+  const report = useReport(current ?? undefined)
+  const r = report.data
+  const visit = visits.find((v) => v.id === current) ?? null
+
+  useEffect(() => {
+    document.title = 'EDI Validator · Validation de factures électroniques'
+  }, [])
+
+  function show(id: string, scrollTo = 'resultat') {
+    setCurrent(id)
+    setTimeout(() => go(scrollTo), 80)
+  }
+
+  function validated(id: string, fileName: string) {
+    setVisits((v) => [{ id, fileName, label: fileName, relation: 'ORIGINAL' }, ...v])
+    setPair(null)
+    show(id)
+  }
+
+  function revalidated(after: string) {
+    if (!current) return
+    const parent = visits.find((v) => v.id === current)
+    setVisits((v) => [{ id: after, fileName: parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé', label: 'Version corrigée', relation: 'CORRECTION' }, ...v])
+    setPair({ before: current, after })
+  }
+
+  const parentOfCurrent = pair && current === pair.after ? pair.before : null
+
+  return (
+    <div className="min-h-dvh">
+      <a href="#valider" className="sr-only z-[70] rounded-md bg-teal px-4 py-2 font-semibold text-teal-on focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+        Aller au contenu
+      </a>
+      <TopBar />
+
+      <main className="mx-auto max-w-page space-y-14 px-4 pb-20 pt-10 sm:px-6 lg:px-8">
+        <Section
+          id="valider"
+          title="Valider une facture électronique"
+          lead="Le service contrôle la structure du document, applique les règles de son profil et dit précisément ce qui a été vérifié, ce qui bloque et comment le corriger."
+        >
+          <ValidationPanel onValidated={validated} />
+        </Section>
+
+        <Section
+          id="resultat"
+          title="Résultat"
+          lead="Conformité sur le périmètre contrôlé, étapes exécutées, écarts localisés avec leur recommandation, rapports PDF et JSON."
+          aside={
+            visits.length > 1 ? (
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-muted">Document affiché</span>
+                <select className="field h-9 w-auto py-0" value={current ?? ''} onChange={(e) => setCurrent(e.target.value)}>
+                  {visits.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.relation === 'CORRECTION' ? `${v.label} · ${v.fileName}` : v.fileName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : undefined
+          }
+        >
+          {current ? <ResultBlock id={current} fileName={visit?.fileName ?? null} /> : <Waiting>Le résultat s’affichera ici dès qu’un document aura été validé.</Waiting>}
+        </Section>
+
+        <Section
+          id="corrections"
+          title="Correction assistée"
+          lead="Pour les erreurs de structure, le service peut proposer des corrections. Rien n’est appliqué sans votre accord, et l’original n’est jamais modifié."
+        >
+          <div className="space-y-8">
+            {!current ? (
+              <Waiting>Les corrections proposées pour votre document apparaîtront ici. L’exemple « Structure à corriger » en propose une.</Waiting>
+            ) : !r ? (
+              <Skeleton className="h-40" />
+            ) : (
+              <CorrectionsTab key={current} reportId={current} report={r} parentId={parentOfCurrent} onOpenReport={(id) => show(id)} onRevalidated={revalidated} />
+            )}
+            {pair && (
+              <div className="panel p-5 sm:p-6">
+                <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} />
+              </div>
+            )}
+          </div>
+        </Section>
+
+        <Section
+          id="analyse"
+          title="Analyse des anomalies"
+          lead="Un modèle statistique compare le document à des familles d’anomalies apprises et indique une priorité d’examen. Ce signal est indicatif : il ne change jamais la conformité."
+        >
+          {!current ? <Waiting>L’analyse de votre document apparaîtra ici. L’exemple « Facture CII atypique » montre un signal à examiner.</Waiting> : !r ? <Skeleton className="h-40" /> : <AnalysisTab report={r} />}
+        </Section>
+
+        <Section id="sources" title="Sources et référentiels" lead="Les référentiels sur lesquels reposent les contrôles. Un lien ne signifie pas que le référentiel est couvert en totalité : chaque rapport indique sa portée réelle.">
+          <ul className="divide-y divide-line border-y border-line">
+            {SOURCES.map((s) => (
+              <li key={s.url} className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+                <div>
+                  <p className="text-xs font-semibold text-muted">{s.org}</p>
+                  <p className="mt-0.5 font-bold leading-snug">{s.name}</p>
+                  <p className="mt-1 text-xs text-muted">{s.version}</p>
+                </div>
+                <div className="text-sm">
+                  <p className="text-ink-2">{s.role}</p>
+                  <p className="mt-1.5">
+                    <span className="font-semibold text-ok-ink">Contrôlé : </span>
+                    {s.executed}
+                  </p>
+                </div>
+                <a href={s.url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1.5 self-start text-sm font-semibold">
+                  {s.host} <ExternalLink className="size-3.5" aria-hidden />
+                  <span className="sr-only">(nouvel onglet)</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      </main>
+
+      <footer className="border-t border-line bg-surface">
+        <div className="mx-auto flex max-w-page flex-col gap-2 px-4 py-6 text-xs text-muted sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+          <p>EDI Validator · contrôle de factures électroniques XML (UBL 2.1, CII D16B). Aucun compte, aucune reconnaissance de texte.</p>
+          <p>
+            Rapport PDF non officiel, dérivé du rapport JSON. {visits.length > 0 && <Badge size="sm">{visits.length} validation{visits.length > 1 ? 's' : ''} pendant cette visite</Badge>}
+          </p>
+        </div>
+      </footer>
+      <span className="sr-only" aria-live="polite">
+        {r ? `Résultat affiché : ${r.facture_id ?? 'document'} validé le ${dateTime(r.date_validation)}` : ''}
+      </span>
+    </div>
+  )
+}

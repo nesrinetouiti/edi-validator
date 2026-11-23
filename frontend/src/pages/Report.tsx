@@ -16,7 +16,7 @@ import { dateLong } from '@/lib/format'
 import { COMPLIANCE, LEVELS, priorityContext, profileInfo } from '@/lib/labels'
 import { saveDownload, useReport } from '@/lib/queries'
 
-function headline(r: CanonicalReport) {
+export function headline(r: CanonicalReport) {
   const rules = r.erreurs.filter((e) => e.niveau === 'REGLE METIER').length
   const xsd = r.erreurs.filter((e) => e.niveau === 'SYNTAXIQUE XSD').length
   const s = r.portee_validation
@@ -30,7 +30,7 @@ function headline(r: CanonicalReport) {
   return { title: first?.code === 'UNKNOWN_PROFILE' ? 'Profil de facturation non reconnu' : 'Règles métier non contrôlées', sub: first?.message ?? 'Les contrôles n’ont pas pu être menés.' }
 }
 
-function nextAction(r: CanonicalReport): { text: string; tab?: string } {
+export function nextAction(r: CanonicalReport): { text: string; tab?: string } {
   const sev = r.analyse_ia?.severite_finale
   if (r.xsd_status === 'FAILED' && r.corrections_proposees?.length) return { text: 'Des corrections de structure sont proposées : examinez-les avant de les appliquer.', tab: 'corrections' }
   if (r.compliance_status === 'NON_COMPLIANT') return { text: 'Corrigez les points relevés dans votre logiciel de facturation, puis validez de nouveau le document.', tab: 'findings' }
@@ -209,7 +209,7 @@ export default function Report() {
   )
 }
 
-function Overview({ r, onGo }: { r: CanonicalReport; onGo: (t: string) => void }) {
+export function Overview({ r, onGo }: { r: CanonicalReport; onGo: (t: string) => void }) {
   const top = r.erreurs.slice(0, 3)
   return (
     <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
@@ -258,7 +258,7 @@ function Overview({ r, onGo }: { r: CanonicalReport; onGo: (t: string) => void }
   )
 }
 
-function DocumentDetails({ r }: { r: CanonicalReport }) {
+export function DocumentDetails({ r }: { r: CanonicalReport }) {
   const [copied, setCopied] = useState(false)
   const rows: [string, React.ReactNode][] = [
     ['Numéro du document', r.facture_id ?? '—'],

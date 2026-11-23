@@ -11,6 +11,7 @@ import { ComplianceBadge } from '@/components/status/Status'
 import { Badge, Button, Code } from '@/components/ui/core'
 import { Dialog } from '@/components/ui/overlays'
 import { demo, useDemo } from '@/demo/store'
+import { useCaps } from '@/lib/caps'
 import { shortHash } from '@/lib/format'
 import { CORRECTION_TYPES } from '@/lib/labels'
 import { saveDownload, useCorrections } from '@/lib/queries'
@@ -19,8 +20,9 @@ import { XmlSnippet } from './Findings'
 
 type Phase = { kind: 'idle' } | { kind: 'applying'; step: 'candidate' | 'revalidation'; ids: string[] } | { kind: 'done'; res: ApplyResponse; report: CanonicalReport } | { kind: 'error'; error: unknown }
 
-export function CorrectionsTab({ reportId, report, parentId }: { reportId: string; report: CanonicalReport; parentId: string | null }) {
-  const caps = useDemo((s) => s.caps)
+/** `onOpenReport` (page unique) remplace les liens vers une autre page ; `onRevalidated` reçoit l'identifiant du rapport du document corrigé. */
+export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void }) {
+  const caps = useCaps()
   const dismissed = useDemo((s) => !!s.dismissed[reportId])
   const q = useCorrections(reportId, caps.corrections)
   const qc = useQueryClient()
@@ -28,7 +30,7 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
   const [confirm, setConfirm] = useState<CorrectionProposal | null>(null)
   const [confirmed, setConfirmed] = useState(false)
 
-  if (report.corrections_appliquees?.length) return <AppliedView report={report} parentId={parentId} />
+  if (report.corrections_appliquees?.length) return <AppliedView report={report} parentId={parentId} onOpenReport={onOpenReport} />
   if (!caps.corrections)
     return (
       <StateCard icon={<Wrench className="size-5" aria-hidden />} title="La correction assistée n’est pas activée sur ce service">
@@ -39,8 +41,10 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const data = q.data!
   const proposals = data.corrections_proposees
+  const doneRun = data.runs.find((x) => (x.status ?? x.revalidation_status) === 'REVALIDATED') ?? null
+  const existing = doneRun && phase.kind !== 'done' ? <ExistingRun runId={doneRun.run_id} onRevalidated={onRevalidated} /> : null
   if (!proposals.length)
-    return (
+    return existing ?? (
       <StateCard icon={<Check className="size-5" aria-hidden />} title="Aucune correction proposée">
         {report.xsd_status === 'FAILED'
           ? 'Les erreurs de structure de ce document ne se prêtent pas à une proposition automatique : suivez les recommandations de chaque erreur.'
@@ -48,19 +52,21 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
       </StateCard>
     )
 
-  const cap = data.capability
+  // Une version corrigée existe déjà : les propositions restent consultables, sans nouvelle application.
+  const cap = doneRun ? { ...data.capability, apply_enabled: false, bulk_enabled: false } : data.capability
   const safe = proposals.filter((p) => p.auto_applicable && !p.destructive)
 
   async function apply(ids: string[], opts: { all?: boolean; destructive?: boolean }) {
     setPhase({ kind: 'applying', step: 'candidate', ids })
     try {
-      setTimeout(() => setPhase((p) => (p.kind === 'applying' ? { ...p, step: 'revalidation' } : p)), 500)
       const res = await api.applyCorrections(reportId, { correction_ids: opts.all ? [] : ids, source_sha256: data.source_sha256 ?? '', confirm_destructive: !!opts.destructive, apply_all_safe: !!opts.all })
       const report = await api.report(res.report_id)
       setPhase({ kind: 'done', res, report })
+      if (res.revalidation_status === 'REVALIDATED') onRevalidated?.(res.report_id)
       qc.invalidateQueries({ queryKey: ['invoices'] })
     } catch (e) {
       setPhase({ kind: 'error', error: e })
+      if (e instanceof ApiError && e.error_code === 'CORRECTION_ALREADY_APPLIED') q.refetch()
     }
   }
 
@@ -85,10 +91,11 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
         </div>
       </div>
 
+      {existing}
       {phase.kind === 'applying' && (
         <div className="panel p-5" aria-live="polite">
           <p className="flex items-center gap-2 font-bold">
-            <Loader2 className="size-4 animate-spin text-teal" aria-hidden /> {phase.step === 'candidate' ? 'Création du document corrigé…' : 'Revalidation complète du document corrigé…'}
+            <Loader2 className="size-4 animate-spin text-teal" aria-hidden /> Création du document corrigé, puis revalidation complète…
           </p>
           <div className="indeterminate mt-3 h-1 rounded-full bg-surface-3" />
           <p className="mt-2 text-xs text-muted">Le document corrigé n’est pas considéré comme valide avant la fin de sa revalidation.</p>
@@ -100,7 +107,7 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
           {phase.error instanceof ApiError && phase.error.error_code === 'SOURCE_CHANGED' && <p className="text-sm text-ink-2">Relancez la validation du document actuel pour obtenir des propositions à jour.</p>}
         </>
       )}
-      {phase.kind === 'done' && <DoneCard res={phase.res} report={phase.report} onBack={() => setPhase({ kind: 'idle' })} />}
+      {phase.kind === 'done' && <DoneCard res={phase.res} report={phase.report} onBack={() => setPhase({ kind: 'idle' })} onOpenReport={onOpenReport} />}
 
       {phase.kind !== 'done' && (
         <>
@@ -119,7 +126,7 @@ export function CorrectionsTab({ reportId, report, parentId }: { reportId: strin
           </div>
           {(!cap.apply_enabled || !cap.bulk_enabled) && (
             <p className="rounded-md bg-surface-2 p-3 text-sm text-ink-2">
-              {!cap.apply_enabled ? 'L’application des corrections n’est pas activée sur ce service : les propositions sont à reporter vous-même dans votre logiciel.' : 'L’application groupée n’est pas activée sur ce service : appliquez les corrections une par une.'}
+              {doneRun ? 'Ces propositions ont déjà été appliquées à ce fichier : consultez la version corrigée ci-dessus.' : !cap.apply_enabled ? 'L’application des corrections n’est pas activée sur ce service : les propositions sont à reporter vous-même dans votre logiciel.' : 'L’application groupée n’est pas activée sur ce service : appliquez les corrections une par une.'}
             </p>
           )}
           <p className="text-xs text-muted">Une correction sûre réorganise la structure sans modifier ni supprimer aucune valeur. Les suppressions demandent toujours une confirmation et ne font jamais partie de l’application groupée.</p>
@@ -244,7 +251,7 @@ function OrderList({ title, items, tone }: { title: string; items: string[]; ton
   )
 }
 
-function DoneCard({ res, report, onBack }: { res: ApplyResponse; report: CanonicalReport; onBack: () => void }) {
+function DoneCard({ res, report, onBack, onOpenReport }: { res: ApplyResponse; report: CanonicalReport; onBack: () => void; onOpenReport?: (id: string) => void }) {
   const remaining = report.nb_erreurs
   return (
     <div className="panel overflow-hidden" aria-live="polite">
@@ -272,21 +279,27 @@ function DoneCard({ res, report, onBack }: { res: ApplyResponse; report: Canonic
             icon={<Download className="size-4" aria-hidden />}
             onClick={async () => {
               const f = await saveDownload('xml', res.run_id)
-              toast.success(`Téléchargement : ${f}`, { description: 'Fichier de démonstration.' })
+              toast.success(`Téléchargement : ${f}`)
             }}
           >
             Télécharger XML corrigé
           </Button>
-          <Link to={`/rapports/${res.report_id}`} className="inline-flex h-10 items-center gap-2 rounded-md bg-teal px-4 text-sm font-semibold text-teal-on shadow-1 hover:bg-teal-hover">
-            Voir le nouveau rapport <ArrowRight className="size-4" aria-hidden />
-          </Link>
+          {onOpenReport ? (
+            <Button variant="primary" iconRight={<ArrowRight className="size-4" aria-hidden />} onClick={() => onOpenReport(res.report_id)}>
+              Voir le nouveau rapport
+            </Button>
+          ) : (
+            <Link to={`/rapports/${res.report_id}`} className="inline-flex h-10 items-center gap-2 rounded-md bg-teal px-4 text-sm font-semibold text-teal-on shadow-1 hover:bg-teal-hover">
+              Voir le nouveau rapport <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-function AppliedView({ report, parentId }: { report: CanonicalReport; parentId: string | null }) {
+function AppliedView({ report, parentId, onOpenReport }: { report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void }) {
   return (
     <div className="space-y-4">
       <div className="panel p-5">
@@ -297,12 +310,15 @@ function AppliedView({ report, parentId }: { report: CanonicalReport; parentId: 
             icon={<Download className="size-4" aria-hidden />}
             onClick={async () => {
               const f = await saveDownload('xml', report.correction_run_id ?? 'run')
-              toast.success(`Téléchargement : ${f}`, { description: 'Fichier de démonstration.' })
+              toast.success(`Téléchargement : ${f}`)
             }}
           >
             Télécharger XML corrigé
           </Button>
-          {parentId && (
+          {parentId && onOpenReport && (
+            <Button onClick={() => onOpenReport(parentId)}>Voir le rapport de l’original</Button>
+          )}
+          {parentId && !onOpenReport && (
             <Link to={`/rapports/${parentId}`} className="inline-flex h-10 items-center gap-2 rounded-md border border-line-strong px-4 text-sm font-semibold hover:bg-surface-2">
               Voir le rapport de l’original
             </Link>
@@ -331,4 +347,60 @@ function AppliedView({ report, parentId }: { report: CanonicalReport; parentId: 
       </ul>
     </div>
   )
+}
+
+/** Une correction a déjà été appliquée à ce même document source : on retrouve son rapport revalidé par le numéro d'exécution. */
+function ExistingRun({ runId, onRevalidated }: { runId: string; onRevalidated?: (id: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [missing, setMissing] = useState(false)
+  async function open() {
+    setBusy(true)
+    setMissing(false)
+    try {
+      const id = await findCorrectedReport(runId)
+      if (id) onRevalidated?.(id)
+      else setMissing(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="panel flex flex-wrap items-center gap-4 p-4">
+      <span className="grid size-10 place-items-center rounded-lg bg-ok-soft text-ok-ink">
+        <Check className="size-5" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold">Une version corrigée de ce document existe déjà</p>
+        <p className="text-sm text-ink-2">{missing ? 'Son rapport n’est plus disponible dans l’historique de ce service.' : 'La même correction n’est jamais appliquée deux fois au même fichier.'}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          icon={<Download className="size-4" aria-hidden />}
+          onClick={async () => {
+            const f = await saveDownload('xml', runId)
+            toast.success(`Téléchargé : ${f}`)
+          }}
+        >
+          Télécharger XML corrigé
+        </Button>
+        {onRevalidated && (
+          <Button variant="primary" loading={busy} onClick={open}>
+            Voir l’avant / après
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+async function findCorrectedReport(runId: string): Promise<string | null> {
+  for (let page = 1; page <= 5; page++) {
+    const list = await api.invoices({ page, size: 100 })
+    for (const item of list.items.filter((i) => i.relation !== 'ORIGINAL')) {
+      const r = await api.report(item.report_id)
+      if (r.correction_run_id === runId) return item.report_id
+    }
+    if (page >= list.pages) break
+  }
+  return null
 }
