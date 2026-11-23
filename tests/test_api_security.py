@@ -145,6 +145,30 @@ def test_declared_body_too_large_is_refused_before_parsing(tmp_path):
     assert list((tmp_path / "data" / "tmp").iterdir()) == []
 
 
+def test_declared_length_above_the_limit_is_refused_without_reading_the_body():
+    """La frontière refuse sur la seule longueur déclarée : ni lecture du corps, ni appel de l'application."""
+    import asyncio
+    from api.security import EdgeMiddleware, RateLimiter
+    called, reads, sent = [], [], []
+
+    async def app(scope, receive, send):
+        called.append(1)
+
+    async def receive():
+        reads.append(1)
+        return {"type": "http.request", "body": b"<a/>", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+    edge = EdgeMiddleware(app, SecurityConfig.local(), RateLimiter(), body_limit=1000)
+    scope = {"type": "http", "method": "POST", "path": "/validate", "scheme": "http", "client": ("127.0.0.1", 1),
+             "headers": [(b"host", b"127.0.0.1:8000"), (b"content-length", b"999999999"),
+                         (b"content-type", b"multipart/form-data; boundary=b")]}
+    asyncio.run(edge(scope, receive, send))
+    assert sent[0]["status"] == 413 and json.loads(sent[1]["body"])["error_code"] == "FILE_TOO_LARGE"
+    assert called == [] and reads == []
+
+
 def test_streamed_body_without_length_is_cut_at_the_limit(tmp_path):
     c = local_client(tmp_path, Settings(max_upload_bytes=1000))
 
@@ -480,7 +504,8 @@ def test_async_gate_bounds_waiting_time_and_queue_length():
     from api.services import ApiError
 
     async def scenario():
-        gate = HeavyGate(1, 0.3, queue_limit=1)
+        import time
+        gate = HeavyGate(1, 3.0, queue_limit=1)
         release, order = threading.Event(), []
 
         def hold():
@@ -490,13 +515,21 @@ def test_async_gate_bounds_waiting_time_and_queue_length():
         await asyncio.sleep(0.05)
         queued = asyncio.create_task(gate.run(lambda: order.append("premier") or "premier"))
         await asyncio.sleep(0.05)
-        with pytest.raises(ApiError) as full:  # file pleine : refus immédiat
+        started = time.perf_counter()
+        with pytest.raises(ApiError) as full:  # file pleine : refus immédiat, sans attendre les 3 s
             await gate.run(lambda: "refuse")
-        assert full.value.code == "SERVICE_BUSY"
-        with pytest.raises(ApiError) as late:
-            await queued  # attente dépassée (0,3 s) : refus contrôlé
+        assert full.value.code == "SERVICE_BUSY" and time.perf_counter() - started < 1.0
         release.set()
-        assert await holder == "occupe" and late.value.code == "SERVICE_BUSY"
+        assert await holder == "occupe" and await queued == "premier"  # la demande en file est servie
+        short = HeavyGate(1, 0.3)
+        blocker = threading.Event()
+        busy = asyncio.create_task(short.run(lambda: blocker.wait(5)))
+        await asyncio.sleep(0.05)
+        with pytest.raises(ApiError) as late:  # attente dépassée (0,3 s) : refus contrôlé
+            await short.run(lambda: "trop tard")
+        blocker.set()
+        await busy
+        assert late.value.code == "SERVICE_BUSY"
         assert await gate.run(lambda: "libre") == "libre" and gate.waiting == 0
         unbounded = HeavyGate(1, None)
         results = await asyncio.gather(*(unbounded.run(lambda i=i: order.append(i) or i) for i in range(5)))
