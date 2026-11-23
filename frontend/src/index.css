@@ -130,6 +130,12 @@
     white-space: pre;
     tab-size: 2;
   }
+  /* Coloration JSON (fenêtre du rapport) */
+  .json-key { color: var(--teal-ink); font-weight: 600; }
+  .json-string { color: var(--ok-ink); }
+  .json-number { color: var(--prio-ink); }
+  .json-bool { color: var(--warn-ink); font-weight: 600; }
+  .json-null { color: var(--muted); font-style: italic; }
   /* Hachures : « non évalué » reste lisible sans couleur (impression, couleurs forcées) */
   .hatch {
     background-image: repeating-linear-gradient(

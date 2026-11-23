@@ -8,7 +8,7 @@ import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
 import { ErrorCard } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
-import { ComplianceBadge } from '@/components/status/Status'
+import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
 import { Segmented } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
@@ -240,6 +240,16 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
           </div>
         </div>
       </div>
+      <dl className="grid grid-cols-2 border-t border-line sm:grid-cols-3 lg:grid-cols-5">
+        <KeyFigure label="Numéro de facture" value={r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : '—'} mono />
+        <KeyFigure label="Format" value={p?.syntax ?? r.syntax ?? '—'} />
+        <KeyFigure label="Profil" value={p?.short ?? 'Non reconnu'} />
+        <KeyFigure label="Erreurs" value={String(r.nb_erreurs)} tone={r.nb_erreurs ? 'err' : 'ok'} />
+        <KeyFigure label="Code statut" value={`${r.code_statut}`} hint={r.statut === 'ACCEPTEE' ? 'Acceptée' : r.statut === 'REJETEE' ? 'Rejetée' : r.statut} tone={r.code_statut === 250 ? 'ok' : 'err'} />
+      </dl>
+      <div className="border-t border-line px-5 py-5 sm:px-6">
+        <ControlTrace report={r} plain />
+      </div>
       <div className="flex flex-wrap gap-2 border-t border-line bg-surface-2 px-5 py-4 sm:px-6">
         <Button variant="primary" icon={<FileText className="size-4" aria-hidden />} onClick={() => setViewer('pdf')}>
           Voir le rapport PDF
@@ -253,6 +263,18 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
       </div>
       <ReportViewer kind={viewer ?? 'pdf'} reportId={id} open={viewer !== null} onOpenChange={(o) => !o && setViewer(null)} />
     </article>
+  )
+}
+
+function KeyFigure({ label, value, hint, mono, tone }: { label: string; value: string; hint?: string | null; mono?: boolean; tone?: 'ok' | 'err' }) {
+  return (
+    <div className="min-w-0 border-b border-r border-line px-5 py-4 last:border-r-0 sm:px-6 lg:border-b-0">
+      <dt className="text-xs font-semibold text-muted">{label}</dt>
+      <dd className={clsx('mt-1 truncate text-md font-bold', mono && 'font-mono text-[15px]', tone === 'err' ? 'text-err-ink' : tone === 'ok' ? 'text-ok-ink' : 'text-ink')} title={value}>
+        {value}
+        {hint && <span className="ml-1.5 text-sm font-medium text-muted">{hint}</span>}
+      </dd>
+    </div>
   )
 }
 
@@ -338,7 +360,7 @@ export default function Visitor() {
   }
 
   function validated(id: string, fileName: string) {
-    setVisits((v) => [{ id, fileName, label: fileName, relation: 'ORIGINAL' }, ...v])
+    setVisits((v) => [{ id, fileName, label: fileName, relation: 'ORIGINAL' as const }, ...v.filter((x) => x.id !== id)])
     setPair(null)
     show(id)
   }
@@ -346,7 +368,7 @@ export default function Visitor() {
   function revalidated(after: string) {
     if (!current) return
     const parent = visits.find((v) => v.id === current)
-    setVisits((v) => [{ id: after, fileName: parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé', label: 'Version corrigée', relation: 'CORRECTION' }, ...v])
+    setVisits((v) => [{ id: after, fileName: parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé', label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
     setPair({ before: current, after })
   }
 

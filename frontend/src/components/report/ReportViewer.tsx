@@ -101,9 +101,36 @@ export function ReportViewer({ kind, reportId, open, onOpenChange }: { kind: Kin
         <iframe title={title} src={data.url} className="h-[70dvh] w-full rounded-md border border-line bg-surface-2" />
       ) : (
         <pre className="xml-block max-h-[65dvh] overflow-auto" tabIndex={0} aria-label="Contenu du rapport JSON">
-          {data.text}
+          <JsonTokens text={data.text ?? ''} />
         </pre>
       )}
     </Dialog>
   )
+}
+
+/** Coloration du JSON : cl\u00e9s, cha\u00eenes, nombres, bool\u00e9ens et null ont chacun leur couleur. Le texte reste celui re\u00e7u. */
+const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false)\b|\b(null)\b/g
+
+function JsonTokens({ text }: { text: string }) {
+  const out: React.ReactNode[] = []
+  let last = 0
+  let i = 0
+  for (const m of text.matchAll(TOKEN)) {
+    const at = m.index ?? 0
+    if (at > last) out.push(text.slice(last, at))
+    if (m[1] && m[2]) {
+      out.push(<span key={i++} className="json-key">{m[1]}</span>, m[2])
+    } else if (m[1]) {
+      out.push(<span key={i++} className="json-string">{m[1]}</span>)
+    } else if (m[3]) {
+      out.push(<span key={i++} className="json-number">{m[3]}</span>)
+    } else if (m[4]) {
+      out.push(<span key={i++} className="json-bool">{m[4]}</span>)
+    } else {
+      out.push(<span key={i++} className="json-null">{m[5]}</span>)
+    }
+    last = at + m[0].length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return <>{out}</>
 }

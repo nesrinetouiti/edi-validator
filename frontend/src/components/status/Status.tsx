@@ -127,8 +127,10 @@ function NodeGlyph({ state }: { state: StepState }) {
 }
 
 /** La piste de contrôle : chaque étape réellement exécutée est reliée par un trait plein ; après un arrêt, le trait devient pointillé. */
-export function ControlTrace({ report, compact, className }: { report: CanonicalReport; compact?: boolean; className?: string }) {
-  const steps = traceSteps(report)
+const PLAIN_NOTE: Record<StepState, string> = { passed: 'Réalisée', failed: 'Échec', stopped: 'Non exécutée', off: 'Désactivée', signal: 'Réalisée', unavailable: 'Indisponible' }
+
+export function ControlTrace({ report, compact, className, plain }: { report: CanonicalReport; compact?: boolean; className?: string; plain?: boolean }) {
+  const steps = traceSteps(report).map((s) => (plain ? { ...s, note: PLAIN_NOTE[s.state] } : s))
   const firstStop = steps.findIndex((s) => s.state === 'stopped')
   const summary = steps.map((s) => `${s.label} : ${NODE[s.state].sr}`).join(', ')
   if (compact)
