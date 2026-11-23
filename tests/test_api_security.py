@@ -316,6 +316,106 @@ def test_concurrent_corrections_on_different_sources_keep_the_shared_journal(tmp
         assert exc.value.code == "CORRECTION_ALREADY_APPLIED"
 
 
+def test_same_content_corrected_at_the_same_time_in_two_storages_and_refused_in_one(tmp_path):
+    """Garde X2 indexé par (stockage, original) : deux sessions isolées corrigeant au même instant un contenu
+    identique réussissent toutes deux ; dans un même stockage, la seconde demande simultanée reste refusée."""
+    import threading
+
+    from pipeline.validator import validate_document
+    from pipeline.xml_correction import CorrectionRefused, apply_corrections
+    path = tmp_path / "meme.xml"
+    path.write_bytes(swapped("meme-contenu"))
+    result = validate_document(str(path), output_dir=str(tmp_path / "out"), settings=X2_ALL)
+    proposal = next(p for p in result.trace.correction_proposals if p.auto_applicable)
+    inside, release = threading.Barrier(3, timeout=10), threading.Event()  # A, B et le fil principal
+
+    def revalidate(cand, out, link):
+        inside.wait()  # les deux exécutions sont réellement simultanées
+        release.wait(10)
+        return validate_document(str(cand), output_dir=str(out), settings=X2_ALL, correction_link=link)
+
+    def apply(store, outcome):
+        try:
+            outcome.append(apply_corrections(
+                path, result.trace.correction_proposals, [proposal.correction_id],
+                expected_source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), settings=X2_ALL,
+                xsd_path=result.trace.schema_resolution.xsd_path, storage_dir=store, base_dir=tmp_path,
+                revalidate=revalidate).status)
+        except CorrectionRefused as exc:
+            outcome.append(exc.code)
+    outcomes = {"A": [], "B": []}
+    threads = [threading.Thread(target=apply, args=(tmp_path / f"session_{k}", outcomes[k])) for k in "AB"]
+    for t in threads:
+        t.start()
+    inside.wait()
+    release.set()
+    for t in threads:
+        t.join()
+    assert outcomes == {"A": ["REVALIDATED"], "B": ["REVALIDATED"]}
+    # Même stockage : une exécution en cours bloque la seconde (comportement historique conservé)
+    import pipeline.xml_correction as xc
+    inside, release = threading.Barrier(1), threading.Event()
+    release.set()
+    key = xc._progress_key(tmp_path / "session_C", hashlib.sha256(path.read_bytes()).hexdigest())
+    xc._IN_PROGRESS.add(key)
+    try:
+        same = []
+        apply(tmp_path / "session_C", same)
+    finally:
+        xc._IN_PROGRESS.discard(key)
+    assert same == ["CONCURRENT_CORRECTION"]
+
+
+_CWD_PROBE = r'''
+import hashlib, json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lxml import etree
+from config.settings import Settings
+from pipeline.validator import LEGACY_AIFE_BASE_INVOICE_SERVICE, validate_document
+from profiles.resolution_context import ValidationTargetContext
+x = Settings(xsd_advanced_enabled=True, xsd_consolidation_enabled=True, xsd_details_enabled=True,
+             xsd_confidence_visible=True, xsd_xml_snippet_enabled=True, xsd_priority_enabled=True,
+             xsd_cascade_enabled=True, xml_correction_enabled=True, xml_correction_apply_enabled=True)
+out = {}
+for target, path in json.loads(sys.argv[2]):
+    ctx = LEGACY_AIFE_BASE_INVOICE_SERVICE if target == "AIFE_BASE_UBL_INVOICE" else ValidationTargetContext(profile_id=target)
+    r = validate_document(path, output_dir=tempfile.mkdtemp(), service_context=ctx, settings=x)
+    out[target + "|" + Path(path).name] = {
+        "rapport": {k: v for k, v in r.report.items() if k not in ("_filepath", "date_validation")},
+        "propositions": [(p.type.value, p.auto_applicable) for p in r.trace.correction_proposals]}
+print(json.dumps(out, sort_keys=True))
+'''
+
+
+def test_results_do_not_depend_on_the_working_directory(tmp_path):
+    """Six profils, X1 et X2 : rapports et propositions identiques que le processus démarre à la racine du dépôt ou
+    ailleurs (les ressources normatives sont résolues depuis la racine du projet, jamais du répertoire courant)."""
+    import os
+    import subprocess
+    import sys
+    manual = ROOT / "tests" / "manual_validation"
+    swapped_path = tmp_path / "permute.xml"
+    swapped_path.write_bytes(swapped("repertoire"))
+    cases = [("AIFE_BASE_UBL_INVOICE", str(OK)), ("EN16931_CORE_UBL_INVOICE", str(swapped_path))]
+    for profile in ("EN16931_CORE_UBL_CREDITNOTE", "PEPPOL_BIS_UBL_INVOICE", "PEPPOL_BIS_UBL_CREDITNOTE",
+                    "CII_D16B_INVOICE"):
+        cases.append((profile, str(sorted((manual / profile / "01_valides").glob("*.xml"))[0])))
+    script = tmp_path / "sonde.py"
+    script.write_text(_CWD_PROBE, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONIOENCODING"}
+    runs = {}
+    for name, cwd in (("racine", ROOT), ("ailleurs", tmp_path)):
+        done = subprocess.run([sys.executable, str(script), str(ROOT), json.dumps(cases)], cwd=str(cwd), env=env,
+                              capture_output=True, text=True, encoding="utf-8", timeout=600)
+        assert done.returncode == 0, done.stderr[-2000:]
+        runs[name] = json.loads(done.stdout.strip().splitlines()[-1])
+    assert runs["racine"] == runs["ailleurs"]
+    moved = runs["ailleurs"]["EN16931_CORE_UBL_INVOICE|permute.xml"]["propositions"]
+    assert ("MOVE_TAG", True) in [tuple(p) for p in moved]  # X2 automatique disponible hors de la racine
+    assert len(runs["ailleurs"]) == 6
+
+
 # ============================================================================= mode public : configuration
 
 @pytest.mark.parametrize("overrides, code", [
@@ -369,6 +469,39 @@ def test_processing_gate_refuses_with_503_when_saturated():
     assert exc.value.status == 503 and exc.value.code == "SERVICE_BUSY" and exc.value.headers["Retry-After"] == "5"
     with gate.slot():  # la place libérée est de nouveau disponible
         pass
+
+
+def test_async_gate_bounds_waiting_time_and_queue_length():
+    """La place est attendue dans la boucle d'événements (avant la remise à un fil) : attente bornée et file
+    bornée ; au-delà, refus 503 immédiat ; ordre d'arrivée respecté ; reprise normale ensuite."""
+    import asyncio
+    import threading
+    from api.security import HeavyGate
+    from api.services import ApiError
+
+    async def scenario():
+        gate = HeavyGate(1, 0.3, queue_limit=1)
+        release, order = threading.Event(), []
+
+        def hold():
+            release.wait(5)
+            return "occupe"
+        holder = asyncio.create_task(gate.run(hold))
+        await asyncio.sleep(0.05)
+        queued = asyncio.create_task(gate.run(lambda: order.append("premier") or "premier"))
+        await asyncio.sleep(0.05)
+        with pytest.raises(ApiError) as full:  # file pleine : refus immédiat
+            await gate.run(lambda: "refuse")
+        assert full.value.code == "SERVICE_BUSY"
+        with pytest.raises(ApiError) as late:
+            await queued  # attente dépassée (0,3 s) : refus contrôlé
+        release.set()
+        assert await holder == "occupe" and late.value.code == "SERVICE_BUSY"
+        assert await gate.run(lambda: "libre") == "libre" and gate.waiting == 0
+        unbounded = HeavyGate(1, None)
+        results = await asyncio.gather(*(unbounded.run(lambda i=i: order.append(i) or i) for i in range(5)))
+        assert results == [0, 1, 2, 3, 4]
+    asyncio.run(scenario())
 
 
 def test_public_mode_requires_https_and_hides_docs(tmp_path):

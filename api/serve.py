@@ -83,9 +83,8 @@ def main() -> int:
         print(f"Démarrage refusé : {exc.code} ({exc.key})", file=sys.stderr)
         return 2
     import uvicorn
-    # Certaines ressources normatives sont résolues relativement au dossier courant (ex. XSD AIFE historique) :
-    # le service démarre toujours depuis la racine du dépôt, quel que soit le dossier d'appel.
-    os.chdir(Path(__file__).resolve().parent.parent)
+    # Ressources normatives (XSD, artefacts IA) résolues depuis la racine du projet : aucun changement de
+    # répertoire courant n'est nécessaire, et un EDI_API_DATA_DIR relatif reste relatif au dossier d'appel.
     uvicorn.run("api.main:create_app", **config.uvicorn_kwargs())
     return 0
 

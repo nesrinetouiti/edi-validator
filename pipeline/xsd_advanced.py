@@ -19,9 +19,20 @@ import os
 import re
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from config.settings import DEFAULT_SETTINGS, Settings
+
+# Racine fixe du projet : les chemins de schémas résolus sont relatifs à elle (schema_resolver), jamais au
+# répertoire courant du processus (mission sécurité 2026-11-22 : X1/X2 dégradés si le service était lancé ailleurs).
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def project_path(path: str) -> Path:
+    """Chemin de ressource normative : absolu tel quel, sinon relatif à la racine du projet."""
+    candidate = Path(path)
+    return candidate if candidate.is_absolute() else _PROJECT_ROOT / candidate
 
 
 class XsdAdvancedCategory(str, Enum):
@@ -384,11 +395,11 @@ def _detail(entry: Mapping[str, Any], error: Any, zone: Optional[str], confidenc
 
 
 def _load_executed_schema(context: X1Context) -> Any:
-    if not context.xsd_path or not os.path.isfile(context.xsd_path):
+    if not context.xsd_path or not os.path.isfile(project_path(context.xsd_path)):
         return None
     try:
         from pipeline.xsd_validator import _load_schema  # schéma déjà chargé et mis en cache
-        return _load_schema(context.xsd_path)
+        return _load_schema(str(project_path(context.xsd_path)))
     except Exception:
         return None
 

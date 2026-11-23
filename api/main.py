@@ -60,7 +60,8 @@ class Services:
         cap = self.security.upload_limit_bytes
         self.upload_limit = settings.max_upload_bytes if cap is None else min(cap, settings.max_upload_bytes)
         self.limiter = RateLimiter()
-        self.gate = HeavyGate(self.security.heavy_concurrency, self.security.heavy_wait_seconds)
+        self.gate = HeavyGate(self.security.heavy_concurrency, self.security.heavy_wait_seconds,
+                              self.security.heavy_queue_limit)
         self.sessions = None
         if self.security.public:
             from database.sessions import SessionStore

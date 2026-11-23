@@ -87,6 +87,7 @@ class SecurityConfig:
     # Traitements coûteux simultanés (validation, correction, PDF) et attente maximale (None = file d'attente).
     heavy_concurrency: int = 2
     heavy_wait_seconds: Optional[float] = None
+    heavy_queue_limit: Optional[int] = None
     requests_per_ip: Optional[RateLimit] = None
     sessions_per_ip: Optional[RateLimit] = None
     validations_per_session: Optional[RateLimit] = None
@@ -113,6 +114,7 @@ class SecurityConfig:
                    # Attente en file de 30 s : absorbe un démarrage à froid (schémas, modèle) et quelques envois
                    # simultanés d'une même session, puis refus contrôlé 503 (borne inférieure au délai de proxy).
                    docs_enabled=False, upload_limit_bytes=10 * 1024 * 1024, heavy_wait_seconds=30.0,
+                   heavy_queue_limit=64,
                    requests_per_ip=RateLimit(300, 60), sessions_per_ip=RateLimit(20, 3600),
                    validations_per_session=RateLimit(30, 600), validations_per_ip=RateLimit(60, 600),
                    corrections_per_session=RateLimit(20, 600), downloads_per_session=RateLimit(120, 600),
@@ -134,7 +136,7 @@ class SecurityConfig:
                 ipaddress.ip_network(proxy, strict=False)
             except ValueError:
                 raise SecurityConfigError("SECURITY_PROXY_INVALID", "trusted_proxies") from None
-        if self.heavy_concurrency < 1:
+        if self.heavy_concurrency < 1 or (self.heavy_queue_limit is not None and self.heavy_queue_limit < 0):
             raise SecurityConfigError("SECURITY_LIMIT_INVALID", "heavy_concurrency")
         if not 60 <= self.session_idle_seconds <= self.session_absolute_seconds <= 86400:
             raise SecurityConfigError("SECURITY_SESSION_TIMEOUT_INVALID", "session_idle_seconds")
@@ -143,7 +145,7 @@ class SecurityConfig:
         if self.public:
             required = ("requests_per_ip", "sessions_per_ip", "validations_per_session", "validations_per_ip",
                         "corrections_per_session", "downloads_per_session", "session_max_validations",
-                        "upload_limit_bytes", "heavy_wait_seconds")
+                        "upload_limit_bytes", "heavy_wait_seconds", "heavy_queue_limit")
             for key in required:
                 if getattr(self, key) is None:
                     raise SecurityConfigError("SECURITY_PUBLIC_PROTECTION_MISSING", key)
@@ -249,22 +251,73 @@ class RateLimiter:
                 del self._hits[key]
 
 
-class HeavyGate:
-    """Nombre borné de traitements coûteux simultanés (validation, correction, PDF) dans le processus."""
+def _busy():
+    from api.services import ApiError
+    security_event("service_busy")
+    return ApiError(503, "SERVICE_BUSY", "Le service est momentanément saturé : réessayez dans un instant.",
+                    headers={"Retry-After": "5"})
 
-    def __init__(self, size: int, wait_seconds: Optional[float]) -> None:
+
+class HeavyGate:
+    """Nombre borné de traitements coûteux simultanés (validation, correction, PDF) dans le processus.
+
+    `run` attend sa place dans la boucle d'événements, AVANT de confier le travail à un fil : l'attente est donc
+    bornée de bout en bout (`wait_seconds`) et la file elle-même est bornée (`queue_limit` demandes en attente),
+    ce qui limite aussi la mémoire retenue par les envois en attente. Sémaphore asyncio : ordre d'arrivée (FIFO).
+    Mesure du 2026-11-22 : une attente prise après la remise au fil (réserve de 40 fils d'AnyIO) laissait une
+    rafale de 200 envois attendre 45 s malgré une borne de 30 s. `slot` reste disponible pour le code synchrone."""
+
+    def __init__(self, size: int, wait_seconds: Optional[float], queue_limit: Optional[int] = None) -> None:
+        self.size, self.wait_seconds, self.queue_limit = size, wait_seconds, queue_limit
         self._semaphore = threading.BoundedSemaphore(size)
-        self.wait_seconds = wait_seconds
+        self._loop_semaphores: dict = {}
+        self._guard = threading.Lock()
+        self.waiting = 0
+
+    def _loop_semaphore(self):
+        import asyncio
+        loop = asyncio.get_running_loop()
+        with self._guard:
+            for dead in [k for k, (ref, _s) in self._loop_semaphores.items() if ref() is None]:
+                del self._loop_semaphores[dead]
+            entry = self._loop_semaphores.get(id(loop))
+            if entry is None or entry[0]() is not loop:
+                import weakref
+                entry = (weakref.ref(loop), asyncio.Semaphore(self.size))
+                self._loop_semaphores[id(loop)] = entry
+            return entry[1]
+
+    async def run(self, func, *args):
+        import asyncio
+
+        from fastapi.concurrency import run_in_threadpool
+        semaphore = self._loop_semaphore()
+        with self._guard:
+            if self.queue_limit is not None and semaphore.locked() and self.waiting >= self.queue_limit:
+                raise _busy()
+            self.waiting += 1
+        try:
+            if self.wait_seconds is None:
+                await semaphore.acquire()
+            else:
+                try:
+                    await asyncio.wait_for(semaphore.acquire(), self.wait_seconds)
+                except asyncio.TimeoutError:
+                    raise _busy() from None
+        finally:
+            with self._guard:
+                self.waiting -= 1
+        try:
+            return await run_in_threadpool(func, *args)
+        finally:
+            semaphore.release()
 
     @contextmanager
     def slot(self):
-        from api.services import ApiError
         acquired = self._semaphore.acquire(timeout=self.wait_seconds) if self.wait_seconds is not None \
             else self._semaphore.acquire()
         if not acquired:
-            security_event("service_busy")
-            raise ApiError(503, "SERVICE_BUSY", "Le service est momentanément saturé : réessayez dans un instant.",
-                           headers={"Retry-After": "5"})
+            raise _busy()
         try:
             yield
         finally:

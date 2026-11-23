@@ -134,11 +134,10 @@ async def validate(request: Request, file: UploadFile = File(...),
     data = await _bounded_read(file, services.upload_limit)
 
     def run():
-        with services.gate.slot():
-            return services.validation.validate_upload(file.filename or "", file.content_type, data,
-                                                       target_profile_id or None, access=access)
+        return services.validation.validate_upload(file.filename or "", file.content_type, data,
+                                                   target_profile_id or None, access=access)
 
-    report_id, report = await run_in_threadpool(run)
+    report_id, report = await services.gate.run(run)
     return {"result_type": "EDI_REPORT", "report_id": report_id, "correlation_id": request.state.correlation_id,
             "edi_report": report}
 
@@ -160,11 +159,10 @@ def download_json(request: Request, report_id: str, access: Access = Depends(rea
 
 
 @router.get("/reports/{report_id}/pdf", responses=ERRORS, tags=["rapports"])
-def download_pdf(request: Request, report_id: str, access: Access = Depends(read_access)):
+async def download_pdf(request: Request, report_id: str, access: Access = Depends(read_access)):
     _limit_download(request, access)
     services = _services(request)
-    with services.gate.slot():
-        path = services.reports.get_pdf_path(report_id, access)
+    path = await services.gate.run(services.reports.get_pdf_path, report_id, access)
     return FileResponse(path, media_type="application/pdf", filename=f"rapport_{report_id}.pdf")
 
 
@@ -232,14 +230,13 @@ def list_corrections(request: Request, report_id: str, access: Access = Depends(
 
 @router.post("/reports/{report_id}/corrections/apply", response_model=ApplyCorrectionsResponse, responses=ERRORS,
              tags=["corrections"])
-def apply_corrections(request: Request, report_id: str, body: ApplyCorrectionsRequest,
-                      access: Access = Depends(write_access)):
+async def apply_corrections(request: Request, report_id: str, body: ApplyCorrectionsRequest,
+                            access: Access = Depends(write_access)):
     services = _services(request)
     _limit(request, "corrections_session", access.session_id, services.security.corrections_per_session)
     check_disk(services.data_dir, services.security.min_free_disk_bytes)
-    with services.gate.slot():
-        return services.corrections.apply(report_id, body.correction_ids, body.source_sha256,
-                                          body.confirm_destructive, body.apply_all_safe, access)
+    return await services.gate.run(services.corrections.apply, report_id, body.correction_ids, body.source_sha256,
+                                   body.confirm_destructive, body.apply_all_safe, access)
 
 
 @router.get("/corrections/{run_id}/xml", responses=ERRORS, tags=["corrections"])

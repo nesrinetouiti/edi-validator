@@ -286,10 +286,13 @@ def test_in_process_guard_refuses_a_second_concurrent_run(tmp_path):
     result = validate(doc, tmp_path)
     proposal = only(result, CorrectionType.REORDER_BLOCK)
     sha = hashlib.sha256(Path(result.trace.source_path).read_bytes()).hexdigest()
-    xc._IN_PROGRESS.add(sha)  # exécution concurrente simulée dans le même processus
+    # Mission sécurité 2026-11-22 : le garde est indexé par (stockage, original) et non plus par l'original seul
+    # (avant : `xc._IN_PROGRESS.add(sha)`) ; le comportement dans un même stockage est inchangé.
+    key = xc._progress_key(tmp_path / "store", sha)
+    xc._IN_PROGRESS.add(key)  # exécution concurrente simulée dans le même processus et le même stockage
     try:
         with pytest.raises(CorrectionRefused) as exc:
             run_apply(result, tmp_path, [proposal.correction_id])
         assert exc.value.code == "CONCURRENT_CORRECTION"
     finally:
-        xc._IN_PROGRESS.discard(sha)
+        xc._IN_PROGRESS.discard(key)

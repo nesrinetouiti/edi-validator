@@ -42,7 +42,7 @@ from pipeline.correction_models import (
     CorrectionProposal,
     CorrectionType,
 )
-from pipeline.xsd_advanced import X1Context, build_snippet, path_segments, schema_child_order, public_zone
+from pipeline.xsd_advanced import X1Context, build_snippet, path_segments, project_path, schema_child_order, public_zone
 
 LOGGER = logging.getLogger("edi.corrections")
 V1_PROFILE_IDS = frozenset({
@@ -212,10 +212,10 @@ def propose_corrections(source_path: Path | str, xsd_errors: Iterable[Any],
         return ()
     source_sha = file_sha256(source_path)
     schema = None
-    if context.xsd_path and os.path.isfile(context.xsd_path):
+    if context.xsd_path and os.path.isfile(project_path(context.xsd_path)):
         try:
             from pipeline.xsd_validator import _load_schema
-            schema = _load_schema(context.xsd_path)
+            schema = _load_schema(str(project_path(context.xsd_path)))
         except Exception:
             schema = None
     tree = _secure_parse(source_path)
@@ -329,6 +329,13 @@ _IN_PROGRESS: set = set()
 # processus (deux corrections simultanées sur des sources différentes perdaient sinon l'entrée de l'une, ce qui
 # permettait d'appliquer deux fois la même correction ; constaté lors de la campagne sécurité du 2026-11-22).
 _JOURNAL_LOCK = threading.Lock()
+
+
+def _progress_key(storage_dir: Path | str, source_sha: str) -> tuple[str, str]:
+    """Clé du garde « correction en cours » : un même original dans un même stockage. Le verrou fichier et le
+    journal sont déjà propres au stockage ; deux stockages isolés (sessions distinctes) ne se bloquent donc pas,
+    même pour un contenu identique."""
+    return str(Path(storage_dir).resolve()), source_sha
 
 
 def _utc() -> str:
@@ -468,10 +475,11 @@ def apply_corrections(
     chosen = select_for_application(proposals, selected_ids, settings=settings, bulk=bulk,
                                     confirm_destructive=confirm_destructive)
     source_sha = expected_source_sha256
+    key = _progress_key(storage_dir, source_sha)
     with _LOCK:
-        if source_sha in _IN_PROGRESS:
+        if key in _IN_PROGRESS:
             raise CorrectionRefused("CONCURRENT_CORRECTION")
-        _IN_PROGRESS.add(source_sha)
+        _IN_PROGRESS.add(key)
     lock = storage_dir / "locks" / f"{source_sha}.lock"
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
@@ -489,7 +497,7 @@ def apply_corrections(
                 pass
     finally:
         with _LOCK:
-            _IN_PROGRESS.discard(source_sha)
+            _IN_PROGRESS.discard(key)
 
 
 def rollback_run(storage_dir: Path | str, run: "CorrectionRun", wait_seconds: float = 5.0) -> bool:
@@ -502,7 +510,7 @@ def rollback_run(storage_dir: Path | str, run: "CorrectionRun", wait_seconds: fl
     if not run.applied or not run.run_id.startswith("run-"):
         return False
     source_sha = run.applied[0].source_sha256
-    key = source_sha
+    key = _progress_key(storage_dir, source_sha)
     deadline = time.monotonic() + wait_seconds
     while True:
         with _LOCK:
@@ -562,9 +570,9 @@ def _apply_locked(source_path, chosen, source_sha, revalidate, storage_dir, base
         raise CorrectionRefused("CORRECTION_ALREADY_APPLIED")
 
     from pipeline.xsd_validator import _load_schema
-    if not xsd_path or not os.path.isfile(xsd_path):
+    if not xsd_path or not os.path.isfile(project_path(xsd_path)):
         raise CorrectionRefused("SCHEMA_UNAVAILABLE")
-    schema = _load_schema(xsd_path)
+    schema = _load_schema(str(project_path(xsd_path)))
     to_uri, to_prefix = _prefix_maps(schema)
     original_bytes = source_path.read_bytes()
     tree = _secure_parse(source_path)
