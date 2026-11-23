@@ -1,0 +1,178 @@
+/*
+ * EDI Validator — jetons de conception.
+ * Deux thèmes complets : clair (ivoire, gris très clair) et sombre (bleu nuit), choisis par
+ * l'attribut data-theme sur <html> (« light » | « dark »), résolu depuis la préférence Clair / Sombre / Système.
+ * Les composants n'utilisent que ces variables, jamais une couleur en dur.
+ */
+
+:root {
+  /* Marque : couleurs fixes du logo, identiques dans les deux thèmes */
+  --brand-night: #0e1a2b;
+  --brand-edge: #2a3d58;
+  --brand-ivory: #f5f3ee;
+  --brand-teal: #3cc0b1;
+
+  /* Surfaces — mode jour */
+  --ground: #f4f2ec;
+  --surface: #fffefb;
+  --surface-2: #efede7;
+  --surface-3: #e6e3db;
+  --line: #dedacf;
+  --line-strong: #c3beb1;
+  --field-line: #8a8e97; /* contour des champs : 3:1 minimum sur la surface */
+
+  /* Texte */
+  --ink: #121c2b;
+  --ink-2: #354154;
+  --muted: #545f71;
+
+  /* Bleu nuit : identité et navigation */
+  --night: #0e1a2b;
+  --night-2: #15243a;
+  --night-3: #1d3049;
+  --night-line: #263a55;
+  --night-ink: #edf0f5;
+  --night-muted: #a7b2c4;
+  --night-accent: #3cc0b1; /* teal lisible sur le bleu nuit, identique dans les deux thèmes */
+  --night-accent-hover: #5acdc0;
+  --night-on-accent: #03201d;
+
+  /* Teal : actions principales */
+  --teal: #0b7a72;
+  --teal-hover: #096760;
+  --teal-press: #07544e;
+  --teal-soft: #dcefeb;
+  --teal-ink: #075049;
+  --on-teal: #ffffff;
+
+  /* Sémantique : conformité déterministe */
+  --ok: #2c7a2c;
+  --ok-soft: #e5f1df;
+  --ok-ink: #215f21;
+  --ok-line: #b6d6ab;
+  --warn: #9c5800;
+  --warn-soft: #fbefd8;
+  --warn-ink: #774300;
+  --warn-line: #e8c98d;
+  --err: #b42318;
+  --err-soft: #fce9e6;
+  --err-ink: #8e1c13;
+  --err-line: #efbab2;
+  --neutral: #596273;
+  --neutral-soft: #eaecef;
+  --neutral-ink: #3e4655;
+  --neutral-line: #c7ccd4;
+
+  /* Priorité d'examen (analyse statistique) : teinte propre, jamais celle de la conformité */
+  --prio: #6a3f9f;
+  --prio-soft: #efe8f7;
+  --prio-ink: #512d7c;
+  --prio-line: #d2c2e9;
+
+  /* Graphiques */
+  --chart-grid: #e4e0d6;
+  --chart-axis: #8a8f99;
+  --chart-pos: #b8541d; /* écarts au-dessus de la référence / contribution vers « anomalie » */
+  --chart-neg: #2a6f97; /* écarts au-dessous / contribution vers « normal » */
+  --chart-neutral: #a9adb5;
+
+  /* Focus, sélection */
+  --focus: #0b7a72;
+  --focus-halo: rgba(11, 122, 114, 0.22);
+  --selection: #c9e7e1;
+
+  /* Profondeur */
+  --shadow-1: 0 1px 2px rgba(14, 26, 43, 0.06), 0 1px 1px rgba(14, 26, 43, 0.03);
+  --shadow-pop: 0 2px 6px rgba(14, 26, 43, 0.08), 0 18px 40px -12px rgba(14, 26, 43, 0.3);
+  --overlay: rgba(9, 16, 27, 0.45);
+
+  /* Forme */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Mouvement */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 260ms;
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --ground: #0a121e;
+  --surface: #0f1928;
+  --surface-2: #142032;
+  --surface-3: #1a283c;
+  --line: #233349;
+  --line-strong: #33465f;
+  --field-line: #627391;
+
+  --ink: #e8edf3;
+  --ink-2: #c3ccd8;
+  --muted: #98a4b6;
+
+  --night: #060c16;
+  --night-2: #0d1726;
+  --night-3: #142238;
+  --night-line: #1b2a40;
+  --night-ink: #e8edf3;
+  --night-muted: #93a0b3;
+
+  --teal: #3cc0b1;
+  --teal-hover: #5acdc0;
+  --teal-press: #2aa597;
+  --teal-soft: #0f2e2c;
+  --teal-ink: #84ddd2;
+  --on-teal: #03201d;
+
+  --ok: #7cc46b;
+  --ok-soft: #13271a;
+  --ok-ink: #a8db9a;
+  --ok-line: #2c5233;
+  --warn: #e6a63b;
+  --warn-soft: #2a1f0c;
+  --warn-ink: #f1c477;
+  --warn-line: #5b4319;
+  --err: #f27f71;
+  --err-soft: #2e1614;
+  --err-ink: #f8aba1;
+  --err-line: #692b25;
+  --neutral: #9aa4b3;
+  --neutral-soft: #192131;
+  --neutral-ink: #c6cdd7;
+  --neutral-line: #364153;
+
+  --prio: #b897e8;
+  --prio-soft: #221936;
+  --prio-ink: #d4bff4;
+  --prio-line: #4a366f;
+
+  --chart-grid: #1f2e43;
+  --chart-axis: #7d8a9d;
+  --chart-pos: #f0975c;
+  --chart-neg: #6fb4dc;
+  --chart-neutral: #5b6678;
+
+  --focus: #5acdc0;
+  --focus-halo: rgba(90, 205, 192, 0.25);
+  --selection: #1f4c48;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.35), 0 22px 48px -12px rgba(0, 0, 0, 0.7);
+  --overlay: rgba(2, 6, 12, 0.66);
+
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+  }
+}

@@ -1,0 +1,907 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-23T04:21:34+00:00",
+  "title": "Design System: EDI Validator",
+  "extensions": {
+    "themes": {
+      "selector": "html[data-theme='light'|'dark']",
+      "source": "src/styles/tokens.css",
+      "note": "Chaque colorMeta porte canonical (clair) et darkValue (sombre)."
+    },
+    "colorMeta": {
+      "brand-night": {
+        "role": "brand",
+        "displayName": "Bleu nuit de marque",
+        "canonical": "#0e1a2b",
+        "darkValue": "#0e1a2b"
+      },
+      "brand-edge": {
+        "role": "brand",
+        "displayName": "Filet de pastille",
+        "canonical": "#2a3d58",
+        "darkValue": "#2a3d58"
+      },
+      "brand-ivory": {
+        "role": "brand",
+        "displayName": "Ivoire de marque",
+        "canonical": "#f5f3ee",
+        "darkValue": "#f5f3ee"
+      },
+      "brand-teal": {
+        "role": "brand",
+        "displayName": "Teal de marque",
+        "canonical": "#3cc0b1",
+        "darkValue": "#3cc0b1"
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Fond ivoire",
+        "canonical": "#f4f2ec",
+        "darkValue": "#0a121e",
+        "tonalRamp": [
+          "#121c2b",
+          "#354154",
+          "#545f71",
+          "#8a8e97",
+          "#c3beb1",
+          "#dedacf",
+          "#e6e3db",
+          "#efede7",
+          "#f4f2ec",
+          "#fffefb"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#fffefb",
+        "darkValue": "#0f1928",
+        "tonalRamp": [
+          "#121c2b",
+          "#354154",
+          "#545f71",
+          "#8a8e97",
+          "#c3beb1",
+          "#dedacf",
+          "#e6e3db",
+          "#efede7",
+          "#f4f2ec",
+          "#fffefb"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Surface discrète",
+        "canonical": "#efede7",
+        "darkValue": "#142032",
+        "tonalRamp": [
+          "#121c2b",
+          "#354154",
+          "#545f71",
+          "#8a8e97",
+          "#c3beb1",
+          "#dedacf",
+          "#e6e3db",
+          "#efede7",
+          "#f4f2ec",
+          "#fffefb"
+        ]
+      },
+      "surface-3": {
+        "role": "neutral",
+        "displayName": "Surface pressée",
+        "canonical": "#e6e3db",
+        "darkValue": "#1a283c",
+        "tonalRamp": [
+          "#121c2b",
+          "#354154",
+          "#545f71",
+          "#8a8e97",
+          "#c3beb1",
+          "#dedacf",
+          "#e6e3db",
+          "#efede7",
+          "#f4f2ec",
+          "#fffefb"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Filet",
+        "canonical": "#dedacf",
+        "darkValue": "#233349"
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Filet appuyé",
+        "canonical": "#c3beb1",
+        "darkValue": "#33465f"
+      },
+      "field-line": {
+        "role": "neutral",
+        "displayName": "Contour de champ",
+        "canonical": "#8a8e97",
+        "darkValue": "#627391"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Encre",
+        "canonical": "#121c2b",
+        "darkValue": "#e8edf3"
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Encre secondaire",
+        "canonical": "#354154",
+        "darkValue": "#c3ccd8"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Encre de note",
+        "canonical": "#545f71",
+        "darkValue": "#98a4b6"
+      },
+      "night": {
+        "role": "secondary",
+        "displayName": "Bleu nuit",
+        "canonical": "#0e1a2b",
+        "darkValue": "#060c16",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-2": {
+        "role": "secondary",
+        "displayName": "Bleu nuit survolé",
+        "canonical": "#15243a",
+        "darkValue": "#0d1726",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-3": {
+        "role": "secondary",
+        "displayName": "Bleu nuit actif",
+        "canonical": "#1d3049",
+        "darkValue": "#142238",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-line": {
+        "role": "secondary",
+        "displayName": "Filet de nuit",
+        "canonical": "#263a55",
+        "darkValue": "#1b2a40",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-ink": {
+        "role": "secondary",
+        "displayName": "Encre sur nuit",
+        "canonical": "#edf0f5",
+        "darkValue": "#e8edf3",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-muted": {
+        "role": "secondary",
+        "displayName": "Encre discrète sur nuit",
+        "canonical": "#a7b2c4",
+        "darkValue": "#93a0b3",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-accent": {
+        "role": "secondary",
+        "displayName": "Teal de nuit",
+        "canonical": "#3cc0b1",
+        "darkValue": "#3cc0b1",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-accent-hover": {
+        "role": "secondary",
+        "displayName": "Teal de nuit survolé",
+        "canonical": "#5acdc0",
+        "darkValue": "#5acdc0",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "night-on-accent": {
+        "role": "secondary",
+        "displayName": "Texte sur teal de nuit",
+        "canonical": "#03201d",
+        "darkValue": "#03201d",
+        "tonalRamp": [
+          "#0e1a2b",
+          "#15243a",
+          "#1d3049",
+          "#263a55",
+          "#a7b2c4",
+          "#edf0f5"
+        ]
+      },
+      "teal": {
+        "role": "primary",
+        "displayName": "Teal d'action",
+        "canonical": "#0b7a72",
+        "darkValue": "#3cc0b1",
+        "tonalRamp": [
+          "#075049",
+          "#07544e",
+          "#096760",
+          "#0b7a72",
+          "#dcefeb"
+        ]
+      },
+      "teal-hover": {
+        "role": "primary",
+        "displayName": "Teal d'action survolé",
+        "canonical": "#096760",
+        "darkValue": "#5acdc0",
+        "tonalRamp": [
+          "#075049",
+          "#07544e",
+          "#096760",
+          "#0b7a72",
+          "#dcefeb"
+        ]
+      },
+      "teal-press": {
+        "role": "primary",
+        "displayName": "Teal d'action pressé",
+        "canonical": "#07544e",
+        "darkValue": "#2aa597",
+        "tonalRamp": [
+          "#075049",
+          "#07544e",
+          "#096760",
+          "#0b7a72",
+          "#dcefeb"
+        ]
+      },
+      "teal-soft": {
+        "role": "primary",
+        "displayName": "Teal doux",
+        "canonical": "#dcefeb",
+        "darkValue": "#0f2e2c",
+        "tonalRamp": [
+          "#075049",
+          "#07544e",
+          "#096760",
+          "#0b7a72",
+          "#dcefeb"
+        ]
+      },
+      "teal-ink": {
+        "role": "primary",
+        "displayName": "Encre de teal",
+        "canonical": "#075049",
+        "darkValue": "#84ddd2",
+        "tonalRamp": [
+          "#075049",
+          "#07544e",
+          "#096760",
+          "#0b7a72",
+          "#dcefeb"
+        ]
+      },
+      "on-teal": {
+        "role": "primary",
+        "displayName": "Texte sur teal",
+        "canonical": "#ffffff",
+        "darkValue": "#03201d"
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus",
+        "canonical": "#0b7a72",
+        "darkValue": "#5acdc0"
+      },
+      "selection": {
+        "role": "primary",
+        "displayName": "Sélection",
+        "canonical": "#c9e7e1",
+        "darkValue": "#1f4c48"
+      },
+      "ok": {
+        "role": "semantic",
+        "displayName": "Vert conforme",
+        "canonical": "#2c7a2c",
+        "darkValue": "#7cc46b",
+        "tonalRamp": [
+          "#215f21",
+          "#2c7a2c",
+          "#b6d6ab",
+          "#e5f1df"
+        ]
+      },
+      "ok-soft": {
+        "role": "semantic",
+        "displayName": "Vert doux",
+        "canonical": "#e5f1df",
+        "darkValue": "#13271a",
+        "tonalRamp": [
+          "#215f21",
+          "#2c7a2c",
+          "#b6d6ab",
+          "#e5f1df"
+        ]
+      },
+      "ok-ink": {
+        "role": "semantic",
+        "displayName": "Encre verte",
+        "canonical": "#215f21",
+        "darkValue": "#a8db9a",
+        "tonalRamp": [
+          "#215f21",
+          "#2c7a2c",
+          "#b6d6ab",
+          "#e5f1df"
+        ]
+      },
+      "ok-line": {
+        "role": "semantic",
+        "displayName": "Filet vert",
+        "canonical": "#b6d6ab",
+        "darkValue": "#2c5233",
+        "tonalRamp": [
+          "#215f21",
+          "#2c7a2c",
+          "#b6d6ab",
+          "#e5f1df"
+        ]
+      },
+      "err": {
+        "role": "semantic",
+        "displayName": "Rouge non conforme",
+        "canonical": "#b42318",
+        "darkValue": "#f27f71",
+        "tonalRamp": [
+          "#8e1c13",
+          "#b42318",
+          "#efbab2",
+          "#fce9e6"
+        ]
+      },
+      "err-soft": {
+        "role": "semantic",
+        "displayName": "Rouge doux",
+        "canonical": "#fce9e6",
+        "darkValue": "#2e1614",
+        "tonalRamp": [
+          "#8e1c13",
+          "#b42318",
+          "#efbab2",
+          "#fce9e6"
+        ]
+      },
+      "err-ink": {
+        "role": "semantic",
+        "displayName": "Encre rouge",
+        "canonical": "#8e1c13",
+        "darkValue": "#f8aba1",
+        "tonalRamp": [
+          "#8e1c13",
+          "#b42318",
+          "#efbab2",
+          "#fce9e6"
+        ]
+      },
+      "err-line": {
+        "role": "semantic",
+        "displayName": "Filet rouge",
+        "canonical": "#efbab2",
+        "darkValue": "#692b25",
+        "tonalRamp": [
+          "#8e1c13",
+          "#b42318",
+          "#efbab2",
+          "#fce9e6"
+        ]
+      },
+      "neutral": {
+        "role": "semantic",
+        "displayName": "Gris non évalué",
+        "canonical": "#596273",
+        "darkValue": "#9aa4b3",
+        "tonalRamp": [
+          "#3e4655",
+          "#596273",
+          "#c7ccd4",
+          "#eaecef"
+        ]
+      },
+      "neutral-soft": {
+        "role": "semantic",
+        "displayName": "Gris doux",
+        "canonical": "#eaecef",
+        "darkValue": "#192131",
+        "tonalRamp": [
+          "#3e4655",
+          "#596273",
+          "#c7ccd4",
+          "#eaecef"
+        ]
+      },
+      "neutral-ink": {
+        "role": "semantic",
+        "displayName": "Encre grise",
+        "canonical": "#3e4655",
+        "darkValue": "#c6cdd7",
+        "tonalRamp": [
+          "#3e4655",
+          "#596273",
+          "#c7ccd4",
+          "#eaecef"
+        ]
+      },
+      "neutral-line": {
+        "role": "semantic",
+        "displayName": "Filet gris",
+        "canonical": "#c7ccd4",
+        "darkValue": "#364153",
+        "tonalRamp": [
+          "#3e4655",
+          "#596273",
+          "#c7ccd4",
+          "#eaecef"
+        ]
+      },
+      "warn": {
+        "role": "semantic",
+        "displayName": "Ambre d'avertissement",
+        "canonical": "#9c5800",
+        "darkValue": "#e6a63b",
+        "tonalRamp": [
+          "#774300",
+          "#9c5800",
+          "#e8c98d",
+          "#fbefd8"
+        ]
+      },
+      "warn-soft": {
+        "role": "semantic",
+        "displayName": "Ambre doux",
+        "canonical": "#fbefd8",
+        "darkValue": "#2a1f0c",
+        "tonalRamp": [
+          "#774300",
+          "#9c5800",
+          "#e8c98d",
+          "#fbefd8"
+        ]
+      },
+      "warn-ink": {
+        "role": "semantic",
+        "displayName": "Encre ambre",
+        "canonical": "#774300",
+        "darkValue": "#f1c477",
+        "tonalRamp": [
+          "#774300",
+          "#9c5800",
+          "#e8c98d",
+          "#fbefd8"
+        ]
+      },
+      "warn-line": {
+        "role": "semantic",
+        "displayName": "Filet ambre",
+        "canonical": "#e8c98d",
+        "darkValue": "#5b4319",
+        "tonalRamp": [
+          "#774300",
+          "#9c5800",
+          "#e8c98d",
+          "#fbefd8"
+        ]
+      },
+      "prio": {
+        "role": "tertiary",
+        "displayName": "Prune de priorité",
+        "canonical": "#6a3f9f",
+        "darkValue": "#b897e8",
+        "tonalRamp": [
+          "#512d7c",
+          "#6a3f9f",
+          "#d2c2e9",
+          "#efe8f7"
+        ]
+      },
+      "prio-soft": {
+        "role": "tertiary",
+        "displayName": "Prune douce",
+        "canonical": "#efe8f7",
+        "darkValue": "#221936",
+        "tonalRamp": [
+          "#512d7c",
+          "#6a3f9f",
+          "#d2c2e9",
+          "#efe8f7"
+        ]
+      },
+      "prio-ink": {
+        "role": "tertiary",
+        "displayName": "Encre prune",
+        "canonical": "#512d7c",
+        "darkValue": "#d4bff4",
+        "tonalRamp": [
+          "#512d7c",
+          "#6a3f9f",
+          "#d2c2e9",
+          "#efe8f7"
+        ]
+      },
+      "prio-line": {
+        "role": "tertiary",
+        "displayName": "Filet prune",
+        "canonical": "#d2c2e9",
+        "darkValue": "#4a366f",
+        "tonalRamp": [
+          "#512d7c",
+          "#6a3f9f",
+          "#d2c2e9",
+          "#efe8f7"
+        ]
+      },
+      "chart-grid": {
+        "role": "chart",
+        "displayName": "Grille de graphique",
+        "canonical": "#e4e0d6",
+        "darkValue": "#1f2e43"
+      },
+      "chart-axis": {
+        "role": "chart",
+        "displayName": "Axe de graphique",
+        "canonical": "#8a8f99",
+        "darkValue": "#7d8a9d"
+      },
+      "chart-pos": {
+        "role": "chart",
+        "displayName": "Écart positif",
+        "canonical": "#b8541d",
+        "darkValue": "#f0975c"
+      },
+      "chart-neg": {
+        "role": "chart",
+        "displayName": "Écart négatif",
+        "canonical": "#2a6f97",
+        "darkValue": "#6fb4dc"
+      },
+      "chart-neutral": {
+        "role": "chart",
+        "displayName": "Neutre de graphique",
+        "canonical": "#a9adb5",
+        "darkValue": "#5b6678"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Promesse du tableau de bord et grands chiffres de synthèse ; 2,6 rem au-delà de 640 px."
+      },
+      "headline": {
+        "displayName": "Titre de page",
+        "purpose": "Titres de page et identifiant de facture du rapport."
+      },
+      "title": {
+        "displayName": "Titre",
+        "purpose": "Barre supérieure, fenêtres, phrase de verdict ; variante 22 px pour les écrans d'état."
+      },
+      "title-section": {
+        "displayName": "Titre de section",
+        "purpose": "En-tête des panneaux."
+      },
+      "body": {
+        "displayName": "Texte courant",
+        "purpose": "Paragraphes, limités à 42 rem."
+      },
+      "body-sm": {
+        "displayName": "Petit texte",
+        "purpose": "Taille la plus fréquente : boutons, onglets, tableaux, descriptions."
+      },
+      "caption": {
+        "displayName": "Légende",
+        "purpose": "Notes de la piste, infobulles, pied de page."
+      },
+      "label": {
+        "displayName": "Légende de groupe",
+        "purpose": "Capitales espacées, uniquement pour les légendes de groupes de réglages."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Chemins XML, codes de règle, balises, empreintes, noms de fichier."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-1",
+        "value": "0 1px 2px rgba(14,26,43,0.06), 0 1px 1px rgba(14,26,43,0.03)",
+        "darkValue": "0 1px 2px rgba(0,0,0,0.35)",
+        "purpose": "Ombre de repos : panneaux, bouton principal, option segmentée active, pouce d'interrupteur."
+      },
+      {
+        "name": "shadow-pop",
+        "value": "0 2px 6px rgba(14,26,43,0.08), 0 18px 40px -12px rgba(14,26,43,0.3)",
+        "darkValue": "0 2px 8px rgba(0,0,0,0.35), 0 22px 48px -12px rgba(0,0,0,0.7)",
+        "purpose": "Fenêtres, panneau latéral, infobulles, toujours avec le voile."
+      },
+      {
+        "name": "overlay",
+        "value": "rgba(9,16,27,0.45)",
+        "darkValue": "rgba(2,6,12,0.66)",
+        "purpose": "Voile sous les fenêtres et le panneau latéral."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px rgba(11,122,114,0.22)",
+        "darkValue": "0 0 0 3px rgba(90,205,192,0.25)",
+        "purpose": "Halo des champs au focus, avec filet focus."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Courbe par défaut des transitions d'état et des entrées."
+      },
+      {
+        "name": "ease-in-out",
+        "value": "cubic-bezier(0.65, 0, 0.35, 1)",
+        "purpose": "Barre de progression indéterminée."
+      },
+      {
+        "name": "dur-1",
+        "value": "120ms",
+        "purpose": "États des boutons, champs, onglets."
+      },
+      {
+        "name": "dur-2",
+        "value": "180ms",
+        "purpose": "Interrupteur, divulgation, voile."
+      },
+      {
+        "name": "dur-3",
+        "value": "260ms",
+        "purpose": "Entrée de contenu (fondu + 4 px), panneau latéral, changement de thème."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px",
+        "note": "barre latérale 15,5 rem, piste en 6 colonnes"
+      }
+    ],
+    "patterns": [
+      {
+        "name": "hatch",
+        "value": "repeating-linear-gradient(135deg, color-mix(in srgb, var(--neutral) 26%, transparent) 0 2px, transparent 2px 6px)",
+        "purpose": "État ou volume « non évalué », lisible sans couleur."
+      },
+      {
+        "name": "stroke-language",
+        "value": "solid | dashed | dotted",
+        "purpose": "Plein = exécuté ; pointillé = non exécuté ou démonstration ; pointillé fin = désactivé."
+      }
+    ],
+    "brand": {
+      "mark": "E de trois rails arrondis dont le rail inférieur se prolonge en coche, grille 32, trait 2,6",
+      "variants": [
+        "contained",
+        "reversed",
+        "glyph",
+        "mono"
+      ],
+      "files": [
+        "public/brand/edi-mark.svg",
+        "public/brand/edi-mark-glyph.svg",
+        "public/brand/edi-mark-mono.svg"
+      ],
+      "wordmark": "EDI (Manrope 800) Validator (Manrope 600), -0.02em"
+    }
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Action principale de l'écran : Valider, Appliquer la correction.",
+      "html": "<button class=\"ds-btn-primary\">Valider un document</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;font:600 0.8125rem/1.25rem 'Manrope Variable',Manrope,system-ui,sans-serif;background:var(--teal);color:var(--on-teal);border:0;border-radius:var(--radius-md);box-shadow:var(--shadow-1);cursor:pointer;transition:background-color var(--dur-1) var(--ease-out)}.ds-btn-primary:hover{background:var(--teal-hover)}.ds-btn-primary:active{background:var(--teal-press)}.ds-btn-primary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Bouton secondaire",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Variante par défaut : Télécharger, Comparer, Voir extrait XML.",
+      "html": "<button class=\"ds-btn-secondary\">Voir extrait XML</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;height:40px;padding:0 16px;font:600 0.8125rem/1.25rem 'Manrope Variable',Manrope,system-ui,sans-serif;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-md);cursor:pointer;transition:background-color var(--dur-1) var(--ease-out),border-color var(--dur-1) var(--ease-out)}.ds-btn-secondary:hover{background:var(--surface-2);border-color:var(--ink-2)}.ds-btn-secondary:active{background:var(--surface-3)}.ds-btn-secondary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Statuts de conformité",
+      "kind": "chip",
+      "refersTo": "badge-ok",
+      "description": "Conforme, Non conforme, Non évalué : icône + libellé, jamais la couleur seule.",
+      "html": "<span class=\"ds-badge ds-ok\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/></svg>Conforme</span> <span class=\"ds-badge ds-err\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6M9 9l6 6\"/></svg>Non conforme</span> <span class=\"ds-badge ds-neutral\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-dasharray=\"3 3\"><circle cx=\"12\" cy=\"12\" r=\"10\"/></svg>Non évalué</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;font:600 0.8125rem/1 'Manrope Variable',Manrope,system-ui,sans-serif;border:1px solid;border-radius:9999px;white-space:nowrap}.ds-ok{background:var(--ok-soft);color:var(--ok-ink);border-color:var(--ok-line)}.ds-err{background:var(--err-soft);color:var(--err-ink);border-color:var(--err-line)}.ds-neutral{background:var(--neutral-soft);color:var(--neutral-ink);border-color:var(--neutral-line)}"
+    },
+    {
+      "name": "Priorité d'examen",
+      "kind": "chip",
+      "refersTo": "badge-prio",
+      "description": "Priorité statistique, en prune avec barres de signal ; distincte de la conformité.",
+      "html": "<span class=\"ds-prio\"><svg viewBox=\"0 0 16 14\" width=\"14\" height=\"14\"><rect x=\"0\" y=\"10\" width=\"2.6\" height=\"4\" rx=\"1\" fill=\"currentColor\"/><rect x=\"4\" y=\"7\" width=\"2.6\" height=\"7\" rx=\"1\" fill=\"currentColor\"/><rect x=\"8\" y=\"4\" width=\"2.6\" height=\"10\" rx=\"1\" fill=\"currentColor\"/><rect x=\"12\" y=\"1\" width=\"2.6\" height=\"13\" rx=\"1\" fill=\"currentColor\" opacity=\".25\"/></svg>Priorité élevée</span>",
+      "css": ".ds-prio{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;font:600 0.8125rem/1 'Manrope Variable',Manrope,system-ui,sans-serif;background:var(--prio-soft);color:var(--prio-ink);border:1px solid var(--prio-line);border-radius:9999px}"
+    },
+    {
+      "name": "Piste de contrôle",
+      "kind": "custom",
+      "refersTo": "control-trace",
+      "description": "Signature : six étapes, trait plein tant que le contrôle avance, pointillé après la première étape non exécutée.",
+      "html": "<ol class=\"ds-trace\"><li><span class=\"ds-node ds-pass\"><svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\"><path d=\"m2.5 6.2 2.3 2.3 4.7-5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span><span class=\"ds-link\"></span><b>Fichier</b><small>XML reçu</small></li><li><span class=\"ds-node ds-pass\"><svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\"><path d=\"m2.5 6.2 2.3 2.3 4.7-5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span><span class=\"ds-link\"></span><b>Identification</b><small>Profil reconnu</small></li><li><span class=\"ds-node ds-fail\"><svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\"><path d=\"m3.2 3.2 5.6 5.6m0-5.6-5.6 5.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"/></svg></span><span class=\"ds-link ds-dash\"></span><b>Structure XSD</b><small>3 écarts</small></li><li><span class=\"ds-node ds-stop\"><svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\"><path d=\"M3.5 6h5\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></svg></span><b>Règles métier</b><small>Non exécutées</small></li></ol>",
+      "css": ".ds-trace{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;margin:0;padding:0;font-family:'Manrope Variable',Manrope,system-ui,sans-serif}.ds-trace li{position:relative;padding-right:12px;display:flex;flex-direction:column}.ds-node{position:relative;z-index:1;display:grid;place-items:center;width:24px;height:24px;border-radius:9999px;border:2px solid}.ds-pass{background:var(--ok);border-color:var(--ok);color:#fff}.ds-fail{background:var(--err);border-color:var(--err);color:#fff}.ds-stop{background:var(--surface);border-style:dashed;border-color:var(--neutral);color:var(--neutral)}.ds-link{position:absolute;top:11px;left:30px;right:6px;border-top:2px solid var(--line-strong)}.ds-dash{border-top-style:dashed;border-top-color:var(--neutral-line)}.ds-trace b{margin-top:8px;font-size:.8125rem;font-weight:700;color:var(--ink)}.ds-trace small{font-size:.75rem;color:var(--muted)}"
+    },
+    {
+      "name": "Champ de saisie",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Champ texte : contour field-line, halo teal au focus.",
+      "html": "<input class=\"ds-field\" placeholder=\"Rechercher un numéro de facture\">",
+      "css": ".ds-field{height:40px;width:100%;padding:0 12px;font:400 .9375rem/1.5rem 'Manrope Variable',Manrope,system-ui,sans-serif;background:var(--surface);color:var(--ink);border:1px solid var(--field-line);border-radius:var(--radius-md);caret-color:var(--teal);transition:border-color var(--dur-1) var(--ease-out),box-shadow var(--dur-1) var(--ease-out)}.ds-field::placeholder{color:var(--muted)}.ds-field:hover{border-color:var(--ink-2)}.ds-field:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-halo)}"
+    },
+    {
+      "name": "Panneau",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Conteneur de section : surface, filet, rayon 12 px, ombre de repos, en-tête sous filet.",
+      "html": "<section class=\"ds-panel\"><header><h3>Écarts détectés</h3><p>Chaque écart avec son emplacement et la recommandation du service.</p></header><div class=\"ds-panel-body\">Contenu</div></section>",
+      "css": ".ds-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-1);font-family:'Manrope Variable',Manrope,system-ui,sans-serif;color:var(--ink)}.ds-panel header{padding:16px 20px;border-bottom:1px solid var(--line)}.ds-panel h3{margin:0;font-size:1rem;font-weight:700;letter-spacing:-.015em}.ds-panel p{margin:2px 0 0;font-size:.8125rem;color:var(--muted)}.ds-panel-body{padding:20px;font-size:.9375rem}"
+    },
+    {
+      "name": "Navigation latérale",
+      "kind": "nav",
+      "refersTo": "nav-sidebar",
+      "description": "Barre bleu nuit, élément actif en night-3 avec indicateur teal de nuit.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item is-active\" href=\"#\">Tableau de bord</a><a class=\"ds-nav-item\" href=\"#\">Historique</a><a class=\"ds-nav-item\" href=\"#\">Comparer</a></nav>",
+      "css": ".ds-nav{display:flex;flex-direction:column;gap:2px;width:15.5rem;padding:12px;background:var(--night);font:600 .8125rem/1.25rem 'Manrope Variable',Manrope,system-ui,sans-serif}.ds-nav-item{position:relative;display:flex;align-items:center;height:40px;padding:0 12px;border-radius:var(--radius-md);color:var(--night-muted);text-decoration:none;transition:background-color var(--dur-1) var(--ease-out),color var(--dur-1) var(--ease-out)}.ds-nav-item:hover{background:var(--night-2);color:var(--night-ink)}.ds-nav-item.is-active{background:var(--night-3);color:var(--night-ink)}.ds-nav-item.is-active::before{content:'';position:absolute;left:0;top:8px;width:3px;height:24px;border-radius:0 9999px 9999px 0;background:var(--night-accent)}.ds-nav-item:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Sélecteur segmenté",
+      "kind": "custom",
+      "refersTo": "segmented",
+      "description": "Choix exclusif court (thème, mode) : option active en surface avec ombre de repos.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><button role=\"radio\" aria-checked=\"true\" class=\"is-on\">Clair</button><button role=\"radio\" aria-checked=\"false\">Sombre</button><button role=\"radio\" aria-checked=\"false\">Système</button></div>",
+      "css": ".ds-seg{display:inline-flex;padding:2px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-md)}.ds-seg button{height:32px;padding:0 10px;border:0;border-radius:5px;background:transparent;color:var(--muted);font:600 .8125rem/1 'Manrope Variable',Manrope,system-ui,sans-serif;cursor:pointer;transition:color var(--dur-1) var(--ease-out)}.ds-seg button:hover{color:var(--ink)}.ds-seg button.is-on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-1)}.ds-seg button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Interrupteur",
+      "kind": "custom",
+      "refersTo": "switch-on",
+      "description": "Réglage binaire : piste teal activée, line-strong désactivée.",
+      "html": "<button class=\"ds-switch\" role=\"switch\" aria-checked=\"true\"><span></span></button> <button class=\"ds-switch\" role=\"switch\" aria-checked=\"false\"><span></span></button>",
+      "css": ".ds-switch{position:relative;width:40px;height:24px;border:0;border-radius:9999px;background:var(--line-strong);cursor:pointer;transition:background-color var(--dur-2) var(--ease-out)}.ds-switch[aria-checked=true]{background:var(--teal)}.ds-switch span{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:9999px;background:#fff;box-shadow:var(--shadow-1);transition:transform var(--dur-2) var(--ease-out)}.ds-switch[aria-checked=true] span{transform:translateX(16px)}.ds-switch:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "La piste de contrôle",
+    "overview": "EDI Validator est un outil de vérification, pas une vitrine. Chaque écran montre ce qui a réellement été exécuté, dans l'ordre où cela a été exécuté, et dit franchement ce qui ne l'a pas été. La signature est la piste de contrôle, un fil de six étapes où le trait reste plein tant que le contrôle avance et devient pointillé dès qu'une étape n'a pas été exécutée.\n\nLe monde est celui d'un bureau d'expertise calme : bleu nuit pour l'identité et la navigation, ivoire et gris très clair pour les surfaces, teal réservé aux actions principales. Filets fins, ombres basses, rayons de 8 à 12 px, densité d'application métier et chiffres tabulaires. Deux thèmes complets, clair et sombre.\n\nDeux familles sémantiques ne se croisent jamais : la conformité déterministe (vert, rouge, gris hachuré) et la priorité d'examen statistique (prune, barres de signal).",
+    "keyCharacteristics": [
+      "Une seule signature, la piste de contrôle, déclinée en grand, moyen et compact.",
+      "Bleu nuit structurant, surfaces ivoire, teal rare et toujours actionnable.",
+      "Conformité : icône + libellé + teinte ; « Non évalué » jamais vert.",
+      "Priorité d'examen : prune + barres de signal.",
+      "Manrope partout, JetBrains Mono pour les seuls objets du XML.",
+      "Profondeur par filets et tons, ombres basses."
+    ],
+    "rules": [
+      {
+        "name": "The Two Families Rule",
+        "body": "Vert, rouge et gris hachuré appartiennent à la seule conformité déterministe ; la prune appartient à la seule priorité d'examen. Une priorité ne prend jamais une teinte de conformité, une conformité ne prend jamais la prune.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never-Green-Unless-Passed Rule",
+        "body": "« Non évalué », « non exécuté » et « désactivé » sont gris, pointillés ou hachurés. Le vert n'apparaît que pour une étape réellement réussie ou un statut COMPLIANT renvoyé par le serveur.",
+        "section": "colors"
+      },
+      {
+        "name": "The Teal Acts Rule",
+        "body": "Le teal signale ce qu'on peut faire (bouton principal, interrupteur, onglet actif, focus, lien). Il ne décrit jamais un résultat.",
+        "section": "colors"
+      },
+      {
+        "name": "The Night Accent Rule",
+        "body": "Sur le bleu nuit, seul night-accent est utilisé ; le teal d'action n'est jamais posé sur night.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Figures Rule",
+        "body": "Toute valeur qui se compare (cellules de tableau, montants, compteurs, dates) utilise des chiffres tabulaires et alignés.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is Evidence Rule",
+        "body": "JetBrains Mono est réservé aux objets techniques du document ; le code technique accompagne une phrase en langage du visiteur, il ne la remplace jamais.",
+        "section": "typography"
+      },
+      {
+        "name": "The Low Shadow Rule",
+        "body": "Une surface posée sur la page n'a que l'ombre de repos ; l'ombre flottante est réservée à ce qui recouvre la page et s'accompagne toujours du voile. Aucune ombre décalée dure, aucun relief au survol.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do afficher chaque statut de conformité avec son icône et son libellé, jamais par la seule couleur.",
+      "Do montrer la piste de contrôle partout où un résultat est présenté : grande dans le rapport, moyenne pour le dernier contrôle, compacte dans les listes.",
+      "Do passer le trait de la piste en pointillé dès la première étape non exécutée.",
+      "Do utiliser les hachures pour tout volume ou état « non évalué ».",
+      "Do réserver JetBrains Mono aux objets du XML et l'accompagner d'une phrase en langage du visiteur.",
+      "Do utiliser les jetons de tokens.css pour toute couleur, y compris dans les graphiques (chart-pos, chart-neg).",
+      "Do encadrer d'un filet pointillé ambre tout ce qui relève de la démonstration ou d'une donnée hors contrat."
+    ],
+    "donts": [
+      "Don't colorer en vert un document « non évalué » ou une étape non exécutée.",
+      "Don't utiliser la prune pour une conformité, ni le vert, le rouge ou le gris pour une priorité d'examen.",
+      "Don't poser le teal d'action sur le bleu nuit ; utiliser night-accent.",
+      "Don't utiliser le teal pour décrire un résultat ; il désigne une action.",
+      "Don't ajouter de badge évoquant une certification officielle ni de logo institutionnel.",
+      "Don't placer de surtitre en capitales au-dessus d'un titre ; les capitales espacées ne servent qu'aux légendes de groupes de réglages.",
+      "Don't donner une ombre flottante à un panneau posé sur la page, ni une ombre décalée dure."
+    ]
+  }
+}
