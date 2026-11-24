@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { ArrowRight, BookOpen, Landmark, Maximize2, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowRight, BookOpen, Landmark, Maximize2, Pause, Play, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo, LogoMark } from '@/components/brand/Logo'
 import { ErrorState } from '@/components/feedback/States'
@@ -18,7 +18,7 @@ import { Segmented, Sheet } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
 import { COMPLIANCE, PROFILES, profileInfo } from '@/lib/labels'
-import { SOURCE_GROUPS, SOURCES } from '@/lib/sources'
+import { SOURCE_GROUPS, SOURCES, type SourceGroup } from '@/lib/sources'
 import { useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 
@@ -514,52 +514,72 @@ function BeforeAfter({ before, after, onOpen, sources }: { before: string; after
 /* ------------------------------------------------------------------ sources */
 
 function SourcesList() {
+  const [group, setGroup] = useState<SourceGroup | 'all'>('all')
+  const [paused, setPaused] = useState(false)
+  const items = SOURCES.filter((s) => group === 'all' || s.group === group)
+  const title = (id: SourceGroup) => SOURCE_GROUPS.find((g) => g.id === id)!.title
+  // Assez de cartes pour couvrir la largeur, puis une copie identique : le défilement boucle sans saut.
+  const lap = Array.from({ length: Math.max(1, Math.ceil(6 / items.length)) }, () => items).flat()
+  const card = (s: (typeof SOURCES)[number], i: number, copy: boolean) => (
+    <li key={`${copy ? 'c' : 'o'}${i}`} className="source-card panel flex w-[19rem] shrink-0 flex-col p-5 sm:w-[21rem]" aria-hidden={copy || undefined}>
+      <div className="flex items-start gap-3">
+        <span className="source-icon grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink" aria-hidden>
+          <Landmark className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">{s.org}</p>
+          <p className="mt-0.5 font-semibold leading-snug">{s.name}</p>
+        </div>
+      </div>
+      <p className="mt-3 flex-1 text-sm text-ink-2">{s.role}</p>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Badge size="sm">{title(s.group)}</Badge>
+        {s.used.map((u) => (
+          <Badge key={u} size="sm" tone="primary">
+            {u}
+          </Badge>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <span className="text-xs text-muted">{s.version}</span>
+        <a href={s.url} target="_blank" rel="noreferrer noopener" tabIndex={copy ? -1 : undefined} className="link inline-flex items-center gap-1.5 text-sm font-semibold">
+          {s.host} <ExternalLink className="size-3.5" aria-hidden />
+          <span className="sr-only">(nouvel onglet)</span>
+        </a>
+      </div>
+    </li>
+  )
+
   return (
-    <div className="space-y-8">
-      {SOURCE_GROUPS.map((g) => {
-        const items = SOURCES.filter((s) => s.group === g.id)
-        if (!items.length) return null
-        return (
-          <section key={g.id} aria-labelledby={`src-${g.id}`}>
-            <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h3 id={`src-${g.id}`} className="text-md font-bold">
-                {g.title}
-              </h3>
-              <p className="text-sm text-muted">{g.lead}</p>
-            </div>
-            <ul className="grid gap-3 md:grid-cols-2">
-              {items.map((s) => (
-                <li key={s.url} className="panel flex flex-col p-5">
-                  <div className="flex items-start gap-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink" aria-hidden>
-                      <Landmark className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{s.org}</p>
-                      <p className="mt-0.5 font-semibold leading-snug">{s.name}</p>
-                    </div>
-                  </div>
-                  <p className="mt-3 flex-1 text-sm text-ink-2">{s.role}</p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {s.used.map((u) => (
-                      <Badge key={u} size="sm" tone="primary">
-                        {u}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                    <span className="text-xs text-muted">{s.version}</span>
-                    <a href={s.url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1.5 text-sm font-semibold">
-                      Consulter sur {s.host} <ExternalLink className="size-3.5" aria-hidden />
-                      <span className="sr-only">(nouvel onglet)</span>
-                    </a>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filtrer les sources" className="flex flex-wrap gap-1.5">
+          {[{ id: 'all' as const, title: 'Toutes' }, ...SOURCE_GROUPS].map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              aria-pressed={group === g.id}
+              onClick={() => setGroup(g.id)}
+              className={clsx(
+                'h-8 cursor-pointer rounded-full border px-3 text-sm font-medium transition-colors duration-1',
+                group === g.id ? 'border-primary bg-primary text-primary-on' : 'border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink',
+              )}
+            >
+              {g.title}
+            </button>
+          ))}
+        </div>
+        <Button size="sm" variant="ghost" className="ml-auto" icon={paused ? <Play className="size-3.5" aria-hidden /> : <Pause className="size-3.5" aria-hidden />} onClick={() => setPaused(!paused)}>
+          {paused ? 'Reprendre le défilement' : 'Mettre en pause'}
+        </Button>
+      </div>
+      {group !== 'all' && <p className="text-sm text-muted">{SOURCE_GROUPS.find((g) => g.id === group)!.lead}</p>}
+      <div className={clsx('marquee', paused && 'is-paused')} style={{ '--marquee-duration': `${lap.length * 7}s` } as CSSProperties}>
+        <ul key={group} className="marquee-track flex w-max gap-4 py-2" aria-label="Sources officielles">
+          {lap.map((s, i) => card(s, i, i >= items.length))}
+          {lap.map((s, i) => card(s, i + lap.length, true))}
+        </ul>
+      </div>
     </div>
   )
 }
