@@ -1,17 +1,17 @@
 import clsx from 'clsx'
-import { ArrowRight, Braces, ExternalLink, FilePlus2, FileText, Monitor, Moon, Sun } from 'lucide-react'
+import { ArrowRight, BookOpen, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
-import { Logo } from '@/components/brand/Logo'
+import { Logo, LogoMark } from '@/components/brand/Logo'
 import { ErrorState } from '@/components/feedback/States'
 import { Result } from '@/components/report/CompareResult'
 import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
-import { ErrorCard } from '@/components/report/Findings'
+import { ErrorTable } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
 import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
-import { Segmented } from '@/components/ui/overlays'
+import { Segmented, Sheet } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
 import { COMPLIANCE, profileInfo } from '@/lib/labels'
@@ -19,13 +19,19 @@ import { SOURCES } from '@/lib/sources'
 import { useComparison, useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 
-const SECTIONS = [
-  { id: 'valider', label: 'Valider' },
-  { id: 'resultat', label: 'Résultat' },
-  { id: 'corrections', label: 'Corrections' },
-  { id: 'analyse', label: 'Analyse des montants' },
-  { id: 'sources', label: 'Sources' },
-] as const
+const GROUPS: { label: string; items: { id: string; label: string; icon: LucideIcon }[] }[] = [
+  {
+    label: 'Conformité',
+    items: [
+      { id: 'valider', label: 'Valider un document', icon: Upload },
+      { id: 'resultat', label: 'Résultat', icon: ClipboardCheck },
+      { id: 'corrections', label: 'Correction assistée', icon: Wrench },
+    ],
+  },
+  { label: 'Analyse', items: [{ id: 'analyse', label: 'Analyse des montants', icon: ChartColumn }] },
+  { label: 'Référence', items: [{ id: 'sources', label: 'Sources et référentiels', icon: BookOpen }] },
+]
+const SECTIONS = GROUPS.flatMap((g) => g.items)
 
 const THEMES = [
   { value: 'light' as const, label: 'Clair', icon: <Sun className="size-3.5" aria-hidden /> },
@@ -46,18 +52,15 @@ interface Visit {
 
 /* ------------------------------------------------------------------ mise en page */
 
-function TopBar() {
-  const [theme, setTheme] = useTheme()
-  const [active, setActive] = useState('valider')
-  const health = useHealth()
-
+/** Section affichée : la dernière dont le titre est passé sous la barre supérieure. */
+function useActiveSection() {
+  const [active, setActive] = useState<string>(SECTIONS[0].id)
   useEffect(() => {
-    // Section active : la dernière dont le titre est passé sous la barre de navigation.
     const onScroll = () => {
       let current: string = SECTIONS[0].id
       for (const s of SECTIONS) {
         const el = document.getElementById(s.id)
-        if (el && el.getBoundingClientRect().top < 140) current = s.id
+        if (el && el.getBoundingClientRect().top < 120) current = s.id
       }
       if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) current = SECTIONS[SECTIONS.length - 1].id
       setActive(current)
@@ -66,68 +69,151 @@ function TopBar() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+  return active
+}
 
-  const status = health.data?.status ?? (health.isError ? 'unavailable' : null)
+function useServiceStatus() {
+  const health = useHealth()
+  return health.data?.status ?? (health.isError ? 'unavailable' : null)
+}
+
+function ServiceStatus({ tone }: { tone: 'night' | 'light' }) {
+  const status = useServiceStatus()
+  if (!status) return null
   return (
-    <header className="sticky top-0 z-40 border-b border-night-line bg-night text-night-ink">
-      <div className="mx-auto flex h-16 max-w-page items-center gap-6 px-4 sm:px-6 lg:px-8">
-        <a href="#valider" onClick={(e) => (e.preventDefault(), go('valider'))} className="shrink-0 rounded-md" aria-label="EDI Validator, haut de page">
-          <Logo tone="night" size={30} />
+    <span className={clsx('flex items-center gap-2 whitespace-nowrap text-xs', tone === 'night' ? 'text-night-muted' : 'text-muted')} aria-live="polite">
+      <span className={clsx('size-2 rounded-full', status === 'ok' ? 'bg-ok' : status === 'degraded' ? 'bg-warn' : 'bg-err')} aria-hidden />
+      {status === 'ok' ? 'Service disponible' : status === 'degraded' ? 'Service dégradé' : 'Service indisponible'}
+    </span>
+  )
+}
+
+function NavList({ active, tone, onNavigate }: { active: string; tone: 'night' | 'light'; onNavigate?: () => void }) {
+  const night = tone === 'night'
+  return (
+    <nav aria-label="Sections" className="space-y-6">
+      {GROUPS.map((g) => (
+        <div key={g.label}>
+          <p className={clsx('px-3 text-xs font-medium', night ? 'text-night-muted' : 'text-muted')}>{g.label}</p>
+          <ul className="mt-1.5 space-y-0.5">
+            {g.items.map((s) => {
+              const on = active === s.id
+              const Icon = s.icon
+              return (
+                <li key={s.id}>
+                  <a
+                    href={`#${s.id}`}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      onNavigate?.()
+                      go(s.id)
+                    }}
+                    aria-current={on ? 'location' : undefined}
+                    className={clsx(
+                      'flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-1',
+                      night
+                        ? on
+                          ? 'bg-night-3 text-night-ink'
+                          : 'text-night-muted hover:bg-night-2 hover:text-night-ink'
+                        : on
+                          ? 'bg-primary-soft text-primary-ink'
+                          : 'text-ink-2 hover:bg-surface-2 hover:text-ink',
+                    )}
+                  >
+                    <Icon className={clsx('size-4 shrink-0', night && on && 'text-night-accent')} aria-hidden />
+                    {s.label}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+function Sidebar({ active }: { active: string }) {
+  const [theme, setTheme] = useTheme()
+  return (
+    <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-night-line bg-night text-night-ink lg:flex">
+      <div className="flex h-14 shrink-0 items-center border-b border-night-line px-5">
+        <a href="#valider" onClick={(e) => (e.preventDefault(), go('valider'))} className="rounded-md" aria-label="EDI Validator, haut de page">
+          <Logo tone="night" size={28} />
         </a>
-        <nav aria-label="Sections" className="-mb-px hidden h-16 items-stretch gap-1 lg:flex">
-          {SECTIONS.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              onClick={(e) => (e.preventDefault(), go(s.id))}
-              aria-current={active === s.id ? 'location' : undefined}
-              className={clsx(
-                'flex items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors duration-1',
-                active === s.id ? 'border-night-accent text-night-ink' : 'border-transparent text-night-muted hover:text-night-ink',
-              )}
-            >
-              {s.label}
-            </a>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-4">
-          {status && (
-            <span className="hidden items-center gap-2 whitespace-nowrap text-xs text-night-muted xl:flex" aria-live="polite">
-              <span className={clsx('size-2 rounded-full', status === 'ok' ? 'bg-night-accent' : status === 'degraded' ? 'bg-warn' : 'bg-err')} aria-hidden />
-              {status === 'ok' ? 'Service disponible' : status === 'degraded' ? 'Service dégradé' : 'Service indisponible'}
+      </div>
+      <div className="flex-1 overflow-y-auto px-3 py-5">
+        <NavList active={active} tone="night" />
+      </div>
+      <div className="space-y-3 border-t border-night-line px-5 py-4">
+        <ServiceStatus tone="night" />
+        <Segmented label="Thème de l’interface" value={theme} onChange={setTheme} options={THEMES} size="sm" tone="night" />
+      </div>
+    </aside>
+  )
+}
+
+function TopBar({ active, document: doc }: { active: string; document: string | null }) {
+  const [menu, setMenu] = useState(false)
+  const [theme, setTheme] = useTheme()
+  const section = SECTIONS.find((s) => s.id === active)
+  return (
+    <header className="sticky top-0 z-30 border-b border-line bg-surface">
+      <div className="flex h-14 items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <button type="button" onClick={() => setMenu(true)} className="-ml-1.5 grid size-9 cursor-pointer place-items-center rounded-md text-ink-2 hover:bg-surface-2 lg:hidden" aria-label="Ouvrir la navigation">
+          <Menu className="size-5" aria-hidden />
+        </button>
+        <span className="lg:hidden">
+          <LogoMark size={26} />
+        </span>
+        <p className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="hidden font-semibold text-ink sm:inline">Validation de factures</span>
+          {section && (
+            <>
+              <span className="hidden text-line-strong sm:inline" aria-hidden>
+                /
+              </span>
+              <span className="truncate text-ink-2">{section.label}</span>
+            </>
+          )}
+          {doc && (
+            <span className="hidden min-w-0 truncate font-mono text-xs text-muted xl:inline" title={doc}>
+              · {doc}
             </span>
           )}
-          <div className="hidden sm:block">
-            <Segmented label="Thème de l’interface" value={theme} onChange={setTheme} options={THEMES} size="sm" tone="night" />
-          </div>
+        </p>
+        <div className="ml-auto flex items-center gap-3">
+          <span className="hidden sm:block lg:hidden">
+            <ServiceStatus tone="light" />
+          </span>
+          <Button size="sm" variant="primary" icon={<FilePlus2 className="size-4" aria-hidden />} onClick={() => go('valider')}>
+            <span className="hidden sm:inline">Valider un document</span>
+            <span className="sm:hidden">Valider</span>
+          </Button>
         </div>
       </div>
-      <nav aria-label="Sections" className="flex gap-1 overflow-x-auto border-t border-night-line px-2 lg:hidden">
-        {SECTIONS.map((s) => (
-          <a
-            key={s.id}
-            href={`#${s.id}`}
-            onClick={(e) => (e.preventDefault(), go(s.id))}
-            aria-current={active === s.id ? 'location' : undefined}
-            className={clsx('shrink-0 border-b-2 px-3 py-2.5 text-sm font-semibold', active === s.id ? 'border-night-accent text-night-ink' : 'border-transparent text-night-muted')}
-          >
-            {s.label}
-          </a>
-        ))}
-      </nav>
+      <Sheet open={menu} onOpenChange={setMenu} title="EDI Validator" description="Validation de factures électroniques">
+        <div className="space-y-6">
+          <NavList active={active} tone="light" onNavigate={() => setMenu(false)} />
+          <div className="space-y-3 border-t border-line pt-5">
+            <ServiceStatus tone="light" />
+            <Segmented label="Thème de l’interface" value={theme} onChange={setTheme} options={THEMES} size="sm" />
+          </div>
+        </div>
+      </Sheet>
     </header>
   )
 }
 
 function Section({ id, title, lead, children, aside }: { id: string; title: string; lead: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-t`} className="scroll-mt-28 border-t border-line pt-10 first:border-t-0 first:pt-0">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <section id={id} aria-labelledby={`${id}-t`} className="scroll-mt-20">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-prose">
-          <h2 id={`${id}-t`} className="text-xl font-extrabold tracking-[-0.025em]">
+          <h2 id={`${id}-t`} className="text-lg font-semibold">
             {title}
           </h2>
-          <p className="mt-1.5 text-ink-2">{lead}</p>
+          <p className="mt-1 text-sm text-ink-2">{lead}</p>
         </div>
         {aside}
       </div>
@@ -199,7 +285,7 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
             <span aria-hidden>·</span>
             <span className="num">{dateLong(r.date_validation)}</span>
           </p>
-          <h3 id="synth" className="mt-1 text-2xl font-extrabold tracking-[-0.025em] [overflow-wrap:anywhere]">
+          <h3 id="synth" className="mt-1 text-xl font-semibold [overflow-wrap:anywhere]">
             {r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : 'Numéro non lu'}
           </h3>
           {fileName && (
@@ -210,7 +296,7 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
           <div className="mt-5">
             <ComplianceBadge status={r.compliance_status} size="lg" />
           </div>
-          <p className="mt-3 text-lg font-bold leading-snug">{h.title}</p>
+          <p className="mt-3 text-md font-semibold leading-snug">{h.title}</p>
           <p className="mt-1 max-w-prose text-sm text-ink-2">{h.sub}</p>
           {p && (
             <p className="mt-5 text-sm">
@@ -224,7 +310,7 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
             <div className={clsx('rounded-lg border p-4', opinion.tone === 'prio' ? 'border-prio-line bg-prio-soft' : opinion.tone === 'ok' ? 'border-ok-line bg-ok-soft' : 'border-line bg-surface-2')}>
               <p className="text-xs font-bold text-ink-2">Avis sur les montants</p>
               <p className="mt-1.5 text-sm font-semibold">{opinion.text}</p>
-              <button type="button" onClick={() => go('analyse')} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
+              <button type="button" onClick={() => go('analyse')} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-primary-ink hover:underline dark:text-primary">
                 Voir le détail <ArrowRight className="size-3.5" aria-hidden />
               </button>
             </div>
@@ -233,7 +319,7 @@ function Summary({ id, r, fileName }: { id: string; r: CanonicalReport; fileName
             <p className="text-xs font-bold text-ink-2">Prochaine étape</p>
             <p className="mt-1.5 text-sm">{next.text}</p>
             {next.target && (
-              <button type="button" onClick={() => go(next.target!)} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
+              <button type="button" onClick={() => go(next.target!)} className="mt-2 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-primary-ink hover:underline dark:text-primary">
                 Y aller <ArrowRight className="size-3.5" aria-hidden />
               </button>
             )}
@@ -292,13 +378,11 @@ function ResultBlock({ id, fileName }: { id: string; fileName: string | null }) 
     <div className="space-y-8">
       <Summary id={id} r={r} fileName={fileName} />
       {r.erreurs.length > 0 && (
-        <section id="detail" className="scroll-mt-24 space-y-3" aria-labelledby="detail-t">
-          <h3 id="detail-t" className="text-md font-bold">
+        <section id="detail" className="scroll-mt-20 space-y-3" aria-labelledby="detail-t">
+          <h3 id="detail-t" className="text-md font-semibold">
             {r.erreurs.length > 1 ? `Les ${r.erreurs.length} points à corriger` : 'Le point à corriger'}
           </h3>
-          {r.erreurs.map((e, i) => (
-            <ErrorCard key={i} e={e} index={i} />
-          ))}
+          <ErrorTable key={id} errors={r.erreurs} />
         </section>
       )}
     </div>
@@ -373,15 +457,17 @@ export default function Visitor() {
   }
 
   const parentOfCurrent = pair && current === pair.after ? pair.before : null
+  const active = useActiveSection()
 
   return (
-    <div className="min-h-dvh">
-      <a href="#valider" className="sr-only z-[70] rounded-md bg-teal px-4 py-2 font-semibold text-teal-on focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+    <div className="min-h-dvh lg:pl-64">
+      <a href="#valider" className="sr-only z-[70] rounded-md bg-primary px-4 py-2 font-semibold text-primary-on focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
         Aller au contenu
       </a>
-      <TopBar />
+      <Sidebar active={active} />
+      <TopBar active={active} document={visit?.fileName ?? null} />
 
-      <main className="mx-auto max-w-page space-y-14 px-4 pb-20 pt-10 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[72rem] space-y-12 px-4 pb-20 pt-8 sm:px-6 lg:px-8">
         <Section
           id="valider"
           title="Valider une facture électronique"
@@ -437,17 +523,22 @@ export default function Visitor() {
           id="analyse"
           title="Analyse des montants"
           lead="Un avis complémentaire sur les montants : ressemblent-ils à ceux d’une facture habituelle ? Cet avis ne change jamais le résultat de la validation."
+          aside={
+            <Badge tone="prio" size="sm" icon={<ChartColumn className="size-3.5" aria-hidden />}>
+              Analyse statistique, indépendante de la conformité
+            </Badge>
+          }
         >
           {!current ? <Waiting>L’analyse de votre document apparaîtra ici.</Waiting> : !r ? <Skeleton className="h-40" /> : <PlainAnalysis report={r} />}
         </Section>
 
         <Section id="sources" title="Sources et référentiels" lead="Les normes officielles de la facturation électronique sur lesquelles s’appuie le service.">
-          <ul className="divide-y divide-line border-y border-line">
+          <ul className="panel divide-y divide-line">
             {SOURCES.map((s) => (
-              <li key={s.url} className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+              <li key={s.url} className="grid gap-x-8 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]">
                 <div>
                   <p className="text-xs font-semibold text-muted">{s.org}</p>
-                  <p className="mt-0.5 font-bold leading-snug">{s.name}</p>
+                  <p className="mt-0.5 font-semibold leading-snug">{s.name}</p>
                   <p className="mt-1 text-xs text-muted">{s.version}</p>
                 </div>
                 <div className="text-sm">
@@ -464,7 +555,7 @@ export default function Visitor() {
       </main>
 
       <footer className="border-t border-line bg-surface">
-        <div className="mx-auto flex max-w-page flex-col gap-2 px-4 py-6 text-xs text-muted sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+        <div className="mx-auto flex max-w-[72rem] flex-col gap-2 px-4 py-5 text-xs text-muted sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <p>EDI Validator · contrôle de factures électroniques XML (UBL 2.1, CII D16B). Aucun compte, aucune reconnaissance de texte.</p>
           <p>
             {visits.length > 0 && <Badge size="sm">{visits.length} validation{visits.length > 1 ? 's' : ''} pendant cette visite</Badge>}

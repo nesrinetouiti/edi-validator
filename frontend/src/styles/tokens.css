@@ -1,169 +1,169 @@
 /*
  * EDI Validator — jetons de conception.
- * Deux thèmes complets : clair (ivoire, gris très clair) et sombre (bleu nuit), choisis par
- * l'attribut data-theme sur <html> (« light » | « dark »), résolu depuis la préférence Clair / Sombre / Système.
- * Les composants n'utilisent que ces variables, jamais une couleur en dur.
+ * Identité : bleu nuit (navigation), bleu primaire (actions), teal analytique (analyse des montants, jamais la conformité).
+ * Deux thèmes complets choisis par l'attribut data-theme sur <html> (« light » | « dark »),
+ * résolu depuis la préférence Clair / Sombre / Système. Les composants n'utilisent que ces variables.
  */
 
 :root {
   /* Marque : couleurs fixes du logo, identiques dans les deux thèmes */
-  --brand-night: #0e1a2b;
-  --brand-edge: #2a3d58;
-  --brand-ivory: #f5f3ee;
-  --brand-teal: #3cc0b1;
+  --brand-night: #15283f;
+  --brand-edge: #2b4566;
+  --brand-ivory: #f5f7fa;
+  --brand-teal: #5eb5ff; /* coche du logo, lisible sur le bleu nuit */
 
   /* Surfaces — mode jour */
-  --ground: #f4f2ec;
-  --surface: #fffefb;
-  --surface-2: #efede7;
-  --surface-3: #e6e3db;
-  --line: #dedacf;
-  --line-strong: #c3beb1;
-  --field-line: #8a8e97; /* contour des champs : 3:1 minimum sur la surface */
+  --ground: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #eef2f6;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --field-line: #8391a7; /* contour des champs : 3:1 minimum sur la surface */
 
   /* Texte */
-  --ink: #121c2b;
-  --ink-2: #354154;
-  --muted: #545f71;
+  --ink: #0f172a;
+  --ink-2: #334155;
+  --muted: #64748b;
 
-  /* Bleu nuit : identité et navigation */
-  --night: #0e1a2b;
-  --night-2: #15243a;
-  --night-3: #1d3049;
-  --night-line: #263a55;
-  --night-ink: #edf0f5;
-  --night-muted: #a7b2c4;
-  --night-accent: #3cc0b1; /* teal lisible sur le bleu nuit, identique dans les deux thèmes */
-  --night-accent-hover: #5acdc0;
-  --night-on-accent: #03201d;
+  /* Bleu nuit : barre latérale et navigation */
+  --night: #15283f;
+  --night-2: #1b3150;
+  --night-3: #233c5e;
+  --night-line: #26405f;
+  --night-ink: #f1f5f9;
+  --night-muted: #a9b8cb;
+  --night-accent: #7cb7ff;
+  --night-accent-hover: #a3cbff;
+  --night-on-accent: #0b1a2c;
 
-  /* Teal : actions principales */
-  --teal: #0b7a72;
-  --teal-hover: #096760;
-  --teal-press: #07544e;
-  --teal-soft: #dcefeb;
-  --teal-ink: #075049;
-  --on-teal: #ffffff;
+  /* Bleu primaire : actions, liens, focus */
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-press: #1e40af;
+  --primary-soft: #eaf1fe;
+  --primary-ink: #1d4ed8;
+  --on-primary: #ffffff;
 
   /* Sémantique : conformité déterministe */
-  --ok: #2c7a2c;
-  --ok-soft: #e5f1df;
-  --ok-ink: #215f21;
-  --ok-line: #b6d6ab;
-  --warn: #9c5800;
-  --warn-soft: #fbefd8;
-  --warn-ink: #774300;
-  --warn-line: #e8c98d;
-  --err: #b42318;
-  --err-soft: #fce9e6;
-  --err-ink: #8e1c13;
-  --err-line: #efbab2;
-  --neutral: #596273;
-  --neutral-soft: #eaecef;
-  --neutral-ink: #3e4655;
-  --neutral-line: #c7ccd4;
+  --ok: #15803d;
+  --ok-soft: #ecf7ef;
+  --ok-ink: #166534;
+  --ok-line: #b5dec2;
+  --warn: #b45309;
+  --warn-soft: #fdf4e3;
+  --warn-ink: #92400e;
+  --warn-line: #f0cf95;
+  --err: #c0262d;
+  --err-soft: #fdeeee;
+  --err-ink: #9b1c22;
+  --err-line: #f2bfc1;
+  --neutral: #64748b;
+  --neutral-soft: #f1f5f9;
+  --neutral-ink: #475569;
+  --neutral-line: #cbd5e1;
 
-  /* Priorité d'examen (analyse statistique) : teinte propre, jamais celle de la conformité */
-  --prio: #6a3f9f;
-  --prio-soft: #efe8f7;
-  --prio-ink: #512d7c;
-  --prio-line: #d2c2e9;
+  /* Teal analytique : analyse statistique des montants, distincte de la conformité */
+  --prio: #0f766e;
+  --prio-soft: #e8f5f3;
+  --prio-ink: #0b5e57;
+  --prio-line: #a9d9d2;
 
   /* Graphiques */
-  --chart-grid: #e4e0d6;
-  --chart-axis: #8a8f99;
-  --chart-pos: #b8541d; /* écarts au-dessus de la référence / contribution vers « anomalie » */
-  --chart-neg: #2a6f97; /* écarts au-dessous / contribution vers « normal » */
-  --chart-neutral: #a9adb5;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #8391a7;
+  --chart-pos: #c2570c; /* écarts au-dessus de la référence / contribution vers « inhabituel » */
+  --chart-neg: #2563eb; /* écarts au-dessous / contribution vers « habituel » */
+  --chart-neutral: #a8b3c2;
 
   /* Focus, sélection */
-  --focus: #0b7a72;
-  --focus-halo: rgba(11, 122, 114, 0.22);
-  --selection: #c9e7e1;
+  --focus: #2563eb;
+  --focus-halo: rgba(37, 99, 235, 0.2);
+  --selection: #cfe0fd;
 
-  /* Profondeur */
-  --shadow-1: 0 1px 2px rgba(14, 26, 43, 0.06), 0 1px 1px rgba(14, 26, 43, 0.03);
-  --shadow-pop: 0 2px 6px rgba(14, 26, 43, 0.08), 0 18px 40px -12px rgba(14, 26, 43, 0.3);
-  --overlay: rgba(9, 16, 27, 0.45);
+  /* Profondeur : minimale */
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-pop: 0 4px 12px rgba(15, 23, 42, 0.08), 0 16px 32px -12px rgba(15, 23, 42, 0.18);
+  --overlay: rgba(15, 23, 42, 0.45);
 
-  /* Forme */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Forme : coins de 8 px pour les cartes */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
 
   /* Mouvement */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-1: 120ms;
   --dur-2: 180ms;
-  --dur-3: 260ms;
+  --dur-3: 240ms;
 
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --ground: #0a121e;
-  --surface: #0f1928;
-  --surface-2: #142032;
-  --surface-3: #1a283c;
-  --line: #233349;
-  --line-strong: #33465f;
-  --field-line: #627391;
+  --ground: #0b1220;
+  --surface: #111a2b;
+  --surface-2: #152035;
+  --surface-3: #1b2840;
+  --line: #233049;
+  --line-strong: #33425f;
+  --field-line: #647593;
 
-  --ink: #e8edf3;
-  --ink-2: #c3ccd8;
-  --muted: #98a4b6;
+  --ink: #e8edf4;
+  --ink-2: #c3ccda;
+  --muted: #94a3b8;
 
-  --night: #060c16;
-  --night-2: #0d1726;
-  --night-3: #142238;
-  --night-line: #1b2a40;
-  --night-ink: #e8edf3;
-  --night-muted: #93a0b3;
+  --night: #0d1a2c;
+  --night-2: #13243b;
+  --night-3: #1a2f4b;
+  --night-line: #1e3251;
+  --night-ink: #e8edf4;
+  --night-muted: #95a6bd;
 
-  --teal: #3cc0b1;
-  --teal-hover: #5acdc0;
-  --teal-press: #2aa597;
-  --teal-soft: #0f2e2c;
-  --teal-ink: #84ddd2;
-  --on-teal: #03201d;
+  --primary: #6ea2ff;
+  --primary-hover: #8db6ff;
+  --primary-press: #5a8ff0;
+  --primary-soft: #16264a;
+  --primary-ink: #a7c6ff;
+  --on-primary: #0a1630;
 
-  --ok: #7cc46b;
-  --ok-soft: #13271a;
-  --ok-ink: #a8db9a;
-  --ok-line: #2c5233;
-  --warn: #e6a63b;
+  --ok: #5fc27e;
+  --ok-soft: #10261b;
+  --ok-ink: #95dcab;
+  --ok-line: #24513a;
+  --warn: #e7a63e;
   --warn-soft: #2a1f0c;
   --warn-ink: #f1c477;
   --warn-line: #5b4319;
-  --err: #f27f71;
-  --err-soft: #2e1614;
-  --err-ink: #f8aba1;
-  --err-line: #692b25;
-  --neutral: #9aa4b3;
-  --neutral-soft: #192131;
-  --neutral-ink: #c6cdd7;
-  --neutral-line: #364153;
+  --err: #f2858a;
+  --err-soft: #2e1518;
+  --err-ink: #f8adb1;
+  --err-line: #6a2a30;
+  --neutral: #94a3b8;
+  --neutral-soft: #172033;
+  --neutral-ink: #c6cfdb;
+  --neutral-line: #33425f;
 
-  --prio: #b897e8;
-  --prio-soft: #221936;
-  --prio-ink: #d4bff4;
-  --prio-line: #4a366f;
+  --prio: #3cc4b4;
+  --prio-soft: #0e2a2a;
+  --prio-ink: #86dccf;
+  --prio-line: #1f5550;
 
-  --chart-grid: #1f2e43;
-  --chart-axis: #7d8a9d;
+  --chart-grid: #1f2c44;
+  --chart-axis: #7d8ba1;
   --chart-pos: #f0975c;
-  --chart-neg: #6fb4dc;
+  --chart-neg: #6ea2ff;
   --chart-neutral: #5b6678;
 
-  --focus: #5acdc0;
-  --focus-halo: rgba(90, 205, 192, 0.25);
-  --selection: #1f4c48;
+  --focus: #8db6ff;
+  --focus-halo: rgba(110, 162, 255, 0.25);
+  --selection: #1f3a6e;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.35), 0 22px 48px -12px rgba(0, 0, 0, 0.7);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.35), 0 20px 40px -12px rgba(0, 0, 0, 0.6);
   --overlay: rgba(2, 6, 12, 0.66);
 
   color-scheme: dark;

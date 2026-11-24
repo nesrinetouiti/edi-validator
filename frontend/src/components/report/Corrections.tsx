@@ -91,7 +91,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
       {phase.kind === 'applying' && (
         <div className="panel p-5" aria-live="polite">
           <p className="flex items-center gap-2 font-bold">
-            <Loader2 className="size-4 animate-spin text-teal" aria-hidden /> Création du document corrigé, puis revalidation complète…
+            <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> Création du document corrigé, puis revalidation complète…
           </p>
           <div className="indeterminate mt-3 h-1 rounded-full bg-surface-3" />
           <p className="mt-2 text-xs text-muted">Le document corrigé n’est pas considéré comme valide avant la fin de sa revalidation.</p>

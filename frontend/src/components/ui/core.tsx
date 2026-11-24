@@ -6,11 +6,11 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'quiet'
 type Size = 'sm' | 'md' | 'lg'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-teal text-teal-on hover:bg-teal-hover active:bg-teal-press shadow-1',
+  primary: 'bg-primary text-primary-on hover:bg-primary-hover active:bg-primary-press shadow-1',
   secondary: 'bg-surface text-ink border border-line-strong hover:border-ink-2 hover:bg-surface-2 active:bg-surface-3',
   ghost: 'text-ink-2 hover:bg-surface-2 hover:text-ink active:bg-surface-3',
   danger: 'bg-err text-white hover:brightness-95 active:brightness-90 dark:text-ground',
-  quiet: 'text-teal-ink dark:text-teal hover:bg-teal-soft active:brightness-95',
+  quiet: 'text-primary-ink dark:text-primary hover:bg-primary-soft active:brightness-95',
 }
 const SIZES: Record<Size, string> = {
   sm: 'h-8 px-3 text-sm gap-1.5 rounded-md',
@@ -52,14 +52,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   )
 })
 
-export type Tone = 'ok' | 'err' | 'warn' | 'neutral' | 'prio' | 'teal' | 'plain'
+export type Tone = 'ok' | 'err' | 'warn' | 'neutral' | 'prio' | 'primary' | 'plain'
 const TONES: Record<Tone, string> = {
   ok: 'bg-ok-soft text-ok-ink border-ok-line',
   err: 'bg-err-soft text-err-ink border-err-line',
   warn: 'bg-warn-soft text-warn-ink border-warn-line',
   neutral: 'bg-neutral-soft text-neutral-ink border-neutral-line',
   prio: 'bg-prio-soft text-prio-ink border-prio-line',
-  teal: 'bg-teal-soft text-teal-ink border-transparent',
+  primary: 'bg-primary-soft text-primary-ink border-transparent',
   plain: 'bg-surface-2 text-ink-2 border-line',
 }
 
@@ -67,7 +67,7 @@ export function Badge({ tone = 'plain', icon, children, className, size = 'md' }
   return (
     <span
       className={clsx(
-        'inline-flex max-w-full items-center gap-1.5 rounded-full border font-semibold',
+        'inline-flex max-w-full items-center gap-1.5 rounded-sm border font-semibold',
         size !== 'lg' && 'whitespace-nowrap',
         size === 'sm' && 'h-6 px-2 text-xs',
         size === 'md' && 'h-7 px-2.5 text-sm',
@@ -113,9 +113,9 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={clsx('animate-pulse rounded-md bg-surface-3 motion-reduce:animate-none', className)} aria-hidden />
 }
 
-export function Meter({ value, max, tone = 'teal', label }: { value: number; max: number; tone?: 'teal' | 'ok' | 'err' | 'neutral'; label: string }) {
+export function Meter({ value, max, tone = 'primary', label }: { value: number; max: number; tone?: 'primary' | 'ok' | 'err' | 'neutral'; label: string }) {
   const pct = max ? Math.min(100, (value / max) * 100) : 0
-  const color = { teal: 'bg-teal', ok: 'bg-ok', err: 'bg-err', neutral: 'bg-neutral' }[tone]
+  const color = { primary: 'bg-primary', ok: 'bg-ok', err: 'bg-err', neutral: 'bg-neutral' }[tone]
   return (
     <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
       <div className={clsx('h-full rounded-full', color)} style={{ width: `${pct}%` }} />

@@ -36,12 +36,12 @@ export function Tabs({ value, onValueChange, items, children, label }: { value: 
             className={clsx(
               'group relative -mb-px flex h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-t-md px-3 text-sm font-semibold text-muted transition-colors duration-1',
               'hover:text-ink data-[state=active]:text-ink',
-              'after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent data-[state=active]:after:bg-teal',
+              'after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent data-[state=active]:after:bg-primary',
             )}
           >
             {t.label}
             {t.count !== undefined && (
-              <span className="num rounded-full bg-surface-2 px-1.5 text-2xs font-bold text-ink-2 group-data-[state=active]:bg-teal-soft group-data-[state=active]:text-teal-ink">{t.count}</span>
+              <span className="num rounded-full bg-surface-2 px-1.5 text-2xs font-bold text-ink-2 group-data-[state=active]:bg-primary-soft group-data-[state=active]:text-primary-ink">{t.count}</span>
             )}
             {t.hint && <span className="text-2xs font-medium text-muted">{t.hint}</span>}
           </RTabs.Trigger>
@@ -221,7 +221,7 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={clsx('relative mt-0.5 h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-2 disabled:cursor-not-allowed', checked ? 'bg-teal' : 'bg-line-strong')}
+        className={clsx('relative mt-0.5 h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-2 disabled:cursor-not-allowed', checked ? 'bg-primary' : 'bg-line-strong')}
       >
         <span className={clsx('absolute top-0.5 size-5 rounded-full bg-white shadow-1 transition-transform duration-2 ease-out', checked ? 'translate-x-[18px]' : 'translate-x-0.5')} />
       </button>

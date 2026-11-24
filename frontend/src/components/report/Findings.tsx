@@ -1,8 +1,8 @@
 import clsx from 'clsx'
-import { CircleCheck, CircleDashed, CircleX, Lightbulb, MapPin } from 'lucide-react'
-import { useState } from 'react'
-import type { CanonicalReport, ReportError } from '@/api/contracts'
-import { Badge, Code, Meter } from '@/components/ui/core'
+import { ChevronDown, Lightbulb, MapPin, Search, X } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
+import type { ReportError } from '@/api/contracts'
+import { Badge, Code } from '@/components/ui/core'
 import { Disclosure } from '@/components/ui/overlays'
 import { XSD_CATEGORIES } from '@/lib/labels'
 
@@ -24,231 +24,231 @@ export function XmlSnippet({ xml, note }: { xml: string; note?: string | null })
 
 const CONF: Record<string, string> = { haute: 'Confiance haute', moyenne: 'Confiance moyenne', faible: 'Confiance faible' }
 
-/** Une erreur : ce qui pose problème, où, pourquoi, et la recommandation fournie par le service. */
-export function ErrorCard({ e, index }: { e: ReportError; index: number }) {
+type Kind = 'format' | 'contenu' | 'entree'
+
+function kindOf(e: ReportError): Kind {
+  if (e.niveau === 'SYNTAXIQUE XSD') return 'format'
+  if (e.niveau === 'CONTROLE ENTREE') return 'entree'
+  return 'contenu'
+}
+
+const KIND_LABEL: Record<Kind, string> = { format: 'Format', contenu: 'Contenu', entree: 'Lecture du fichier' }
+
+function TypeBadge({ e }: { e: ReportError }) {
+  const k = kindOf(e)
+  if (k === 'entree') return <Badge tone="neutral" size="sm">Lecture du fichier</Badge>
+  if (k === 'format') return <Badge tone="err" size="sm">{e.categorie_xsd ? XSD_CATEGORIES[e.categorie_xsd] ?? 'Format' : 'Format'}</Badge>
+  return <Badge tone="err" size="sm">Contenu</Badge>
+}
+
+function where(e: ReportError) {
+  return e.balise_xml ?? e.chemin ?? null
+}
+
+/** Le détail d'une erreur : emplacement, valeurs, recommandation du service, extrait XML et références techniques. */
+export function ErrorDetail({ e }: { e: ReportError }) {
   const [xml, setXml] = useState(false)
-  const xsd = e.niveau === 'SYNTAXIQUE XSD'
-  const where = e.balise_xml ?? e.chemin ?? null
+  const loc = where(e)
   const detail = e.details?.[0]
   return (
-    <article className="panel overflow-hidden" aria-labelledby={`err-${index}`}>
-      <div className="flex gap-4 p-5">
-        <span className={clsx('num mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold', e.niveau === 'CONTROLE ENTREE' ? 'bg-neutral-soft text-neutral-ink' : 'bg-err-soft text-err-ink')}>{index + 1}</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {xsd && e.categorie_xsd && <Badge tone="err" size="sm">{XSD_CATEGORIES[e.categorie_xsd] ?? 'Écart de structure'}</Badge>}
-            {xsd && !e.categorie_xsd && <Badge tone="err" size="sm">Erreur de structure</Badge>}
-            {e.niveau === 'REGLE METIER' && <Badge tone="err" size="sm">Règle métier</Badge>}
-            {e.niveau === 'CONTROLE ENTREE' && <Badge tone="neutral" size="sm">Contrôle d’entrée</Badge>}
-            {e.zone_metier && <span className="text-xs font-semibold text-ink-2">{e.zone_metier}</span>}
-            {e.nom_champ && <span className="text-xs font-semibold text-ink-2">{e.nom_champ}</span>}
-          </div>
-          <h4 id={`err-${index}`} className="mt-2 text-md font-bold leading-snug">
-            {e.message}
-          </h4>
-
-          {(where || e.ligne) && (
-            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
-              <MapPin className="size-3.5 shrink-0 text-muted" aria-hidden />
-              <span className="sr-only">Emplacement :</span>
-              {where && <Code>{where}</Code>}
-              {e.ligne && <span className="num text-xs text-muted">ligne {e.ligne}</span>}
-              {e.occurrences && e.occurrences > 1 && <span className="text-xs text-muted">{e.occurrences} occurrences</span>}
-            </p>
-          )}
-
-          {(detail?.balise_attendue || detail?.balise_trouvee || e.valeur_recue !== undefined) && (
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              {detail?.balise_trouvee && (
-                <div>
-                  <dt className="text-xs text-muted">Trouvé</dt>
-                  <dd>
-                    <Code>{detail.balise_trouvee}</Code>
-                  </dd>
-                </div>
-              )}
-              {detail?.balise_attendue && (
-                <div>
-                  <dt className="text-xs text-muted">Attendu</dt>
-                  <dd>
-                    <Code>{detail.balise_attendue}</Code>
-                  </dd>
-                </div>
-              )}
-              {e.niveau === 'REGLE METIER' && (
-                <div>
-                  <dt className="text-xs text-muted">Valeur lue</dt>
-                  <dd className="num font-semibold">{e.valeur_recue ?? <span className="font-normal text-muted">absente</span>}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-
-          <div className="mt-4 flex gap-3 rounded-md bg-teal-soft p-3.5 text-sm text-teal-ink">
-            <Lightbulb className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <p>
-              <span className="font-bold">Recommandation. </span>
-              {e.recommandation}
-              {e.confiance_recommandation && <span className="ml-1 text-xs opacity-80">({CONF[e.confiance_recommandation]})</span>}
-            </p>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-            {e.extrait_xml && (
-              <button type="button" aria-expanded={xml} onClick={() => setXml(!xml)} className="text-sm font-semibold text-teal-ink hover:underline dark:text-teal">
-                {xml ? 'Masquer l’extrait XML' : 'Voir extrait XML'}
-              </button>
-            )}
-            <Disclosure summary="Détails techniques">
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-                <dt className="text-muted">Règle</dt>
-                <dd>
-                  <Code>{e.regle}</Code>
-                </dd>
-                <dt className="text-muted">Code</dt>
-                <dd>
-                  <Code>{e.code}</Code>
-                </dd>
-                {e.champ_bt && (
-                  <>
-                    <dt className="text-muted">Champ</dt>
-                    <dd>
-                      <Code>{e.champ_bt}</Code>
-                    </dd>
-                  </>
-                )}
-                {e.categorie_xsd && (
-                  <>
-                    <dt className="text-muted">Catégorie</dt>
-                    <dd>
-                      <Code>{e.categorie_xsd}</Code>
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </Disclosure>
-          </div>
-          {xml && e.extrait_xml && <XmlSnippet xml={e.extrait_xml} />}
-        </div>
-      </div>
-    </article>
-  )
-}
-
-export function StructureAndRules({ report }: { report: CanonicalReport }) {
-  const xsdErrors = report.erreurs.filter((e) => e.niveau === 'SYNTAXIQUE XSD')
-  const rules = report.erreurs.filter((e) => e.niveau === 'REGLE METIER')
-  const input = report.erreurs.filter((e) => e.niveau === 'CONTROLE ENTREE')
-  const scope = report.portee_validation
-  const advanced = xsdErrors.some((e) => e.categorie_xsd)
-  let n = 0
-  return (
-    <div className="space-y-8">
-      {input.length > 0 && (
-        <section aria-labelledby="in-t" className="space-y-3">
-          <GroupTitle id="in-t" icon={<CircleDashed className="size-4 text-neutral" aria-hidden />} title="Contrôle d’entrée" sub="Le document n’a pas pu être contrôlé jusqu’au bout." />
-          {input.map((e) => (
-            <ErrorCard key={n} e={e} index={n++} />
-          ))}
-        </section>
+    <div className="space-y-4">
+      {(loc || e.ligne) && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
+          <MapPin className="size-3.5 shrink-0 text-muted" aria-hidden />
+          <span className="text-muted">Emplacement</span>
+          {loc && <Code>{loc}</Code>}
+          {e.ligne && <span className="num text-xs text-muted">ligne {e.ligne}</span>}
+          {e.occurrences && e.occurrences > 1 && <span className="text-xs text-muted">{e.occurrences} occurrences</span>}
+        </p>
       )}
 
-      <section aria-labelledby="xsd-t" className="space-y-3">
-        <GroupTitle
-          id="xsd-t"
-          icon={report.xsd_status === 'PASSED' ? <CircleCheck className="size-4 text-ok" aria-hidden /> : report.xsd_status === 'FAILED' ? <CircleX className="size-4 text-err" aria-hidden /> : <CircleDashed className="size-4 text-neutral" aria-hidden />}
-          title="Structure XSD"
-          sub={
-            report.xsd_status === 'PASSED'
-              ? `Conforme au schéma ${report.xsd_used}.`
-              : report.xsd_status === 'FAILED'
-                ? `${xsdErrors.length} écart${xsdErrors.length > 1 ? 's' : ''} au schéma ${report.xsd_used} : les règles métier n’ont pas été exécutées.`
-                : 'Non exécutée : le document n’a pas atteint cette étape.'
-          }
-        />
-        {report.xsd_status === 'FAILED' && !advanced && (
-          <p className="rounded-md bg-surface-2 p-3 text-sm text-ink-2">La validation XSD avancée n’est pas activée sur ce service : les erreurs sont présentées sans catégorie ni extrait XML.</p>
+      {(detail?.balise_attendue || detail?.balise_trouvee || e.niveau === 'REGLE METIER') && (
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-3">
+          {detail?.balise_trouvee && (
+            <div>
+              <dt className="text-xs text-muted">Trouvé</dt>
+              <dd className="mt-0.5">
+                <Code>{detail.balise_trouvee}</Code>
+              </dd>
+            </div>
+          )}
+          {detail?.balise_attendue && (
+            <div>
+              <dt className="text-xs text-muted">Attendu</dt>
+              <dd className="mt-0.5">
+                <Code>{detail.balise_attendue}</Code>
+              </dd>
+            </div>
+          )}
+          {e.niveau === 'REGLE METIER' && (
+            <div>
+              <dt className="text-xs text-muted">Valeur lue</dt>
+              <dd className="num mt-0.5 font-semibold">{e.valeur_recue ?? <span className="font-normal text-muted">absente</span>}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      <div className="flex gap-3 rounded-md border border-primary-soft bg-primary-soft p-3.5 text-sm text-primary-ink">
+        <Lightbulb className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <p>
+          <span className="font-semibold">Recommandation. </span>
+          {e.recommandation}
+          {e.confiance_recommandation && <span className="ml-1 text-xs opacity-80">({CONF[e.confiance_recommandation]})</span>}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        {e.extrait_xml && (
+          <button type="button" aria-expanded={xml} onClick={() => setXml(!xml)} className="cursor-pointer text-sm font-semibold text-primary-ink hover:underline dark:text-primary">
+            {xml ? 'Masquer l’extrait XML' : 'Voir l’extrait XML'}
+          </button>
         )}
-        {xsdErrors.map((e) => (
-          <ErrorCard key={n} e={e} index={n++} />
-        ))}
-      </section>
-
-      <section aria-labelledby="rules-t" className="space-y-3">
-        <GroupTitle
-          id="rules-t"
-          icon={report.ruleset_used.length ? rules.length ? <CircleX className="size-4 text-err" aria-hidden /> : <CircleCheck className="size-4 text-ok" aria-hidden /> : <CircleDashed className="size-4 text-neutral" aria-hidden />}
-          title="Règles métier"
-          sub={report.ruleset_used.length ? (rules.length ? `${rules.length} violation${rules.length > 1 ? 's' : ''} constatée${rules.length > 1 ? 's' : ''}.` : 'Aucune violation sur les règles exécutées.') : 'Non exécutées pour ce document.'}
-        />
-        {rules.map((e) => (
-          <ErrorCard key={n} e={e} index={n++} />
-        ))}
-        {scope && <ScopePanel report={report} />}
-      </section>
+        <Disclosure summary="Références techniques">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+            <dt className="text-muted">Référence</dt>
+            <dd>
+              <Code>{e.code}</Code>
+            </dd>
+            {e.champ_bt && (
+              <>
+                <dt className="text-muted">Champ</dt>
+                <dd>
+                  <Code>{e.champ_bt}</Code>
+                </dd>
+              </>
+            )}
+          </dl>
+        </Disclosure>
+      </div>
+      {xml && e.extrait_xml && <XmlSnippet xml={e.extrait_xml} />}
     </div>
   )
 }
 
-function GroupTitle({ id, icon, title, sub }: { id: string; icon: React.ReactNode; title: string; sub: string }) {
-  return (
-    <div className="flex items-start gap-2.5">
-      <span className="mt-1">{icon}</span>
-      <div>
-        <h3 id={id} className="text-md font-bold">
-          {title}
-        </h3>
-        <p className="text-sm text-ink-2">{sub}</p>
-      </div>
-    </div>
-  )
+function norm(s: string) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
 
-/** Portée réelle : ce qui a été évalué, ce qui ne s'applique pas, et la mention exacte du service. */
-export function ScopePanel({ report }: { report: CanonicalReport }) {
-  const s = report.portee_validation!
+/**
+ * Tableau des points à corriger : recherche plein texte, filtre par nature, et détail dépliable par ligne.
+ * Le contenu provient intégralement du rapport ; aucun regroupement ni calcul n'est ajouté.
+ */
+export function ErrorTable({ errors }: { errors: ReportError[] }) {
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<Kind | 'all'>('all')
+  const [open, setOpen] = useState<Set<number>>(() => new Set(errors.length === 1 ? [0] : []))
+  const searchId = useId()
+
+  const counts = useMemo(() => {
+    const c: Record<Kind, number> = { format: 0, contenu: 0, entree: 0 }
+    errors.forEach((e) => c[kindOf(e)]++)
+    return c
+  }, [errors])
+  const kinds = (Object.keys(counts) as Kind[]).filter((k) => counts[k] > 0)
+
+  const rows = useMemo(() => {
+    const q = norm(query.trim())
+    return errors
+      .map((e, i) => ({ e, i }))
+      .filter(({ e }) => kind === 'all' || kindOf(e) === kind)
+      .filter(({ e }) => !q || norm([e.message, e.recommandation, e.code, e.zone_metier, e.nom_champ, e.champ_bt, where(e)].filter(Boolean).join(' ')).includes(q))
+  }, [errors, query, kind])
+
+  function toggle(i: number) {
+    setOpen((s) => {
+      const n = new Set(s)
+      if (n.has(i)) n.delete(i)
+      else n.add(i)
+      return n
+    })
+  }
+
   return (
-    <div className="panel-quiet p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-bold">Portée du contrôle · {s.referentiel}</p>
-        <Badge size="sm" tone="neutral">
-          Couverture partielle
-        </Badge>
-      </div>
-      <p className="mt-2 max-w-prose text-sm text-ink-2">{s.mention}</p>
-      {s.regles_appelees > 0 && (
-        <>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            <Figure label="Règles évaluées" value={s.regles_evaluees} of={s.regles_appelees} tone="teal" />
-            <Figure label="En violation" value={s.regles_en_violation} of={s.regles_evaluees} tone={s.regles_en_violation ? 'err' : 'neutral'} />
-            <Figure label="Non applicables à ce document" value={s.regles_non_evaluees} of={s.regles_appelees} tone="neutral" />
-          </div>
-          {s.detail_non_evaluees.length > 0 && (
-            <Disclosure className="mt-4" summary={`Voir les ${s.detail_non_evaluees.length} règles non applicables`}>
-              <ul className="flex flex-wrap gap-1.5">
-                {s.detail_non_evaluees.map((d) => (
-                  <li key={d.regle}>
-                    <Code>{d.regle}</Code>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted">Motif commun : {s.detail_non_evaluees[0].explication}.</p>
-            </Disclosure>
+    <div className="panel overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+        <label htmlFor={searchId} className="relative min-w-0 flex-1 basis-56">
+          <span className="sr-only">Rechercher dans les erreurs</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <input id={searchId} type="text" enterKeyHint="search" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : message, champ, emplacement…" className="field h-9 pl-9 pr-8 text-sm" />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded text-muted hover:text-ink" aria-label="Effacer la recherche">
+              <X className="size-3.5" aria-hidden />
+            </button>
           )}
-        </>
-      )}
-    </div>
-  )
-}
+        </label>
+        {kinds.length > 1 && (
+          <div role="group" aria-label="Filtrer par nature" className="flex flex-wrap gap-1">
+            {(['all', ...kinds] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kind === k}
+                onClick={() => setKind(k)}
+                className={clsx(
+                  'h-8 cursor-pointer rounded-md border px-2.5 text-xs font-semibold transition-colors duration-1',
+                  kind === k ? 'border-primary bg-primary-soft text-primary-ink' : 'border-line text-ink-2 hover:bg-surface-2',
+                )}
+              >
+                {k === 'all' ? 'Toutes' : KIND_LABEL[k]} <span className="num font-medium opacity-75">{k === 'all' ? errors.length : counts[k]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="num ml-auto text-xs text-muted" aria-live="polite">
+          {rows.length === errors.length ? `${errors.length} au total` : `${rows.length} sur ${errors.length}`}
+        </p>
+      </div>
 
-function Figure({ label, value, of, tone }: { label: string; value: number; of: number; tone: 'teal' | 'err' | 'neutral' }) {
-  return (
-    <div>
-      <p className="text-xs text-muted">{label}</p>
-      <p className="num mb-1.5 text-lg font-bold">
-        {value} <span className="text-sm font-medium text-muted">/ {of}</span>
-      </p>
-      <Meter value={value} max={of} tone={tone} label={`${label} : ${value} sur ${of}`} />
+      <div className="hidden grid-cols-[3rem_12rem_minmax(0,1fr)_2.5rem] border-b border-line bg-surface-2 px-4 py-2 text-xs font-semibold text-muted md:grid" aria-hidden>
+        <span>N°</span>
+        <span>Nature</span>
+        <span>Erreur</span>
+        <span />
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted">Aucune erreur ne correspond à cette recherche.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {rows.map(({ e, i }) => {
+            const expanded = open.has(i)
+            const loc = where(e)
+            return (
+              <li key={i}>
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={`err-d-${i}`}
+                  onClick={() => toggle(i)}
+                  className={clsx('grid w-full cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)_1.75rem] items-start gap-x-3 gap-y-1.5 px-4 py-3.5 text-left transition-colors duration-1 hover:bg-surface-2 md:grid-cols-[3rem_12rem_minmax(0,1fr)_2.5rem] md:gap-x-0', expanded && 'bg-surface-2')}
+                >
+                  <span className="num pt-0.5 text-sm font-semibold text-muted">{i + 1}</span>
+                  <span className="col-start-2 row-start-2 md:col-start-auto md:row-start-auto md:pr-3">
+                    <TypeBadge e={e} />
+                  </span>
+                  <span className="col-start-2 row-start-1 min-w-0 md:col-start-auto md:row-start-auto">
+                    <span className="block font-semibold leading-snug text-ink">{e.message}</span>
+                    {(e.zone_metier || e.nom_champ || loc) && (
+                      <span className="mt-1 block truncate text-xs text-muted">
+                        {[e.zone_metier, e.nom_champ].filter(Boolean).join(' · ')}
+                        {(e.zone_metier || e.nom_champ) && loc && ' · '}
+                        {loc && <span className="font-mono">{loc}</span>}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown className={clsx('col-start-3 row-start-1 mt-0.5 size-4 justify-self-end text-muted transition-transform duration-2 md:col-start-auto md:row-start-auto', expanded && 'rotate-180')} aria-hidden />
+                </button>
+                {expanded && (
+                  <div id={`err-d-${i}`} className="border-t border-line bg-surface px-4 py-4 md:pl-[4rem] md:pr-[3.5rem] lg:pl-[16rem]">
+                    <ErrorDetail e={e} />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }

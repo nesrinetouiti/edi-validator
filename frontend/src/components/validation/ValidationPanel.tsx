@@ -83,7 +83,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
               }}
               className={clsx(
                 'flex flex-col items-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors duration-2',
-                drag ? 'border-teal bg-teal-soft' : 'border-line-strong bg-surface hover:border-ink-2',
+                drag ? 'border-primary bg-primary-soft' : 'border-line-strong bg-surface hover:border-ink-2',
               )}
             >
               <span className="grid size-12 place-items-center rounded-xl bg-surface-2 text-ink-2" aria-hidden>
@@ -99,7 +99,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
             </div>
           ) : (
             <div className="panel flex flex-wrap items-center gap-4 p-4">
-              <span className="grid size-11 place-items-center rounded-lg bg-teal-soft text-teal-ink">
+              <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-ink">
                 <FileCode2 className="size-5" aria-hidden />
               </span>
               <div className="min-w-0 flex-1 basis-40">

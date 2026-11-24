@@ -15,7 +15,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Manrope Variable"', 'Manrope', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'Consolas', 'monospace'],
       },
       fontSize: {
@@ -37,7 +37,7 @@ export default {
         muted: v('muted'),
         night: { DEFAULT: v('night'), 2: v('night-2'), 3: v('night-3'), line: v('night-line'), ink: v('night-ink'), muted: v('night-muted'), accent: v('night-accent'), 'accent-hover': v('night-accent-hover'), 'on-accent': v('night-on-accent') },
         field: v('field-line'),
-        teal: { DEFAULT: v('teal'), hover: v('teal-hover'), press: v('teal-press'), soft: v('teal-soft'), ink: v('teal-ink'), on: v('on-teal') },
+        primary: { DEFAULT: v('primary'), hover: v('primary-hover'), press: v('primary-press'), soft: v('primary-soft'), ink: v('primary-ink'), on: v('on-primary') },
         ok: tone('ok'),
         warn: tone('warn'),
         err: tone('err'),
@@ -45,6 +45,8 @@ export default {
         prio: tone('prio'),
         chart: { grid: v('chart-grid'), axis: v('chart-axis'), pos: v('chart-pos'), neg: v('chart-neg'), neutral: v('chart-neutral') },
       },
+      // Inter n'est chargée qu'en 400–700 : « extrabold » reste au gras réel.
+      fontWeight: { extrabold: '700' },
       borderRadius: { xs: 'var(--radius-xs)', sm: 'var(--radius-sm)', md: 'var(--radius-md)', lg: 'var(--radius-lg)', xl: 'var(--radius-xl)' },
       boxShadow: { 1: 'var(--shadow-1)', pop: 'var(--shadow-pop)' },
       transitionTimingFunction: { out: 'var(--ease-out)', 'in-out': 'var(--ease-in-out)' },

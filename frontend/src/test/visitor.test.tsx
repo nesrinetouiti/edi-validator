@@ -125,6 +125,26 @@ describe('page visiteur, service réel simulé', () => {
     await waitFor(() => expect(document.querySelectorAll('#resultat select option')).toHaveLength(2))
   })
 
+  it('filtre les erreurs avec la recherche', async () => {
+    const two = report({
+      nb_erreurs: 2,
+      erreurs: [
+        { niveau: 'REGLE METIER', code: 'BR-CO-15', regle: 'BR-CO-15', message: 'Le total TTC ne correspond pas.', recommandation: 'Recalculez le total TTC.', ligne: null, colonne: null },
+        { niveau: 'REGLE METIER', code: 'BR-02', regle: 'BR-02', message: 'Le numéro de facture est absent.', recommandation: 'Renseignez le numéro.', ligne: null, colonne: null },
+      ],
+    })
+    serve(['r1'], two)
+    const { container } = mount()
+    pick(container)
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    const search = await screen.findByLabelText('Rechercher dans les erreurs')
+    expect(screen.getByText('2 au total')).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'numero' } })
+    expect(screen.getByText('1 sur 2')).toBeInTheDocument()
+    expect(screen.queryByText('Le total TTC ne correspond pas.')).toBeNull()
+    expect(screen.getByText('Le numéro de facture est absent.')).toBeInTheDocument()
+  })
+
   it('affiche le rapport JSON coloré dans une fenêtre', async () => {
     serve(['r1'])
     const { container } = mount()

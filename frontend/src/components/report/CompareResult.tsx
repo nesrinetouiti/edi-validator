@@ -27,7 +27,7 @@ export function Result({ a, b, summary, relation }: { a: CanonicalReport; b: Can
                 {CATS[k]} · {n}
               </Badge>
             ))}
-          {relation && <Badge size="sm" tone="teal">B est la version corrigée de A</Badge>}
+          {relation && <Badge size="sm" tone="primary">B est la version corrigée de A</Badge>}
         </div>
       )}
 

@@ -1,4 +1,7 @@
-@import '@fontsource-variable/manrope/index.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import './styles/tokens.css';
@@ -11,11 +14,11 @@
   html {
     background: var(--ground);
     color: var(--ink);
-    font-family: 'Manrope Variable', Manrope, system-ui, sans-serif;
+    font-family: Inter, system-ui, sans-serif;
     font-size: 100%;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    font-feature-settings: 'cv11', 'ss01';
+    font-feature-settings: 'cv11';
   }
   body {
     @apply text-base;
@@ -37,7 +40,7 @@
   h4 {
     color: var(--ink);
     text-wrap: balance;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.011em;
   }
   p {
     text-wrap: pretty;
@@ -66,7 +69,7 @@
   input,
   textarea,
   select {
-    caret-color: var(--teal);
+    caret-color: var(--primary);
   }
 }
 
@@ -91,15 +94,15 @@
     color: var(--muted);
   }
   .link {
-    color: var(--teal-ink);
+    color: var(--primary-ink);
     text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--teal) 45%, transparent);
+    text-decoration-color: color-mix(in srgb, var(--primary) 45%, transparent);
   }
   :root[data-theme='dark'] .link {
-    color: var(--teal);
+    color: var(--primary);
   }
   .link:hover {
-    text-decoration-color: var(--teal);
+    text-decoration-color: var(--primary);
   }
   .field {
     @apply h-10 w-full rounded-md px-3 text-base;
@@ -131,7 +134,7 @@
     tab-size: 2;
   }
   /* Coloration JSON (fenêtre du rapport) */
-  .json-key { color: var(--teal-ink); font-weight: 600; }
+  .json-key { color: var(--primary-ink); font-weight: 600; }
   .json-string { color: var(--ok-ink); }
   .json-number { color: var(--prio-ink); }
   .json-bool { color: var(--warn-ink); font-weight: 600; }
@@ -159,7 +162,7 @@
     position: absolute;
     inset: 0;
     width: 40%;
-    background: linear-gradient(90deg, transparent, var(--teal), transparent);
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
     animation: slide 1.4s var(--ease-in-out) infinite;
   }
 }

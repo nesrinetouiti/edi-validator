@@ -6,7 +6,7 @@ import clsx from 'clsx'
  */
 export function LogoMark({ variant = 'contained', size = 32, className, title }: { variant?: 'contained' | 'glyph' | 'mono' | 'reversed'; size?: number; className?: string; title?: string }) {
   const rails = variant === 'reversed' || variant === 'contained' ? 'var(--brand-ivory)' : variant === 'mono' ? 'currentColor' : 'var(--ink)'
-  const check = variant === 'mono' ? 'currentColor' : variant === 'contained' || variant === 'reversed' ? 'var(--brand-teal)' : 'var(--teal)'
+  const check = variant === 'mono' ? 'currentColor' : variant === 'contained' || variant === 'reversed' ? 'var(--brand-teal)' : 'var(--primary)'
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} className={clsx('shrink-0', className)} role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title}>
       {variant === 'contained' && (
