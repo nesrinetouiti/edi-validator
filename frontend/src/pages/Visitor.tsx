@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo } from '@/components/brand/Logo'
 import { ErrorState } from '@/components/feedback/States'
+import { Result } from '@/components/report/CompareResult'
 import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
 import { ErrorCard } from '@/components/report/Findings'
@@ -14,10 +15,9 @@ import { Segmented } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
 import { COMPLIANCE, profileInfo } from '@/lib/labels'
+import { SOURCES } from '@/lib/sources'
 import { useComparison, useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
-import { Result } from './Compare'
-import { SOURCES } from './Sources'
 
 const SECTIONS = [
   { id: 'valider', label: 'Valider' },
@@ -419,7 +419,7 @@ export default function Visitor() {
         >
           <div className="space-y-8">
             {!current ? (
-              <Waiting>Les corrections proposées pour votre document apparaîtront ici. L’exemple « Structure à corriger » en propose une.</Waiting>
+              <Waiting>Les corrections proposées pour votre document apparaîtront ici.</Waiting>
             ) : !r ? (
               <Skeleton className="h-40" />
             ) : (
@@ -438,7 +438,7 @@ export default function Visitor() {
           title="Analyse des montants"
           lead="Un avis complémentaire sur les montants : ressemblent-ils à ceux d’une facture habituelle ? Cet avis ne change jamais le résultat de la validation."
         >
-          {!current ? <Waiting>L’analyse de votre document apparaîtra ici. L’exemple « Facture CII atypique » montre un signal à examiner.</Waiting> : !r ? <Skeleton className="h-40" /> : <PlainAnalysis report={r} />}
+          {!current ? <Waiting>L’analyse de votre document apparaîtra ici.</Waiting> : !r ? <Skeleton className="h-40" /> : <PlainAnalysis report={r} />}
         </Section>
 
         <Section id="sources" title="Sources et référentiels" lead="Les normes officielles de la facturation électronique sur lesquelles s’appuie le service.">

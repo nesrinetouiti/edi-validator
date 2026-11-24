@@ -1,20 +1,17 @@
 import clsx from 'clsx'
 import { ArrowRight, Check, Download, EyeOff, FileLock2, Hand, Loader2, Wrench } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/provider'
 import { ApiError, type ApplyResponse, type CanonicalReport, type CorrectionProposal } from '@/api/contracts'
-import { ErrorState } from '@/components/feedback/States'
+import { ErrorState, StateCard } from '@/components/feedback/States'
 import { ComplianceBadge } from '@/components/status/Status'
 import { Badge, Button, Code } from '@/components/ui/core'
 import { Dialog } from '@/components/ui/overlays'
-import { demo, useDemo } from '@/demo/store'
 import { useCaps } from '@/lib/caps'
 import { CORRECTION_TYPES } from '@/lib/labels'
 import { saveDownload, useCorrections } from '@/lib/queries'
-import { StateCard } from './Analysis'
 import { XmlSnippet } from './Findings'
 
 type Phase = { kind: 'idle' } | { kind: 'applying'; step: 'candidate' | 'revalidation'; ids: string[] } | { kind: 'done'; res: ApplyResponse; report: CanonicalReport } | { kind: 'error'; error: unknown }
@@ -22,7 +19,7 @@ type Phase = { kind: 'idle' } | { kind: 'applying'; step: 'candidate' | 'revalid
 /** `onOpenReport` (page unique) remplace les liens vers une autre page ; `onRevalidated` reçoit l'identifiant du rapport du document corrigé. */
 export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void }) {
   const caps = useCaps()
-  const dismissed = useDemo((s) => !!s.dismissed[reportId])
+  const [dismissed, setDismissed] = useState(false)
   const q = useCorrections(reportId, caps.corrections)
   const qc = useQueryClient()
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
@@ -72,7 +69,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
   if (dismissed)
     return (
       <StateCard icon={<EyeOff className="size-5" aria-hidden />} title="Corrections ignorées">
-        Le document original reste la référence ; rien n’a été modifié. <button type="button" className="link font-semibold" onClick={() => demo.set((s) => ({ dismissed: Object.fromEntries(Object.entries(s.dismissed).filter(([k]) => k !== reportId)) as Record<string, true> }))}>Afficher de nouveau les propositions</button>
+        Le document original reste la référence ; rien n’a été modifié. <button type="button" className="link font-semibold" onClick={() => setDismissed(false)}>Afficher de nouveau les propositions</button>
       </StateCard>
     )
 
@@ -115,7 +112,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
               <span className="num font-bold text-ink">{proposals.length}</span> proposition{proposals.length > 1 ? 's' : ''} · <span className="num font-bold text-ink">{safe.length}</span> correction{safe.length > 1 ? 's' : ''} sûre{safe.length > 1 ? 's' : ''}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" icon={<EyeOff className="size-4" aria-hidden />} onClick={() => demo.set((s) => ({ dismissed: { ...s.dismissed, [reportId]: true } }))}>
+              <Button variant="ghost" icon={<EyeOff className="size-4" aria-hidden />} onClick={() => setDismissed(true)}>
                 Ignorer les corrections
               </Button>
               <Button variant="primary" disabled={!cap.apply_enabled || !cap.bulk_enabled || safe.length === 0 || phase.kind === 'applying'} onClick={() => apply(safe.map((p) => p.id), { all: true })}>
@@ -283,14 +280,10 @@ function DoneCard({ res, report, onBack, onOpenReport }: { res: ApplyResponse; r
           >
             Télécharger XML corrigé
           </Button>
-          {onOpenReport ? (
+          {onOpenReport && (
             <Button variant="primary" iconRight={<ArrowRight className="size-4" aria-hidden />} onClick={() => onOpenReport(res.report_id)}>
               Voir le nouveau rapport
             </Button>
-          ) : (
-            <Link to={`/rapports/${res.report_id}`} className="inline-flex h-10 items-center gap-2 rounded-md bg-teal px-4 text-sm font-semibold text-teal-on shadow-1 hover:bg-teal-hover">
-              Voir le nouveau rapport <ArrowRight className="size-4" aria-hidden />
-            </Link>
           )}
         </div>
       </div>
@@ -316,11 +309,6 @@ function AppliedView({ report, parentId, onOpenReport }: { report: CanonicalRepo
           </Button>
           {parentId && onOpenReport && (
             <Button onClick={() => onOpenReport(parentId)}>Voir le rapport de l’original</Button>
-          )}
-          {parentId && !onOpenReport && (
-            <Link to={`/rapports/${parentId}`} className="inline-flex h-10 items-center gap-2 rounded-md border border-line-strong px-4 text-sm font-semibold hover:bg-surface-2">
-              Voir le rapport de l’original
-            </Link>
           )}
         </div>
       </div>

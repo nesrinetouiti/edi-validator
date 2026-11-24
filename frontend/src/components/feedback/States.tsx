@@ -44,3 +44,15 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     </div>
   )
 }
+
+export function StateCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-4 rounded-lg border border-line bg-surface p-5">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">{icon}</span>
+      <div>
+        <p className="font-bold">{title}</p>
+        <div className="mt-1 max-w-prose text-sm text-ink-2">{children}</div>
+      </div>
+    </div>
+  )
+}

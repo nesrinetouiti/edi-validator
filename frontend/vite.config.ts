@@ -20,7 +20,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
           ui: ['@radix-ui/react-dialog', '@radix-ui/react-tabs', '@radix-ui/react-tooltip', '@tanstack/react-query', 'sonner'],
         },
       },
@@ -33,8 +32,6 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    // Les tests d'écran du prototype tournent sur la démonstration ; realApi est testé à part, fetch simulé.
-    env: { VITE_USE_DEMO: 'true' },
     globals: true,
     setupFiles: ['src/test/setup.ts'],
   },

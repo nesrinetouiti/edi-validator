@@ -2,8 +2,8 @@ import clsx from 'clsx'
 import { useState } from 'react'
 import type { AiAnalysis, ZScoreItem } from '@/api/contracts'
 import { Segmented } from '@/components/ui/overlays'
-import { FEATURE_LABELS } from '@/demo/analysis'
 import { money, num, signed } from '@/lib/format'
+import { FEATURE_LABELS } from '@/lib/labels'
 
 const p3 = (v: number) => v.toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 

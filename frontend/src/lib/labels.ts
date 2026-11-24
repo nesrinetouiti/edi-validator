@@ -7,20 +7,16 @@ export interface ProfileInfo {
   short: string
   docType: 'Facture' | 'Avoir'
   syntax: string
-  referentiel: string
-  coverage: string
-  autoDetect: string
-  explicitOnly?: boolean
 }
 
 /** Les six profils V1. Tous sont « partiellement pris en charge » par le service (profile_status). */
 export const PROFILES: ProfileInfo[] = [
-  { id: 'EN16931_CORE_UBL_INVOICE', name: 'EN 16931 — Facture UBL', short: 'EN 16931 · Facture', docType: 'Facture', syntax: 'UBL 2.1', referentiel: 'EN 16931 (CEN/TC 434)', coverage: '38 règles appelées sur l’exemple de référence', autoDetect: 'Reconnu par son identifiant de spécification' },
-  { id: 'EN16931_CORE_UBL_CREDITNOTE', name: 'EN 16931 — Avoir UBL', short: 'EN 16931 · Avoir', docType: 'Avoir', syntax: 'UBL 2.1', referentiel: 'EN 16931 (CEN/TC 434)', coverage: '30 règles appelées sur l’exemple de référence', autoDetect: 'Reconnu par son identifiant de spécification' },
-  { id: 'PEPPOL_BIS_UBL_INVOICE', name: 'Peppol BIS Billing — Facture UBL', short: 'Peppol · Facture', docType: 'Facture', syntax: 'UBL 2.1', referentiel: 'Peppol BIS Billing 3.0', coverage: '78 règles appelées sur l’exemple de référence (EN 16931 et Peppol)', autoDetect: 'Reconnu par ses marqueurs Peppol' },
-  { id: 'PEPPOL_BIS_UBL_CREDITNOTE', name: 'Peppol BIS Billing — Avoir UBL', short: 'Peppol · Avoir', docType: 'Avoir', syntax: 'UBL 2.1', referentiel: 'Peppol BIS Billing 3.0', coverage: '57 règles appelées sur l’exemple de référence (EN 16931 et Peppol)', autoDetect: 'Reconnu par ses marqueurs Peppol' },
-  { id: 'CII_D16B_INVOICE', name: 'EN 16931 — Facture CII D16B', short: 'CII D16B · Facture', docType: 'Facture', syntax: 'UN/CEFACT CII D16B', referentiel: 'EN 16931 (CII D16B)', coverage: '74 règles et gardes appelées sur l’exemple de référence', autoDetect: 'Choisi par compatibilité de structure, version non établie' },
-  { id: 'AIFE_BASE_UBL_INVOICE', name: 'AIFE BASE — Facture UBL (Chorus Pro)', short: 'AIFE BASE · Facture', docType: 'Facture', syntax: 'UBL 2.1', referentiel: 'AIFE, parcours historique', coverage: '19 règles historiques, parcours complet', autoDetect: 'Jamais reconnu automatiquement', explicitOnly: true },
+  { id: 'EN16931_CORE_UBL_INVOICE', name: 'EN 16931 — Facture UBL', short: 'EN 16931 · Facture', docType: 'Facture', syntax: 'UBL 2.1' },
+  { id: 'EN16931_CORE_UBL_CREDITNOTE', name: 'EN 16931 — Avoir UBL', short: 'EN 16931 · Avoir', docType: 'Avoir', syntax: 'UBL 2.1' },
+  { id: 'PEPPOL_BIS_UBL_INVOICE', name: 'Peppol BIS Billing — Facture UBL', short: 'Peppol · Facture', docType: 'Facture', syntax: 'UBL 2.1' },
+  { id: 'PEPPOL_BIS_UBL_CREDITNOTE', name: 'Peppol BIS Billing — Avoir UBL', short: 'Peppol · Avoir', docType: 'Avoir', syntax: 'UBL 2.1' },
+  { id: 'CII_D16B_INVOICE', name: 'EN 16931 — Facture CII D16B', short: 'CII D16B · Facture', docType: 'Facture', syntax: 'UN/CEFACT CII D16B' },
+  { id: 'AIFE_BASE_UBL_INVOICE', name: 'AIFE BASE — Facture UBL (Chorus Pro)', short: 'AIFE BASE · Facture', docType: 'Facture', syntax: 'UBL 2.1' },
 ]
 
 export const profileInfo = (id: string | null | undefined) => PROFILES.find((p) => p.id === id)
@@ -100,4 +96,15 @@ export const AI_REASONS: Record<string, string> = {
   'FEATURES_UNAVAILABLE:XSD_NOT_PASSED': 'La structure du document n’est pas valide : les caractéristiques nécessaires à l’analyse n’ont pas pu être extraites.',
   'FEATURES_UNAVAILABLE:RATE_BREAKDOWN_INCOMPLETE': 'La ventilation de TVA est incomplète : les caractéristiques nécessaires à l’analyse ne peuvent pas être calculées de façon fiable.',
   'FEATURES_UNAVAILABLE:PIPELINE_NOT_COMPLETED': 'Les contrôles du document n’ont pas été menés jusqu’au bout : l’analyse n’a pas été lancée.',
+}
+
+/** Libellés des caractéristiques de l’analyse des montants. */
+export const FEATURE_LABELS: Record<string, string> = {
+  total_ht: 'Total hors TVA',
+  total_tva: 'Total de TVA',
+  ratio_tva_ht: 'Rapport TVA / hors TVA',
+  taux_tva: 'Taux de TVA dominant',
+  nb_ventilations_tva: 'Nombre de ventilations de TVA',
+  nb_lignes: 'Nombre de lignes',
+  ecart_tva_ventilations_ht: 'Écart entre la TVA et ses ventilations',
 }

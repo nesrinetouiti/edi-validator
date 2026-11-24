@@ -316,18 +316,14 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Interface unique d'accès aux données. Le prototype n'en fournit qu'une implémentation de démonstration
- * (src/demo/demoApi.ts) ; l'intégration future en ajoutera une, branchée sur l'API réelle, sans toucher aux écrans.
- */
+/** Interface unique d'accès au service (implémentation : src/api/realApi.ts). */
 export interface EdiApi {
   health(): Promise<Health>
   session(): Promise<SessionState>
   startSession(): Promise<SessionState>
   renewSession(): Promise<SessionState>
   endSession(): Promise<void>
-  /** Le fichier réel est transmis au service ; la démonstration n'en lit que le nom et la taille. */
-  validate(file: File | { name: string; size: number }, target: ProfileId | null, scenario?: string): Promise<ValidationResponse>
+  validate(file: File, target: ProfileId | null): Promise<ValidationResponse>
   report(id: string): Promise<CanonicalReport>
   invoices(params: { page: number; size: number }): Promise<InvoiceList>
   compare(leftId: string, rightId: string): Promise<Comparison>

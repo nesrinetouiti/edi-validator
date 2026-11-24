@@ -1,99 +1,12 @@
 import clsx from 'clsx'
-import { ArrowLeftRight, Columns2 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
 import type { CanonicalReport } from '@/api/contracts'
-import { EmptyState, ErrorState } from '@/components/feedback/States'
 import { ComplianceBadge, PriorityBadge } from '@/components/status/Status'
-import { Badge, Button, Code, Skeleton } from '@/components/ui/core'
-import { useDemo } from '@/demo/store'
+import { Badge, Code } from '@/components/ui/core'
 import { dateTime, money, num } from '@/lib/format'
 import { LEVELS, profileShort } from '@/lib/labels'
-import { useComparison, useInvoices, useReport } from '@/lib/queries'
 
 const CATS: Record<string, string> = { PROFILE: 'Profil', STATUS: 'Statut', ERROR: 'Erreurs et règles', AMOUNT: 'Montants', TAX: 'TVA', AI: 'Analyse', METADATA: 'Métadonnées' }
-
-export default function Compare() {
-  const [params, setParams] = useSearchParams()
-  const a = params.get('gauche')
-  const b = params.get('droite')
-  const list = useInvoices(1, 200)
-  const ra = useReport(a ?? undefined)
-  const rb = useReport(b ?? undefined)
-  const cmp = useComparison(a, b)
-  const entries = useDemo((s) => s.entries)
-  const items = list.data?.items ?? []
-  const set = (k: 'gauche' | 'droite', v: string) => {
-    const p = new URLSearchParams(params)
-    if (v) p.set(k, v)
-    else p.delete(k)
-    setParams(p, { replace: true })
-  }
-  const label = (id: string) => {
-    const i = items.find((x) => x.report_id === id)
-    return i ? `${i.facture_id === 'INCONNU' ? 'Numéro non lu' : i.facture_id} · ${dateTime(i.date)}` : id
-  }
-
-  return (
-    <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-extrabold tracking-[-0.025em]">Comparer des documents</h2>
-        <p className="mt-1 max-w-prose text-ink-2">Deux rapports enregistrés, côte à côte. La comparaison lit les rapports existants : rien n’est revalidé.</p>
-      </header>
-
-      <div className="panel grid items-end gap-3 p-4 md:grid-cols-[1fr_auto_1fr]">
-        <Picker label="Document A" value={a} onChange={(v) => set('gauche', v)} items={items.map((i) => ({ id: i.report_id, label: label(i.report_id) }))} exclude={b} />
-        <Button
-          variant="ghost"
-          className="justify-self-center"
-          icon={<ArrowLeftRight className="size-4" aria-hidden />}
-          disabled={!a || !b}
-          onClick={() => {
-            const p = new URLSearchParams()
-            if (b) p.set('gauche', b)
-            if (a) p.set('droite', a)
-            setParams(p, { replace: true })
-          }}
-        >
-          Inverser
-        </Button>
-        <Picker label="Document B" value={b} onChange={(v) => set('droite', v)} items={items.map((i) => ({ id: i.report_id, label: label(i.report_id) }))} exclude={a} />
-      </div>
-
-      {list.isError ? (
-        <ErrorState error={list.error} />
-      ) : !a || !b ? (
-        <EmptyState title="Choisissez deux documents" icon={<Columns2 className="size-5" aria-hidden />} action={<Link to="/historique" className="link text-sm font-semibold">Sélectionner depuis l’historique</Link>}>
-          Par exemple une version originale et sa version corrigée, ou deux factures d’un même fournisseur.
-        </EmptyState>
-      ) : ra.isLoading || rb.isLoading ? (
-        <Skeleton className="h-96" />
-      ) : ra.isError || rb.isError ? (
-        <ErrorState error={ra.error ?? rb.error} />
-      ) : (
-        <Result a={ra.data!} b={rb.data!} summary={cmp.data?.summary} relation={entries.find((e) => e.summary.report_id === b)?.summary.parent_validation_id === entries.find((e) => e.summary.report_id === a)?.summary.validation_id} />
-      )}
-    </div>
-  )
-}
-
-function Picker({ label, value, onChange, items, exclude }: { label: string; value: string | null; onChange: (v: string) => void; items: { id: string; label: string }[]; exclude: string | null }) {
-  return (
-    <label className="block min-w-0">
-      <span className="mb-1 block text-xs font-bold text-ink-2">{label}</span>
-      <select className="field" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choisir un rapport…</option>
-        {items
-          .filter((i) => i.id !== exclude)
-          .map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.label}
-            </option>
-          ))}
-      </select>
-    </label>
-  )
-}
 
 export function Result({ a, b, summary, relation }: { a: CanonicalReport; b: CanonicalReport; summary?: { total: number; by_category: Record<string, number> }; relation: boolean }) {
   const fa = a.analyse_ia?.features

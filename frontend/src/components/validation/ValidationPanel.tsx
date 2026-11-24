@@ -3,38 +3,28 @@ import { Check, FileCode2, FileX2, RefreshCw, Trash2, UploadCloud } from 'lucide
 import { useId, useRef, useState, type DragEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/provider'
-import { ApiError, type ProfileId } from '@/api/contracts'
+import type { ProfileId } from '@/api/contracts'
 import { ErrorState } from '@/components/feedback/States'
 import { Button } from '@/components/ui/core'
 import { useCaps } from '@/lib/caps'
 import { bytes } from '@/lib/format'
 import { PROFILES } from '@/lib/labels'
 
-/** Factures d'exemple synthétiques du projet (tests/manual_validation), servies par l'interface. */
-const SAMPLES = [
-  { file: 'facture-peppol-conforme.xml', title: 'Facture Peppol conforme', hint: 'Plusieurs taux de TVA, remise et frais' },
-  { file: 'facture-peppol-remise-incoherente.xml', title: 'Remise incohérente', hint: 'Une règle métier Peppol en échec' },
-  { file: 'facture-structure-a-corriger.xml', title: 'Structure à corriger', hint: 'Ordre des totaux inversé, correction proposée' },
-  { file: 'facture-cii-montants-atypiques.xml', title: 'Facture CII atypique', hint: 'Conforme, montants très élevés' },
-  { file: 'avoir-erreurs-multiples.xml', title: 'Avoir avec plusieurs erreurs', hint: 'Incohérences de calcul EN 16931' },
-]
-
 const LIMIT_MB = 120
 
 export function ValidationPanel({ onValidated }: { onValidated: (reportId: string, fileName: string) => void }) {
   const qc = useQueryClient()
   const caps = useCaps()
-  const [file, setFile] = useState<{ file: File; sample: boolean } | null>(null)
+  const [file, setFile] = useState<{ file: File } | null>(null)
   const [target, setTarget] = useState<ProfileId | 'auto'>('auto')
   const [refused, setRefused] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
   const [running, setRunning] = useState(false)
-  const [loadingSample, setLoadingSample] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const input = useRef<HTMLInputElement>(null)
   const hint = useId()
 
-  function accept(f: File | undefined, sample = false) {
+  function accept(f: File | undefined) {
     setError(null)
     if (!f) return
     const lower = f.name.toLowerCase()
@@ -51,21 +41,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
       return
     }
     setRefused(null)
-    setFile({ file: f, sample })
-  }
-
-  async function pickSample(name: string) {
-    setLoadingSample(name)
-    try {
-      const res = await fetch(`${import.meta.env.BASE_URL}samples/${name}`)
-      if (!res.ok) throw new ApiError(res.status, 'SAMPLE_UNAVAILABLE', 'Ce fichier d’exemple est indisponible.', '')
-      accept(new File([await res.blob()], name, { type: 'application/xml' }), true)
-      setTarget('auto')
-    } catch (e) {
-      setError(e)
-    } finally {
-      setLoadingSample(null)
-    }
+    setFile({ file: f })
   }
 
   async function run() {
@@ -130,7 +106,6 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
                 <p className="truncate font-mono text-sm font-medium">{file.file.name}</p>
                 <p className="num text-xs text-muted">
                   XML · {bytes(file.file.size)}
-                  {file.sample && ' · exemple synthétique du projet'}
                 </p>
               </div>
               <div className="flex w-full justify-end gap-1 sm:w-auto">
@@ -161,36 +136,6 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
               <p>{refused}</p>
             </div>
           )}
-        </div>
-
-        <div>
-          <h3 className="text-sm font-bold">Pas de fichier sous la main ?</h3>
-          <p className="mt-0.5 text-sm text-ink-2">Essayez une facture d’exemple : ce sont des documents synthétiques, sans donnée réelle.</p>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {SAMPLES.map((s) => {
-              const active = file?.sample && file.file.name === s.file
-              return (
-                <li key={s.file}>
-                  <button
-                    type="button"
-                    disabled={running || loadingSample !== null}
-                    onClick={() => pickSample(s.file)}
-                    aria-pressed={active}
-                    className={clsx(
-                      'flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border bg-surface px-3.5 py-3 text-left transition-colors duration-1 disabled:cursor-wait',
-                      active ? 'border-teal shadow-[0_0_0_1px_var(--teal)]' : 'border-line hover:border-line-strong hover:bg-surface-2',
-                    )}
-                  >
-                    <FileCode2 className={clsx('mt-0.5 size-4 shrink-0', active ? 'text-teal' : 'text-muted')} aria-hidden />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">{s.title}</span>
-                      <span className="block text-xs text-muted">{loadingSample === s.file ? 'Chargement…' : s.hint}</span>
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
         </div>
 
         <div>
