@@ -126,7 +126,7 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
   const [data, setData] = useState<{ before: MirrorSource; after: MirrorSource } | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
-  const [mode, setMode] = useState<'diff' | 'all'>('diff')
+  const [mode, setMode] = useState<'diff' | 'all'>('all')
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
 
   useEffect(() => {
@@ -162,7 +162,7 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
       <div className="flex flex-wrap items-center gap-3">
         <p className="num text-sm text-ink-2" aria-live="polite">
           {result.identical ? (
-            'Les deux fichiers sont identiques.'
+            <span role="status" className="font-semibold text-warn-ink">Les deux fichiers sont identiques : aucune correction n’a été apportée.</span>
           ) : (
             <>
               <span className="font-semibold text-err-ink">{result.removed} ligne{result.removed > 1 ? 's' : ''} retirée{result.removed > 1 ? 's' : ''} ou modifiée{result.removed > 1 ? 's' : ''}</span>
@@ -179,8 +179,8 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'diff', label: 'Différences' },
-              { value: 'all', label: 'Fichier entier' },
+              { value: 'all', label: 'Facture entière' },
+              { value: 'diff', label: 'Différences seules' },
             ]}
           />
         </div>

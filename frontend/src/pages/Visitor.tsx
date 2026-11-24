@@ -485,11 +485,12 @@ function BeforeAfter({ before, after, onOpen, sources }: { before: string; after
       {canMirror && (
         <section aria-labelledby="miroir-t" className="space-y-2">
           <h4 id="miroir-t" className="text-sm font-semibold">
-            Le fichier, avant et après, en miroir
+            La facture entière, avant et après : la partie corrigée est en vert
           </h4>
           <MirrorView
             key={`${before}|${after}`}
             load={load}
+            height=""
             action={
               <Button size="sm" icon={<Maximize2 className="size-3.5" aria-hidden />} onClick={() => setMirror(true)}>
                 Plein écran
