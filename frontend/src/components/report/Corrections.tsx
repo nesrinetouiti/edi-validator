@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { ArrowRight, Check, Download, EyeOff, FileCode2, FileLock2, Hand, Loader2, Sparkles, Wrench } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { ArrowRight, Check, Download, EyeOff, FileCode2, FileLock2, Hand, Loader2, Columns2, Wrench } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/provider'
@@ -19,7 +19,7 @@ import type { MirrorSource } from './XmlMirror'
 type Phase = { kind: 'idle' } | { kind: 'applying'; step: 'candidate' | 'revalidation'; ids: string[] } | { kind: 'done'; res: ApplyResponse; report: CanonicalReport } | { kind: 'error'; error: unknown }
 
 /** `onOpenReport` (page unique) remplace les liens vers une autre page ; `onRevalidated` reçoit l'identifiant du rapport du document corrigé. */
-export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated, source, onGenerated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void }) {
+export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated, source, onGenerated, generated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void; generated?: boolean }) {
   const caps = useCaps()
   const [dismissed, setDismissed] = useState(false)
   const q = useCorrections(reportId, caps.corrections)
@@ -31,7 +31,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
   if (report.corrections_appliquees?.length) return <AppliedView report={report} parentId={parentId} onOpenReport={onOpenReport} />
   if (!caps.corrections)
     return report.erreurs.length ? (
-      <SuggestedFixes report={report} source={source} onGenerated={onGenerated} />
+      <SuggestedFixes report={report} source={source} onGenerated={onGenerated} generated={generated} />
     ) : (
       <StateCard icon={<Wrench className="size-5" aria-hidden />} title="Rien à corriger">
         Ce document ne présente aucune erreur.
@@ -47,7 +47,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
     return (
       existing ??
       (report.erreurs.length ? (
-        <SuggestedFixes report={report} source={source} onGenerated={onGenerated} />
+        <SuggestedFixes report={report} source={source} onGenerated={onGenerated} generated={generated} />
       ) : (
         <StateCard icon={<Check className="size-5" aria-hidden />} title="Rien à corriger">
           Ce document ne présente aucune erreur.
@@ -449,7 +449,8 @@ async function findCorrectedReport(runId: string): Promise<string | null> {
  * corrigée (solution XML) et peut produire la version corrigée du fichier, aussitôt revalidée par le service.
  * Les autres erreurs gardent la recommandation du service : rien n'est deviné par l'interface.
  */
-function SuggestedFixes({ report, source, onGenerated }: { report: CanonicalReport; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void }) {
+/** `generated` : la version corrigée de ce document existe déjà dans la visite (elle n'est jamais produite deux fois). */
+function SuggestedFixes({ report, source, onGenerated, generated = false }: { report: CanonicalReport; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void; generated?: boolean }) {
   const n = report.erreurs.length
   const plans = useMemo(() => {
     if (!source) return null
@@ -477,6 +478,15 @@ function SuggestedFixes({ report, source, onGenerated }: { report: CanonicalRepo
     }
   }
 
+  // Production automatique, une seule fois par document : la version corrigée s'affiche sans action du visiteur.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || generated || !onGenerated || !source || !fixes.length) return
+    started.current = true
+    void generate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generated, source, fixes.length])
+
   // Erreurs réglées par le fichier corrigé : celles qui reçoivent une modification et celles qui en découlent.
   const k = (plans ?? []).filter((p) => 'fix' in p || p.reason === 'consequence').length
   const edits = new Set(fixes.map((f) => f.line)).size
@@ -491,7 +501,9 @@ function SuggestedFixes({ report, source, onGenerated }: { report: CanonicalRepo
             {n > 1 ? `Les ${n} corrections à apporter` : 'La correction à apporter'}
           </h3>
           <p className="text-sm text-ink-2">
-            {k > 0
+            {k > 0 && generated
+              ? 'Le site a corrigé le fichier pour vous et le service l’a revalidé entièrement : la facture corrigée s’affiche plus bas, en miroir de l’original.'
+              : k > 0
               ? k === n
                 ? 'Le service a établi la bonne valeur : le site prépare la version corrigée pour vous, puis le service la revalide entièrement.'
                 : `Le service a établi la bonne valeur pour ${k} de ces erreurs : le site les corrige pour vous ; les autres restent à corriger dans votre logiciel.`
@@ -500,9 +512,14 @@ function SuggestedFixes({ report, source, onGenerated }: { report: CanonicalRepo
                 : 'Le service n’indique pas de valeur de remplacement : appliquez la solution dans votre logiciel.'}
           </p>
         </div>
-        {k > 0 && onGenerated && (
-          <Button variant="primary" loading={running} icon={<Sparkles className="size-4" aria-hidden />} onClick={generate}>
-            {running ? 'Correction et revalidation…' : edits > 1 ? `Corriger le fichier (${edits} modifications)` : 'Corriger le fichier'}
+        {k > 0 && onGenerated && (running || (!generated && error === null)) && (
+          <p className="flex items-center gap-2 text-sm font-semibold text-primary-ink" aria-live="polite">
+            <Loader2 className="size-4 animate-spin" aria-hidden /> Correction du fichier et revalidation…
+          </p>
+        )}
+        {k > 0 && generated && !running && (
+          <Button variant="primary" icon={<Columns2 className="size-4" aria-hidden />} onClick={() => document.getElementById('comparaison')?.scrollIntoView({ behavior: 'smooth' })}>
+            Voir la version corrigée ({edits} modification{edits > 1 ? 's' : ''})
           </Button>
         )}
       </header>

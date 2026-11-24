@@ -190,7 +190,7 @@ describe('page visiteur, service réel simulé', () => {
     expect(within(panel).getByText('Le total TTC ne correspond pas.')).toBeInTheDocument()
   })
 
-  it('corrige le fichier lui-même, le fait revalider et l’affiche en miroir', async () => {
+  it('corrige le fichier lui-même sans clic, le fait revalider et l’affiche en miroir', async () => {
     const wrong = report({
       erreurs: [{ niveau: 'REGLE METIER', code: 'REJ_SEMAN', regle: 'BR-S-9', message: 'Le montant de TVA est faux.', recommandation: 'Corrigez le montant de TVA.', ligne: 2, colonne: null, balise_xml: 'cbc:TaxAmount (TaxSubtotal)', valeur_recue: '340.0', valeur_attendue: '240.0' }],
     })
@@ -224,11 +224,12 @@ describe('page visiteur, service réel simulé', () => {
     const fixes = document.getElementById('corrections')!
     const solution = await within(fixes).findByLabelText('Ligne 2 : 340.00 remplacé par 240.00')
     expect([...solution.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['3', '2'])
-    fireEvent.click(within(fixes).getByRole('button', { name: /Corriger le fichier/ }))
     const panel = (await screen.findByText('Avant et après correction')).closest('#comparaison') as HTMLElement
     expect(sent[1]).toBe('<a>\n  <cbc:TaxAmount currencyID="EUR">240.00</cbc:TaxAmount>\n</a>')
     await waitFor(() => expect(panel.querySelectorAll('[aria-label="Fichiers avant et après, ligne par ligne"] mark')).toHaveLength(2))
     expect(within(panel).getByText('avant.corrige.xml')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(sent).toHaveLength(2)
   })
 
   it('montre en miroir une version déposée par le visiteur', async () => {

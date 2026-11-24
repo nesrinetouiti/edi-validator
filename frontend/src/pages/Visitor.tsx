@@ -611,14 +611,14 @@ export default function Visitor() {
     show(id)
   }
 
-  function revalidated(after: string, fileName?: string, file?: File) {
+  function revalidated(after: string, fileName?: string, file?: File, scroll = true) {
     if (!current) return
     if (file) keep(after, file)
     const parent = visits.find((v) => v.id === current)
     const name = fileName ?? (parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé')
     setVisits((v) => [{ id: after, fileName: name, label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
     setPair({ before: current, after })
-    if (fileName) setTimeout(() => go('comparaison'), 120)
+    if (fileName && scroll) setTimeout(() => go('comparaison'), 120)
   }
 
   const parentOfCurrent = pair && current === pair.after ? pair.before : null
@@ -668,7 +668,7 @@ export default function Visitor() {
         <Section
           id="corrections"
           title="Correction assistée"
-          lead="Le site prépare la correction de chaque erreur, avec sa solution XML, puis produit la version corrigée et vous la montre en miroir de l’original. Rien n’est appliqué sans votre accord, et votre fichier d’origine n’est jamais modifié."
+          lead="Le site prépare la correction de chaque erreur, avec sa solution XML, produit aussitôt la version corrigée et vous la montre en miroir de l’original. Votre fichier d’origine n’est jamais modifié."
         >
           <div className="space-y-8">
             {!current ? (
@@ -684,7 +684,8 @@ export default function Visitor() {
                 onOpenReport={(id) => show(id)}
                 onRevalidated={(id) => revalidated(id)}
                 source={sources[current]}
-                onGenerated={(id, name, file) => revalidated(id, name, file)}
+                onGenerated={(id, name, file) => revalidated(id, name, file, false)}
+                generated={!!pair && pair.before === current}
               />
             )}
             {pair && (
