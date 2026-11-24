@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { ArrowRight, Check, Download, EyeOff, FileLock2, Hand, Loader2, Wrench } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowRight, Check, Download, EyeOff, FileCode2, FileLock2, Hand, Loader2, Sparkles, Wrench } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/provider'
@@ -12,12 +12,14 @@ import { Dialog } from '@/components/ui/overlays'
 import { useCaps } from '@/lib/caps'
 import { CORRECTION_TYPES } from '@/lib/labels'
 import { saveDownload, useCorrections } from '@/lib/queries'
+import { applyFixes, changedSpan, correctedName, planFix, resolvePlans, splitLines, type Fix } from '@/lib/autofix'
 import { XmlSnippet } from './Findings'
+import type { MirrorSource } from './XmlMirror'
 
 type Phase = { kind: 'idle' } | { kind: 'applying'; step: 'candidate' | 'revalidation'; ids: string[] } | { kind: 'done'; res: ApplyResponse; report: CanonicalReport } | { kind: 'error'; error: unknown }
 
 /** `onOpenReport` (page unique) remplace les liens vers une autre page ; `onRevalidated` reçoit l'identifiant du rapport du document corrigé. */
-export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void }) {
+export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRevalidated, source, onGenerated }: { reportId: string; report: CanonicalReport; parentId: string | null; onOpenReport?: (id: string) => void; onRevalidated?: (newReportId: string) => void; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void }) {
   const caps = useCaps()
   const [dismissed, setDismissed] = useState(false)
   const q = useCorrections(reportId, caps.corrections)
@@ -29,7 +31,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
   if (report.corrections_appliquees?.length) return <AppliedView report={report} parentId={parentId} onOpenReport={onOpenReport} />
   if (!caps.corrections)
     return report.erreurs.length ? (
-      <SuggestedFixes report={report} />
+      <SuggestedFixes report={report} source={source} onGenerated={onGenerated} />
     ) : (
       <StateCard icon={<Wrench className="size-5" aria-hidden />} title="Rien à corriger">
         Ce document ne présente aucune erreur.
@@ -45,7 +47,7 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
     return (
       existing ??
       (report.erreurs.length ? (
-        <SuggestedFixes report={report} />
+        <SuggestedFixes report={report} source={source} onGenerated={onGenerated} />
       ) : (
         <StateCard icon={<Check className="size-5" aria-hidden />} title="Rien à corriger">
           Ce document ne présente aucune erreur.
@@ -216,23 +218,68 @@ function ProposalCard({ p, index, applyEnabled, busy, onApply }: { p: Correction
           </div>
         )}
 
+        <ProposalSolution p={p} />
+
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {p.extrait_xml && (
+          {p.extrait_xml && p.type !== 'ADD_TAG' && (
             <Button size="sm" variant="secondary" aria-expanded={xml} onClick={() => setXml(!xml)}>
               {xml ? 'Masquer l’extrait XML' : 'Voir extrait XML'}
             </Button>
           )}
           {manual ? (
-            <p className="text-sm text-ink-2">À corriger dans votre logiciel : déposez ensuite la version corrigée ci-dessous pour la comparer à l’original.</p>
+            <p className="text-sm text-ink-2">Le service ne peut pas fixer cette valeur lui-même : reportez la solution dans votre logiciel.</p>
           ) : (
             <Button size="sm" variant={p.destructive ? 'secondary' : 'primary'} disabled={!applyEnabled || busy} onClick={onApply}>
               Appliquer cette correction
             </Button>
           )}
         </div>
-        {xml && p.extrait_xml && <XmlSnippet xml={p.extrait_xml} note={p.note} />}
+        {xml && p.extrait_xml && p.type !== 'ADD_TAG' && <XmlSnippet xml={p.extrait_xml} note={p.note} />}
       </div>
     </li>
+  )
+}
+
+/** Solution XML d'une proposition du service, écrite à partir de ses seules balises (contenus non affichés : « … »). */
+function ProposalSolution({ p }: { p: CorrectionProposal }) {
+  const parent = (p.chemin.split('/').filter(Boolean).pop() ?? '').replace(/\[.*?\]/g, '')
+  let body: ReactNode = null
+  if ((p.type === 'MOVE_TAG' || p.type === 'REORDER_BLOCK') && p.balise_attendue && parent) {
+    const now = (p.balise_trouvee ?? '').split(', ')
+    const target = p.balise_attendue.split(', ')
+    body = (
+      <>
+        <span className="block">{`<${parent}>`}</span>
+        {target.map((t, i) => (
+          <span key={i} className={clsx('block pl-4', now[i] !== t && 'bg-ok-soft font-semibold text-ok-ink')}>
+            {`<${t}>…</${t}>`}
+          </span>
+        ))}
+        <span className="block">{`</${parent}>`}</span>
+      </>
+    )
+  } else if (p.type === 'ADD_TAG' && p.extrait_xml) {
+    return (
+      <div className="mt-4">
+        <p className="flex items-center gap-2 text-xs font-semibold text-muted">
+          <FileCode2 className="size-3.5" aria-hidden /> Solution XML à compléter
+        </p>
+        <XmlSnippet xml={p.extrait_xml} note={p.note} />
+      </div>
+    )
+  } else if (p.type === 'REMOVE_TAG' && p.balise_trouvee) {
+    body = <span className="block bg-err-soft text-err-ink line-through">{`<${p.balise_trouvee}/>`}</span>
+  }
+  if (!body) return null
+  return (
+    <figure className="mt-4">
+      <figcaption className="mb-1 flex items-center gap-2 text-xs font-semibold text-muted">
+        <FileCode2 className="size-3.5" aria-hidden /> Solution XML{parent ? ` · dans ${parent}` : ''}
+      </figcaption>
+      <pre className="xml-block" tabIndex={0} aria-label="Solution XML">
+        {body}
+      </pre>
+    </figure>
   )
 }
 
@@ -398,66 +445,165 @@ async function findCorrectedReport(runId: string): Promise<string | null> {
 }
 
 /**
- * Corrections à apporter quand le service ne propose pas de correction automatique : pour chaque erreur, ce qui ne va
- * pas, où, la valeur lue et la recommandation du service. Rien n'est déduit par l'interface.
+ * Corrections à apporter. Pour une erreur de contenu dont le service donne la valeur attendue, le site prépare la ligne
+ * corrigée (solution XML) et peut produire la version corrigée du fichier, aussitôt revalidée par le service.
+ * Les autres erreurs gardent la recommandation du service : rien n'est deviné par l'interface.
  */
-function SuggestedFixes({ report }: { report: CanonicalReport }) {
+function SuggestedFixes({ report, source, onGenerated }: { report: CanonicalReport; source?: MirrorSource; onGenerated?: (reportId: string, fileName: string, file: File) => void }) {
   const n = report.erreurs.length
+  const plans = useMemo(() => {
+    if (!source) return null
+    const lines = splitLines(source.text)
+    return resolvePlans(report.erreurs.map((e) => planFix(lines, e)))
+  }, [report, source])
+  const fixes = (plans ?? []).flatMap((p) => ('fix' in p ? [p.fix] : []))
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+
+  async function generate() {
+    if (!source || !fixes.length) return
+    setError(null)
+    setRunning(true)
+    try {
+      const { text } = applyFixes(source.text, fixes)
+      const name = correctedName(source.name)
+      const file = new File([text], name, { type: 'application/xml' })
+      const res = await api.validate(file, report.profile_id)
+      onGenerated?.(res.report_id, name, file)
+    } catch (e) {
+      setError(e)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  // Erreurs réglées par le fichier corrigé : celles qui reçoivent une modification et celles qui en découlent.
+  const k = (plans ?? []).filter((p) => 'fix' in p || p.reason === 'consequence').length
+  const edits = new Set(fixes.map((f) => f.line)).size
   return (
     <section className="panel overflow-hidden" aria-labelledby="fixes-t">
       <header className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink">
           <Wrench className="size-4" aria-hidden />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-64">
           <h3 id="fixes-t" className="text-md font-semibold">
             {n > 1 ? `Les ${n} corrections à apporter` : 'La correction à apporter'}
           </h3>
           <p className="text-sm text-ink-2">
-            {report.xsd_status === 'FAILED'
-              ? n > 1
-                ? 'Ces erreurs de structure ne peuvent pas être corrigées automatiquement : appliquez ces corrections dans votre logiciel.'
-                : 'Cette erreur de structure ne peut pas être corrigée automatiquement : appliquez cette correction dans votre logiciel.'
-              : n > 1
-                ? 'Ces erreurs portent sur le contenu de la facture : seul votre logiciel de facturation peut fixer la bonne valeur.'
-                : 'Cette erreur porte sur le contenu de la facture : seul votre logiciel de facturation peut fixer la bonne valeur.'}{' '}
-            Déposez ensuite la version corrigée ci-dessous pour la comparer à l’original.
+            {k > 0
+              ? k === n
+                ? 'Le service a établi la bonne valeur : le site prépare la version corrigée pour vous, puis le service la revalide entièrement.'
+                : `Le service a établi la bonne valeur pour ${k} de ces erreurs : le site les corrige pour vous ; les autres restent à corriger dans votre logiciel.`
+              : report.xsd_status === 'FAILED'
+                ? 'Le service n’indique pas de valeur de remplacement pour ces erreurs de structure : appliquez la solution dans votre logiciel.'
+                : 'Le service n’indique pas de valeur de remplacement : appliquez la solution dans votre logiciel.'}
           </p>
         </div>
+        {k > 0 && onGenerated && (
+          <Button variant="primary" loading={running} icon={<Sparkles className="size-4" aria-hidden />} onClick={generate}>
+            {running ? 'Correction et revalidation…' : edits > 1 ? `Corriger le fichier (${edits} modifications)` : 'Corriger le fichier'}
+          </Button>
+        )}
       </header>
+      {error !== null && (
+        <div className="border-b border-line p-4">
+          <ErrorState error={error} onRetry={generate} />
+        </div>
+      )}
       <ol className="divide-y divide-line">
-        {report.erreurs.map((e, i) => (
-          <li key={i} className="grid gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[2rem_minmax(0,1fr)]">
-            <span className="num grid size-7 place-items-center rounded-md border border-line bg-surface-2 text-xs font-semibold text-ink-2">{i + 1}</span>
-            <div className="min-w-0 space-y-2">
-              <p className="font-semibold leading-snug">{e.message}</p>
-              {(e.balise_xml || e.chemin || e.valeur_recue !== undefined) && (
-                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
-                  {(e.balise_xml || e.chemin) && (
-                    <span>
-                      <span className="text-muted">Emplacement : </span>
-                      <Code>{e.balise_xml ?? e.chemin}</Code>
-                    </span>
-                  )}
-                  {e.niveau === 'REGLE METIER' && (
-                    <span>
-                      <span className="text-muted">Valeur actuelle : </span>
-                      <span className="num font-semibold text-ink">{e.valeur_recue ?? 'absente'}</span>
-                    </span>
-                  )}
+        {report.erreurs.map((e, i) => {
+          const plan = plans?.[i]
+          const fix = plan && 'fix' in plan ? plan.fix : null
+          return (
+            <li key={i} className="grid gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[2rem_minmax(0,1fr)]">
+              <span className="num grid size-7 place-items-center rounded-md border border-line bg-surface-2 text-xs font-semibold text-ink-2">{i + 1}</span>
+              <div className="min-w-0 space-y-2.5">
+                <p className="font-semibold leading-snug">{e.message}</p>
+                {(e.balise_xml || e.chemin || e.niveau === 'REGLE METIER') && (
+                  <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
+                    {(e.balise_xml || e.chemin) && (
+                      <span>
+                        <span className="text-muted">Emplacement : </span>
+                        <Code>{e.balise_xml ?? e.chemin}</Code>
+                      </span>
+                    )}
+                    {e.niveau === 'REGLE METIER' && (
+                      <span>
+                        <span className="text-muted">Valeur actuelle : </span>
+                        <span className="num font-semibold text-ink">{e.valeur_recue ?? 'absente'}</span>
+                      </span>
+                    )}
+                    {e.valeur_attendue && !(plan && 'reason' in plan && plan.reason === 'consequence') && (
+                      <span>
+                        <span className="text-muted">Valeur attendue : </span>
+                        <span className="num font-semibold text-ok-ink">{e.valeur_attendue}</span>
+                      </span>
+                    )}
+                  </p>
+                )}
+                <p className="flex gap-2 rounded-md bg-ok-soft px-3 py-2 text-sm text-ok-ink">
+                  <ArrowRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>
+                    <span className="font-semibold">Correction : </span>
+                    {e.recommandation}
+                  </span>
                 </p>
-              )}
-              <p className="flex gap-2 rounded-md bg-ok-soft px-3 py-2 text-sm text-ok-ink">
-                <ArrowRight className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>
-                  <span className="font-semibold">Correction : </span>
-                  {e.recommandation}
-                </span>
-              </p>
-            </div>
-          </li>
-        ))}
+                {fix ? (
+                  <XmlFix fix={fix} />
+                ) : e.extrait_xml ? (
+                  <div>
+                    <p className="text-xs font-semibold text-muted">Extrait XML concerné</p>
+                    <XmlSnippet xml={e.extrait_xml} />
+                  </div>
+                ) : plan && 'reason' in plan && plan.reason === 'consequence' ? (
+                  <p className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-ink-2">
+                    Aucune modification à cet endroit : cette erreur découle de la correction n° <span className="num font-semibold">{plan.of + 1}</span>, qui la fait disparaître.
+                  </p>
+                ) : plan && 'reason' in plan && plan.reason === 'conflict' ? (
+                  <p className="text-xs text-muted">Deux corrections du service se contredisent à cet endroit : la bonne valeur est à choisir dans votre logiciel.</p>
+                ) : plan && 'reason' in plan && plan.reason === 'not-found' ? (
+                  <p className="text-xs text-muted">La balise n’a pas pu être retrouvée sans ambiguïté dans le fichier : cette correction est à faire dans votre logiciel.</p>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
       </ol>
     </section>
+  )
+}
+
+/** Solution XML : la ligne du fichier telle qu'elle est, puis telle qu'elle sera dans la version corrigée. */
+function XmlFix({ fix }: { fix: Fix }) {
+  const [p, q] = changedSpan(fix.before, fix.after)
+  const pad = fix.before.length - fix.before.trimStart().length
+  const part = (text: string, tone: 'del' | 'add') => (
+    <>
+      {text.slice(pad, p)}
+      <mark className={clsx('rounded-[2px] px-px font-semibold', tone === 'del' ? 'bg-err/20 text-err-ink' : 'bg-ok/20 text-ok-ink')}>{text.slice(p, text.length - q)}</mark>
+      {text.slice(text.length - q)}
+    </>
+  )
+  return (
+    <figure>
+      <figcaption className="mb-1 flex items-center gap-2 text-xs font-semibold text-muted">
+        <FileCode2 className="size-3.5" aria-hidden /> Solution XML · ligne <span className="num">{fix.line}</span>
+      </figcaption>
+      <div className="overflow-x-auto rounded-md border border-line font-mono text-xs leading-6" tabIndex={0} aria-label={`Ligne ${fix.line} : ${fix.from} remplacé par ${fix.to}`}>
+        <p className="flex whitespace-pre bg-err-soft px-3 text-err-ink">
+          <span className="w-4 shrink-0 select-none" aria-hidden>
+            −
+          </span>
+          <span>{part(fix.before, 'del')}</span>
+        </p>
+        <p className="flex whitespace-pre border-t border-line bg-ok-soft px-3 text-ok-ink">
+          <span className="w-4 shrink-0 select-none" aria-hidden>
+            +
+          </span>
+          <span>{part(fix.after, 'add')}</span>
+        </p>
+      </div>
+    </figure>
   )
 }

@@ -1,10 +1,11 @@
 import clsx from 'clsx'
 import { ChevronsUpDown } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ErrorState } from '@/components/feedback/States'
 import { Segmented } from '@/components/ui/overlays'
 import { Skeleton } from '@/components/ui/core'
 import { Dialog } from '@/components/ui/overlays'
+import { changedSpan } from '@/lib/autofix'
 
 /**
  * Vue miroir avant / après : les deux fichiers XML côte à côte, lignes alignées, différences surlignées
@@ -110,7 +111,18 @@ export interface MirrorSource {
   text: string
 }
 
-export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenChange: (o: boolean) => void; load: () => Promise<{ before: MirrorSource; after: MirrorSource }> }) {
+export type MirrorLoad = () => Promise<{ before: MirrorSource; after: MirrorSource }>
+
+export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenChange: (o: boolean) => void; load: MirrorLoad }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} xl title="Avant / après, côte à côte" description="Le fichier d’origine à gauche, la version corrigée à droite. Les lignes retirées sont en rouge, les lignes ajoutées ou modifiées en vert.">
+      {open && <MirrorView load={load} height="max-h-[60dvh]" />}
+    </Dialog>
+  )
+}
+
+/** Vue miroir intégrée à la page (ou à la fenêtre plein écran). Le chargement a lieu au montage. */
+export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: MirrorLoad; height?: string; action?: ReactNode }) {
   const [data, setData] = useState<{ before: MirrorSource; after: MirrorSource } | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
@@ -118,7 +130,6 @@ export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenC
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
     setData(null)
     setError(null)
@@ -129,9 +140,9 @@ export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenC
     return () => {
       cancelled = true
     }
-    // `load` change à chaque rendu du parent : seule l'ouverture déclenche le chargement.
+    // `load` change à chaque rendu du parent : seul le montage (ou « Réessayer ») déclenche le chargement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, attempt])
+  }, [attempt])
 
   const result = useMemo(() => {
     if (!data) return null
@@ -143,91 +154,76 @@ export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenC
     return { tooBig: false as const, all, removed: changed.filter((r) => r.left).length, added: changed.filter((r) => r.right).length, identical: changed.length === 0 }
   }, [data])
 
+  if (error !== null) return <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} />
+  if (!data || !result) return <Skeleton className="h-64" />
+  if (result.tooBig) return <p className="rounded-md bg-surface-2 p-4 text-sm text-ink-2">Ces fichiers sont trop longs pour un affichage côte à côte ({MAX_LINES} lignes au plus). La comparaison des rapports reste disponible.</p>
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} xl title="Avant / après, côte à côte" description="Le fichier d’origine à gauche, la version corrigée à droite. Les lignes retirées sont en rouge, les lignes ajoutées ou modifiées en vert.">
-      {error !== null ? (
-        <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} />
-      ) : !data || !result ? (
-        <Skeleton className="h-[60dvh]" />
-      ) : result.tooBig ? (
-        <p className="rounded-md bg-surface-2 p-4 text-sm text-ink-2">Ces fichiers sont trop longs pour un affichage côte à côte ({MAX_LINES} lignes au plus). La comparaison des rapports reste disponible.</p>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="num text-sm text-ink-2" aria-live="polite">
-              {result.identical ? (
-                'Les deux fichiers sont identiques.'
-              ) : (
-                <>
-                  <span className="font-semibold text-err-ink">{result.removed} ligne{result.removed > 1 ? 's' : ''} retirée{result.removed > 1 ? 's' : ''} ou modifiée{result.removed > 1 ? 's' : ''}</span>
-                  {' · '}
-                  <span className="font-semibold text-ok-ink">{result.added} ligne{result.added > 1 ? 's' : ''} ajoutée{result.added > 1 ? 's' : ''} ou modifiée{result.added > 1 ? 's' : ''}</span>
-                </>
-              )}
-            </p>
-            <div className="ml-auto">
-              <Segmented
-                label="Lignes affichées"
-                size="sm"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: 'diff', label: 'Différences' },
-                  { value: 'all', label: 'Fichier entier' },
-                ]}
-              />
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-md border border-line">
-            <div className="grid grid-cols-2 border-b border-line bg-surface-2 text-xs font-semibold">
-              <p className="truncate px-3 py-2 text-ink-2">
-                Avant · <span className="font-mono font-medium">{data.before.name}</span>
-              </p>
-              <p className="truncate border-l border-line px-3 py-2 text-ink-2">
-                Après · <span className="font-mono font-medium">{data.after.name}</span>
-              </p>
-            </div>
-            <div className="max-h-[60dvh] overflow-auto font-mono text-xs leading-5" tabIndex={0} aria-label="Fichiers avant et après, ligne par ligne">
-              {(mode === 'all' ? result.all.map((row) => ({ row }) as Piece) : collapse(result.all, expanded)).map((p, i) =>
-                'gap' in p ? (
-                  <button
-                    key={`g${p.from}`}
-                    type="button"
-                    onClick={() =>
-                      setExpanded((s) => {
-                        const n = new Set(s)
-                        for (let k = p.from; k < p.from + p.gap; k++) n.add(k)
-                        return n
-                      })
-                    }
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 border-y border-line bg-surface-2 py-1 font-sans text-xs text-muted hover:text-ink"
-                  >
-                    <ChevronsUpDown className="size-3.5" aria-hidden /> {p.gap} ligne{p.gap > 1 ? 's' : ''} identique{p.gap > 1 ? 's' : ''}
-                  </button>
-                ) : (
-                  <MirrorRow key={i} row={p.row} />
-                ),
-              )}
-            </div>
-          </div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="num text-sm text-ink-2" aria-live="polite">
+          {result.identical ? (
+            'Les deux fichiers sont identiques.'
+          ) : (
+            <>
+              <span className="font-semibold text-err-ink">{result.removed} ligne{result.removed > 1 ? 's' : ''} retirée{result.removed > 1 ? 's' : ''} ou modifiée{result.removed > 1 ? 's' : ''}</span>
+              {' · '}
+              <span className="font-semibold text-ok-ink">{result.added} ligne{result.added > 1 ? 's' : ''} ajoutée{result.added > 1 ? 's' : ''} ou modifiée{result.added > 1 ? 's' : ''}</span>
+            </>
+          )}
+        </p>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {action}
+          <Segmented
+            label="Lignes affichées"
+            size="sm"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'diff', label: 'Différences' },
+              { value: 'all', label: 'Fichier entier' },
+            ]}
+          />
         </div>
-      )}
-    </Dialog>
+      </div>
+
+      <div className="overflow-hidden rounded-md border border-line">
+        <div className="grid grid-cols-2 border-b border-line bg-surface-2 text-xs font-semibold">
+          <p className="truncate px-3 py-2 text-ink-2">
+            Avant · <span className="font-mono font-medium">{data.before.name}</span>
+          </p>
+          <p className="truncate border-l border-line px-3 py-2 text-ink-2">
+            Après · <span className="font-mono font-medium">{data.after.name}</span>
+          </p>
+        </div>
+        <div className={clsx(height, 'overflow-auto font-mono text-xs leading-5')} tabIndex={0} aria-label="Fichiers avant et après, ligne par ligne">
+          {(mode === 'all' ? result.all.map((row) => ({ row }) as Piece) : collapse(result.all, expanded)).map((p, i) =>
+            'gap' in p ? (
+              <button
+                key={`g${p.from}`}
+                type="button"
+                onClick={() =>
+                  setExpanded((s) => {
+                    const n = new Set(s)
+                    for (let k = p.from; k < p.from + p.gap; k++) n.add(k)
+                    return n
+                  })
+                }
+                className="flex w-full cursor-pointer items-center justify-center gap-2 border-y border-line bg-surface-2 py-1 font-sans text-xs text-muted hover:text-ink"
+              >
+                <ChevronsUpDown className="size-3.5" aria-hidden /> {p.gap} ligne{p.gap > 1 ? 's' : ''} identique{p.gap > 1 ? 's' : ''}
+              </button>
+            ) : (
+              <MirrorRow key={i} row={p.row} />
+            ),
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 
-/** Partie modifiée d'une ligne : ce qui reste après le début et la fin communs aux deux versions. */
-function span(a: string, b: string): [number, number] {
-  let p = 0
-  while (p < a.length && p < b.length && a[p] === b[p]) p++
-  let q = 0
-  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++
-  return [p, q]
-}
-
 function MirrorRow({ row }: { row: Row }) {
-  const marks = row.kind === 'change' && row.left && row.right ? span(row.left.text, row.right.text) : null
+  const marks = row.kind === 'change' && row.left && row.right ? changedSpan(row.left.text, row.right.text) : null
   return (
     <div className="grid grid-cols-2">
       <Cell side={row.left} tone={row.kind === 'same' ? null : row.left ? 'del' : 'empty'} marks={marks} />

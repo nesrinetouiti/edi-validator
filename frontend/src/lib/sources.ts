@@ -6,7 +6,19 @@ export interface Source {
   version: string
   url: string
   host: string
+  group: SourceGroup
+  /** Formats du service qui s'appuient sur cette source. */
+  used: string[]
 }
+
+export type SourceGroup = 'europe' | 'france' | 'peppol' | 'syntax'
+
+export const SOURCE_GROUPS: { id: SourceGroup; title: string; lead: string }[] = [
+  { id: 'europe', title: 'Norme européenne', lead: 'Le socle commun : ce qu’une facture doit contenir et les règles de calcul.' },
+  { id: 'france', title: 'France', lead: 'Le cadre français de la facturation électronique et de Chorus Pro.' },
+  { id: 'peppol', title: 'Réseau Peppol', lead: 'Les règles d’échange entre entreprises sur le réseau Peppol.' },
+  { id: 'syntax', title: 'Formats XML', lead: 'La forme des fichiers : balises, ordre et structure.' },
+]
 
 /** Liens vérifiés le 23/11/2026 (réponse HTTP 200), sauf mention contraire. Aucun logo d'organisme : pas de caution implicite. */
 export const SOURCES: Source[] = [
@@ -17,6 +29,8 @@ export const SOURCES: Source[] = [
     version: 'Spécifications externes 3.1 (31/10/2025)',
     url: 'https://www.impots.gouv.fr/specifications-externes-b2b',
     host: 'impots.gouv.fr',
+    group: 'france',
+    used: ['AIFE BASE'],
   },
   {
     org: 'AIFE',
@@ -25,14 +39,18 @@ export const SOURCES: Source[] = [
     version: 'Site de documentation',
     url: 'https://communaute.chorus-pro.gouv.fr/',
     host: 'communaute.chorus-pro.gouv.fr',
+    group: 'france',
+    used: ['AIFE BASE'],
   },
   {
     org: 'CEN/TC 434',
     name: 'EN 16931 — artefacts de validation officiels',
-    role: 'Norme européenne de la facture électronique : modèle sémantique et règles métier (BR-…) pour UBL et CII.',
+    role: 'Le modèle de la facture électronique européenne et ses règles de calcul et de cohérence, pour les formats UBL et CII.',
     version: 'validation-1.3.16',
     url: 'https://github.com/ConnectingEurope/eInvoicing-EN16931/releases/tag/validation-1.3.16',
     host: 'github.com/ConnectingEurope',
+    group: 'europe',
+    used: ['EN 16931 (UBL)', 'CII D16B'],
   },
   {
     org: 'Commission européenne',
@@ -41,14 +59,18 @@ export const SOURCES: Source[] = [
     version: 'EN 16931-1:2017 et amendements',
     url: 'https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108971/Obtaining+a+copy+of+the+European+standard+on+eInvoicing',
     host: 'ec.europa.eu',
+    group: 'europe',
+    used: ['EN 16931 (UBL)', 'CII D16B'],
   },
   {
     org: 'OpenPeppol',
     name: 'Peppol BIS Billing 3.0',
-    role: 'Spécification d’échange du réseau Peppol, fondée sur EN 16931, avec ses règles propres (PEPPOL-EN16931-…).',
+    role: 'Les règles d’échange du réseau Peppol, qui s’ajoutent à celles de la norme européenne.',
     version: 'Billing 3.0 (version 3.0.21 utilisée)',
     url: 'https://docs.peppol.eu/poacc/billing/3.0/',
     host: 'docs.peppol.eu',
+    group: 'peppol',
+    used: ['Peppol BIS'],
   },
   {
     org: 'OASIS',
@@ -57,6 +79,8 @@ export const SOURCES: Source[] = [
     version: 'UBL 2.1, standard OASIS du 4 novembre 2013',
     url: 'https://docs.oasis-open.org/ubl/os-UBL-2.1/',
     host: 'docs.oasis-open.org',
+    group: 'syntax',
+    used: ['Factures et avoirs UBL'],
   },
   {
     org: 'UNECE / UN/CEFACT',
@@ -65,5 +89,7 @@ export const SOURCES: Source[] = [
     version: 'D16B (sous-ensemble SCRDM)',
     url: 'https://unece.org/trade/uncefact/xml-schemas',
     host: 'unece.org',
+    group: 'syntax',
+    used: ['CII D16B'],
   },
 ]

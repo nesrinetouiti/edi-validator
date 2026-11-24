@@ -80,9 +80,11 @@ function mount() {
   )
 }
 
-function pick(container: HTMLElement, name = 'facture.xml', type = 'application/xml') {
+/** Choisit un fichier ; pour un XML, attend que le contrôle local du contenu l'ait accepté. */
+async function pick(container: HTMLElement, name = 'facture.xml', type = 'application/xml', content = '<Invoice/>') {
   const input = container.querySelector('input[type=file]') as HTMLInputElement
-  fireEvent.change(input, { target: { files: [new File(['<Invoice/>'], name, { type })] } })
+  fireEvent.change(input, { target: { files: [new File([content], name, { type })] } })
+  if (name.endsWith('.xml') && content.trimStart().startsWith('<')) await waitFor(() => expect(screen.getByRole('button', { name: /Lancer la validation/ })).toBeEnabled())
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -91,7 +93,7 @@ describe('page visiteur, service réel simulé', () => {
   it('affiche le verdict, les chiffres clés et les étapes, sans décompte de règles', async () => {
     serve(['r1'])
     const { container } = mount()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     expect(await screen.findByText('1 erreur à corriger')).toBeInTheDocument()
     const result = document.getElementById('resultat')!
@@ -105,7 +107,7 @@ describe('page visiteur, service réel simulé', () => {
   it('refuse un PDF sans appeler le service', async () => {
     const fetchMock = serve(['r1'])
     const { container } = mount()
-    pick(container, 'facture.pdf', 'application/pdf')
+    await pick(container, 'facture.pdf', 'application/pdf')
     expect(await screen.findByRole('alert')).toHaveTextContent(/PDF/)
     expect(fetchMock.mock.calls.some(([u]) => u === '/api/validate')).toBe(false)
   })
@@ -114,13 +116,13 @@ describe('page visiteur, service réel simulé', () => {
     serve(['r1', 'r1', 'r2'])
     const { container } = mount()
     for (let i = 0; i < 2; i++) {
-      pick(container)
+      await pick(container)
       fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
       await screen.findByText('1 erreur à corriger')
       await waitFor(() => expect(screen.getByRole('button', { name: /Lancer la validation/ })).toBeEnabled())
     }
     expect(document.querySelector('#resultat select')).toBeNull()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     await waitFor(() => expect(document.querySelectorAll('#resultat select option')).toHaveLength(2))
   })
@@ -135,7 +137,7 @@ describe('page visiteur, service réel simulé', () => {
     })
     serve(['r1'], two)
     const { container } = mount()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     const search = await screen.findByLabelText('Rechercher dans les erreurs')
     expect(screen.getByText('2 au total')).toBeInTheDocument()
@@ -152,7 +154,7 @@ describe('page visiteur, service réel simulé', () => {
     expect(screen.getByRole('radio', { name: /Détection automatique/ })).toBeChecked()
     fireEvent.click(screen.getByRole('radio', { name: /Peppol BIS Billing — Avoir UBL/ }))
     expect(screen.getByRole('radio', { name: /Peppol BIS Billing — Avoir UBL/ })).toBeChecked()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     await screen.findByText('1 erreur à corriger')
     const call = fetchMock.mock.calls.find(([u]) => u === '/api/validate')!
@@ -177,7 +179,7 @@ describe('page visiteur, service réel simulé', () => {
       }),
     )
     const { container } = mount()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     await screen.findByText('1 erreur à corriger')
     const upload = await screen.findByTestId('corrected-input')
@@ -188,7 +190,48 @@ describe('page visiteur, service réel simulé', () => {
     expect(within(panel).getByText('Le total TTC ne correspond pas.')).toBeInTheDocument()
   })
 
-  it('affiche les deux fichiers côte à côte avec la modification surlignée', async () => {
+  it('corrige le fichier lui-même, le fait revalider et l’affiche en miroir', async () => {
+    const wrong = report({
+      erreurs: [{ niveau: 'REGLE METIER', code: 'REJ_SEMAN', regle: 'BR-S-9', message: 'Le montant de TVA est faux.', recommandation: 'Corrigez le montant de TVA.', ligne: 2, colonne: null, balise_xml: 'cbc:TaxAmount (TaxSubtotal)', valeur_recue: '340.0', valeur_attendue: '240.0' }],
+    })
+    const fixed = report({ statut: 'ACCEPTEE', code_statut: 250, nb_erreurs: 0, erreurs: [], compliance_status: 'COMPLIANT' })
+    const sent: string[] = []
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/health') return json(HEALTH)
+        if (url === '/api/session') return json({ detail: 'Not Found' }, 404)
+        if (url === '/api/validate' && init?.method === 'POST') {
+          n++
+          const f = (init.body as FormData).get('file') as File
+          sent.push(await new Promise<string>((ok) => {
+            const r = new FileReader()
+            r.onload = () => ok(String(r.result))
+            r.readAsText(f)
+          }))
+          return json({ result_type: 'EDI_REPORT', report_id: n === 1 ? 'r1' : 'r2', correlation_id: 'c', edi_report: n === 1 ? wrong : fixed })
+        }
+        if (url === '/api/reports/r1') return json(wrong)
+        if (url === '/api/reports/r2') return json(fixed)
+        return json({ error_code: 'NOT_FOUND', message: 'inconnu', correlation_id: 'c' }, 404)
+      }),
+    )
+    const { container } = mount()
+    await pick(container, 'avant.xml', 'application/xml', '<a>\n  <cbc:TaxAmount currencyID="EUR">340.00</cbc:TaxAmount>\n</a>')
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    const fixes = document.getElementById('corrections')!
+    const solution = await within(fixes).findByLabelText('Ligne 2 : 340.00 remplacé par 240.00')
+    expect([...solution.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['3', '2'])
+    fireEvent.click(within(fixes).getByRole('button', { name: /Corriger le fichier/ }))
+    const panel = (await screen.findByText('Avant et après correction')).closest('#comparaison') as HTMLElement
+    expect(sent[1]).toBe('<a>\n  <cbc:TaxAmount currencyID="EUR">240.00</cbc:TaxAmount>\n</a>')
+    await waitFor(() => expect(panel.querySelectorAll('[aria-label="Fichiers avant et après, ligne par ligne"] mark')).toHaveLength(2))
+    expect(within(panel).getByText('avant.corrige.xml')).toBeInTheDocument()
+  })
+
+  it('montre en miroir une version déposée par le visiteur', async () => {
     const fixed = report({ statut: 'ACCEPTEE', code_statut: 250, nb_erreurs: 0, erreurs: [], compliance_status: 'COMPLIANT' })
     let n = 0
     vi.stubGlobal(
@@ -206,25 +249,29 @@ describe('page visiteur, service réel simulé', () => {
       }),
     )
     const { container } = mount()
-    const input = container.querySelector('input[type=file]') as HTMLInputElement
-    fireEvent.change(input, { target: { files: [new File(['<a>\n<b>340.00</b>\n</a>'], 'avant.xml', { type: 'application/xml' })] } })
+    await pick(container, 'avant.xml', 'application/xml', '<a>\n<b>340.00</b>\n</a>')
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     await screen.findByText('1 erreur à corriger')
-    expect(screen.getByText('La correction à apporter')).toBeInTheDocument()
     fireEvent.change(await screen.findByTestId('corrected-input'), { target: { files: [new File(['<a>\n<b>240.00</b>\n</a>'], 'apres.xml', { type: 'application/xml' })] } })
-    const button = await screen.findByRole('button', { name: /côte à côte/ })
-    await waitFor(() => expect(button).toBeEnabled())
-    fireEvent.click(button)
+    fireEvent.click(await screen.findByRole('button', { name: /Plein écran/ }))
     const dialog = await screen.findByRole('dialog')
     await waitFor(() => expect(dialog.querySelectorAll('mark')).toHaveLength(2))
     expect([...dialog.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['3', '2'])
     expect(within(dialog).getByText('apres.xml')).toBeInTheDocument()
   })
 
+  it('refuse un fichier .xml qui ne contient pas de XML', async () => {
+    const fetchMock = serve(['r1'])
+    const { container } = mount()
+    await pick(container, 'faux.xml', 'application/xml', '%PDF-1.7 binaire')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ne contient pas de XML/)
+    expect(fetchMock.mock.calls.some(([u]) => u === '/api/validate')).toBe(false)
+  })
+
   it('affiche le rapport JSON coloré dans une fenêtre', async () => {
     serve(['r1'])
     const { container } = mount()
-    pick(container)
+    await pick(container)
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Voir le rapport JSON/ }))
     const dialog = await screen.findByRole('dialog')

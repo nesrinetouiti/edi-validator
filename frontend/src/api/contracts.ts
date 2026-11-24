@@ -47,6 +47,8 @@ export interface ReportError {
   nom_champ?: string | null
   balise_xml?: string | null
   valeur_recue?: string | null
+  /** Présente seulement quand la règle établit la valeur attendue (ex. montant recalculé). */
+  valeur_attendue?: string | null
   // XSD
   chemin?: string | null
   occurrences?: number

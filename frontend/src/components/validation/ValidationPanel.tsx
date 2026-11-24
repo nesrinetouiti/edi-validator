@@ -12,6 +12,21 @@ import { PROFILES } from '@/lib/labels'
 
 const LIMIT_MB = 120
 
+/** Premier caractère utile (après marque d'ordre des octets et espaces) : un document XML commence par « < ». */
+async function looksLikeXml(f: File) {
+  try {
+    const head = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result ?? ''))
+      r.onerror = () => reject(r.error)
+      r.readAsText(f.slice(0, 1024))
+    })
+    return head.replace(/^\uFEFF/, '').trimStart().startsWith('<')
+  } catch {
+    return true // lecture impossible : le service fera le contrôle
+  }
+}
+
 export function ValidationPanel({ onValidated }: { onValidated: (reportId: string, fileName: string, file: File) => void }) {
   const qc = useQueryClient()
   const caps = useCaps()
@@ -24,7 +39,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
   const input = useRef<HTMLInputElement>(null)
   const hint = useId()
 
-  function accept(f: File | undefined) {
+  async function accept(f: File | undefined) {
     setError(null)
     if (!f) return
     const lower = f.name.toLowerCase()
@@ -38,6 +53,10 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
     }
     if (f.size > LIMIT_MB * 1024 * 1024) {
       setRefused(`Ce fichier dépasse la taille maximale de ${LIMIT_MB} Mio acceptée par le service.`)
+      return
+    }
+    if (!(await looksLikeXml(f))) {
+      setRefused('Ce fichier porte l’extension .xml mais ne contient pas de XML : seuls les documents XML sont acceptés.')
       return
     }
     setRefused(null)
@@ -91,7 +110,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
               </span>
               <p className="mt-4 text-md font-bold">Déposez une facture ou un avoir XML</p>
               <p id={hint} className="mt-1 text-sm text-muted">
-                UBL 2.1 ou CII D16B · {LIMIT_MB} Mio au plus · PDF, images et archives refusés
+                Fichiers .xml uniquement · UBL 2.1 ou CII D16B · {LIMIT_MB} Mio au plus
               </p>
               <Button variant="primary" className="mt-5" icon={<UploadCloud className="size-4" aria-hidden />} onClick={() => input.current?.click()} aria-describedby={hint}>
                 Choisir un fichier
@@ -121,7 +140,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
           <input
             ref={input}
             type="file"
-            accept=".xml,application/xml,text/xml"
+            accept=".xml"
             className="sr-only"
             tabIndex={-1}
             aria-hidden

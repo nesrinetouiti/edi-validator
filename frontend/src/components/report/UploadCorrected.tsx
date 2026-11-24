@@ -39,17 +39,17 @@ export function UploadCorrected({ profileId, onValidated }: { profileId: Profile
   }
 
   return (
-    <div className="panel p-5">
+    <div className="rounded-lg border border-dashed border-line-strong p-4">
       <div className="flex flex-wrap items-center gap-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-ink">
-          <FileCheck2 className="size-5" aria-hidden />
+        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-ink-2">
+          <FileCheck2 className="size-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1 basis-64">
-          <p className="text-sm font-semibold">Vous avez corrigé le document dans votre logiciel ?</p>
-          <p className="text-sm text-ink-2">Déposez la nouvelle version : elle est validée entièrement, puis comparée à l’original point par point.</p>
+          <p className="text-sm font-semibold">Vous préférez corriger vous-même dans votre logiciel ?</p>
+          <p className="text-sm text-ink-2">Déposez votre version : elle est validée entièrement, puis montrée en miroir de l’original.</p>
         </div>
-        <Button variant="primary" loading={running} icon={<UploadCloud className="size-4" aria-hidden />} onClick={() => input.current?.click()}>
-          {running ? 'Validation en cours…' : 'Déposer la version corrigée'}
+        <Button variant="secondary" loading={running} icon={<UploadCloud className="size-4" aria-hidden />} onClick={() => input.current?.click()}>
+          {running ? 'Validation en cours…' : 'Déposer ma version'}
         </Button>
         <input
           ref={input}

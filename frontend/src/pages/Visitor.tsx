@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { ArrowRight, BookOpen, Columns2, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, Landmark, Maximize2, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo, LogoMark } from '@/components/brand/Logo'
@@ -10,7 +10,7 @@ import { CorrectionsTab } from '@/components/report/Corrections'
 import { UploadCorrected } from '@/components/report/UploadCorrected'
 import { ErrorTable } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
-import { XmlMirror, type MirrorSource } from '@/components/report/XmlMirror'
+import { MirrorView, XmlMirror, type MirrorSource } from '@/components/report/XmlMirror'
 import { api } from '@/api/provider'
 import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
@@ -18,7 +18,7 @@ import { Segmented, Sheet } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
 import { COMPLIANCE, PROFILES, profileInfo } from '@/lib/labels'
-import { SOURCES } from '@/lib/sources'
+import { SOURCE_GROUPS, SOURCES } from '@/lib/sources'
 import { useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 
@@ -480,11 +480,24 @@ function BeforeAfter({ before, after, onOpen, sources }: { before: string; after
           <Button size="sm" onClick={() => onOpen(after)}>
             Afficher la version corrigée
           </Button>
-          <Button size="sm" variant="primary" icon={<Columns2 className="size-4" aria-hidden />} disabled={!canMirror} onClick={() => setMirror(true)}>
-            Voir avant / après côte à côte
-          </Button>
         </div>
       </div>
+      {canMirror && (
+        <section aria-labelledby="miroir-t" className="space-y-2">
+          <h4 id="miroir-t" className="text-sm font-semibold">
+            Le fichier, avant et après, en miroir
+          </h4>
+          <MirrorView
+            key={`${before}|${after}`}
+            load={load}
+            action={
+              <Button size="sm" icon={<Maximize2 className="size-3.5" aria-hidden />} onClick={() => setMirror(true)}>
+                Plein écran
+              </Button>
+            }
+          />
+        </section>
+      )}
       {a.isError || b.isError ? (
         <ErrorState error={a.error ?? b.error} onRetry={() => (a.refetch(), b.refetch())} />
       ) : !a.data || !b.data ? (
@@ -493,6 +506,59 @@ function BeforeAfter({ before, after, onOpen, sources }: { before: string; after
         <Result a={a.data} b={b.data} relation />
       )}
       <XmlMirror open={mirror} onOpenChange={setMirror} load={load} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ sources */
+
+function SourcesList() {
+  return (
+    <div className="space-y-8">
+      {SOURCE_GROUPS.map((g) => {
+        const items = SOURCES.filter((s) => s.group === g.id)
+        if (!items.length) return null
+        return (
+          <section key={g.id} aria-labelledby={`src-${g.id}`}>
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 id={`src-${g.id}`} className="text-md font-bold">
+                {g.title}
+              </h3>
+              <p className="text-sm text-muted">{g.lead}</p>
+            </div>
+            <ul className="grid gap-3 md:grid-cols-2">
+              {items.map((s) => (
+                <li key={s.url} className="panel flex flex-col p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink" aria-hidden>
+                      <Landmark className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{s.org}</p>
+                      <p className="mt-0.5 font-semibold leading-snug">{s.name}</p>
+                    </div>
+                  </div>
+                  <p className="mt-3 flex-1 text-sm text-ink-2">{s.role}</p>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {s.used.map((u) => (
+                      <Badge key={u} size="sm" tone="primary">
+                        {u}
+                      </Badge>
+                    ))}
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                    <span className="text-xs text-muted">{s.version}</span>
+                    <a href={s.url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1.5 text-sm font-semibold">
+                      Consulter sur {s.host} <ExternalLink className="size-3.5" aria-hidden />
+                      <span className="sr-only">(nouvel onglet)</span>
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
     </div>
   )
 }
@@ -601,7 +667,7 @@ export default function Visitor() {
         <Section
           id="corrections"
           title="Correction assistée"
-          lead="Pour certaines erreurs de format, une correction automatique peut être proposée. Rien n’est appliqué sans votre accord, et votre fichier d’origine n’est jamais modifié."
+          lead="Le site prépare la correction de chaque erreur, avec sa solution XML, puis produit la version corrigée et vous la montre en miroir de l’original. Rien n’est appliqué sans votre accord, et votre fichier d’origine n’est jamais modifié."
         >
           <div className="space-y-8">
             {!current ? (
@@ -609,15 +675,24 @@ export default function Visitor() {
             ) : !r ? (
               <Skeleton className="h-40" />
             ) : (
-              <CorrectionsTab key={current} reportId={current} report={r} parentId={parentOfCurrent} onOpenReport={(id) => show(id)} onRevalidated={(id) => revalidated(id)} />
-            )}
-            {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && current !== pair?.after && (
-              <UploadCorrected profileId={r.profile_id} onValidated={(id, name, file) => revalidated(id, name, file)} />
+              <CorrectionsTab
+                key={current}
+                reportId={current}
+                report={r}
+                parentId={parentOfCurrent}
+                onOpenReport={(id) => show(id)}
+                onRevalidated={(id) => revalidated(id)}
+                source={sources[current]}
+                onGenerated={(id, name, file) => revalidated(id, name, file)}
+              />
             )}
             {pair && (
               <div id="comparaison" className="panel scroll-mt-20 p-5 sm:p-6">
                 <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} sources={sources} />
               </div>
+            )}
+            {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && current !== pair?.after && (
+              <UploadCorrected profileId={r.profile_id} onValidated={(id, name, file) => revalidated(id, name, file)} />
             )}
           </div>
         </Section>
@@ -636,24 +711,7 @@ export default function Visitor() {
         </Section>
 
         <Section id="sources" title="Sources et référentiels" lead="Les normes officielles de la facturation électronique sur lesquelles s’appuie le service.">
-          <ul className="panel divide-y divide-line">
-            {SOURCES.map((s) => (
-              <li key={s.url} className="grid gap-x-8 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]">
-                <div>
-                  <p className="text-xs font-semibold text-muted">{s.org}</p>
-                  <p className="mt-0.5 font-semibold leading-snug">{s.name}</p>
-                  <p className="mt-1 text-xs text-muted">{s.version}</p>
-                </div>
-                <div className="text-sm">
-                  <p className="text-ink-2">{s.role}</p>
-                </div>
-                <a href={s.url} target="_blank" rel="noreferrer noopener" className="link inline-flex items-center gap-1.5 self-start text-sm font-semibold">
-                  {s.host} <ExternalLink className="size-3.5" aria-hidden />
-                  <span className="sr-only">(nouvel onglet)</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          <SourcesList />
         </Section>
       </main>
 
