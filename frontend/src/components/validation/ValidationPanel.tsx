@@ -12,7 +12,7 @@ import { PROFILES } from '@/lib/labels'
 
 const LIMIT_MB = 120
 
-export function ValidationPanel({ onValidated }: { onValidated: (reportId: string, fileName: string) => void }) {
+export function ValidationPanel({ onValidated }: { onValidated: (reportId: string, fileName: string, file: File) => void }) {
   const qc = useQueryClient()
   const caps = useCaps()
   const [file, setFile] = useState<{ file: File } | null>(null)
@@ -51,7 +51,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
     try {
       const res = await api.validate(file.file, target === 'auto' ? null : target)
       qc.invalidateQueries()
-      onValidated(res.report_id, file.file.name)
+      onValidated(res.report_id, file.file.name, file.file)
     } catch (e) {
       setError(e)
     } finally {
@@ -221,7 +221,7 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
           )}
         </div>
         <p className="mt-3 px-1 text-xs text-muted">
-          Le fichier est transmis tel quel au service ; il n’est ni lu ni conservé par le navigateur.
+          Le fichier est transmis tel quel au service. Le navigateur en garde une copie le temps de la visite, pour la comparaison avant / après ; rien n’est enregistré sur votre poste.
         </p>
       </aside>
     </div>

@@ -28,9 +28,11 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
 
   if (report.corrections_appliquees?.length) return <AppliedView report={report} parentId={parentId} onOpenReport={onOpenReport} />
   if (!caps.corrections)
-    return (
-      <StateCard icon={<Wrench className="size-5" aria-hidden />} title="La correction assistée n’est pas activée sur ce service">
-        Les recommandations de chaque erreur restent affichées avec le résultat. Aucune correction n’est jamais appliquée sans votre accord.
+    return report.erreurs.length ? (
+      <SuggestedFixes report={report} />
+    ) : (
+      <StateCard icon={<Wrench className="size-5" aria-hidden />} title="Rien à corriger">
+        Ce document ne présente aucune erreur.
       </StateCard>
     )
   if (q.isLoading) return <p className="text-sm text-muted">Chargement des propositions…</p>
@@ -40,12 +42,15 @@ export function CorrectionsTab({ reportId, report, parentId, onOpenReport, onRev
   const doneRun = data.runs.find((x) => (x.status ?? x.revalidation_status) === 'REVALIDATED') ?? null
   const existing = doneRun && phase.kind !== 'done' ? <ExistingRun runId={doneRun.run_id} onRevalidated={onRevalidated} /> : null
   if (!proposals.length)
-    return existing ?? (
-      <StateCard icon={<Check className="size-5" aria-hidden />} title="Aucune correction proposée">
-        {report.xsd_status === 'FAILED'
-          ? 'Les erreurs de structure de ce document ne se prêtent pas à une proposition automatique : suivez les recommandations de chaque erreur.'
-          : 'La correction automatique concerne uniquement les erreurs de format du fichier, et ce document n’en a pas. Les autres corrections se font dans votre logiciel de facturation.'}
-      </StateCard>
+    return (
+      existing ??
+      (report.erreurs.length ? (
+        <SuggestedFixes report={report} />
+      ) : (
+        <StateCard icon={<Check className="size-5" aria-hidden />} title="Rien à corriger">
+          Ce document ne présente aucune erreur.
+        </StateCard>
+      ))
     )
 
   // Une version corrigée existe déjà : les propositions restent consultables, sans nouvelle application.
@@ -390,4 +395,69 @@ async function findCorrectedReport(runId: string): Promise<string | null> {
     if (page >= list.pages) break
   }
   return null
+}
+
+/**
+ * Corrections à apporter quand le service ne propose pas de correction automatique : pour chaque erreur, ce qui ne va
+ * pas, où, la valeur lue et la recommandation du service. Rien n'est déduit par l'interface.
+ */
+function SuggestedFixes({ report }: { report: CanonicalReport }) {
+  const n = report.erreurs.length
+  return (
+    <section className="panel overflow-hidden" aria-labelledby="fixes-t">
+      <header className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
+        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink">
+          <Wrench className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 id="fixes-t" className="text-md font-semibold">
+            {n > 1 ? `Les ${n} corrections à apporter` : 'La correction à apporter'}
+          </h3>
+          <p className="text-sm text-ink-2">
+            {report.xsd_status === 'FAILED'
+              ? n > 1
+                ? 'Ces erreurs de structure ne peuvent pas être corrigées automatiquement : appliquez ces corrections dans votre logiciel.'
+                : 'Cette erreur de structure ne peut pas être corrigée automatiquement : appliquez cette correction dans votre logiciel.'
+              : n > 1
+                ? 'Ces erreurs portent sur le contenu de la facture : seul votre logiciel de facturation peut fixer la bonne valeur.'
+                : 'Cette erreur porte sur le contenu de la facture : seul votre logiciel de facturation peut fixer la bonne valeur.'}{' '}
+            Déposez ensuite la version corrigée ci-dessous pour la comparer à l’original.
+          </p>
+        </div>
+      </header>
+      <ol className="divide-y divide-line">
+        {report.erreurs.map((e, i) => (
+          <li key={i} className="grid gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[2rem_minmax(0,1fr)]">
+            <span className="num grid size-7 place-items-center rounded-md border border-line bg-surface-2 text-xs font-semibold text-ink-2">{i + 1}</span>
+            <div className="min-w-0 space-y-2">
+              <p className="font-semibold leading-snug">{e.message}</p>
+              {(e.balise_xml || e.chemin || e.valeur_recue !== undefined) && (
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
+                  {(e.balise_xml || e.chemin) && (
+                    <span>
+                      <span className="text-muted">Emplacement : </span>
+                      <Code>{e.balise_xml ?? e.chemin}</Code>
+                    </span>
+                  )}
+                  {e.niveau === 'REGLE METIER' && (
+                    <span>
+                      <span className="text-muted">Valeur actuelle : </span>
+                      <span className="num font-semibold text-ink">{e.valeur_recue ?? 'absente'}</span>
+                    </span>
+                  )}
+                </p>
+              )}
+              <p className="flex gap-2 rounded-md bg-ok-soft px-3 py-2 text-sm text-ok-ink">
+                <ArrowRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  <span className="font-semibold">Correction : </span>
+                  {e.recommandation}
+                </span>
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
 }

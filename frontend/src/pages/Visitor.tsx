@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { ArrowRight, BookOpen, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, Columns2, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo, LogoMark } from '@/components/brand/Logo'
@@ -10,6 +10,8 @@ import { CorrectionsTab } from '@/components/report/Corrections'
 import { UploadCorrected } from '@/components/report/UploadCorrected'
 import { ErrorTable } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
+import { XmlMirror, type MirrorSource } from '@/components/report/XmlMirror'
+import { api } from '@/api/provider'
 import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
 import { Segmented, Sheet } from '@/components/ui/overlays'
@@ -447,9 +449,21 @@ function ResultBlock({ id, fileName }: { id: string; fileName: string | null }) 
 
 /* ------------------------------------------------------------------ avant / après */
 
-function BeforeAfter({ before, after, onOpen }: { before: string; after: string; onOpen: (id: string) => void }) {
+function BeforeAfter({ before, after, onOpen, sources }: { before: string; after: string; onOpen: (id: string) => void; sources: Record<string, MirrorSource> }) {
   const a = useReport(before)
   const b = useReport(after)
+  const [mirror, setMirror] = useState(false)
+  const original = sources[before]
+  const corrected = sources[after]
+  const runId = b.data?.correction_run_id ?? null
+  const canMirror = !!original && (!!corrected || !!runId)
+
+  async function load() {
+    if (!original) throw new Error('Le fichier d’origine n’est plus disponible dans cette visite.')
+    if (corrected) return { before: original, after: corrected }
+    const { filename, blob } = await api.download('xml', runId!)
+    return { before: original, after: { name: filename, text: await blob.text() } }
+  }
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -463,8 +477,11 @@ function BeforeAfter({ before, after, onOpen }: { before: string; after: string;
           <Button size="sm" onClick={() => onOpen(before)}>
             Afficher l’original
           </Button>
-          <Button size="sm" variant="primary" onClick={() => onOpen(after)}>
+          <Button size="sm" onClick={() => onOpen(after)}>
             Afficher la version corrigée
+          </Button>
+          <Button size="sm" variant="primary" icon={<Columns2 className="size-4" aria-hidden />} disabled={!canMirror} onClick={() => setMirror(true)}>
+            Voir avant / après côte à côte
           </Button>
         </div>
       </div>
@@ -475,16 +492,30 @@ function BeforeAfter({ before, after, onOpen }: { before: string; after: string;
       ) : (
         <Result a={a.data} b={b.data} relation />
       )}
+      <XmlMirror open={mirror} onOpenChange={setMirror} load={load} />
     </div>
   )
 }
 
 /* ------------------------------------------------------------------ page */
 
+/** Lecture locale du fichier choisi (mémoire seulement), avec repli pour les navigateurs sans Blob.text(). */
+function readText(file: File): Promise<string> {
+  if (typeof file.text === 'function') return file.text()
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result ?? ''))
+    r.onerror = () => reject(r.error)
+    r.readAsText(file)
+  })
+}
+
 export default function Visitor() {
   const [visits, setVisits] = useState<Visit[]>([])
   const [current, setCurrent] = useState<string | null>(null)
   const [pair, setPair] = useState<{ before: string; after: string } | null>(null)
+  // Copie des fichiers de la visite (mémoire seulement), pour la vue côte à côte.
+  const [sources, setSources] = useState<Record<string, MirrorSource>>({})
   const report = useReport(current ?? undefined)
   const r = report.data
   const visit = visits.find((v) => v.id === current) ?? null
@@ -498,14 +529,24 @@ export default function Visitor() {
     setTimeout(() => go(scrollTo), 80)
   }
 
-  function validated(id: string, fileName: string) {
+  function keep(id: string, file: File) {
+    readText(file)
+      .then((text) => setSources((s) => ({ ...s, [id]: { name: file.name, text } })))
+      .catch(() => {
+        /* lecture impossible : seule la vue côte à côte est indisponible */
+      })
+  }
+
+  function validated(id: string, fileName: string, file: File) {
+    keep(id, file)
     setVisits((v) => [{ id, fileName, label: fileName, relation: 'ORIGINAL' as const }, ...v.filter((x) => x.id !== id)])
     setPair(null)
     show(id)
   }
 
-  function revalidated(after: string, fileName?: string) {
+  function revalidated(after: string, fileName?: string, file?: File) {
     if (!current) return
+    if (file) keep(after, file)
     const parent = visits.find((v) => v.id === current)
     const name = fileName ?? (parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé')
     setVisits((v) => [{ id: after, fileName: name, label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
@@ -571,11 +612,11 @@ export default function Visitor() {
               <CorrectionsTab key={current} reportId={current} report={r} parentId={parentOfCurrent} onOpenReport={(id) => show(id)} onRevalidated={(id) => revalidated(id)} />
             )}
             {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && current !== pair?.after && (
-              <UploadCorrected profileId={r.profile_id} onValidated={(id, name) => revalidated(id, name)} />
+              <UploadCorrected profileId={r.profile_id} onValidated={(id, name, file) => revalidated(id, name, file)} />
             )}
             {pair && (
               <div id="comparaison" className="panel scroll-mt-20 p-5 sm:p-6">
-                <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} />
+                <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} sources={sources} />
               </div>
             )}
           </div>

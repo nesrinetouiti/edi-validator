@@ -141,8 +141,9 @@ describe('page visiteur, service réel simulé', () => {
     expect(screen.getByText('2 au total')).toBeInTheDocument()
     fireEvent.change(search, { target: { value: 'numero' } })
     expect(screen.getByText('1 sur 2')).toBeInTheDocument()
-    expect(screen.queryByText('Le total TTC ne correspond pas.')).toBeNull()
-    expect(screen.getByText('Le numéro de facture est absent.')).toBeInTheDocument()
+    const table = document.getElementById('detail')!
+    expect(within(table).queryByText('Le total TTC ne correspond pas.')).toBeNull()
+    expect(within(table).getByText('Le numéro de facture est absent.')).toBeInTheDocument()
   })
 
   it('choisit le profil dans une liste et l’envoie au service', async () => {
@@ -185,6 +186,39 @@ describe('page visiteur, service réel simulé', () => {
     const panel = cmp.closest('#comparaison') as HTMLElement
     await waitFor(() => expect(within(panel).getByText('Corrigée')).toBeInTheDocument())
     expect(within(panel).getByText('Le total TTC ne correspond pas.')).toBeInTheDocument()
+  })
+
+  it('affiche les deux fichiers côte à côte avec la modification surlignée', async () => {
+    const fixed = report({ statut: 'ACCEPTEE', code_statut: 250, nb_erreurs: 0, erreurs: [], compliance_status: 'COMPLIANT' })
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/health') return json(HEALTH)
+        if (url === '/api/session') return json({ detail: 'Not Found' }, 404)
+        if (url === '/api/validate' && init?.method === 'POST') {
+          n++
+          return json({ result_type: 'EDI_REPORT', report_id: n === 1 ? 'r1' : 'r2', correlation_id: 'c', edi_report: n === 1 ? report() : fixed })
+        }
+        if (url === '/api/reports/r1') return json(report())
+        if (url === '/api/reports/r2') return json(fixed)
+        return json({ error_code: 'NOT_FOUND', message: 'inconnu', correlation_id: 'c' }, 404)
+      }),
+    )
+    const { container } = mount()
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['<a>\n<b>340.00</b>\n</a>'], 'avant.xml', { type: 'application/xml' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    expect(screen.getByText('La correction à apporter')).toBeInTheDocument()
+    fireEvent.change(await screen.findByTestId('corrected-input'), { target: { files: [new File(['<a>\n<b>240.00</b>\n</a>'], 'apres.xml', { type: 'application/xml' })] } })
+    const button = await screen.findByRole('button', { name: /côte à côte/ })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(dialog.querySelectorAll('mark')).toHaveLength(2))
+    expect([...dialog.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['3', '2'])
+    expect(within(dialog).getByText('apres.xml')).toBeInTheDocument()
   })
 
   it('affiche le rapport JSON coloré dans une fenêtre', async () => {

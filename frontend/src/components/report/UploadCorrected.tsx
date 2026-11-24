@@ -12,7 +12,7 @@ const LIMIT_MB = 120
  * Correction faite par le visiteur dans son logiciel : il dépose la nouvelle version, le service la valide entièrement
  * (même profil que l'original quand il a été identifié), puis la page compare les deux rapports.
  */
-export function UploadCorrected({ profileId, onValidated }: { profileId: ProfileId | null; onValidated: (reportId: string, fileName: string) => void }) {
+export function UploadCorrected({ profileId, onValidated }: { profileId: ProfileId | null; onValidated: (reportId: string, fileName: string, file: File) => void }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [running, setRunning] = useState(false)
@@ -30,7 +30,7 @@ export function UploadCorrected({ profileId, onValidated }: { profileId: Profile
     try {
       const res = await api.validate(f, profileId)
       qc.invalidateQueries()
-      onValidated(res.report_id, f.name)
+      onValidated(res.report_id, f.name, f)
     } catch (e) {
       setError(e)
     } finally {
