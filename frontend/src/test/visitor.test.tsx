@@ -261,6 +261,48 @@ describe('page visiteur, service réel simulé', () => {
     expect(within(dialog).getByText('apres.xml')).toBeInTheDocument()
   })
 
+  it('corrige le même fichier dans la page, sans le déposer de nouveau', async () => {
+    const fixed = report({ statut: 'ACCEPTEE', code_statut: 250, nb_erreurs: 0, erreurs: [], compliance_status: 'COMPLIANT' })
+    const sent: string[] = []
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/health') return json(HEALTH)
+        if (url === '/api/session') return json({ detail: 'Not Found' }, 404)
+        if (url === '/api/validate' && init?.method === 'POST') {
+          n++
+          const f = (init.body as FormData).get('file') as File
+          sent.push(
+            await new Promise<string>((ok) => {
+              const r = new FileReader()
+              r.onload = () => ok(String(r.result))
+              r.readAsText(f)
+            }),
+          )
+          return json({ result_type: 'EDI_REPORT', report_id: n === 1 ? 'r1' : 'r2', correlation_id: 'c', edi_report: n === 1 ? report() : fixed })
+        }
+        if (url === '/api/reports/r1') return json(report())
+        if (url === '/api/reports/r2') return json(fixed)
+        return json({ error_code: 'NOT_FOUND', message: 'inconnu', correlation_id: 'c' }, 404)
+      }),
+    )
+    const { container } = mount()
+    await pick(container, 'avant.xml', 'application/xml', '<a>\n<b>340.00</b>\n</a>')
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    const editor = (await screen.findByTestId('xml-editor')) as HTMLTextAreaElement
+    await waitFor(() => expect(editor.value).toBe('<a>\n<b>340.00</b>\n</a>'))
+    const save = screen.getByRole('button', { name: /Valider ma correction/ })
+    expect(save).toBeDisabled()
+    fireEvent.change(editor, { target: { value: '<a>\n<b>240.00</b>\n</a>' } })
+    fireEvent.click(save)
+    const panel = (await screen.findByText('Avant et après correction')).closest('#comparaison') as HTMLElement
+    expect(sent[1]).toBe('<a>\n<b>240.00</b>\n</a>')
+    await waitFor(() => expect(panel.querySelectorAll('[aria-label="Fichiers avant et après, ligne par ligne"] mark')).toHaveLength(2))
+    expect(within(panel).getByText('avant.corrige.xml')).toBeInTheDocument()
+  })
+
   it('refuse un fichier .xml qui ne contient pas de XML', async () => {
     const fetchMock = serve(['r1'])
     const { container } = mount()
