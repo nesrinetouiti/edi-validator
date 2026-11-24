@@ -1,133 +1,155 @@
 import clsx from 'clsx'
+import { ArrowRight, CircleCheck, CircleDot, CirclePlus } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { CanonicalReport } from '@/api/contracts'
-import { ComplianceBadge, PriorityBadge } from '@/components/status/Status'
-import { Badge, Code } from '@/components/ui/core'
-import { dateTime, money, num } from '@/lib/format'
-import { LEVELS, profileShort } from '@/lib/labels'
+import type { CanonicalReport, ReportError } from '@/api/contracts'
+import { ComplianceBadge } from '@/components/status/Status'
+import { Badge } from '@/components/ui/core'
+import { money, num } from '@/lib/format'
+import { profileShort } from '@/lib/labels'
 
-const CATS: Record<string, string> = { PROFILE: 'Profil', STATUS: 'Statut', ERROR: 'Erreurs et règles', AMOUNT: 'Montants', TAX: 'TVA', AI: 'Analyse', METADATA: 'Métadonnées' }
+/**
+ * Comparaison avant / après en langage courant. Chaque valeur recopie l'un des deux rapports du service ;
+ * l'interface se contente de rapprocher les erreurs identiques (même référence, même emplacement).
+ */
 
-export function Result({ a, b, summary, relation }: { a: CanonicalReport; b: CanonicalReport; summary?: { total: number; by_category: Record<string, number> }; relation: boolean }) {
+const key = (e: ReportError) => `${e.code}|${e.balise_xml ?? e.chemin ?? ''}|${e.message}`
+const docName = (r: CanonicalReport) => (r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : 'Numéro non lu')
+const structure = (r: CanonicalReport) => (r.xsd_status === 'PASSED' ? 'Correcte' : r.xsd_status === 'FAILED' ? 'À corriger' : 'Non vérifiée')
+const amounts = (r: CanonicalReport) => {
+  const ai = r.analyse_ia
+  if (!ai) return 'Non analysés'
+  if (!ai.disponible) return 'Non analysés'
+  return ai.alerte || ai.severite_finale === 'REVIEW' ? 'À faire vérifier' : 'Habituels'
+}
+
+type Status = 'fixed' | 'remaining' | 'new'
+const STATUS: Record<Status, { label: string; icon: ReactNode; cls: string }> = {
+  fixed: { label: 'Corrigée', icon: <CircleCheck className="size-4" aria-hidden />, cls: 'text-ok-ink' },
+  remaining: { label: 'Restante', icon: <CircleDot className="size-4" aria-hidden />, cls: 'text-err-ink' },
+  new: { label: 'Nouvelle', icon: <CirclePlus className="size-4" aria-hidden />, cls: 'text-warn-ink' },
+}
+
+export function Result({ a, b, relation }: { a: CanonicalReport; b: CanonicalReport; relation: boolean }) {
+  const before = new Map(a.erreurs.map((e) => [key(e), e]))
+  const after = new Map(b.erreurs.map((e) => [key(e), e]))
+  const rows: { e: ReportError; s: Status }[] = [
+    ...a.erreurs.filter((e) => !after.has(key(e))).map((e) => ({ e, s: 'fixed' as const })),
+    ...b.erreurs.filter((e) => before.has(key(e))).map((e) => ({ e, s: 'remaining' as const })),
+    ...b.erreurs.filter((e) => !before.has(key(e))).map((e) => ({ e, s: 'new' as const })),
+  ]
+  const count = (s: Status) => rows.filter((r) => r.s === s).length
   const fa = a.analyse_ia?.features
   const fb = b.analyse_ia?.features
-  const rulesA = new Set(a.erreurs.map((e) => e.regle))
-  const rulesB = new Set(b.erreurs.map((e) => e.regle))
-  const all = [...new Set([...rulesA, ...rulesB])]
-  const docName = (r: CanonicalReport) => (r.facture_id && r.facture_id !== 'INCONNU' ? r.facture_id : 'Numéro non lu')
+
   return (
     <div className="space-y-6">
-      {summary && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-semibold">{summary.total === 0 ? 'Rapports identiques' : `${summary.total} différences relevées par le service`}</span>
-          {Object.entries(summary.by_category)
-            .filter(([, n]) => n > 0)
-            .map(([k, n]) => (
-              <Badge key={k} size="sm">
-                {CATS[k]} · {n}
-              </Badge>
+      <div className="grid gap-4 rounded-lg border border-line bg-surface p-5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center">
+        <Side tag="Avant" r={a} />
+        <ArrowRight className="mx-auto hidden size-5 text-muted sm:block" aria-hidden />
+        <Side tag="Après" r={b} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Count n={count('fixed')} s="fixed" />
+        <Count n={count('remaining')} s="remaining" />
+        <Count n={count('new')} s="new" />
+        {relation && (
+          <Badge size="sm" tone="primary">
+            Version corrigée de l’original
+          </Badge>
+        )}
+      </div>
+
+      <div className="panel overflow-hidden">
+        <table className="w-full table-fixed text-sm">
+          <caption className="sr-only">Comparaison du document avant et après correction</caption>
+          <colgroup>
+            <col className="w-[34%] max-sm:w-[30%]" />
+            <col />
+            <col />
+          </colgroup>
+          <thead className="bg-surface-2">
+            <tr>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-muted">Élément</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-muted">Avant</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-muted">Après</th>
+            </tr>
+          </thead>
+          <tbody>
+            <Row label="Résultat" a={<ComplianceBadge status={a.compliance_status} size="sm" />} b={<ComplianceBadge status={b.compliance_status} size="sm" />} diff={a.compliance_status !== b.compliance_status} />
+            <Row label="Erreurs" a={String(a.nb_erreurs)} b={String(b.nb_erreurs)} />
+            <Row label="Structure du fichier" a={structure(a)} b={structure(b)} />
+            <Row label="Format reconnu" a={profileShort(a.profile_id)} b={profileShort(b.profile_id)} />
+            {(fa || fb) && (
+              <>
+                <Row label="Total hors TVA" a={fa ? money(fa.total_ht) : '—'} b={fb ? money(fb.total_ht) : '—'} />
+                <Row label="Total de TVA" a={fa ? money(fa.total_tva) : '—'} b={fb ? money(fb.total_tva) : '—'} />
+                <Row label="Taux de TVA principal" a={fa ? `${num(Number(fa.taux_tva))} %` : '—'} b={fb ? `${num(Number(fb.taux_tva))} %` : '—'} />
+                <Row label="Nombre de lignes" a={fa ? String(fa.nb_lignes) : '—'} b={fb ? String(fb.nb_lignes) : '—'} />
+              </>
+            )}
+            <Row label="Avis sur les montants" a={amounts(a)} b={amounts(b)} />
+          </tbody>
+        </table>
+      </div>
+
+      <section aria-labelledby="cmp-errors" className="panel overflow-hidden">
+        <h4 id="cmp-errors" className="border-b border-line px-4 py-3 text-sm font-semibold">
+          Les erreurs, une par une
+        </h4>
+        {rows.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted">Aucune erreur dans les deux versions.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {rows.map(({ e, s }, i) => (
+              <li key={i} className="grid gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+                <span className={clsx('flex items-center gap-1.5 text-sm font-semibold', STATUS[s].cls)}>
+                  {STATUS[s].icon}
+                  {STATUS[s].label}
+                </span>
+                <span className={clsx('text-sm', s === 'fixed' ? 'text-ink-2 line-through decoration-line-strong' : 'text-ink')}>{e.message}</span>
+              </li>
             ))}
-          {relation && <Badge size="sm" tone="primary">B est la version corrigée de A</Badge>}
-        </div>
-      )}
-
-      <Table head={[docName(a), docName(b)]}>
-        <Group title="Identité et profil" />
-        <Row label="Type" a={a.document_type === 'CreditNote' ? 'Avoir' : a.document_type === 'Invoice' ? 'Facture' : 'Inconnu'} b={b.document_type === 'CreditNote' ? 'Avoir' : b.document_type === 'Invoice' ? 'Facture' : 'Inconnu'} />
-        <Row label="Profil appliqué" a={profileShort(a.profile_id)} b={profileShort(b.profile_id)} />
-        <Row label="Format" a={a.format_detecte ?? '—'} b={b.format_detecte ?? '—'} />
-        <Row label="Validé le" a={dateTime(a.date_validation)} b={dateTime(b.date_validation)} noDiff />
-
-        <Group title="Résultat des contrôles" />
-        <Row label="Conformité" a={<ComplianceBadge status={a.compliance_status} size="sm" />} b={<ComplianceBadge status={b.compliance_status} size="sm" />} diff={a.compliance_status !== b.compliance_status} />
-        <Row label="Structure XSD" a={xsd(a)} b={xsd(b)} />
-        <Row label="Niveau atteint" a={a.validation_level ? LEVELS[a.validation_level] : '—'} b={b.validation_level ? LEVELS[b.validation_level] : '—'} />
-        <Row label="Règles évaluées" a={a.portee_validation ? String(a.portee_validation.regles_evaluees) : '—'} b={b.portee_validation ? String(b.portee_validation.regles_evaluees) : '—'} />
-        <Row label="Problèmes relevés" a={String(a.nb_erreurs)} b={String(b.nb_erreurs)} />
-
-        <Group title="Montants et TVA" note="Valeurs lues par l’analyse des anomalies : le rapport ne les transmet pas sans elle." />
-        {fa || fb ? (
-          <>
-            <Row label="Total hors TVA" a={fa ? money(fa.total_ht) : 'Non disponible'} b={fb ? money(fb.total_ht) : 'Non disponible'} />
-            <Row label="Total de TVA" a={fa ? money(fa.total_tva) : 'Non disponible'} b={fb ? money(fb.total_tva) : 'Non disponible'} />
-            <Row label="Taux dominant" a={fa ? `${num(Number(fa.taux_tva))} %` : 'Non disponible'} b={fb ? `${num(Number(fb.taux_tva))} %` : 'Non disponible'} />
-            <Row label="Lignes" a={fa ? String(fa.nb_lignes) : 'Non disponible'} b={fb ? String(fb.nb_lignes) : 'Non disponible'} />
-          </>
-        ) : (
-          <tr>
-            <td colSpan={3} className="px-4 py-3 text-sm text-muted">
-              Non comparables : aucun des deux rapports ne contient de montants extraits.
-            </td>
-          </tr>
+          </ul>
         )}
-
-        <Group title="Règles et problèmes" />
-        {all.length ? (
-          all.map((rule) => <Row key={rule} label={<Code>{rule}</Code>} a={rulesA.has(rule) ? 'Relevé' : '—'} b={rulesB.has(rule) ? 'Relevé' : '—'} />)
-        ) : (
-          <tr>
-            <td colSpan={3} className="px-4 py-3 text-sm text-muted">
-              Aucun problème relevé dans les deux rapports.
-            </td>
-          </tr>
-        )}
-
-        <Group title="Analyse des anomalies" />
-        <Row label="Priorité d’examen" a={a.analyse_ia ? <PriorityBadge report={a} severity={a.analyse_ia.severite_finale} size="sm" /> : 'Désactivée'} b={b.analyse_ia ? <PriorityBadge report={b} severity={b.analyse_ia.severite_finale} size="sm" /> : 'Désactivée'} diff={a.analyse_ia?.severite_finale !== b.analyse_ia?.severite_finale} />
-        <Row label="Signal du modèle" a={signal(a)} b={signal(b)} />
-      </Table>
+      </section>
     </div>
   )
 }
 
-const xsd = (r: CanonicalReport) => (r.xsd_status === 'PASSED' ? 'Conforme au schéma' : r.xsd_status === 'FAILED' ? 'En échec' : 'Non exécutée')
-const signal = (r: CanonicalReport) => (!r.analyse_ia ? 'Désactivée' : !r.analyse_ia.disponible ? 'Indisponible' : r.analyse_ia.alerte ? 'Ressemble aux anomalies apprises' : 'Aucun signal')
-
-function Table({ head, children }: { head: [string, string]; children: ReactNode }) {
+function Side({ tag, r }: { tag: string; r: CanonicalReport }) {
   return (
-    <div className="panel overflow-hidden">
-      <table className="w-full table-fixed text-sm">
-        <caption className="sr-only">Comparaison de deux rapports</caption>
-        <colgroup>
-          <col className="w-[34%] max-sm:w-[30%]" />
-          <col />
-          <col />
-        </colgroup>
-        <thead className="bg-surface-2">
-          <tr>
-            <th className="px-4 py-3 text-left text-xs font-semibold text-muted">Élément</th>
-            {head.map((h, i) => (
-              <th key={i} className="px-4 py-3 text-left">
-                <span className="mr-2 inline-grid size-5 place-items-center rounded-full bg-night text-2xs font-bold text-night-ink">{i ? 'B' : 'A'}</span>
-                <span className="font-bold">{h}</span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-muted">{tag}</p>
+      <p className="mt-0.5 truncate font-mono text-sm font-medium">{docName(r)}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <ComplianceBadge status={r.compliance_status} size="sm" />
+        <span className="num text-sm text-ink-2">
+          {r.nb_erreurs} erreur{r.nb_erreurs > 1 ? 's' : ''}
+        </span>
+      </div>
     </div>
   )
 }
 
-function Group({ title, note }: { title: string; note?: string }) {
+function Count({ n, s }: { n: number; s: Status }) {
+  const label = { fixed: 'corrigée', remaining: 'restante', new: 'nouvelle' }[s]
   return (
-    <tr className="border-t border-line bg-surface-2/60">
-      <th colSpan={3} className="px-4 pb-2 pt-4 text-left">
-        <span className="text-sm font-bold">{title}</span>
-        {note && <span className="ml-2 text-xs font-normal text-muted">{note}</span>}
-      </th>
-    </tr>
+    <span className={clsx('inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface px-2 py-1 font-medium', STATUS[s].cls)}>
+      {STATUS[s].icon}
+      <span className="num">{n}</span> {label}
+      {n > 1 ? 's' : ''}
+    </span>
   )
 }
 
-function Row({ label, a, b, diff, noDiff }: { label: ReactNode; a: ReactNode; b: ReactNode; diff?: boolean; noDiff?: boolean }) {
-  const different = noDiff ? false : (diff ?? (typeof a === 'string' && typeof b === 'string' ? a !== b : false))
+function Row({ label, a, b, diff }: { label: ReactNode; a: ReactNode; b: ReactNode; diff?: boolean }) {
+  const different = diff ?? (typeof a === 'string' && typeof b === 'string' ? a !== b : false)
   return (
-    <tr className={clsx('border-t border-line align-top', different && 'bg-warn-soft/40')}>
+    <tr className={clsx('border-t border-line align-top', different && 'bg-primary-soft/40')}>
       <td className="px-4 py-2.5 text-ink-2">
         <span className="[overflow-wrap:anywhere]">{label}</span>
-        {different && <span className="ml-2 inline-block text-2xs font-bold uppercase tracking-wide text-warn-ink">différent</span>}
+        {different && <span className="ml-2 inline-block text-xs font-semibold text-primary-ink">modifié</span>}
       </td>
       <td className="num px-4 py-2.5 font-semibold [overflow-wrap:anywhere]">{a}</td>
       <td className="num px-4 py-2.5 font-semibold [overflow-wrap:anywhere]">{b}</td>

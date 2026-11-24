@@ -162,12 +162,81 @@ export function PlainAnalysis({ report }: { report: CanonicalReport }) {
       {(ai.analyse_zscore || shap) && (
         <Disclosure summary="Voir le détail chiffré">
           <div className="space-y-6 pt-2">
+            {shap?.available && shap.model_output !== null && <ScoreGauge p={shap.model_output} threshold={shap.probability_threshold} typical={shap.base_value} alert={!!ai.alerte} />}
             {ai.analyse_zscore && <ZScoreChart items={ai.analyse_zscore.items} />}
             {shap && <ContributionChart shap={shap} />}
           </div>
         </Disclosure>
       )}
     </div>
+  )
+}
+
+/**
+ * Indice d'anomalie en jauge : la probabilité « atypique » calculée par le modèle (p), le seuil d'alerte du service (τ)
+ * et la valeur d'une facture typique (base). Tout provient de l'explication renvoyée par le service.
+ */
+function ScoreGauge({ p, threshold, typical, alert }: { p: number; threshold: number; typical: number; alert: boolean }) {
+  const pct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100)
+  const value = pct(p)
+  const shown = p > 0 && value === 0 ? '< 1' : String(value)
+  const tau = pct(threshold)
+  const base = pct(typical)
+  // Demi-cercle de 180° : 0 à gauche, 100 à droite.
+  const R = 80
+  const C = { x: 100, y: 96 }
+  const at = (v: number, r = R) => {
+    const a = Math.PI * (1 - v / 100)
+    return { x: C.x + r * Math.cos(a), y: C.y - r * Math.sin(a) }
+  }
+  const arc = (from: number, to: number) => {
+    const s = at(from)
+    const e = at(to)
+    return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${R} ${R} 0 0 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`
+  }
+  const tickIn = at(tau, R - 14)
+  const tickOut = at(tau, R + 14)
+  const above = p >= threshold
+  return (
+    <section className="rounded-lg border border-line bg-surface p-5" aria-labelledby="gauge-t">
+      <h4 id="gauge-t" className="text-sm font-semibold">
+        En bref : l’indice d’anomalie
+      </h4>
+      <div className="mt-3 grid items-center gap-6 sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <figure className="mx-auto w-56 sm:mx-0">
+          <svg viewBox="0 0 200 116" className="w-full" role="img" aria-label={`Indice d’anomalie ${shown} sur 100 ; seuil d’alerte ${tau} sur 100`}>
+            <path d={arc(0, 100)} fill="none" stroke="var(--surface-3)" strokeWidth="16" strokeLinecap="round" />
+            {value > 0 && <path d={arc(0, value)} fill="none" stroke="var(--prio)" strokeWidth="16" strokeLinecap="round" />}
+            <line x1={tickIn.x} y1={tickIn.y} x2={tickOut.x} y2={tickOut.y} stroke="var(--ink)" strokeWidth="2" />
+            <text x={C.x} y={C.y - 14} textAnchor="middle" className="num" fill="var(--ink)" style={{ fontSize: 30, fontWeight: 700 }}>
+              {shown}
+            </text>
+            <text x={C.x} y={C.y + 4} textAnchor="middle" fill="var(--muted)" style={{ fontSize: 11 }}>
+              sur 100
+            </text>
+            <text x={20} y={112} textAnchor="middle" fill="var(--muted)" style={{ fontSize: 10 }}>
+              0
+            </text>
+            <text x={180} y={112} textAnchor="middle" fill="var(--muted)" style={{ fontSize: 10 }}>
+              100
+            </text>
+          </svg>
+          <figcaption className="mt-1 flex items-center justify-center gap-2 text-xs text-muted">
+            <span className="inline-block h-3 w-0.5 bg-ink" aria-hidden /> Seuil d’alerte : <span className="num font-semibold text-ink">{tau}</span>
+          </figcaption>
+        </figure>
+        <div className="space-y-2 text-sm text-ink-2">
+          <p className="text-md font-semibold text-ink">
+            {alert || above ? `Indice de ${shown} sur 100 : au-dessus du seuil d’alerte.` : `Indice de ${shown} sur 100 : sous le seuil d’alerte.`}
+          </p>
+          <p>
+            Plus l’indice est élevé, plus les montants de ce document s’éloignent de ceux des factures habituelles. Le service signale le document à partir de{' '}
+            <span className="num font-semibold text-ink">{tau}</span> ; une facture typique se situe autour de <span className="num font-semibold text-ink">{base}</span>.
+          </p>
+          <p className="text-xs text-muted">Un indice élevé n’est pas une erreur : c’est une invitation à faire relire les montants. Il ne modifie jamais le résultat de la validation.</p>
+        </div>
+      </div>
+    </section>
   )
 }
 

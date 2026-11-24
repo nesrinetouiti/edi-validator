@@ -218,7 +218,7 @@ function ProposalCard({ p, index, applyEnabled, busy, onApply }: { p: Correction
             </Button>
           )}
           {manual ? (
-            <p className="text-sm text-ink-2">La valeur à saisir ne peut pas être déduite : complétez le document dans votre logiciel, puis relancez la validation.</p>
+            <p className="text-sm text-ink-2">À corriger dans votre logiciel : déposez ensuite la version corrigée ci-dessous pour la comparer à l’original.</p>
           ) : (
             <Button size="sm" variant={p.destructive ? 'secondary' : 'primary'} disabled={!applyEnabled || busy} onClick={onApply}>
               Appliquer cette correction

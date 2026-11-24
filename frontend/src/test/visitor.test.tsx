@@ -145,6 +145,48 @@ describe('page visiteur, service réel simulé', () => {
     expect(screen.getByText('Le numéro de facture est absent.')).toBeInTheDocument()
   })
 
+  it('choisit le profil dans une liste et l’envoie au service', async () => {
+    const fetchMock = serve(['r1'])
+    const { container } = mount()
+    expect(screen.getByRole('radio', { name: /Détection automatique/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: /Peppol BIS Billing — Avoir UBL/ }))
+    expect(screen.getByRole('radio', { name: /Peppol BIS Billing — Avoir UBL/ })).toBeChecked()
+    pick(container)
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    const call = fetchMock.mock.calls.find(([u]) => u === '/api/validate')!
+    expect((call[1]!.body as FormData).get('target_profile_id')).toBe('PEPPOL_BIS_UBL_CREDITNOTE')
+  })
+
+  it('compare l’original et la version corrigée déposée', async () => {
+    const fixed = report({ facture_id: 'FA-TEST-1', statut: 'ACCEPTEE', code_statut: 250, nb_erreurs: 0, erreurs: [], compliance_status: 'COMPLIANT' })
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/health') return json(HEALTH)
+        if (url === '/api/session') return json({ detail: 'Not Found' }, 404)
+        if (url === '/api/validate' && init?.method === 'POST') {
+          n++
+          return json({ result_type: 'EDI_REPORT', report_id: n === 1 ? 'r1' : 'r2', correlation_id: 'c', edi_report: n === 1 ? report() : fixed })
+        }
+        if (url === '/api/reports/r1') return json(report())
+        if (url === '/api/reports/r2') return json(fixed)
+        return json({ error_code: 'NOT_FOUND', message: 'inconnu', correlation_id: 'c' }, 404)
+      }),
+    )
+    const { container } = mount()
+    pick(container)
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    const upload = await screen.findByTestId('corrected-input')
+    fireEvent.change(upload, { target: { files: [new File(['<Invoice/>'], 'corrigee.xml', { type: 'application/xml' })] } })
+    const cmp = await screen.findByText('Avant et après correction')
+    const panel = cmp.closest('#comparaison') as HTMLElement
+    await waitFor(() => expect(within(panel).getByText('Corrigée')).toBeInTheDocument())
+    expect(within(panel).getByText('Le total TTC ne correspond pas.')).toBeInTheDocument()
+  })
+
   it('affiche le rapport JSON coloré dans une fenêtre', async () => {
     serve(['r1'])
     const { container } = mount()

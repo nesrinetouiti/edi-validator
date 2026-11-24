@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { ArrowRight, BookOpen, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo, LogoMark } from '@/components/brand/Logo'
@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/feedback/States'
 import { Result } from '@/components/report/CompareResult'
 import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
+import { UploadCorrected } from '@/components/report/UploadCorrected'
 import { ErrorTable } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
 import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
@@ -14,12 +15,13 @@ import { Badge, Button, Skeleton } from '@/components/ui/core'
 import { Segmented, Sheet } from '@/components/ui/overlays'
 import { ValidationPanel } from '@/components/validation/ValidationPanel'
 import { dateLong, dateTime } from '@/lib/format'
-import { COMPLIANCE, profileInfo } from '@/lib/labels'
+import { COMPLIANCE, PROFILES, profileInfo } from '@/lib/labels'
 import { SOURCES } from '@/lib/sources'
-import { useComparison, useHealth, useReport } from '@/lib/queries'
+import { useHealth, useReport } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 
-const GROUPS: { label: string; items: { id: string; label: string; icon: LucideIcon }[] }[] = [
+const GROUPS: { label: string | null; items: { id: string; label: string; icon: LucideIcon }[] }[] = [
+  { label: null, items: [{ id: 'accueil', label: 'Présentation', icon: House }] },
   {
     label: 'Conformité',
     items: [
@@ -93,9 +95,9 @@ function NavList({ active, tone, onNavigate }: { active: string; tone: 'night' |
   return (
     <nav aria-label="Sections" className="space-y-6">
       {GROUPS.map((g) => (
-        <div key={g.label}>
-          <p className={clsx('px-3 text-xs font-medium', night ? 'text-night-muted' : 'text-muted')}>{g.label}</p>
-          <ul className="mt-1.5 space-y-0.5">
+        <div key={g.label ?? 'top'}>
+          {g.label && <p className={clsx('mb-1.5 px-3 text-xs font-medium', night ? 'text-night-muted' : 'text-muted')}>{g.label}</p>}
+          <ul className="space-y-0.5">
             {g.items.map((s) => {
               const on = active === s.id
               const Icon = s.icon
@@ -138,7 +140,7 @@ function Sidebar({ active }: { active: string }) {
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-night-line bg-night text-night-ink lg:flex">
       <div className="flex h-14 shrink-0 items-center border-b border-night-line px-5">
-        <a href="#valider" onClick={(e) => (e.preventDefault(), go('valider'))} className="rounded-md" aria-label="EDI Validator, haut de page">
+        <a href="#accueil" onClick={(e) => (e.preventDefault(), go('accueil'))} className="rounded-md" aria-label="EDI Validator, haut de page">
           <Logo tone="night" size={28} />
         </a>
       </div>
@@ -218,6 +220,60 @@ function Section({ id, title, lead, children, aside }: { id: string; title: stri
         {aside}
       </div>
       {children}
+    </section>
+  )
+}
+
+const STEPS = [
+  { title: 'Déposez le fichier XML', text: 'Facture ou avoir, au format UBL 2.1 ou CII D16B.' },
+  { title: 'Lisez le verdict', text: 'Conforme ou non, avec chaque erreur localisée et une recommandation.' },
+  { title: 'Corrigez et comparez', text: 'Correction assistée ou nouvelle version déposée, puis comparaison avant / après.' },
+]
+
+function Intro() {
+  return (
+    <section id="accueil" aria-labelledby="accueil-t" className="scroll-mt-20">
+      <div className="panel overflow-hidden">
+        <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-12">
+          <div>
+            <h1 id="accueil-t" className="max-w-[22ch] text-2xl font-semibold leading-tight tracking-[-0.02em]">
+              Contrôlez vos factures électroniques avant de les envoyer
+            </h1>
+            <p className="mt-3 max-w-prose text-ink-2">
+              EDI Validator vérifie la structure de vos factures et avoirs XML et la cohérence de leur contenu selon les normes européennes de facturation électronique. Vous savez tout de suite si le document peut partir, et sinon quoi corriger et où.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Button variant="primary" icon={<FilePlus2 className="size-4" aria-hidden />} onClick={() => go('valider')}>
+                Valider un document
+              </Button>
+              <Button icon={<BookOpen className="size-4" aria-hidden />} onClick={() => go('sources')}>
+                Voir les référentiels
+              </Button>
+            </div>
+          </div>
+          <ol className="space-y-4 lg:border-l lg:border-line lg:pl-10">
+            {STEPS.map((s, i) => (
+              <li key={s.title} className="flex gap-3.5">
+                <span className="num grid size-7 shrink-0 place-items-center rounded-md border border-line bg-surface-2 text-xs font-semibold text-ink-2">{i + 1}</span>
+                <div>
+                  <p className="text-sm font-semibold">{s.title}</p>
+                  <p className="mt-0.5 text-sm text-ink-2">{s.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface-2 px-6 py-4 sm:px-8">
+          <span className="text-xs font-medium text-muted">Formats pris en charge</span>
+          <ul className="flex flex-wrap gap-1.5">
+            {PROFILES.map((p) => (
+              <li key={p.id}>
+                <Badge size="sm">{p.short}</Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </section>
   )
 }
@@ -394,7 +450,6 @@ function ResultBlock({ id, fileName }: { id: string; fileName: string | null }) 
 function BeforeAfter({ before, after, onOpen }: { before: string; after: string; onOpen: (id: string) => void }) {
   const a = useReport(before)
   const b = useReport(after)
-  const cmp = useComparison(before, after)
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -413,12 +468,12 @@ function BeforeAfter({ before, after, onOpen }: { before: string; after: string;
           </Button>
         </div>
       </div>
-      {a.isError || b.isError || cmp.isError ? (
-        <ErrorState error={a.error ?? b.error ?? cmp.error} onRetry={() => (a.refetch(), b.refetch(), cmp.refetch())} />
+      {a.isError || b.isError ? (
+        <ErrorState error={a.error ?? b.error} onRetry={() => (a.refetch(), b.refetch())} />
       ) : !a.data || !b.data ? (
         <Skeleton className="h-72" />
       ) : (
-        <Result a={a.data} b={b.data} summary={cmp.data?.summary} relation />
+        <Result a={a.data} b={b.data} relation />
       )}
     </div>
   )
@@ -449,11 +504,13 @@ export default function Visitor() {
     show(id)
   }
 
-  function revalidated(after: string) {
+  function revalidated(after: string, fileName?: string) {
     if (!current) return
     const parent = visits.find((v) => v.id === current)
-    setVisits((v) => [{ id: after, fileName: parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé', label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
+    const name = fileName ?? (parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé')
+    setVisits((v) => [{ id: after, fileName: name, label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
     setPair({ before: current, after })
+    if (fileName) setTimeout(() => go('comparaison'), 120)
   }
 
   const parentOfCurrent = pair && current === pair.after ? pair.before : null
@@ -468,6 +525,8 @@ export default function Visitor() {
       <TopBar active={active} document={visit?.fileName ?? null} />
 
       <main className="mx-auto max-w-[72rem] space-y-12 px-4 pb-20 pt-8 sm:px-6 lg:px-8">
+        <Intro />
+
         <Section
           id="valider"
           title="Valider une facture électronique"
@@ -509,10 +568,13 @@ export default function Visitor() {
             ) : !r ? (
               <Skeleton className="h-40" />
             ) : (
-              <CorrectionsTab key={current} reportId={current} report={r} parentId={parentOfCurrent} onOpenReport={(id) => show(id)} onRevalidated={revalidated} />
+              <CorrectionsTab key={current} reportId={current} report={r} parentId={parentOfCurrent} onOpenReport={(id) => show(id)} onRevalidated={(id) => revalidated(id)} />
+            )}
+            {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && current !== pair?.after && (
+              <UploadCorrected profileId={r.profile_id} onValidated={(id, name) => revalidated(id, name)} />
             )}
             {pair && (
-              <div className="panel p-5 sm:p-6">
+              <div id="comparaison" className="panel scroll-mt-20 p-5 sm:p-6">
                 <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} />
               </div>
             )}

@@ -138,25 +138,38 @@ export function ValidationPanel({ onValidated }: { onValidated: (reportId: strin
           )}
         </div>
 
-        <div>
-          <h3 id="profil-title" className="text-sm font-bold">
+        <fieldset disabled={running}>
+          <legend id="profil-title" className="text-sm font-bold">
             Profil de contrôle
-          </h3>
+          </legend>
           <p className="mt-0.5 max-w-prose text-sm text-ink-2">
             Sans choix, le service identifie le profil grâce aux marqueurs du document et n’applique jamais de profil par défaut. Une facture AIFE (Chorus Pro) doit être désignée explicitement.
           </p>
-          <label className="mt-3 block max-w-md">
-            <span className="sr-only">Profil de contrôle</span>
-            <select aria-labelledby="profil-title" className="field" value={target} disabled={running} onChange={(e) => setTarget(e.target.value as ProfileId | 'auto')}>
-              <option value="auto">Détection automatique (recommandé)</option>
-              {PROFILES.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {p.docType}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {[{ id: 'auto' as const, name: 'Détection automatique', sub: 'Recommandé : le service reconnaît le format' }, ...PROFILES.map((p) => ({ id: p.id, name: p.name, sub: `${p.docType} · ${p.syntax}` }))].map((o) => {
+              const on = target === o.id
+              return (
+                <label
+                  key={o.id}
+                  className={clsx(
+                    'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors duration-1 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus)]',
+                    on ? 'border-primary bg-primary-soft' : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2',
+                    o.id === 'auto' && 'sm:col-span-2',
+                  )}
+                >
+                  <input type="radio" name="profil" value={o.id} checked={on} onChange={() => setTarget(o.id)} className="sr-only" />
+                  <span className={clsx('mt-0.5 grid size-4 shrink-0 place-items-center rounded-sm border', on ? 'border-primary bg-primary text-primary-on' : 'border-field bg-surface')} aria-hidden>
+                    {on && <Check className="size-3" strokeWidth={3.5} />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={clsx('block text-sm font-semibold leading-snug', on ? 'text-primary-ink' : 'text-ink')}>{o.name}</span>
+                    <span className="mt-0.5 block text-xs text-muted">{o.sub}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
 
         {error !== null && <ErrorState error={error} onRetry={file ? run : undefined} />}
       </div>
