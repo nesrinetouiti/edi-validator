@@ -4,6 +4,7 @@ import { TooltipProvider } from '@radix-ui/react-tooltip'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CanonicalReport, Health } from '@/api/contracts'
 import App from '@/App'
+import { history } from '@/lib/history'
 
 /**
  * Page visiteur contre un service simulé (fetch remplacé) : seules les réponses du contrat sont fournies,
@@ -87,7 +88,10 @@ async function pick(container: HTMLElement, name = 'facture.xml', type = 'applic
   if (name.endsWith('.xml') && content.trimStart().startsWith('<')) await waitFor(() => expect(screen.getByRole('button', { name: /Lancer la validation/ })).toBeEnabled())
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  history.clear()
+})
 
 describe('page visiteur, service réel simulé', () => {
   it('affiche le verdict, les chiffres clés et les étapes, sans décompte de règles', async () => {
@@ -348,5 +352,36 @@ describe('page visiteur, service réel simulé', () => {
     expect(dialog.querySelector('.json-string')).not.toBeNull()
     expect(dialog.querySelector('.json-number')).not.toBeNull()
     expect(dialog.querySelector('.json-null')).not.toBeNull()
+  })
+
+  it('garde un historique sur l’appareil, sans compte, et rouvre un document après rechargement', async () => {
+    serve(['r1'])
+    const first = mount()
+    await pick(first.container, 'achat-mars.xml')
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    await screen.findByText('1 erreur à corriger')
+    const list = () => within(document.getElementById('historique')!)
+    await waitFor(() => expect(list().getByTitle('achat-mars.xml')).toBeInTheDocument())
+    expect(list().getByText('FA-TEST-1')).toBeInTheDocument()
+    expect(list().getByText('1 erreur')).toBeInTheDocument()
+    first.unmount()
+
+    // Nouvelle visite : rien n'est affiché, l'historique de l'appareil permet de rouvrir le rapport.
+    mount()
+    expect(screen.queryByText('1 erreur à corriger')).toBeNull()
+    fireEvent.click(list().getByRole('button', { name: /Ouvrir achat-mars\.xml/ }))
+    expect(await screen.findByText('1 erreur à corriger')).toBeInTheDocument()
+    // Le texte XML gardé sur l'appareil rouvre l'éditeur sans redéposer le fichier.
+    expect(await screen.findByLabelText('Ligne 1')).toHaveValue('<Invoice/>')
+  })
+
+  it('signale dans l’historique un rapport que le service ne garde plus', async () => {
+    history.add({ id: 'ancien', fileName: 'vieux.xml', relation: 'ORIGINAL', parentId: null })
+    const real = serve(['r1'])
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url === '/api/reports/ancien' ? json({ error_code: 'REPORT_NOT_FOUND', message: 'introuvable', correlation_id: 'c' }, 404) : real(url, init)))
+    mount()
+    expect(await within(document.getElementById('historique')!).findByText('Rapport plus disponible')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Retirer vieux\.xml/ }))
+    expect(within(document.getElementById('historique')!).getByText(/Aucune validation/)).toBeInTheDocument()
   })
 })

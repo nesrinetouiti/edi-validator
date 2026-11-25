@@ -1,9 +1,10 @@
 import clsx from 'clsx'
-import { ArrowRight, BookOpen, Landmark, Maximize2, Pause, Play, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, History as HistoryIcon, Landmark, Maximize2, Pause, Play, House, Braces, ChartColumn, ClipboardCheck, ExternalLink, FilePlus2, FileText, Menu, Monitor, Moon, Sun, Upload, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { CanonicalReport } from '@/api/contracts'
 import { Logo, LogoMark } from '@/components/brand/Logo'
 import { ErrorState } from '@/components/feedback/States'
+import { HistoryList } from '@/components/history/History'
 import { Result } from '@/components/report/CompareResult'
 import { PlainAnalysis } from '@/components/report/PlainAnalysis'
 import { CorrectionsTab } from '@/components/report/Corrections'
@@ -12,6 +13,8 @@ import { ErrorTable } from '@/components/report/Findings'
 import { ReportViewer } from '@/components/report/ReportViewer'
 import { MirrorView, XmlMirror, type MirrorSource } from '@/components/report/XmlMirror'
 import { api } from '@/api/provider'
+import { ApiError } from '@/api/contracts'
+import { history, summaryOf, type HistoryEntry } from '@/lib/history'
 import { ComplianceBadge, ControlTrace } from '@/components/status/Status'
 import { Badge, Button, Skeleton } from '@/components/ui/core'
 import { Segmented, Sheet } from '@/components/ui/overlays'
@@ -30,6 +33,7 @@ const GROUPS: { label: string | null; items: { id: string; label: string; icon: 
       { id: 'valider', label: 'Valider un document', icon: Upload },
       { id: 'resultat', label: 'Résultat', icon: ClipboardCheck },
       { id: 'corrections', label: 'Correction assistée', icon: Wrench },
+      { id: 'historique', label: 'Historique', icon: HistoryIcon },
     ],
   },
   { label: 'Analyse', items: [{ id: 'analyse', label: 'Analyse des montants', icon: ChartColumn }] },
@@ -618,13 +622,18 @@ export default function Visitor() {
 
   function keep(id: string, file: File) {
     readText(file)
-      .then((text) => setSources((s) => ({ ...s, [id]: { name: file.name, text } })))
+      .then((text) => {
+        setSources((s) => ({ ...s, [id]: { name: file.name, text } }))
+        const e = history.get(id)
+        if (e) history.add({ ...e, text })
+      })
       .catch(() => {
         /* lecture impossible : seule la vue côte à côte est indisponible */
       })
   }
 
   function validated(id: string, fileName: string, file: File) {
+    history.add({ id, fileName, relation: 'ORIGINAL', parentId: null })
     keep(id, file)
     setVisits((v) => [{ id, fileName, label: fileName, relation: 'ORIGINAL' as const }, ...v.filter((x) => x.id !== id)])
     setPair(null)
@@ -633,12 +642,35 @@ export default function Visitor() {
 
   function revalidated(after: string, fileName?: string, file?: File, scroll = true) {
     if (!current) return
-    if (file) keep(after, file)
     const parent = visits.find((v) => v.id === current)
     const name = fileName ?? (parent ? parent.fileName.replace(/\.xml$/i, '.corrige.xml') : 'document corrigé')
+    history.add({ id: after, fileName: name, relation: 'CORRECTION', parentId: current })
+    if (file) keep(after, file)
     setVisits((v) => [{ id: after, fileName: name, label: 'Version corrigée', relation: 'CORRECTION' as const }, ...v.filter((x) => x.id !== after)])
     setPair({ before: current, after })
     if (fileName && scroll) setTimeout(() => go('comparaison'), 120)
+  }
+
+  // Le résumé renvoyé par le service alimente l'historique ; un rapport introuvable y est signalé.
+  useEffect(() => {
+    if (current && r) history.update(current, { summary: summaryOf(r), gone: false })
+  }, [current, r])
+  useEffect(() => {
+    if (current && report.error instanceof ApiError && report.error.status === 404) history.update(current, { gone: true })
+  }, [current, report.error])
+
+  /** Rouvre une validation précédente : rapport relu au service, texte XML repris de l'appareil s'il y a été gardé. */
+  function reopen(e: HistoryEntry) {
+    const all = [e, ...[e.parentId ? history.get(e.parentId) : undefined].filter((x): x is HistoryEntry => !!x)]
+    const child = e.relation === 'ORIGINAL' ? history.list().find((x) => x.parentId === e.id && !x.gone) : undefined
+    if (child) all.push(child)
+    setSources((s) => ({ ...s, ...Object.fromEntries(all.filter((x) => x.text).map((x) => [x.id, { name: x.fileName, text: x.text! }])) }))
+    setVisits((v) => [
+      ...all.map((x) => ({ id: x.id, fileName: x.fileName, label: x.relation === 'CORRECTION' ? 'Version corrigée' : x.fileName, relation: x.relation })),
+      ...v.filter((y) => !all.some((x) => x.id === y.id)),
+    ])
+    setPair(e.relation === 'CORRECTION' && e.parentId && all.some((x) => x.id === e.parentId) ? { before: e.parentId, after: e.id } : child ? { before: e.id, after: child.id } : null)
+    show(e.id)
   }
 
   const parentOfCurrent = pair && current === pair.after ? pair.before : null
@@ -723,6 +755,14 @@ export default function Visitor() {
               />
             )}
           </div>
+        </Section>
+
+        <Section
+          id="historique"
+          title="Historique"
+          lead="Les documents que vous avez validés depuis ce navigateur, sans compte ni connexion. Rouvrez-en un pour revoir son résultat et ses corrections."
+        >
+          <HistoryList current={current} onOpen={reopen} />
         </Section>
 
         <Section
