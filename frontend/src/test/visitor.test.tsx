@@ -291,16 +291,41 @@ describe('page visiteur, service réel simulé', () => {
     await pick(container, 'avant.xml', 'application/xml', '<a>\n<b>340.00</b>\n</a>')
     fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
     await screen.findByText('1 erreur à corriger')
-    const editor = (await screen.findByTestId('xml-editor')) as HTMLTextAreaElement
-    await waitFor(() => expect(editor.value).toBe('<a>\n<b>340.00</b>\n</a>'))
+    const editor = await screen.findByTestId('xml-editor')
+    const line2 = within(editor).getByLabelText('Ligne 2') as HTMLInputElement
+    expect(line2.value).toBe('<b>340.00</b>')
     const save = screen.getByRole('button', { name: /Valider ma correction/ })
     expect(save).toBeDisabled()
-    fireEvent.change(editor, { target: { value: '<a>\n<b>240.00</b>\n</a>' } })
+    fireEvent.change(line2, { target: { value: '<b>240.00</b>' } })
+    // L'avant / après se met à jour pendant la saisie, avant toute validation.
+    expect(await screen.findByText(/Avant \/ après, en direct/)).toBeInTheDocument()
     fireEvent.click(save)
     const panel = (await screen.findByText('Avant et après correction')).closest('#comparaison') as HTMLElement
     expect(sent[1]).toBe('<a>\n<b>240.00</b>\n</a>')
     await waitFor(() => expect(panel.querySelectorAll('[aria-label="Fichiers avant et après, ligne par ligne"] mark')).toHaveLength(2))
     expect(within(panel).getByText('avant.corrige.xml')).toBeInTheDocument()
+  })
+
+  it('propose sous la ligne fautive la balise absente, en vert, et l’ajoute avec « Appliquer »', async () => {
+    const missing = report({
+      erreurs: [
+        { niveau: 'REGLE METIER', code: 'REJ_SEMAN', regle: 'BR-06', message: 'Le nom du vendeur n’est pas renseigné.', recommandation: 'Indiquez le nom du vendeur.', ligne: 2, colonne: null, balise_xml: '/ubl:Invoice/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName', valeur_recue: null },
+      ],
+    })
+    serve(['r1'], missing)
+    const { container } = mount()
+    const xml = '<Invoice xmlns:cbc="c" xmlns:cac="a">\n  <cac:Party>\n    <cac:PartyLegalEntity>\n      <cbc:CompanyID>1</cbc:CompanyID>\n    </cac:PartyLegalEntity>\n  </cac:Party>\n</Invoice>'
+    await pick(container, 'vendeur.xml', 'application/xml', xml)
+    fireEvent.click(screen.getByRole('button', { name: /Lancer la validation/ }))
+    const editor = await screen.findByTestId('xml-editor')
+    const hint = await within(editor).findByRole('note')
+    expect(hint).toHaveTextContent('Le nom du vendeur n’est pas renseigné.')
+    expect(hint).toHaveTextContent('<cbc:RegistrationName></cbc:RegistrationName>')
+    fireEvent.click(within(hint).getByRole('button', { name: /Appliquer/ }))
+    const inserted = within(editor).getByLabelText('Ligne 4') as HTMLInputElement
+    expect(inserted.value).toBe('      <cbc:RegistrationName></cbc:RegistrationName>')
+    expect(within(editor).queryByRole('note')).toBeNull()
+    expect(screen.getByRole('button', { name: /Valider ma correction/ })).toBeEnabled()
   })
 
   it('refuse un fichier .xml qui ne contient pas de XML', async () => {

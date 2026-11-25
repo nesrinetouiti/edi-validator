@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { ChevronsUpDown } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ErrorState } from '@/components/feedback/States'
 import { Segmented } from '@/components/ui/overlays'
 import { Skeleton } from '@/components/ui/core'
@@ -122,14 +122,17 @@ export function XmlMirror({ open, onOpenChange, load }: { open: boolean; onOpenC
 }
 
 /** Vue miroir intégrée à la page (ou à la fenêtre plein écran). Le chargement a lieu au montage. */
-export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: MirrorLoad; height?: string; action?: ReactNode }) {
-  const [data, setData] = useState<{ before: MirrorSource; after: MirrorSource } | null>(null)
+/** `data` (fichiers déjà en mémoire) remplace le chargement : la vue suit alors chaque modification. */
+export function MirrorView({ load, data: given, height = 'max-h-[28rem]', action }: { load?: MirrorLoad; data?: { before: MirrorSource; after: MirrorSource }; height?: string; action?: ReactNode }) {
+  const [loaded, setData] = useState<{ before: MirrorSource; after: MirrorSource } | null>(null)
+  const data = given ?? loaded
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   const [mode, setMode] = useState<'diff' | 'all'>('all')
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
 
   useEffect(() => {
+    if (!load) return
     let cancelled = false
     setData(null)
     setError(null)
@@ -144,6 +147,8 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
 
+  const box = useRef<HTMLDivElement>(null)
+  const firstChange = useRef<number | null>(null)
   const result = useMemo(() => {
     if (!data) return null
     const a = lines(data.before.text)
@@ -153,6 +158,15 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
     const changed = all.filter((r) => r.kind !== 'same')
     return { tooBig: false as const, all, removed: changed.filter((r) => r.left).length, added: changed.filter((r) => r.right).length, identical: changed.length === 0 }
   }, [data])
+
+  // La première différence est amenée dans la zone visible (sans faire défiler la page), seulement quand elle change.
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('[data-change]')
+    const top = el ? el.offsetTop : null
+    if (!el || !box.current || top === null || top === firstChange.current) return
+    firstChange.current = top
+    box.current.scrollTop = Math.max(0, top - box.current.clientHeight / 3)
+  })
 
   if (error !== null) return <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} />
   if (!data || !result) return <Skeleton className="h-64" />
@@ -195,7 +209,7 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
             Après · <span className="font-mono font-medium">{data.after.name}</span>
           </p>
         </div>
-        <div className={clsx(height, 'overflow-auto font-mono text-xs leading-5')} tabIndex={0} aria-label="Fichiers avant et après, ligne par ligne">
+        <div ref={box} className={clsx(height, 'relative overflow-auto font-mono text-xs leading-5')} tabIndex={0} aria-label="Fichiers avant et après, ligne par ligne">
           {(mode === 'all' ? result.all.map((row) => ({ row }) as Piece) : collapse(result.all, expanded)).map((p, i) =>
             'gap' in p ? (
               <button
@@ -225,7 +239,7 @@ export function MirrorView({ load, height = 'max-h-[28rem]', action }: { load: M
 function MirrorRow({ row }: { row: Row }) {
   const marks = row.kind === 'change' && row.left && row.right ? changedSpan(row.left.text, row.right.text) : null
   return (
-    <div className="grid grid-cols-2">
+    <div className="grid grid-cols-2" data-change={row.kind !== 'same' || undefined}>
       <Cell side={row.left} tone={row.kind === 'same' ? null : row.left ? 'del' : 'empty'} marks={marks} />
       <Cell side={row.right} tone={row.kind === 'same' ? null : row.right ? 'add' : 'empty'} marks={marks} border />
     </div>

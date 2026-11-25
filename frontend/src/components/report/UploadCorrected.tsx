@@ -1,34 +1,58 @@
-import clsx from 'clsx'
 import { CheckCheck, FilePen, RotateCcw, UploadCloud } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/provider'
-import type { ProfileId } from '@/api/contracts'
+import type { ProfileId, ReportError } from '@/api/contracts'
 import { ErrorState } from '@/components/feedback/States'
 import { Button } from '@/components/ui/core'
 import { correctedName } from '@/lib/autofix'
-import type { MirrorSource } from './XmlMirror'
+import { applyPlan, buildSuggestions, type Suggestion } from '@/lib/suggestions'
+import { XmlEditor, type Line, type XmlEditorHandle } from './XmlEditor'
+import { MirrorView, type MirrorSource } from './XmlMirror'
 
 const LIMIT_MB = 120
-const LINE_HEIGHT = 20
 
 /**
  * Correction faite par le visiteur. Le fichier de la visite s'ouvre directement dans un éditeur : il le modifie sur
  * place, sans le déposer de nouveau ; la version modifiée est validée entièrement par le service (même profil que
  * l'original quand il a été identifié), puis montrée en miroir de l'original. Déposer un autre fichier reste possible.
  */
-export function UploadCorrected({ profileId, source, errorLines = [], onValidated }: { profileId: ProfileId | null; source?: MirrorSource; errorLines?: number[]; onValidated: (reportId: string, fileName: string, file: File) => void }) {
+export function UploadCorrected({ profileId, source, errors = [], onValidated }: { profileId: ProfileId | null; source?: MirrorSource; errors?: ReportError[]; onValidated: (reportId: string, fileName: string, file: File) => void }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
-  const editor = useRef<HTMLTextAreaElement>(null)
-  const gutter = useRef<HTMLDivElement>(null)
-  const [text, setText] = useState(source?.text ?? '')
+  const editor = useRef<XmlEditorHandle>(null)
+  const eol = source?.text.includes('\r\n') ? '\r\n' : '\n'
+  const initial = useMemo(() => (source ? source.text.split(/\r?\n/).map((text, i) => ({ id: i + 1, text })) : []), [source])
+  const [lines, setLines] = useState<Line[]>(initial)
+  const [applied, setApplied] = useState<Set<string>>(new Set())
   const [running, setRunning] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const text = useMemo(() => lines.map((l) => l.text).join(eol), [lines, eol])
+  const live = useDeferredValue(text)
   const changed = !!source && text !== source.text
-  const count = useMemo(() => text.split('\n').length, [text])
-  const marked = useMemo(() => new Set(errorLines), [errorLines])
+  const suggestions = useMemo(() => (source ? buildSuggestions(source.text, errors) : []), [source, errors])
+  const errorIds = useMemo(() => new Set(errors.map((e) => e.ligne).filter((l): l is number => typeof l === 'number' && l > 0)), [errors])
+  const errorLines = [...errorIds].sort((a, b) => a - b)
+
+  function apply(sg: Suggestion) {
+    let maxId = Math.max(...lines.map((l) => l.id))
+    const res = applyPlan(lines, sg.edits, () => ++maxId, (id, text) => ({ id, text }))
+    if (!res) return
+    // Une seule des solutions proposées pour la même erreur peut être appliquée.
+    setApplied((x) => {
+      const n = new Set(x).add(sg.key)
+      if (sg.choice !== undefined) for (const o of suggestions) if (o.anchor === sg.anchor && o.choice !== undefined) n.add(o.key)
+      return n
+    })
+    setLines(res.lines)
+    if (res.caret) editor.current?.focusLine(res.caret.id, res.caret.pos)
+  }
+
+  function reset() {
+    setLines(initial)
+    setApplied(new Set())
+  }
 
   async function send(f: File | undefined) {
     setError(null)
@@ -47,16 +71,6 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
     } finally {
       setRunning(false)
     }
-  }
-
-  function jump(line: number) {
-    const el = editor.current
-    if (!el) return
-    const lines = text.split('\n')
-    const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0)
-    el.focus()
-    el.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0))
-    el.scrollTop = Math.max(0, (line - 4) * LINE_HEIGHT)
   }
 
   const upload = (
@@ -116,7 +130,7 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
           <h3 id="edit-t" className="text-md font-semibold">
             Corriger vous-même, directement dans le fichier
           </h3>
-          <p className="text-sm text-ink-2">Votre fichier est déjà ouvert ci-dessous : modifiez-le ici, sans le déposer de nouveau. La version modifiée est validée entièrement, puis montrée en miroir de l’original.</p>
+          <p className="text-sm text-ink-2">Votre fichier est déjà ouvert ci-dessous. Sous chaque ligne fautive, la correction proposée s’affiche en vert : « Appliquer » la reporte dans le fichier, sans le déposer de nouveau. La version modifiée est ensuite validée entièrement.</p>
         </div>
       </header>
 
@@ -127,7 +141,7 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
             <>
               <span className="text-xs text-muted">· Erreur signalée :</span>
               {errorLines.map((l) => (
-                <button key={l} type="button" onClick={() => jump(l)} className="num h-6 cursor-pointer rounded-sm border border-err-line bg-err-soft px-2 text-xs font-semibold text-err-ink hover:bg-err/20">
+                <button key={l} type="button" onClick={() => editor.current?.focusLine(l)} className="num h-6 cursor-pointer rounded-sm border border-err-line bg-err-soft px-2 text-xs font-semibold text-err-ink hover:bg-err/20">
                   ligne {l}
                 </button>
               ))}
@@ -135,29 +149,7 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
           )}
         </div>
 
-        <div className="flex overflow-hidden rounded-md border border-line focus-within:border-primary">
-          <div ref={gutter} className="h-[26rem] shrink-0 select-none overflow-hidden border-r border-line bg-surface-2 py-2 text-right font-mono text-xs text-muted" aria-hidden>
-            {Array.from({ length: count }, (_, i) => (
-              <div key={i} className={clsx('num px-2', marked.has(i + 1) && 'bg-err-soft font-semibold text-err-ink')} style={{ height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}>
-                {i + 1}
-              </div>
-            ))}
-          </div>
-          <textarea
-            ref={editor}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onScroll={(e) => {
-              if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop
-            }}
-            spellCheck={false}
-            wrap="off"
-            aria-label={`Contenu XML de ${source.name}, modifiable`}
-            data-testid="xml-editor"
-            className="h-[26rem] min-w-0 flex-1 resize-none bg-surface px-3 py-2 font-mono text-xs text-ink outline-none"
-            style={{ lineHeight: `${LINE_HEIGHT}px` }}
-          />
-        </div>
+        <XmlEditor ref={editor} lines={lines} onChange={setLines} suggestions={suggestions} applied={applied} onApply={apply} errorIds={errorIds} label={`Contenu XML de ${source.name}, modifiable ligne par ligne`} />
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -169,7 +161,7 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
           >
             {running ? 'Validation en cours…' : 'Valider ma correction'}
           </Button>
-          <Button variant="ghost" disabled={!changed || running} icon={<RotateCcw className="size-4" aria-hidden />} onClick={() => setText(source.text)}>
+          <Button variant="ghost" disabled={!changed || running} icon={<RotateCcw className="size-4" aria-hidden />} onClick={reset}>
             Annuler mes modifications
           </Button>
           <span className="text-xs text-muted">{changed ? 'Modifications non encore validées.' : 'Aucune modification pour l’instant.'}</span>
@@ -179,6 +171,14 @@ export function UploadCorrected({ profileId, source, errorLines = [], onValidate
           {upload}
         </div>
         {messages}
+        {changed && (
+          <section aria-labelledby="live-t" className="space-y-2 pt-2">
+            <h4 id="live-t" className="text-sm font-semibold">
+              Avant / après, en direct : vos modifications sont en vert
+            </h4>
+            <MirrorView data={{ before: source, after: { name: correctedName(source.name), text: live } }} />
+          </section>
+        )}
       </div>
     </section>
   )

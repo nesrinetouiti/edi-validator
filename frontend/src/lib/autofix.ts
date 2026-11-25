@@ -36,7 +36,7 @@ function format(expected: string, original: string) {
   return Number(fixed) === Number(expected) ? fixed : expected
 }
 
-function escape(s: string) {
+export function escape(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
@@ -57,7 +57,18 @@ export function planFix(lines: string[], e: ReportError): FixPlan {
   // Ligne indiquée par le service d'abord ; sinon une occurrence unique dans tout le fichier.
   const onLine = e.ligne ? hits.filter((h) => h.line === e.ligne! - 1) : []
   const near = e.ligne ? hits.filter((h) => Math.abs(h.line - (e.ligne! - 1)) <= 3) : []
-  const hit = onLine.length === 1 ? onLine[0] : onLine.length === 0 && hits.length === 1 ? hits[0] : onLine.length === 0 && near.length === 1 ? near[0] : null
+  // Plusieurs occurrences de la même valeur : le chemin donné par le service (balise parente) départage.
+  const inParent = (() => {
+    const path = e.balise_xml ? segmentsOf(e.balise_xml) : []
+    if (!e.ligne || path.length < 2) return []
+    const parent = path[path.length - 2].split(':').pop()!
+    const start = findParent(lines, e.ligne, parent)
+    if (start === null) return []
+    const end = blockEnd(lines, start, parent)
+    return hits.filter((h) => h.line > start && h.line <= end)
+  })()
+  const hit =
+    onLine.length === 1 ? onLine[0] : onLine.length === 0 && hits.length === 1 ? hits[0] : onLine.length === 0 && near.length === 1 ? near[0] : inParent.length === 1 ? inParent[0] : null
   if (!hit) return { reason: 'not-found' }
 
   const before = lines[hit.line]
@@ -136,4 +147,35 @@ export function changedSpan(a: string, b: string): [number, number] {
   let q = 0
   while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++
   return [p, q]
+}
+
+/* ------------------------------------------------------------------ suggestions de l'éditeur */
+
+export const open = (name: string) => new RegExp(`<(?:[\\w.-]+:)?${escape(name)}(?=[\\s>/])`)
+export const segmentsOf = (path: string) => path.split('/').filter(Boolean).map((s) => s.replace(/\[.*?\]/g, ''))
+
+/** Fin du bloc qui s'ouvre à la ligne `start` (indices 0…n-1), en comptant les balises de même nom. */
+export function blockEnd(lines: string[], start: number, name: string) {
+  const o = new RegExp(`<(?:[\\w.-]+:)?${escape(name)}(?=[\\s>])(?![^>]*/>)`, 'g')
+  const c = new RegExp(`</(?:[\\w.-]+:)?${escape(name)}\\s*>`, 'g')
+  let depth = 0
+  for (let i = start; i < lines.length; i++) {
+    depth += (lines[i].match(o) ?? []).length - (lines[i].match(c) ?? []).length
+    if (depth <= 0) return i
+  }
+  return lines.length - 1
+}
+
+export const indentOf = (l: string) => l.match(/^\s*/)![0]
+
+/** Bloc parent du chemin désigné, retrouvé à partir de la ligne que le service indique (indices 0…n-1). */
+export function findParent(lines: string[], ligne: number, parent: string): number | null {
+  const at = ligne - 1
+  const anchor = lines[at]?.match(/<(?:([\w.-]+):)?([\w.-]+)(?=[\s>])/)
+  if (!anchor) return null
+  if (anchor[2] === parent) return at
+  const end = blockEnd(lines, at, anchor[2])
+  const hits: number[] = []
+  for (let i = at; i <= end; i++) if (open(parent).test(lines[i])) hits.push(i)
+  return hits.length === 1 ? hits[0] : null
 }

@@ -713,12 +713,12 @@ export default function Visitor() {
                 <BeforeAfter before={pair.before} after={pair.after} onOpen={(id) => show(id)} sources={sources} />
               </div>
             )}
-            {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && current !== pair?.after && (
+            {current && r && r.compliance_status !== 'COMPLIANT' && !r.corrections_appliquees?.length && (
               <UploadCorrected
                 key={`${current}|${sources[current] ? 'file' : 'none'}`}
                 profileId={r.profile_id}
                 source={sources[current]}
-                errorLines={[...new Set(r.erreurs.map((e) => e.ligne).filter((l): l is number => typeof l === 'number' && l > 0))].sort((x, y) => x - y)}
+                errors={r.erreurs}
                 onValidated={(id, name, file) => revalidated(id, name, file)}
               />
             )}
